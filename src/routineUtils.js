@@ -173,7 +173,8 @@ export function defaultRoutineConfig() {
       { id: "brk-1", afterPeriod: 2, duration: 10, label: "সংক্ষিপ্ত বিরতি" },
       { id: "brk-2", afterPeriod: 4, duration: 30, label: "টিফিন বিরতি" }
     ],
-    days: [...ROUTINE_DEFAULT_DAYS]
+    days: [...ROUTINE_DEFAULT_DAYS],
+    selectedClasses: null
   };
 }
 
@@ -206,13 +207,18 @@ export function normalizeRoutineConfig(raw) {
   const daysRaw = Array.isArray(src.days) && src.days.length ? src.days : def.days;
   const days = ROUTINE_ALL_DAYS.filter(d => daysRaw.includes(d));
 
+  const selectedClasses = Array.isArray(src.selectedClasses)
+    ? Array.from(new Set(src.selectedClasses.map(c => String(c || "").trim()).filter(Boolean)))
+    : null;
+
   return {
     startTime,
     periodsPerDay,
     periodDuration,
     periodDurations,
     breaks,
-    days: days.length ? days : [...ROUTINE_DEFAULT_DAYS]
+    days: days.length ? days : [...ROUTINE_DEFAULT_DAYS],
+    selectedClasses
   };
 }
 

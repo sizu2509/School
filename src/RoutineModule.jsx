@@ -1455,9 +1455,22 @@ export default function RoutineModule({
   );
   const teacherById = useMemo(() => new Map(allTeachers.map(t => [t.id, t])), [allTeachers]);
 
-  const allSectionsMeta = useMemo(() => {
+  const schoolClasses = useMemo(() => data.classes || [], [data.classes]);
+  const allSchoolClassNames = useMemo(() => schoolClasses.map(c => c.name), [schoolClasses]);
+  const isAllClassesSelected = cfg.selectedClasses === null;
+  const selectedClassSet = useMemo(() => {
+    if (cfg.selectedClasses === null) return new Set(allSchoolClassNames);
+    const valid = new Set(allSchoolClassNames);
+    return new Set(cfg.selectedClasses.filter(n => valid.has(n)));
+  }, [cfg.selectedClasses, allSchoolClassNames]);
+  const selectedClassesList = useMemo(
+    () => schoolClasses.filter(c => selectedClassSet.has(c.name)),
+    [schoolClasses, selectedClassSet]
+  );
+
+  const fullSchoolSectionsMeta = useMemo(() => {
     const out = [];
-    (data.classes || []).forEach(c => {
+    schoolClasses.forEach(c => {
       normalizeClassSections(c).forEach(sec => {
         out.push({
           clsObj: c,
@@ -1471,9 +1484,15 @@ export default function RoutineModule({
       });
     });
     return out;
-  }, [data.classes, normalizeClassSections]);
+  }, [schoolClasses, normalizeClassSections]);
+
+  const allSectionsMeta = useMemo(
+    () => fullSchoolSectionsMeta.filter(m => selectedClassSet.has(m.clsName)),
+    [fullSchoolSectionsMeta, selectedClassSet]
+  );
 
   const allSectionKeys = useMemo(() => allSectionsMeta.map(s => s.secKey), [allSectionsMeta]);
+  const activeSecKeySet = useMemo(() => new Set(allSectionKeys), [allSectionKeys]);
   const secMetaByKey = useMemo(() => new Map(allSectionsMeta.map(s => [s.secKey, s])), [allSectionsMeta]);
   const teacherShortCodeMap = useMemo(() => buildTeacherShortCodeMap(allTeachers), [allTeachers]);
   const classSectionCounts = useMemo(() => {
@@ -1507,6 +1526,7 @@ export default function RoutineModule({
   // View controls
   const [activeTab, setActiveTab] = useState("master"); // master | teacher | class
   const [masterLayout, setMasterLayout] = useState("summary"); // summary (PDF format) | detailed
+  const [showClassSelector, setShowClassSelector] = useState(true);
   const [showCustomizer, setShowCustomizer] = useState(false);
   const [showPeriodDurations, setShowPeriodDurations] = useState(false);
   const [showTeacherPanel, setShowTeacherPanel] = useState(true);
@@ -1588,9 +1608,33 @@ export default function RoutineModule({
     updateConfig({ days: nextDays });
   };
 
+  const toggleRoutineClass = clsName => {
+    const currentlySelected = selectedClassSet.has(clsName);
+    const nextList = currentlySelected
+      ? allSchoolClassNames.filter(n => n !== clsName && selectedClassSet.has(n))
+      : allSchoolClassNames.filter(n => n === clsName || selectedClassSet.has(n));
+    const nextValue = nextList.length === allSchoolClassNames.length ? null : nextList;
+    updateConfig({ selectedClasses: nextValue });
+  };
+
+  const selectAllRoutineClasses = () => {
+    updateConfig({ selectedClasses: null });
+    toast("সকল শ্রেণি রুটিনের জন্য নির্বাচন করা হয়েছে");
+  };
+
+  const clearAllRoutineClasses = () => {
+    updateConfig({ selectedClasses: [] });
+    toast("শ্রেণি নির্বাচন খালি করা হয়েছে — যে শ্রেণিগুলোর রুটিন তৈরি করবেন তা সিলেক্ট করুন");
+  };
+
   const runSmartGenerate = () => {
+    if (selectedClassesList.length === 0) {
+      setShowClassSelector(true);
+      toast("রুটিন তৈরির আগে অনুগ্রহ করে কমপক্ষে ১টি শ্রেণি সিলেক্ট করুন", true);
+      return;
+    }
     const generated = generateSmartMasterRoutine({
-      classes: data.classes || [],
+      classes: selectedClassesList,
       teachers,
       subjects: data.subjects || [],
       config: cfg,
@@ -1602,8 +1646,11 @@ export default function RoutineModule({
     const postCheck = getConsecutiveStreakMap(generated, timeline, allSectionKeys);
     const unapprovedLeft = Object.values(postCheck.violations).flat().filter(r => !r.approved).length;
     updateRoutine({ ...generated, excludedTeacherIds: routine.excludedTeacherIds || [] });
+    const clsNamesText = selectedClassesList.map(c => c.name).join(", ");
     if (unapprovedLeft > 0) {
       toast(`রুটিন তৈরি হয়েছে — তবে শিক্ষক সংকটের কারণে ${toBnStr(unapprovedLeft)}টি ক্ষেত্রে টানা ৩+ ক্লাস সতর্কতা রয়েছে (অ্যাডমিন অনুমোদন প্রয়োজন)।`, true);
+    } else if (!isAllClassesSelected) {
+      toast(`নির্বাচিত ${toBnStr(selectedClassesList.length)}টি শ্রেণির (${clsNamesText}) জন্য মাস্টার, শিক্ষক ও শ্রেণি ভিত্তিক রুটিন তৈরি হয়েছে!`);
     } else {
       toast("টানা ২ ক্লাসের সীমা ও বিরতি শর্ত মেনে মাস্টার, শিক্ষক ও শ্রেণি ভিত্তিক রুটিন তৈরি হয়েছে!");
     }
@@ -1973,9 +2020,12 @@ export default function RoutineModule({
     [cfg.days, masterDayFilter]
   );
 
+  const effectiveMasterClsFilter =
+    masterClsFilter === "সব" || selectedClassSet.has(masterClsFilter) ? masterClsFilter : "সব";
+
   const visibleMasterSections = useMemo(
-    () => (masterClsFilter === "সব" ? allSectionsMeta : allSectionsMeta.filter(m => m.clsName === masterClsFilter)),
-    [allSectionsMeta, masterClsFilter]
+    () => (effectiveMasterClsFilter === "সব" ? allSectionsMeta : allSectionsMeta.filter(m => m.clsName === effectiveMasterClsFilter)),
+    [allSectionsMeta, effectiveMasterClsFilter]
   );
 
   const visibleTeachersForRoutine = useMemo(() => {
@@ -1992,9 +2042,12 @@ export default function RoutineModule({
     });
   }, [teachers, selectedTeacherId, teacherRoutineQ]);
 
+  const effectiveSelectedClassSecKey =
+    selectedClassSecKey === "সব" || activeSecKeySet.has(selectedClassSecKey) ? selectedClassSecKey : "সব";
+
   const visibleClassSectionsForView = useMemo(
-    () => (selectedClassSecKey === "সব" ? allSectionsMeta : allSectionsMeta.filter(m => m.secKey === selectedClassSecKey)),
-    [allSectionsMeta, selectedClassSecKey]
+    () => (effectiveSelectedClassSecKey === "সব" ? allSectionsMeta : allSectionsMeta.filter(m => m.secKey === effectiveSelectedClassSecKey)),
+    [allSectionsMeta, effectiveSelectedClassSecKey]
   );
 
   const filteredWorkloadTeachers = useMemo(() => {
@@ -2009,7 +2062,10 @@ export default function RoutineModule({
     );
   }, [teachers, workloadQ]);
 
-  const totalScheduledSlots = Object.keys(routine.entries || {}).length;
+  const totalScheduledSlots = useMemo(
+    () => Object.keys(routine.entries || {}).filter(k => activeSecKeySet.has(k.split("|")[1])).length,
+    [routine.entries, activeSecKeySet]
+  );
   const startTimeFormatted = formatMinutes12hBn(parseTimeMinutes(cfg.startTime));
   const lastSlot = timeline[timeline.length - 1];
   const endTimeFormatted = lastSlot ? formatMinutes12hBn(lastSlot.endMin) : "";
@@ -2094,9 +2150,18 @@ export default function RoutineModule({
               type="button"
               className="btn btn-accent btn-sm"
               onClick={runSmartGenerate}
-              title="সকল শ্রেণি, শিক্ষক ও বরাদ্দকৃত বিষয় অনুযায়ী স্বয়ংক্রিয়ভাবে সম্পূর্ণ রুটিন তৈরি করুন"
+              title="নির্বাচিত শ্রেণি, শিক্ষক ও বরাদ্দকৃত বিষয় অনুযায়ী স্বয়ংক্রিয়ভাবে রুটিন তৈরি করুন"
             >
-              ⚡ জেনারেট
+              {isAllClassesSelected || selectedClassesList.length === schoolClasses.length
+                ? "⚡ জেনারেট"
+                : `⚡ জেনারেট (${toBnStr(selectedClassesList.length)} শ্রেণি)`}
+            </button>
+            <button
+              type="button"
+              className={`mini-btn ${showClassSelector ? "active-chip" : ""}`}
+              onClick={() => setShowClassSelector(v => !v)}
+            >
+              {showClassSelector ? "▾" : "▸"} শ্রেণি নির্বাচন ({toBnStr(selectedClassesList.length)}/{toBnStr(schoolClasses.length)})
             </button>
             <button
               type="button"
@@ -2115,19 +2180,94 @@ export default function RoutineModule({
             <button
               type="button"
               className="btn btn-brand btn-sm"
-              onClick={() =>
+              onClick={() => {
+                if (!allSectionsMeta[0]) {
+                  setShowClassSelector(true);
+                  toast("প্রথমে উপরের তালিকা থেকে কমপক্ষে ১টি শ্রেণি সিলেক্ট করুন", true);
+                  return;
+                }
                 setSlotModal({
                   day: cfg.days[0] || "রবিবার",
-                  secKey: allSectionsMeta[0] ? allSectionsMeta[0].secKey : "",
+                  secKey: allSectionsMeta[0].secKey,
                   period: 1
-                })
-              }
+                });
+              }}
             >
               + নতুন ক্লাস যোগ
             </button>
           </div>
         )}
       </div>
+
+      {/* ০. মাস্টার রুটিনের জন্য শ্রেণি নির্বাচন প্যানেল */}
+      {!isStudent && showClassSelector && (
+        <section className="card routine-panel" aria-label="রুটিনের জন্য শ্রেণি নির্বাচন" style={{ padding: "12px 16px" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 10 }}>
+            <div>
+              <h3 style={{ margin: 0, fontSize: "15px" }}>
+                রুটিনের জন্য শ্রেণি নির্বাচন{" "}
+                <span className={`pill tabular-nums ${selectedClassesList.length > 0 ? "pill-ok" : "pill-warn"}`} style={{ marginLeft: 6 }}>
+                  {toBnStr(selectedClassesList.length)} / {toBnStr(schoolClasses.length)} শ্রেণি নির্বাচিত
+                </span>
+              </h3>
+              <p style={{ margin: "2px 0 0", fontSize: "12.5px", color: "var(--muted)" }}>
+                যে যে শ্রেণির জন্য মাস্টার রুটিন তৈরি করতে চান শুধু সেই শ্রেণিগুলো সিলেক্ট করুন — রুটিন তৈরি, সময়সূচী, শিক্ষক ক্লাস হিসাব ও প্রিন্ট শুধু নির্বাচিত শ্রেণির জন্যই কাজ করবে।
+              </p>
+            </div>
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+              <button
+                type="button"
+                className="mini-btn"
+                onClick={selectAllRoutineClasses}
+                disabled={selectedClassesList.length === schoolClasses.length}
+              >
+                ✓ সব শ্রেণি সিলেক্ট
+              </button>
+              <button
+                type="button"
+                className="mini-btn"
+                onClick={clearAllRoutineClasses}
+                disabled={selectedClassesList.length === 0}
+              >
+                ✕ সব বাতিল
+              </button>
+              <button
+                type="button"
+                className="btn btn-accent btn-sm"
+                onClick={runSmartGenerate}
+                disabled={selectedClassesList.length === 0}
+              >
+                ⚡ নির্বাচিত শ্রেণির রুটিন তৈরি
+              </button>
+            </div>
+          </div>
+
+          <div style={{ display: "flex", gap: 7, flexWrap: "wrap", alignItems: "center" }}>
+            {schoolClasses.map(c => {
+              const active = selectedClassSet.has(c.name);
+              const secCnt = normalizeClassSections(c).length;
+              return (
+                <button
+                  key={c.id || c.name}
+                  type="button"
+                  className={`class-chip-btn ${active ? "on" : ""}`}
+                  onClick={() => toggleRoutineClass(c.name)}
+                  aria-pressed={active}
+                >
+                  {active ? "✓ " : ""}{c.name}
+                  {secCnt > 1 ? ` (${toBnStr(secCnt)} শাখা)` : ""}
+                </button>
+              );
+            })}
+          </div>
+
+          {selectedClassesList.length === 0 && (
+            <div className="note-box" style={{ marginTop: 10, marginBottom: 0, borderColor: "var(--danger)", color: "var(--danger)", background: "#fff5f5" }}>
+              কোনো শ্রেণি নির্বাচিত নেই — রুটিন তৈরি বা দেখতে উপরের তালিকা থেকে কমপক্ষে ১টি শ্রেণি সিলেক্ট করুন।
+            </div>
+          )}
+        </section>
+      )}
 
       {/* ১. সময়সূচী ও বিরতি কাস্টোমাইজার প্যানেল */}
       {!isStudent && showCustomizer && (
@@ -2532,7 +2672,7 @@ export default function RoutineModule({
                           }}
                         >
                           <option value="">— শ্রেণি শিক্ষক নন —</option>
-                          {allSectionsMeta.map(m => (
+                          {fullSchoolSectionsMeta.map(m => (
                             <option key={m.secKey} value={m.secKey}>
                               {m.clsName} ({m.secName})
                             </option>
@@ -2644,14 +2784,19 @@ export default function RoutineModule({
                             type="button"
                             className="mini-btn"
                             style={{ background: "var(--brand-soft)", color: "var(--brand)", borderColor: "var(--brand)" }}
-                            onClick={() =>
+                            onClick={() => {
+                              if (!allSectionsMeta[0]) {
+                                setShowClassSelector(true);
+                                toast("প্রথমে কমপক্ষে ১টি শ্রেণি সিলেক্ট করুন", true);
+                                return;
+                              }
                               setSlotModal({
                                 day: cfg.days[0] || "রবিবার",
-                                secKey: allSectionsMeta[0] ? allSectionsMeta[0].secKey : "",
+                                secKey: allSectionsMeta[0].secKey,
                                 period: 1,
                                 presetTeacherId: t.id
-                              })
-                            }
+                              });
+                            }}
                           >
                             + ক্লাস দিন
                           </button>
@@ -2743,9 +2888,9 @@ export default function RoutineModule({
               <option value="সব">সকল দিন ({toBnStr(cfg.days.length)} দিন)</option>
               {cfg.days.map(d => <option key={d} value={d}>{d}</option>)}
             </select>
-            <select style={{ maxWidth: 180 }} value={masterClsFilter} onChange={e => setMasterClsFilter(e.target.value)}>
-              <option value="সব">সকল শ্রেণি ও শাখা</option>
-              {(data.classes || []).map(c => <option key={c.id} value={c.name}>{c.name}</option>)}
+            <select style={{ maxWidth: 195 }} value={effectiveMasterClsFilter} onChange={e => setMasterClsFilter(e.target.value)}>
+              <option value="সব">নির্বাচিত শ্রেণি ও শাখা ({toBnStr(selectedClassesList.length)}টি)</option>
+              {selectedClassesList.map(c => <option key={c.id} value={c.name}>{c.name}</option>)}
             </select>
             <span className="sp"></span>
             <span style={{ fontSize: "12.5px", color: "var(--muted)" }}>
@@ -2813,6 +2958,13 @@ export default function RoutineModule({
                     </thead>
 
                     <tbody>
+                      {visibleMasterSections.length === 0 && (
+                        <tr>
+                          <td colSpan={1 + visibleDays.length * timeline.length} style={{ textAlign: "center", padding: 24, color: "var(--muted)" }}>
+                            রুটিন দেখার বা তৈরি করার জন্য উপরে কমপক্ষে ১টি শ্রেণি সিলেক্ট করুন।
+                          </td>
+                        </tr>
+                      )}
                       {visibleMasterSections.map((secMeta, rowIdx) => {
                         const ctTeacher = allTeachers.find(
                           t => t.classTeacherClass === secMeta.clsName && (t.classTeacherSection || "ক") === secMeta.secName
@@ -3008,6 +3160,13 @@ export default function RoutineModule({
                         </tr>
                       </thead>
                       <tbody>
+                        {visibleMasterSections.length === 0 && (
+                          <tr>
+                            <td colSpan={1 + timeline.length} style={{ textAlign: "center", padding: 24, color: "var(--muted)" }}>
+                              রুটিন দেখার বা তৈরি করার জন্য উপরে কমপক্ষে ১টি শ্রেণি সিলেক্ট করুন।
+                            </td>
+                          </tr>
+                        )}
                         {visibleMasterSections.map((secMeta, rowIdx) => {
                           const ctTeacher = allTeachers.find(
                             t => t.classTeacherClass === secMeta.clsName && (t.classTeacherSection || "ক") === secMeta.secName
@@ -3221,14 +3380,19 @@ export default function RoutineModule({
                         <button
                           type="button"
                           className="mini-btn no-print"
-                          onClick={() =>
+                          onClick={() => {
+                            if (!allSectionsMeta[0]) {
+                              setShowClassSelector(true);
+                              toast("প্রথমে কমপক্ষে ১টি শ্রেণি সিলেক্ট করুন", true);
+                              return;
+                            }
                             setSlotModal({
                               day: cfg.days[0] || "রবিবার",
-                              secKey: allSectionsMeta[0] ? allSectionsMeta[0].secKey : "",
+                              secKey: allSectionsMeta[0].secKey,
                               period: 1,
                               presetTeacherId: t.id
-                            })
-                          }
+                            });
+                          }}
                         >
                           + ক্লাস যুক্ত করুন
                         </button>
@@ -3364,8 +3528,8 @@ export default function RoutineModule({
       {activeTab === "class" && (
         <div>
           <div className="toolbar no-print">
-            <select style={{ maxWidth: 260 }} value={selectedClassSecKey} onChange={e => setSelectedClassSecKey(e.target.value)}>
-              <option value="সব">সকল শ্রেণি ও শাখা ({toBnStr(allSectionsMeta.length)}টি)</option>
+            <select style={{ maxWidth: 260 }} value={effectiveSelectedClassSecKey} onChange={e => setSelectedClassSecKey(e.target.value)}>
+              <option value="সব">নির্বাচিত শ্রেণি ও শাখা ({toBnStr(allSectionsMeta.length)}টি)</option>
               {allSectionsMeta.map(m => (
                 <option key={m.secKey} value={m.secKey}>
                   {m.clsName} — {m.secName} (রুম {m.room})
@@ -3375,6 +3539,12 @@ export default function RoutineModule({
           </div>
 
           <div className="routine-print-area">
+            {visibleClassSectionsForView.length === 0 && (
+              <div className="card empty">
+                <b>কোনো শ্রেণি নির্বাচিত নেই</b>
+                উপরের “রুটিনের জন্য শ্রেণি নির্বাচন” অংশ থেকে কমপক্ষে ১টি শ্রেণি সিলেক্ট করুন।
+              </div>
+            )}
             {visibleClassSectionsForView.map(secMeta => {
               const ctTeacher = allTeachers.find(
                 t => t.classTeacherClass === secMeta.clsName && (t.classTeacherSection || "ক") === secMeta.secName
