@@ -25,6 +25,17 @@ import {
   getTeacherClassAssignmentsMap,
   teacherCoversClassSubject
 } from "./routineUtils.js";
+import {
+  useLang,
+  fmtYear,
+  tClass,
+  tSection,
+  tDay,
+  tSubject,
+  tDesignation,
+  tBreakLabel,
+  translateHtmlFragment
+} from "./i18n.js";
 
 function escapeHtml(v) {
   return String(v == null ? "" : v)
@@ -69,6 +80,7 @@ function ClassSubjectAssignModal({
   onSave,
   onClose
 }) {
+  const { lang, L } = useLang();
   const schoolClassNames = useMemo(
     () => (classes || []).map(c => c.name).filter(Boolean),
     [classes]
@@ -242,22 +254,25 @@ function ClassSubjectAssignModal({
       <form className="modal xl" onSubmit={handleSave}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10, flexWrap: "wrap" }}>
           <div>
-            <h2>বরাদ্দকৃত শ্রেণি ও শ্রেণিভিত্তিক বিষয় নির্ধারণ</h2>
+            <h2>{L("বরাদ্দকৃত শ্রেণি ও শ্রেণিভিত্তিক বিষয় নির্ধারণ", "Assign Classes & Class-wise Subjects")}</h2>
             <p className="sub tabular-nums" style={{ marginBottom: 8 }}>
-              {teacher.name} ({teacher.teacherCode}) · প্রধান বিষয়: <b>{teacher.subject}</b> · সাপ্তাহিক ক্লাস: <b>{toBnStr(weeklyPeriods)}টি</b>
+              {teacher.name} ({toBnStr(teacher.teacherCode, lang)}) · {L("প্রধান বিষয়", "Primary Subject")}: <b>{tSubject(teacher.subject, lang)}</b> · {L("সাপ্তাহিক ক্লাস", "Weekly Classes")}: <b>{toBnStr(weeklyPeriods, lang)}{L("টি", "")}</b>
             </p>
           </div>
-          <button type="button" className="btn btn-ghost btn-sm" onClick={onClose}>বন্ধ করুন</button>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={onClose}>{L("বন্ধ করুন", "Close")}</button>
         </div>
 
         {/* ধাপ ১: শ্রেণি নির্বাচন */}
         <div className="routine-modal-box" style={{ marginTop: 4 }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
             <label style={{ margin: 0 }}>
-              ধাপ ১ — বরাদ্দকৃত শ্রেণি নির্বাচন করুন ({toBnStr(selectedClasses.length)}টি শ্রেণি নির্বাচিত)
+              {L(
+                `ধাপ ১ — বরাদ্দকৃত শ্রেণি নির্বাচন করুন (${toBnStr(selectedClasses.length, lang)}টি শ্রেণি নির্বাচিত)`,
+                `Step 1 — Select Assigned Classes (${toBnStr(selectedClasses.length, lang)} selected)`
+              )}
             </label>
             <span style={{ fontSize: "12px", color: "var(--muted)" }}>
-              যেকোনো শ্রেণিতে ক্লিক করে সেটি নির্বাচন করুন ও নিচে ওই শ্রেণির বিষয় বরাদ্দ করুন
+              {L("যেকোনো শ্রেণিতে ক্লিক করে সেটি নির্বাচন করুন ও নিচে ওই শ্রেণির বিষয় বরাদ্দ করুন", "Click any class to select it and assign its subjects below")}
             </span>
           </div>
           <div className="class-chip-grid">
@@ -278,14 +293,14 @@ function ClassSubjectAssignModal({
                     onClick={() => selectOrFocusClass(clsName)}
                   >
                     {isSelected ? "✓ " : "+ "}
-                    {clsName}
-                    {isSelected && subCnt > 0 ? ` (${toBnStr(subCnt)})` : ""}
+                    {tClass(clsName, lang)}
+                    {isSelected && subCnt > 0 ? ` (${toBnStr(subCnt, lang)})` : ""}
                   </button>
                   {isSelected && (
                     <button
                       type="button"
-                      aria-label={`${clsName} শ্রেণি সরান`}
-                      title={`${clsName} শ্রেণি সরান`}
+                      aria-label={L(`${clsName} শ্রেণি সরান`, `Remove ${tClass(clsName, lang)}`)}
+                      title={L(`${clsName} শ্রেণি সরান`, `Remove ${tClass(clsName, lang)}`)}
                       onClick={() => removeSelectedClass(clsName)}
                       style={{
                         minHeight: 34,
@@ -312,43 +327,46 @@ function ClassSubjectAssignModal({
         <div className="routine-modal-box">
           {!activeClass || !selectedClasses.includes(activeClass) ? (
             <div style={{ textAlign: "center", padding: "14px 8px", color: "var(--muted)", fontSize: "13.5px" }}>
-              উপরের ধাপ ১ থেকে একটি শ্রেণিতে ক্লিক করুন — এরপর সেই শ্রেণির বিষয়সমূহ নির্বাচন করতে পারবেন।
+              {L("উপরের ধাপ ১ থেকে একটি শ্রেণিতে ক্লিক করুন — এরপর সেই শ্রেণির বিষয়সমূহ নির্বাচন করতে পারবেন।", "Click a class in Step 1 above to assign its subjects.")}
             </div>
           ) : (
             <div>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
                 <div>
                   <label style={{ margin: 0, fontSize: "14px", color: "var(--brand)" }}>
-                    ধাপ ২ — "{activeClass}" শ্রেণির জন্য বিষয় বরাদ্দ করুন ({toBnStr(activeSelectedSubs.length)}টি নির্বাচিত)
+                    {L(
+                      `ধাপ ২ — "${activeClass}" শ্রেণির জন্য বিষয় বরাদ্দ করুন (${toBnStr(activeSelectedSubs.length, lang)}টি নির্বাচিত)`,
+                      `Step 2 — Assign Subjects for ${tClass(activeClass, lang)} (${toBnStr(activeSelectedSubs.length, lang)} selected)`
+                    )}
                   </label>
                   <div style={{ fontSize: "12px", color: "var(--muted)" }}>
-                    {activeClass} শ্রেণির পাঠ্যবই ও বিষয় তালিকা থেকে ক্লিক করে নির্বাচন করুন
+                    {L(`${activeClass} শ্রেণির পাঠ্যবই ও বিষয় তালিকা থেকে ক্লিক করে নির্বাচন করুন`, `Click subjects from ${tClass(activeClass, lang)} curriculum below`)}
                   </div>
                 </div>
                 <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
                   <select
-                    aria-label={`${activeClass}-এর শাখা`}
+                    aria-label={L(`${activeClass}-এর শাখা`, `Section for ${tClass(activeClass, lang)}`)}
                     style={{ width: "auto", minHeight: 34, padding: "4px 8px", fontSize: "12.5px" }}
                     value={classSectionMap[activeClass] || "সব শাখা"}
                     onChange={e => setClassSectionMap(prev => ({ ...prev, [activeClass]: e.target.value }))}
                   >
-                    <option value="সব শাখা">সব শাখা</option>
+                    <option value="সব শাখা">{L("সব শাখা", "All Sections")}</option>
                     {activeClassSections.map(sec => (
-                      <option key={sec} value={sec}>{sec} শাখা</option>
+                      <option key={sec} value={sec}>{tSection(sec, lang)}{L(" শাখা", "")}</option>
                     ))}
                   </select>
                   <button type="button" className="mini-btn" onClick={addTeacherDefaultsToActiveClass}>
-                    + শিক্ষকের নিজের বিষয়
+                    {L("+ শিক্ষকের নিজের বিষয়", "+ Teacher's Own Subjects")}
                   </button>
                   <button
                     type="button"
                     className="mini-btn"
                     onClick={() => setClassSubjectsMap(prev => ({ ...prev, [activeClass]: [] }))}
                   >
-                    খালি করুন
+                    {L("খালি করুন", "Clear")}
                   </button>
                   <button type="button" className="mini-btn red" onClick={() => removeSelectedClass(activeClass)}>
-                    শ্রেণি বাদ দিন
+                    {L("শ্রেণি বাদ দিন", "Remove Class")}
                   </button>
                 </div>
               </div>
@@ -359,14 +377,14 @@ function ClassSubjectAssignModal({
                   style={{ flex: "1 1 200px", minHeight: 36 }}
                   value={subSearchQ}
                   onChange={e => setSubSearchQ(e.target.value)}
-                  placeholder="বিষয় খুঁজুন…"
+                  placeholder={L("বিষয় খুঁজুন…", "Search subjects…")}
                 />
                 <div style={{ display: "flex", gap: 6, flex: "1 1 230px" }}>
                   <input
                     style={{ minHeight: 36 }}
                     value={customSubInput}
                     onChange={e => setCustomSubInput(e.target.value)}
-                    placeholder="তালিকায় না থাকলে বিষয় লিখুন…"
+                    placeholder={L("তালিকায় না থাকলে বিষয় লিখুন…", "Type custom subject…")}
                     onKeyDown={e => {
                       if (e.key === "Enter") {
                         e.preventDefault();
@@ -375,7 +393,7 @@ function ClassSubjectAssignModal({
                     }}
                   />
                   <button type="button" className="btn btn-ghost btn-sm" onClick={addCustomSubjectToActiveClass}>
-                    + যুক্ত
+                    {L("+ যুক্ত", "+ Add")}
                   </button>
                 </div>
                 <label style={{ display: "inline-flex", alignItems: "center", gap: 6, margin: 0, cursor: "pointer", fontSize: "12.5px" }}>
@@ -385,7 +403,7 @@ function ClassSubjectAssignModal({
                     checked={showAllSchoolSubs}
                     onChange={e => setShowAllSchoolSubs(e.target.checked)}
                   />
-                  অন্যান্য শ্রেণির বিষয়ও দেখান
+                  {L("অন্যান্য শ্রেণির বিষয়ও দেখান", "Show all school subjects")}
                 </label>
               </div>
 
@@ -399,13 +417,13 @@ function ClassSubjectAssignModal({
                       className={`class-chip-btn ${on ? "on" : ""}`}
                       onClick={() => toggleSubjectForActiveClass(sb)}
                     >
-                      {on ? `✓ ${sb}` : `+ ${sb}`}
+                      {on ? `✓ ${tSubject(sb, lang)}` : `+ ${tSubject(sb, lang)}`}
                     </button>
                   );
                 })}
                 {candidateSubjects.length === 0 && (
                   <span style={{ fontSize: "12.5px", color: "var(--muted)" }}>
-                    কোনো বিষয় পাওয়া যায়নি — উপরে লিখুন বা "অন্যান্য শ্রেণির বিষয়ও দেখান" টিক দিন।
+                    {L('কোনো বিষয় পাওয়া যায়নি — উপরে লিখুন বা "অন্যান্য শ্রেণির বিষয়ও দেখান" টিক দিন।', 'No subjects found — add custom above or tick "Show all school subjects".')}
                   </span>
                 )}
               </div>
@@ -416,10 +434,10 @@ function ClassSubjectAssignModal({
         {/* সারসংক্ষেপ */}
         {selectedClasses.length > 0 && (
           <div style={{ marginTop: 10, padding: "10px 12px", borderRadius: 8, border: "1px solid var(--line)", background: "var(--surface)", fontSize: "12.5px", display: "grid", gap: 4 }}>
-            <b style={{ color: "var(--ink)" }}>নির্বাচিত শ্রেণি ও বিষয়ের সারসংক্ষেপ:</b>
+            <b style={{ color: "var(--ink)" }}>{L("নির্বাচিত শ্রেণি ও বিষয়ের সারসংক্ষেপ:", "Summary of Selected Classes & Subjects:")}</b>
             {selectedClasses.map(cls => {
               const subs = classSubjectsMap[cls] || [];
-              const secLabel = classSectionMap[cls] && classSectionMap[cls] !== "সব শাখা" ? ` (${classSectionMap[cls]})` : "";
+              const secLabel = classSectionMap[cls] && classSectionMap[cls] !== "সব শাখা" ? ` (${tSection(classSectionMap[cls], lang)})` : "";
               return (
                 <div key={cls} style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "baseline" }}>
                   <button
@@ -427,10 +445,10 @@ function ClassSubjectAssignModal({
                     onClick={() => setActiveClass(cls)}
                     style={{ background: "none", border: "none", padding: 0, fontWeight: 700, color: "var(--brand)", textDecoration: "underline dotted" }}
                   >
-                    {cls}{secLabel}:
+                    {tClass(cls, lang)}{secLabel}:
                   </button>
                   <span style={{ color: subs.length ? "var(--ink2)" : "var(--muted)" }}>
-                    {subs.length ? subs.join(", ") : `বিষয় নির্ধারিত নয় (প্রধান বিষয়: ${teacher.subject})`}
+                    {subs.length ? subs.map(sb => tSubject(sb, lang)).join(", ") : L(`বিষয় নির্ধারিত নয় (প্রধান বিষয়: ${teacher.subject})`, `No subjects assigned (Primary: ${tSubject(teacher.subject, lang)})`)}
                   </span>
                 </div>
               );
@@ -440,10 +458,10 @@ function ClassSubjectAssignModal({
 
         <div style={{ display: "flex", gap: 9, marginTop: 14, flexWrap: "wrap" }}>
           <button type="submit" className="btn btn-brand" style={{ flex: 1 }}>
-            ✓ বরাদ্দকৃত শ্রেণি ও বিষয় সংরক্ষণ করুন
+            {L("✓ বরাদ্দকৃত শ্রেণি ও বিষয় সংরক্ষণ করুন", "✓ Save Assigned Classes & Subjects")}
           </button>
           <button type="button" className="btn btn-ghost" onClick={onClose}>
-            বাতিল
+            {L("বাতিল", "Cancel")}
           </button>
         </div>
       </form>
@@ -460,6 +478,7 @@ function AddRoutineTeacherModal({
   onSave,
   onClose
 }) {
+  const { lang, L } = useLang();
   const excludedSet = useMemo(() => new Set(excludedIds || []), [excludedIds]);
   const notInRoutineTeachers = useMemo(
     () => (allTeachers || []).filter(t => excludedSet.has(t.id)),
@@ -546,37 +565,37 @@ function AddRoutineTeacherModal({
       <form className="modal wide" onSubmit={handleSubmit}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10 }}>
           <div>
-            <h2>নতুন শিক্ষক যোগ করুন</h2>
+            <h2>{L("নতুন শিক্ষক যোগ করুন", "Add Teacher to Routine")}</h2>
             <p className="sub" style={{ marginBottom: 10 }}>
-              ওয়েবসাইটের “শিক্ষক” তালিকা থেকে ড্রপডাউনের মাধ্যমে শিক্ষক নির্বাচন করে রুটিনে যুক্ত করুন
+              {L("ওয়েবসাইটের “শিক্ষক” তালিকা থেকে ড্রপডাউনের মাধ্যমে শিক্ষক নির্বাচন করে রুটিনে যুক্ত করুন", "Select a teacher from the school roster dropdown to add to the routine")}
             </p>
           </div>
-          <button type="button" className="btn btn-ghost btn-sm" onClick={onClose}>বন্ধ করুন</button>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={onClose}>{L("বন্ধ করুন", "Close")}</button>
         </div>
 
         <div className="routine-modal-box" style={{ marginTop: 0 }}>
-          <label htmlFor="routine-add-teacher-select">শিক্ষকের নাম *</label>
+          <label htmlFor="routine-add-teacher-select">{L("শিক্ষকের নাম *", "Teacher Name *")}</label>
           <select
             id="routine-add-teacher-select"
             required
             value={selectedId}
             onChange={e => setSelectedId(e.target.value)}
           >
-            <option value="">— ওয়েবসাইটের শিক্ষক তালিকা থেকে নির্বাচন করুন —</option>
+            <option value="">{L("— ওয়েবসাইটের শিক্ষক তালিকা থেকে নির্বাচন করুন —", "— Select from school teacher roster —")}</option>
             {notInRoutineTeachers.length > 0 && (
-              <optgroup label={`রুটিন তালিকায় যুক্ত নেই (${toBnStr(notInRoutineTeachers.length)} জন)`}>
+              <optgroup label={L(`রুটিন তালিকায় যুক্ত নেই (${toBnStr(notInRoutineTeachers.length, lang)} জন)`, `Not in Routine (${toBnStr(notInRoutineTeachers.length, lang)})`)}>
                 {notInRoutineTeachers.map(t => (
                   <option key={t.id} value={t.id}>
-                    {t.name} ({t.teacherCode} · {t.subject})
+                    {t.name} ({toBnStr(t.teacherCode, lang)} · {tSubject(t.subject, lang)})
                   </option>
                 ))}
               </optgroup>
             )}
             {inRoutineTeachers.length > 0 && (
-              <optgroup label={`ওয়েবসাইটের শিক্ষক তালিকা — রুটিনে সক্রিয় (${toBnStr(inRoutineTeachers.length)} জন)`}>
+              <optgroup label={L(`ওয়েবসাইটের শিক্ষক তালিকা — রুটিনে সক্রিয় (${toBnStr(inRoutineTeachers.length, lang)} জন)`, `Active in Routine (${toBnStr(inRoutineTeachers.length, lang)})`)}>
                 {inRoutineTeachers.map(t => (
                   <option key={t.id} value={t.id}>
-                    {t.name} ({t.teacherCode} · {t.subject}) ✓
+                    {t.name} ({toBnStr(t.teacherCode, lang)} · {tSubject(t.subject, lang)}) ✓
                   </option>
                 ))}
               </optgroup>
@@ -584,7 +603,7 @@ function AddRoutineTeacherModal({
           </select>
           {(allTeachers || []).length === 0 && (
             <div style={{ marginTop: 6, fontSize: "12.5px", color: "var(--danger)" }}>
-              ওয়েবসাইটের “শিক্ষক” তালিকায় কোনো শিক্ষক নেই — প্রথমে “শিক্ষক” পাতা থেকে শিক্ষক যোগ করুন।
+              {L("ওয়েবসাইটের “শিক্ষক” তালিকায় কোনো শিক্ষক নেই — প্রথমে “শিক্ষক” পাতা থেকে শিক্ষক যোগ করুন।", "No teachers found in school roster — please add teachers first.")}
             </div>
           )}
         </div>
@@ -594,35 +613,35 @@ function AddRoutineTeacherModal({
             <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap", padding: "10px 12px", borderRadius: 8, background: "var(--surface2)", border: "1px solid var(--line)" }}>
               {selectedTeacher.photo
                 ? <img src={selectedTeacher.photo} alt={selectedTeacher.name} className="stu-ava-sm" style={{ borderRadius: "50%" }} />
-                : <span className="stu-ava-sm" style={{ borderRadius: "50%" }}>{(selectedTeacher.name || "শ").trim().charAt(0)}</span>}
+                : <span className="stu-ava-sm" style={{ borderRadius: "50%" }}>{(selectedTeacher.name || "T").trim().charAt(0)}</span>}
               <div style={{ fontSize: "13px" }}>
-                <b>{selectedTeacher.name}</b> · <span>{selectedTeacher.designation}</span>
+                <b>{selectedTeacher.name}</b> · <span>{tDesignation(selectedTeacher.designation, lang)}</span>
                 <div className="tabular-nums" style={{ fontSize: "12px", color: "var(--muted)" }}>
-                  আইডি: {selectedTeacher.teacherCode} · মোবাইল: {selectedTeacher.phone || "—"}
+                  {L("আইডি", "ID")}: {toBnStr(selectedTeacher.teacherCode, lang)} · {L("মোবাইল", "Phone")}: {toBnStr(selectedTeacher.phone || "—", lang)}
                 </div>
               </div>
             </div>
 
             <div className="form-grid">
               <div>
-                <label>প্রধান বিষয় *</label>
+                <label>{L("প্রধান বিষয় *", "Primary Subject *")}</label>
                 <select value={primarySub} onChange={e => setPrimarySub(e.target.value)} required>
                   {Array.from(new Set([...(allSchoolSubjectNames || []), primarySub].filter(Boolean))).map(sb => (
-                    <option key={sb} value={sb}>{sb}</option>
+                    <option key={sb} value={sb}>{tSubject(sb, lang)}</option>
                   ))}
                 </select>
               </div>
               <div>
-                <label>রুটিন শর্ট কোড (ঐচ্ছিক)</label>
+                <label>{L("রুটিন শর্ট কোড (ঐচ্ছিক)", "Routine Short Code (Optional)")}</label>
                 <input
                   value={shortCode}
                   maxLength={12}
                   onChange={e => setShortCode(e.target.value)}
-                  placeholder="যেমন: LR / আ.কা"
+                  placeholder={L("যেমন: LR / আ.কা", "e.g. LR / AK")}
                 />
               </div>
               <div>
-                <label>শ্রেণি শিক্ষক</label>
+                <label>{L("শ্রেণি শিক্ষক", "Class Teacher")}</label>
                 <select
                   value={ctClass}
                   onChange={e => {
@@ -635,20 +654,20 @@ function AddRoutineTeacherModal({
                     }
                   }}
                 >
-                  <option value="">— শ্রেণি শিক্ষক নন —</option>
-                  {schoolClassNames.map(c => <option key={c} value={c}>{c}</option>)}
+                  <option value="">{L("— শ্রেণি শিক্ষক নন —", "— None —")}</option>
+                  {schoolClassNames.map(c => <option key={c} value={c}>{tClass(c, lang)}</option>)}
                 </select>
               </div>
               <div>
-                <label>শ্রেণি শিক্ষকের শাখা</label>
+                <label>{L("শ্রেণি শিক্ষকের শাখা", "Class Teacher Section")}</label>
                 <select value={ctSection} onChange={e => setCtSection(e.target.value)} disabled={!ctClass}>
-                  {ctSecOpts.map(sec => <option key={sec} value={sec}>{sec}</option>)}
+                  {ctSecOpts.map(sec => <option key={sec} value={sec}>{tSection(sec, lang)}</option>)}
                 </select>
               </div>
             </div>
 
             <div>
-              <label>বরাদ্দকৃত শ্রেণি ({toBnStr(teachClasses.length)}টি নির্বাচিত)</label>
+              <label>{L(`বরাদ্দকৃত শ্রেণি (${toBnStr(teachClasses.length, lang)}টি নির্বাচিত)`, `Assigned Classes (${toBnStr(teachClasses.length, lang)} selected)`)}</label>
               <div className="class-chip-grid">
                 {schoolClassNames.map(clsName => {
                   const on = teachClasses.includes(clsName);
@@ -663,7 +682,7 @@ function AddRoutineTeacherModal({
                         )
                       }
                     >
-                      {on ? "✓ " : "+ "}{clsName}
+                      {on ? "✓ " : "+ "}{tClass(clsName, lang)}
                     </button>
                   );
                 })}
@@ -671,12 +690,12 @@ function AddRoutineTeacherModal({
             </div>
 
             <div>
-              <label>অতিরিক্ত পাঠদান বিষয়সমূহ ({toBnStr(extraSubs.length)}টি নির্বাচিত)</label>
+              <label>{L(`অতিরিক্ত পাঠদান বিষয়সমূহ (${toBnStr(extraSubs.length, lang)}টি নির্বাচিত)`, `Additional Teaching Subjects (${toBnStr(extraSubs.length, lang)} selected)`)}</label>
               <input
                 type="search"
                 value={subSearchQ}
                 onChange={e => setSubSearchQ(e.target.value)}
-                placeholder="বিষয় খুঁজুন…"
+                placeholder={L("বিষয় খুঁজুন…", "Search subjects…")}
                 style={{ marginBottom: 6, minHeight: 36 }}
               />
               <div className="subject-pick-grid">
@@ -694,7 +713,7 @@ function AddRoutineTeacherModal({
                         setExtraSubs(prev => (prev.includes(sb) ? prev.filter(x => x !== sb) : [...prev, sb]))
                       }
                     >
-                      {isPrimary ? `★ ${sb}` : on ? `✓ ${sb}` : `+ ${sb}`}
+                      {isPrimary ? `★ ${tSubject(sb, lang)}` : on ? `✓ ${tSubject(sb, lang)}` : `+ ${tSubject(sb, lang)}`}
                     </button>
                   );
                 })}
@@ -705,10 +724,10 @@ function AddRoutineTeacherModal({
 
         <div style={{ display: "flex", gap: 9, marginTop: 16, flexWrap: "wrap" }}>
           <button type="submit" className="btn btn-brand" style={{ flex: 1 }} disabled={!selectedTeacher}>
-            ✓ রুটিনে শিক্ষক যুক্ত ও সংরক্ষণ করুন
+            {L("✓ রুটিনে শিক্ষক যুক্ত ও সংরক্ষণ করুন", "✓ Add Teacher & Save")}
           </button>
           <button type="button" className="btn btn-ghost" onClick={onClose}>
-            বাতিল
+            {L("বাতিল", "Cancel")}
           </button>
         </div>
       </form>
@@ -731,12 +750,13 @@ function RoutineSlotModal({
   onDelete,
   onClose
 }) {
+  const { lang, L } = useLang();
   const secByKey = useMemo(() => new Map(allSectionsMeta.map(s => [s.secKey, s])), [allSectionsMeta]);
   const ALL_DAYS_VAL = "__ALL_DAYS__";
   const allDaysList = routine.config.days && routine.config.days.length ? routine.config.days : ["রবিবার"];
   const allDaysRangeLabel = allDaysList.length > 1
-    ? `${allDaysList[0]}-${allDaysList[allDaysList.length - 1]}`
-    : allDaysList[0];
+    ? `${tDay(allDaysList[0], lang)}-${tDay(allDaysList[allDaysList.length - 1], lang)}`
+    : tDay(allDaysList[0], lang);
 
   const [day, setDay] = useState(initial.day || allDaysList[0] || "রবিবার");
   const isAllDays = day === ALL_DAYS_VAL;
@@ -886,7 +906,7 @@ function RoutineSlotModal({
         timeline
       );
       if (!st.free) {
-        st.busyAt.forEach(b => busyAll.push(isAllDays ? `${d}: ${b}` : b));
+        st.busyAt.forEach(b => busyAll.push(isAllDays ? `${tDay(d, lang)}: ${b}` : b));
       }
     }
     return { free: busyAll.length === 0, busyAt: Array.from(new Set(busyAll)) };
@@ -979,7 +999,10 @@ function RoutineSlotModal({
       teachers.find(isSafe);
 
     if (!match) {
-      setFormErr("এই পিরিয়ডে বিরতি/সংঘর্ষ ছাড়া কোনো বিকল্প শিক্ষক ফাঁকা পাওয়া যায়নি। চাইলে অন্য পিরিয়ড বেছে নিন বা অ্যাডমিন অনুমোদন ব্যবহার করুন।");
+      setFormErr(L(
+        "এই পিরিয়ডে বিরতি/সংঘর্ষ ছাড়া কোনো বিকল্প শিক্ষক ফাঁকা পাওয়া যায়নি। চাইলে অন্য পিরিয়ড বেছে নিন বা অ্যাডমিন অনুমোদন ব্যবহার করুন।",
+        "No conflict-free alternative teacher is available for this period. Try another period or use Admin approval."
+      ));
       return;
     }
 
@@ -998,21 +1021,23 @@ function RoutineSlotModal({
       .filter(it => it.subject || it.teacherId);
 
     if (cleaned.length === 0) {
-      setFormErr("কমপক্ষে একটি বিষয় বা শিক্ষক নির্বাচন করুন।");
+      setFormErr(L("কমপক্ষে একটি বিষয় বা শিক্ষক নির্বাচন করুন।", "Please select at least one subject or teacher."));
       return;
     }
 
     if (violatingEntries.length > 0) {
       if (!canApproveConsecutive) {
-        setFormErr(
-          "একজন শিক্ষকের বিরতি/টিফিন ছাড়া পর পর ৩টি ক্লাস থাকতে পারবে না। অন্য নিরাপদ শিক্ষক নির্বাচন করুন অথবা অ্যাডমিনের অনুমোদন নিন।"
-        );
+        setFormErr(L(
+          "একজন শিক্ষকের বিরতি/টিফিন ছাড়া পর পর ৩টি ক্লাস থাকতে পারবে না। অন্য নিরাপদ শিক্ষক নির্বাচন করুন অথবা অ্যাডমিনের অনুমোদন নিন।",
+          "A teacher cannot have 3 consecutive classes without a break/tiffin. Choose a safe teacher or request Admin approval."
+        ));
         return;
       }
       if (!adminApproveStreak) {
-        setFormErr(
-          "টানা ৩+ ক্লাসের শর্ত ভঙ্গ হয়েছে — অন্য নিরাপদ শিক্ষক বসান অথবা নিচের 'অ্যাডমিন অনুমোদন' চেকবক্সে টিক দিন।"
-        );
+        setFormErr(L(
+          "টানা ৩+ ক্লাসের শর্ত ভঙ্গ হয়েছে — অন্য নিরাপদ শিক্ষক বসান অথবা নিচের 'অ্যাডমিন অনুমোদন' চেকবক্সে টিক দিন।",
+          "3+ consecutive period limit exceeded — assign an alternate teacher or check 'Admin Approval' below."
+        ));
         return;
       }
     }
@@ -1052,11 +1077,13 @@ function RoutineSlotModal({
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10, flexWrap: "wrap" }}>
           <div>
             <h2 style={{ marginBottom: 4 }}>
-              {existingEntry && !isAllDays ? "ক্লাস পিরিয়ড সম্পাদনা" : "নতুন ক্লাস পিরিয়ড নির্ধারণ"}
+              {existingEntry && !isAllDays
+                ? L("ক্লাস পিরিয়ড সম্পাদনা", "Edit Class Period")
+                : L("নতুন ক্লাস পিরিয়ড নির্ধারণ", "Assign Class Period")}
             </h2>
             <p className="sub" style={{ marginBottom: 10 }}>
-              {curMeta ? `${curMeta.clsName} (${curMeta.secName})` : ""} · {isAllDays ? `${allDaysRangeLabel} (সকল দিন)` : day} · {ordinalPeriodBn(period)} পিরিয়ড
-              {effectiveSpan > 1 ? ` থেকে ${ordinalPeriodBn(period + effectiveSpan - 1)} পিরিয়ড` : ""}
+              {curMeta ? `${tClass(curMeta.clsName, lang)} (${tSection(curMeta.secName, lang)})` : ""} · {isAllDays ? `${allDaysRangeLabel} (${L("সকল দিন", "All Days")})` : tDay(day, lang)} · {ordinalPeriodBn(period, lang)} {L("পিরিয়ড", "Period")}
+              {effectiveSpan > 1 ? L(` থেকে ${ordinalPeriodBn(period + effectiveSpan - 1, lang)} পিরিয়ড`, ` to ${ordinalPeriodBn(period + effectiveSpan - 1, lang)} Period`) : ""}
               {mergedRange ? ` (${mergedRange})` : ""}
             </p>
           </div>
@@ -1066,7 +1093,7 @@ function RoutineSlotModal({
               className="mini-btn red"
               onClick={() => onDelete({ day: targetDaysList[0], days: targetDaysList, secKey, period, oldCommonId: existingEntry.commonId || "" })}
             >
-              {isAllDays ? "সব দিনের এই ক্লাস মুছুন" : "এই ক্লাস মুছুন"}
+              {isAllDays ? L("সব দিনের এই ক্লাস মুছুন", "Delete for All Days") : L("এই ক্লাস মুছুন", "Delete Slot")}
             </button>
           )}
         </div>
@@ -1075,7 +1102,7 @@ function RoutineSlotModal({
         <div className="routine-modal-box">
           <div className="routine-modal-grid4">
             <div>
-              <label>বার / দিন</label>
+              <label>{L("বার / দিন", "Day")}</label>
               <select
                 value={day}
                 onChange={e => {
@@ -1084,14 +1111,14 @@ function RoutineSlotModal({
                   reloadCellIfChanged(v, secKey, period, v === ALL_DAYS_VAL);
                 }}
               >
-                {allDaysList.map(d => <option key={d} value={d}>{d}</option>)}
+                {allDaysList.map(d => <option key={d} value={d}>{tDay(d, lang)}</option>)}
                 {allDaysList.length > 1 && (
-                  <option value={ALL_DAYS_VAL}>{allDaysRangeLabel} (সব দিন)</option>
+                  <option value={ALL_DAYS_VAL}>{allDaysRangeLabel} ({L("সব দিন", "All Days")})</option>
                 )}
               </select>
             </div>
             <div>
-              <label>শ্রেণি ও শাখা</label>
+              <label>{L("শ্রেণি ও শাখা", "Class & Section")}</label>
               <select
                 value={secKey}
                 onChange={e => {
@@ -1102,13 +1129,13 @@ function RoutineSlotModal({
               >
                 {allSectionsMeta.map(m => (
                   <option key={m.secKey} value={m.secKey}>
-                    {m.clsName} — {m.secName} (রুম {m.room})
+                    {tClass(m.clsName, lang)} — {tSection(m.secName, lang)} ({L("রুম", "Room")} {toBnStr(m.room, lang)})
                   </option>
                 ))}
               </select>
             </div>
             <div>
-              <label>শুরুর পিরিয়ড</label>
+              <label>{L("শুরুর পিরিয়ড", "Start Period")}</label>
               <select
                 value={period}
                 onChange={e => {
@@ -1119,13 +1146,13 @@ function RoutineSlotModal({
               >
                 {periodOptions.map(p => (
                   <option key={p.period} value={p.period}>
-                    {ordinalPeriodBn(p.period)} ({p.timeBn})
+                    {ordinalPeriodBn(p.period, lang)} ({p.timeBn})
                   </option>
                 ))}
               </select>
             </div>
             <div>
-              <label>পিরিয়ড মার্জ (একাধিক ঘণ্টা)</label>
+              <label>{L("পিরিয়ড মার্জ (একাধিক ঘণ্টা)", "Merge Periods")}</label>
               <select
                 value={effectiveSpan}
                 onChange={e => setSpan(Number(e.target.value) || 1)}
@@ -1133,8 +1160,11 @@ function RoutineSlotModal({
                 {Array.from({ length: maxSpanHere }, (_, idx) => idx + 1).map(sp => (
                   <option key={sp} value={sp}>
                     {sp === 1
-                      ? "১ পিরিয়ড (স্বাভাবিক)"
-                      : `${toBnStr(sp)} পিরিয়ড একত্রে মার্জ (${mergedPeriodTimeRangeBn(timeline, period, sp)})`}
+                      ? L("১ পিরিয়ড (স্বাভাবিক)", "1 Period (Standard)")
+                      : L(
+                          `${toBnStr(sp, lang)} পিরিয়ড একত্রে মার্জ (${mergedPeriodTimeRangeBn(timeline, period, sp)})`,
+                          `Merge ${sp} Periods (${mergedPeriodTimeRangeBn(timeline, period, sp)})`
+                        )}
                   </option>
                 ))}
               </select>
@@ -1142,7 +1172,7 @@ function RoutineSlotModal({
           </div>
           {maxSpanHere === 1 && (
             <p style={{ fontSize: "12px", color: "var(--muted)", margin: "6px 0 0" }}>
-              এই পিরিয়ডের ঠিক পরেই বিরতি থাকায় বা দিনের শেষ পিরিয়ড হওয়ায় পরের পিরিয়ডের সাথে মার্জ করা যাবে না।
+              {L("এই পিরিয়ডের ঠিক পরেই বিরতি থাকায় বা দিনের শেষ পিরিয়ড হওয়ায় পরের পিরিয়ডের সাথে মার্জ করা যাবে না।", "Cannot merge further because a break follows immediately or this is the last period.")}
             </p>
           )}
         </div>
@@ -1152,16 +1182,16 @@ function RoutineSlotModal({
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
             <div>
               <b style={{ fontSize: "14px", color: "var(--ink)" }}>
-                বিষয়, শিক্ষক ও শিক্ষার্থী গ্রুপ ({items.length > 1 ? "একই পিরিয়ডে বিভক্ত / মার্জড ক্লাস" : "একক ক্লাস"})
+                {L("বিষয়, শিক্ষক ও শিক্ষার্থী গ্রুপ", "Subject, Teacher & Student Group")} ({items.length > 1 ? L("একই পিরিয়ডে বিভক্ত / মার্জড ক্লাস", "Split / Parallel Groups") : L("একক ক্লাস", "Single Class")})
               </b>
               <div style={{ fontSize: "12px", color: "var(--muted)" }}>
-                যেমন: ৮ম শ্রেণির ৩০ জনের ১০ জন গান, ১০ জন আবৃত্তি ও ১০ জন গেমস ক্লাসে আলাদা শিক্ষকের কাছে গেলে "+ গ্রুপ/বিষয় যোগ করুন" চাপুন।
+                {L('যেমন: ৮ম শ্রেণির ৩০ জনের ১০ জন গান, ১০ জন আবৃত্তি ও ১০ জন গেমস ক্লাসে আলাদা শিক্ষকের কাছে গেলে "+ আরও বিষয়/গ্রুপ যোগ করুন" চাপুন।', 'Example: If a class splits into Music, Recitation, and Games groups with separate teachers, click "+ Add Subject/Group".')}
               </div>
             </div>
             <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
               {items.length > 1 && (
                 <button type="button" className="mini-btn" onClick={divideEvenly}>
-                  সমান ভাগে ভাগ করুন ({toBnStr(sectionCap)} জন)
+                  {L(`সমান ভাগে ভাগ করুন (${toBnStr(sectionCap, lang)} জন)`, `Split Evenly (${toBnStr(sectionCap, lang)})`)}
                 </button>
               )}
               <button
@@ -1170,7 +1200,7 @@ function RoutineSlotModal({
                 style={{ background: "var(--brand)", color: "#fff", borderColor: "var(--brand)" }}
                 onClick={() => setItems(prev => [...prev, { subject: "", teacherId: "", studentCount: 0 }])}
               >
-                + আরও বিষয়/গ্রুপ যোগ করুন
+                {L("+ আরও বিষয়/গ্রুপ যোগ করুন", "+ Add Subject/Group")}
               </button>
             </div>
           </div>
@@ -1182,21 +1212,21 @@ function RoutineSlotModal({
               return (
                 <div key={idx} className="routine-split-row">
                   <div>
-                    <label>{items.length > 1 ? `বিষয় / অ্যাকটিভিটিস #${toBnStr(idx + 1)}` : "বিষয় *"}</label>
+                    <label>{items.length > 1 ? L(`বিষয় / অ্যাকটিভিটিস #${toBnStr(idx + 1, lang)}`, `Subject / Activity #${idx + 1}`) : L("বিষয় *", "Subject *")}</label>
                     <input
                       list="routine-subject-dl"
                       value={it.subject}
                       onChange={e => setItems(prev => prev.map((x, i) => i === idx ? { ...x, subject: e.target.value } : x))}
-                      placeholder="বিষয়ের নাম লিখুন বা বাছাই করুন…"
+                      placeholder={L("বিষয়ের নাম লিখুন বা বাছাই করুন…", "Type or choose subject…")}
                     />
                   </div>
                   <div>
-                    <label>শিক্ষক (ফাঁকা ও টানা ক্লাসের শর্ত সহ)</label>
+                    <label>{L("শিক্ষক (ফাঁকা ও টানা ক্লাসের শর্ত সহ)", "Teacher (with availability & streak checks)")}</label>
                     <select
                       value={it.teacherId}
                       onChange={e => setItems(prev => prev.map((x, i) => i === idx ? { ...x, teacherId: e.target.value } : x))}
                     >
-                      <option value="">— শিক্ষক নির্বাচন করুন —</option>
+                      <option value="">{L("— শিক্ষক নির্বাচন করুন —", "— Select Teacher —")}</option>
                       {teachers
                         .slice()
                         .sort((a, b) => {
@@ -1212,29 +1242,31 @@ function RoutineSlotModal({
                           const sk = checkTeacherMultiDayStreak(t.id);
                           const hasExactAlloc = curMeta && it.subject && teacherCoversClassSubject(t, curMeta.clsName, it.subject);
                           const tagLabel = !st.free
-                            ? `⚠ ব্যস্ত: ${st.busyAt[0]}`
+                            ? L(`⚠ ব্যস্ত: ${st.busyAt[0]}`, `⚠ Busy: ${st.busyAt[0]}`)
                             : sk.violates
-                              ? `⚠ টানা ${toBnStr(sk.streakPeriods.length)} ক্লাস হবে`
+                              ? L(`⚠ টানা ${toBnStr(sk.streakPeriods.length, lang)} ক্লাস হবে`, `⚠ ${sk.streakPeriods.length} consecutive classes`)
                               : hasExactAlloc
-                                ? "★ শ্রেণি+বিষয় নির্ধারিত ও ফাঁকা"
-                                : "✓ নিরাপদ ও ফাঁকা";
+                                ? L("★ শ্রেণি+বিষয় নির্ধারিত ও ফাঁকা", "★ Assigned & Free")
+                                : L("✓ নিরাপদ ও ফাঁকা", "✓ Safe & Free");
                           return (
                             <option key={t.id} value={t.id}>
-                              {t.name} ({t.subject}) — {tagLabel}
+                              {t.name} ({tSubject(t.subject, lang)}) — {tagLabel}
                             </option>
                           );
                         })}
                     </select>
                     {it.teacherId && !teacherStatus.free && (
                       <div style={{ fontSize: "11.5px", color: "var(--danger)", fontWeight: 700, marginTop: 3 }}>
-                        সংঘর্ষ: এই শিক্ষক এই সময়ে {teacherStatus.busyAt.join(", ")} ক্লাসে নির্ধারিত আছেন।
+                        {L("সংঘর্ষ:", "Conflict:")} {L(`এই শিক্ষক এই সময়ে ${teacherStatus.busyAt.join(", ")} ক্লাসে নির্ধারিত আছেন।`, `This teacher is already scheduled at ${teacherStatus.busyAt.join(", ")}.`)}
                       </div>
                     )}
                     {it.teacherId && curStreak.violates && (
                       <div style={{ fontSize: "11.5px", color: "#b45309", fontWeight: 700, marginTop: 3, display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
                         <span>
-                          সতর্কতা{curStreak.violateDays && curStreak.violateDays.length && isAllDays ? ` (${curStreak.violateDays.join(", ")})` : ""}: বিরতি/টিফিন ছাড়া টানা {toBnStr(curStreak.streakPeriods.length)} ক্লাস (
-                          {curStreak.streakPeriods.map(pNum => ordinalPeriodBn(pNum)).join(", ")} পিরিয়ড)।
+                          {L(
+                            `সতর্কতা${curStreak.violateDays && curStreak.violateDays.length && isAllDays ? ` (${curStreak.violateDays.join(", ")})` : ""}: বিরতি/টিফিন ছাড়া টানা ${toBnStr(curStreak.streakPeriods.length, lang)} ক্লাস (${curStreak.streakPeriods.map(pNum => ordinalPeriodBn(pNum, lang)).join(", ")} পিরিয়ড)।`,
+                            `Warning${curStreak.violateDays && curStreak.violateDays.length && isAllDays ? ` (${curStreak.violateDays.map(d => tDay(d, lang)).join(", ")})` : ""}: ${curStreak.streakPeriods.length} consecutive periods without break (${curStreak.streakPeriods.map(pNum => ordinalPeriodBn(pNum, lang)).join(", ")}).`
+                          )}
                         </span>
                         <button
                           type="button"
@@ -1242,21 +1274,21 @@ function RoutineSlotModal({
                           style={{ minHeight: 24, padding: "2px 8px", fontSize: "11.5px", background: "var(--brand-soft)", color: "var(--brand-dark)", borderColor: "var(--brand)" }}
                           onClick={() => pickSafeAlternateTeacher(idx)}
                         >
-                          অন্য নিরাপদ শিক্ষক বসান
+                          {L("অন্য নিরাপদ শিক্ষক বসান", "Assign Safe Teacher")}
                         </button>
                       </div>
                     )}
                   </div>
                   {items.length > 1 && (
                     <div>
-                      <label>শিক্ষার্থী সংখ্যা</label>
+                      <label>{L("শিক্ষার্থী সংখ্যা", "Students")}</label>
                       <input
                         type="number"
                         min="0"
                         max="300"
                         value={it.studentCount || ""}
                         onChange={e => setItems(prev => prev.map((x, i) => i === idx ? { ...x, studentCount: Number(e.target.value) || 0 } : x))}
-                        placeholder="১০"
+                        placeholder="10"
                       />
                     </div>
                   )}
@@ -1267,7 +1299,7 @@ function RoutineSlotModal({
                         className="mini-btn red"
                         onClick={() => setItems(prev => prev.filter((_, i) => i !== idx))}
                       >
-                        বাদ দিন
+                        {L("বাদ দিন", "Remove")}
                       </button>
                     )}
                   </div>
@@ -1282,8 +1314,8 @@ function RoutineSlotModal({
 
           {items.length > 1 && (
             <div style={{ marginTop: 8, fontSize: "12.5px", color: "var(--ink2)", display: "flex", gap: 14, flexWrap: "wrap" }}>
-              <span>শাখার আসন/শিক্ষার্থী: <b className="tabular-nums">{toBnStr(sectionCap)} জন</b></span>
-              <span>বিভক্ত গ্রুপে মোট: <b className="tabular-nums" style={{ color: totalSplitStudents === sectionCap ? "var(--brand)" : "var(--ink)" }}>{toBnStr(totalSplitStudents)} জন</b></span>
+              <span>{L("শাখার আসন/শিক্ষার্থী:", "Section Capacity:")} <b className="tabular-nums">{toBnStr(sectionCap, lang)} {L("জন", "")}</b></span>
+              <span>{L("বিভক্ত গ্রুপে মোট:", "Split Group Total:")} <b className="tabular-nums" style={{ color: totalSplitStudents === sectionCap ? "var(--brand)" : "var(--ink)" }}>{toBnStr(totalSplitStudents, lang)} {L("জন", "")}</b></span>
             </div>
           )}
         </div>
@@ -1304,19 +1336,19 @@ function RoutineSlotModal({
                   }
                 }}
               />
-              কমন ক্লাস (একই সময়ে ও একই শিক্ষকে একাধিক শাখা / গ্রুপ একত্রে ক্লাস করবে)
+              {L("কমন ক্লাস (একই সময়ে ও একই শিক্ষকে একাধিক শাখা / গ্রুপ একত্রে ক্লাস করবে)", "Common Class (combine multiple sections/groups with same teacher)")}
             </label>
             {isCommon && (
               <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                 <button type="button" className="mini-btn" onClick={selectAllSameClass}>
-                  {curMeta ? `${curMeta.clsName}-এর সব শাখা` : "সব শাখা"}
+                  {curMeta ? L(`${curMeta.clsName}-এর সব শাখা`, `All sections of ${tClass(curMeta.clsName, lang)}`) : L("সব শাখা", "All Sections")}
                 </button>
                 <button
                   type="button"
                   className="mini-btn"
                   onClick={() => setShowOtherClassesInCommon(v => !v)}
                 >
-                  {showOtherClassesInCommon ? "শুধু এই শ্রেণির শাখা দেখুন" : "অন্য শ্রেণির শাখাও দেখান"}
+                  {showOtherClassesInCommon ? L("শুধু এই শ্রেণির শাখা দেখুন", "Show only this class") : L("অন্য শ্রেণির শাখাও দেখান", "Show other classes too")}
                 </button>
               </div>
             )}
@@ -1324,7 +1356,7 @@ function RoutineSlotModal({
           {isCommon && (
             <div style={{ marginTop: 10 }}>
               <p style={{ fontSize: "12px", color: "var(--muted)", margin: "0 0 8px" }}>
-                উদাহরণ: নবম শ্রেণির সাইন্স, ইকমার্স ও মানবিক — তিনটি গ্রুপের বাংলা ক্লাস ১ম ঘণ্টায় একই শিক্ষক একসাথে নিবেন। যুক্ত শাখাগুলো সিলেক্ট করুন:
+                {L("উদাহরণ: নবম শ্রেণির সাইন্স, ইকমার্স ও মানবিক — তিনটি গ্রুপের বাংলা ক্লাস ১ম ঘণ্টায় একই শিক্ষক একসাথে নিবেন। যুক্ত শাখাগুলো সিলেক্ট করুন:", "Example: Science, Commerce & Humanities groups taking Bangla together in 1st period. Select sections to combine:")}
               </p>
               <div className="class-chip-grid">
                 {commonCandidateSections.map(m => {
@@ -1336,7 +1368,7 @@ function RoutineSlotModal({
                       className={`class-chip-btn ${active ? "on" : ""}`}
                       onClick={() => toggleCommonTarget(m.secKey)}
                     >
-                      {m.clsName} ({m.secName}){m.secKey === secKey ? " · মূল" : ""}
+                      {tClass(m.clsName, lang)} ({tSection(m.secName, lang)}){m.secKey === secKey ? L(" · মূল", " · Main") : ""}
                     </button>
                   );
                 })}
@@ -1347,12 +1379,12 @@ function RoutineSlotModal({
 
         <div className="form-grid" style={{ marginTop: 8 }}>
           <div>
-            <label>রুম / স্থান</label>
-            <input value={room} onChange={e => setRoom(e.target.value)} placeholder="যেমন: ১০১, কমন হল বা খেলার মাঠ" />
+            <label>{L("রুম / স্থান", "Room / Location")}</label>
+            <input value={room} onChange={e => setRoom(e.target.value)} placeholder={L("যেমন: ১০১, কমন হল বা খেলার মাঠ", "e.g. 101, Common Hall, or Field")} />
           </div>
           <div>
-            <label>মন্তব্য / নির্দেশনা (ঐচ্ছিক)</label>
-            <input value={note} onChange={e => setNote(e.target.value)} placeholder="যেমন: যৌথ ক্লাস / ল্যাব / স্পোর্টস" />
+            <label>{L("মন্তব্য / নির্দেশনা (ঐচ্ছিক)", "Note / Instructions (Optional)")}</label>
+            <input value={note} onChange={e => setNote(e.target.value)} placeholder={L("যেমন: যৌথ ক্লাস / ল্যাব / স্পোর্টস", "e.g. Combined / Lab / Sports")} />
           </div>
         </div>
 
@@ -1360,16 +1392,21 @@ function RoutineSlotModal({
           <div className="routine-streak-banner" style={{ marginTop: 10 }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10, flexWrap: "wrap" }}>
               <div>
-                <b>টানা ২ ক্লাস সীমা সতর্কতা:</b>{" "}
+                <b>{L("টানা ২ ক্লাস সীমা সতর্কতা:", "Consecutive Class Limit Warning:")}</b>{" "}
                 {violatingEntries.map((v, i) => (
                   <span key={i}>
                     {i > 0 ? " · " : ""}
-                    <b>{v.teacherName}</b> — বিরতি ছাড়া টানা {toBnStr(v.streakPeriods.length)}টি ক্লাস (
-                    {v.streakPeriods.map(pNum => ordinalPeriodBn(pNum)).join(", ")})
+                    <b>{v.teacherName}</b> — {L(
+                      `বিরতি ছাড়া টানা ${toBnStr(v.streakPeriods.length, lang)}টি ক্লাস (${v.streakPeriods.map(pNum => ordinalPeriodBn(pNum, lang)).join(", ")})`,
+                      `${v.streakPeriods.length} consecutive periods without break (${v.streakPeriods.map(pNum => ordinalPeriodBn(pNum, lang)).join(", ")})`
+                    )}
                   </span>
                 ))}
                 <div style={{ fontSize: "12px", marginTop: 4 }}>
-                  নিয়ম অনুযায়ী দুই ক্লাসের পর কমপক্ষে ১টি ফাঁকা পিরিয়ড বা বিরতি/টিফিন থাকতে হবে। নতুবা কেবল অ্যাডমিনের অনুমতিক্রমেই টানা ৩+ ক্লাস দেওয়া যাবে।
+                  {L(
+                    "নিয়ম অনুযায়ী দুই ক্লাসের পর কমপক্ষে ১টি ফাঁকা পিরিয়ড বা বিরতি/টিফিন থাকতে হবে। নতুবা কেবল অ্যাডমিনের অনুমতিক্রমেই টানা ৩+ ক্লাস দেওয়া যাবে।",
+                    "Policy requires a break or free period after 2 consecutive classes unless approved by Admin."
+                  )}
                 </div>
               </div>
               {violatingEntries.length === 1 && (
@@ -1379,7 +1416,7 @@ function RoutineSlotModal({
                   style={{ background: "var(--brand)", color: "#fff", borderColor: "var(--brand)" }}
                   onClick={() => pickSafeAlternateTeacher(violatingEntries[0].idx)}
                 >
-                  অন্য নিরাপদ শিক্ষকের সাথে সমন্বয়
+                  {L("অন্য নিরাপদ শিক্ষকের সাথে সমন্বয়", "Auto-Swap Safe Teacher")}
                 </button>
               )}
             </div>
@@ -1391,11 +1428,17 @@ function RoutineSlotModal({
                   checked={adminApproveStreak}
                   onChange={e => setAdminApproveStreak(e.target.checked)}
                 />
-                অ্যাডমিন অনুমোদন: বিশেষ প্রয়োজনে বিরতি ছাড়া টানা {toBnStr(maxViolatingLen)} ক্লাস অনুমোদন করছি
+                {L(
+                  `অ্যাডমিন অনুমোদন: বিশেষ প্রয়োজনে বিরতি ছাড়া টানা ${toBnStr(maxViolatingLen, lang)} ক্লাস অনুমোদন করছি`,
+                  `Admin Approval: Allow ${maxViolatingLen} consecutive periods without break`
+                )}
               </label>
             ) : (
               <div style={{ marginTop: 6, fontSize: "12px", fontWeight: 700, color: "var(--danger)" }}>
-                বিশেষ দ্রষ্টব্য: টানা ৩+ ক্লাস সেট করতে মাস্টার অ্যাডমিনের অনুমোদন প্রয়োজন। অনুগ্রহ করে নিরাপদ শিক্ষক বেছে নিন।
+                {L(
+                  "বিশেষ দ্রষ্টব্য: টানা ৩+ ক্লাস সেট করতে মাস্টার অ্যাডমিনের অনুমোদন প্রয়োজন। অনুগ্রহ করে নিরাপদ শিক্ষক বেছে নিন।",
+                  "Note: Master Admin approval is required for 3+ consecutive periods. Please pick another available teacher."
+                )}
               </div>
             )}
           </div>
@@ -1409,10 +1452,10 @@ function RoutineSlotModal({
 
         <div style={{ display: "flex", gap: 9, marginTop: 16, flexWrap: "wrap" }}>
           <button type="submit" className="btn btn-brand" style={{ flex: 1 }}>
-            রুটিন স্লট সংরক্ষণ করুন
+            {L("রুটিন স্লট সংরক্ষণ করুন", "Save Routine Slot")}
           </button>
           <button type="button" className="btn btn-ghost" onClick={onClose}>
-            বাতিল
+            {L("বাতিল", "Cancel")}
           </button>
         </div>
       </form>
@@ -1426,6 +1469,7 @@ export default function RoutineModule({
   isStudent,
   canApproveConsecutive = false,
   settings,
+  activeYear = "2026",
   allSchoolSubjectNames,
   normalizeClassSections,
   normalizeSectionSubjects,
@@ -1438,9 +1482,10 @@ export default function RoutineModule({
   onDeleteTeacher,
   toast
 }) {
+  const { lang, L } = useLang();
   const routine = useMemo(() => normalizeRoutineState(data && data.routine), [data]);
   const cfg = routine.config;
-  const timeline = useMemo(() => buildRoutineTimeline(cfg), [cfg]);
+  const timeline = useMemo(() => buildRoutineTimeline(cfg, lang), [cfg, lang]);
   const allTeachers = useMemo(
     () => (data.teachers || []).map(t => normalizeTeacherRecord(t, !isStudent)),
     [data.teachers, isStudent, normalizeTeacherRecord]
@@ -1586,7 +1631,7 @@ export default function RoutineModule({
           id: `brk-${Date.now().toString(36)}-${i + 1}`,
           afterPeriod: defaultAfter,
           duration: i === 1 ? 30 : 10,
-          label: i === 1 ? "টিফিন বিরতি" : `বিরতি ${toBnStr(i + 1)}`
+          label: i === 1 ? "টিফিন বিরতি" : `বিরতি ${toBnStr(i + 1, "bn")}`
         });
       }
     }
@@ -1601,7 +1646,7 @@ export default function RoutineModule({
   const handleToggleDay = d => {
     const exists = cfg.days.includes(d);
     if (exists && cfg.days.length <= 1) {
-      toast("কমপক্ষে ১টি কার্যদিবস নির্বাচন থাকতে হবে", true);
+      toast(L("কমপক্ষে ১টি কার্যদিবস নির্বাচন থাকতে হবে", "At least 1 working day must remain selected"), true);
       return;
     }
     const nextDays = exists ? cfg.days.filter(x => x !== d) : ROUTINE_ALL_DAYS.filter(x => x === d || cfg.days.includes(x));
@@ -1619,18 +1664,18 @@ export default function RoutineModule({
 
   const selectAllRoutineClasses = () => {
     updateConfig({ selectedClasses: null });
-    toast("সকল শ্রেণি রুটিনের জন্য নির্বাচন করা হয়েছে");
+    toast(L("সকল শ্রেণি রুটিনের জন্য নির্বাচন করা হয়েছে", "All classes selected for the routine"));
   };
 
   const clearAllRoutineClasses = () => {
     updateConfig({ selectedClasses: [] });
-    toast("শ্রেণি নির্বাচন খালি করা হয়েছে — যে শ্রেণিগুলোর রুটিন তৈরি করবেন তা সিলেক্ট করুন");
+    toast(L("শ্রেণি নির্বাচন খালি করা হয়েছে — যে শ্রেণিগুলোর রুটিন তৈরি করবেন তা সিলেক্ট করুন", "Class selection cleared — select the classes you want to schedule"));
   };
 
   const runSmartGenerate = () => {
     if (selectedClassesList.length === 0) {
       setShowClassSelector(true);
-      toast("রুটিন তৈরির আগে অনুগ্রহ করে কমপক্ষে ১টি শ্রেণি সিলেক্ট করুন", true);
+      toast(L("রুটিন তৈরির আগে অনুগ্রহ করে কমপক্ষে ১টি শ্রেণি সিলেক্ট করুন", "Please select at least 1 class before generating the routine"), true);
       return;
     }
     const generated = generateSmartMasterRoutine({
@@ -1646,13 +1691,22 @@ export default function RoutineModule({
     const postCheck = getConsecutiveStreakMap(generated, timeline, allSectionKeys);
     const unapprovedLeft = Object.values(postCheck.violations).flat().filter(r => !r.approved).length;
     updateRoutine({ ...generated, excludedTeacherIds: routine.excludedTeacherIds || [] });
-    const clsNamesText = selectedClassesList.map(c => c.name).join(", ");
+    const clsNamesText = selectedClassesList.map(c => tClass(c.name, lang)).join(", ");
     if (unapprovedLeft > 0) {
-      toast(`রুটিন তৈরি হয়েছে — তবে শিক্ষক সংকটের কারণে ${toBnStr(unapprovedLeft)}টি ক্ষেত্রে টানা ৩+ ক্লাস সতর্কতা রয়েছে (অ্যাডমিন অনুমোদন প্রয়োজন)।`, true);
+      toast(L(
+        `রুটিন তৈরি হয়েছে — তবে শিক্ষক সংকটের কারণে ${toBnStr(unapprovedLeft, lang)}টি ক্ষেত্রে টানা ৩+ ক্লাস সতর্কতা রয়েছে (অ্যাডমিন অনুমোদন প্রয়োজন)।`,
+        `Routine generated — ${unapprovedLeft} case(s) have 3+ consecutive periods due to teacher shortage (Admin approval required).`
+      ), true);
     } else if (!isAllClassesSelected) {
-      toast(`নির্বাচিত ${toBnStr(selectedClassesList.length)}টি শ্রেণির (${clsNamesText}) জন্য মাস্টার, শিক্ষক ও শ্রেণি ভিত্তিক রুটিন তৈরি হয়েছে!`);
+      toast(L(
+        `নির্বাচিত ${toBnStr(selectedClassesList.length, lang)}টি শ্রেণির (${clsNamesText}) জন্য মাস্টার, শিক্ষক ও শ্রেণি ভিত্তিক রুটিন তৈরি হয়েছে!`,
+        `Master, Teacher-wise & Class-wise routine generated for ${selectedClassesList.length} selected class(es) (${clsNamesText})!`
+      ));
     } else {
-      toast("টানা ২ ক্লাসের সীমা ও বিরতি শর্ত মেনে মাস্টার, শিক্ষক ও শ্রেণি ভিত্তিক রুটিন তৈরি হয়েছে!");
+      toast(L(
+        "টানা ২ ক্লাসের সীমা ও বিরতি শর্ত মেনে মাস্টার, শিক্ষক ও শ্রেণি ভিত্তিক রুটিন তৈরি হয়েছে!",
+        "Master, Teacher-wise & Class-wise routine generated honoring max-2 streak & break rules!"
+      ));
     }
   };
 
@@ -1667,15 +1721,21 @@ export default function RoutineModule({
     });
     updateRoutine({ ...nextRoutine, excludedTeacherIds: routine.excludedTeacherIds || [] });
     if (fixedCount > 0) {
-      toast(`অন্য শিক্ষকদের সাথে অটো-সমন্বয় করে ${toBnStr(fixedCount)}টি টানা ৩+ ক্লাস সমস্যার সমাধান হয়েছে!`);
+      toast(L(
+        `অন্য শিক্ষকদের সাথে অটো-সমন্বয় করে ${toBnStr(fixedCount, lang)}টি টানা ৩+ ক্লাস সমস্যার সমাধান হয়েছে!`,
+        `Resolved ${fixedCount} consecutive-period streak(s) by auto-coordinating teachers!`
+      ));
     } else {
-      toast("অটো-সমন্বয়ের মতো কোনো নিরাপদ বিকল্প শিক্ষক ফাঁকা পাওয়া যায়নি — চাইলে অ্যাডমিন অনুমোদন দিতে পারেন।", true);
+      toast(L(
+        "অটো-সমন্বয়ের মতো কোনো নিরাপদ বিকল্প শিক্ষক ফাঁকা পাওয়া যায়নি — চাইলে অ্যাডমিন অনুমোদন দিতে পারেন।",
+        "No conflict-free alternative teacher found — you may grant Admin approval if needed."
+      ), true);
     }
   };
 
   const approveStreakRun = run => {
     if (!canApproveConsecutive) {
-      toast("টানা ৩+ ক্লাস অনুমোদনের অনুমতি কেবল অ্যাডমিনের আছে", true);
+      toast(L("টানা ৩+ ক্লাস অনুমোদনের অনুমতি কেবল অ্যাডমিনের আছে", "Only Admin can approve 3+ consecutive classes"), true);
       return;
     }
     const targetOwnerKey = run.ownerKeys[run.ownerKeys.length - 1];
@@ -1696,7 +1756,10 @@ export default function RoutineModule({
       };
     });
     const t = teacherById.get(run.teacherId);
-    toast(`${t ? t.name : "শিক্ষক"}-এর ${run.day}-এর টানা ${toBnStr(run.periods.length)} ক্লাস অ্যাডমিন কর্তৃক অনুমোদিত হয়েছে`);
+    toast(L(
+      `${t ? t.name : "শিক্ষক"}-এর ${run.day}-এর টানা ${toBnStr(run.periods.length, lang)} ক্লাস অ্যাডমিন কর্তৃক অনুমোদিত হয়েছে`,
+      `Admin approved ${run.periods.length} consecutive classes on ${tDay(run.day, lang)} for ${t ? t.name : "Teacher"}`
+    ));
   };
 
   const revokeStreakApproval = run => {
@@ -1710,13 +1773,13 @@ export default function RoutineModule({
       });
       return { ...prev, entries: nextEntries };
     });
-    toast("টানা ৩+ ক্লাসের অ্যাডমিন অনুমোদন প্রত্যাহার করা হয়েছে");
+    toast(L("টানা ৩+ ক্লাসের অ্যাডমিন অনুমোদন প্রত্যাহার করা হয়েছে", "Admin approval for 3+ consecutive classes revoked"));
   };
 
   const runClearAllEntries = () => {
     updateRoutine(prev => ({ ...prev, entries: {} }));
     setConfirmClearAll(false);
-    toast("রুটিনের সকল পিরিয়ড খালি করা হয়েছে");
+    toast(L("রুটিনের সকল পিরিয়ড খালি করা হয়েছে", "All routine slots cleared"));
   };
 
   const saveRoutineSlot = payload => {
@@ -1775,14 +1838,17 @@ export default function RoutineModule({
 
     setSlotModal(null);
     if (daysToSave.length > 1) {
-      toast(`${payload.allDaysRangeLabel || "সব দিন"} (${toBnStr(daysToSave.length)} দিন)-এর রুটিন স্লট সংরক্ষিত হয়েছে!`);
+      toast(L(
+        `${payload.allDaysRangeLabel || "সব দিন"} (${toBnStr(daysToSave.length, lang)} দিন)-এর রুটিন স্লট সংরক্ষিত হয়েছে!`,
+        `Saved routine slot for ${payload.allDaysRangeLabel || "All days"} (${daysToSave.length} days)!`
+      ));
     } else {
       toast(
         payload.commonId
-          ? `${toBnStr(payload.commonTargets.length)}টি শাখায় কমন ক্লাস সংরক্ষিত হয়েছে`
+          ? L(`${toBnStr(payload.commonTargets.length, lang)}টি শাখায় কমন ক্লাস সংরক্ষিত হয়েছে`, `Common class saved across ${payload.commonTargets.length} sections`)
           : payload.span > 1
-            ? `${toBnStr(payload.span)} পিরিয়ড মার্জ করে সংরক্ষিত হয়েছে`
-            : "রুটিন পিরিয়ড সংরক্ষিত হয়েছে"
+            ? L(`${toBnStr(payload.span, lang)} পিরিয়ড মার্জ করে সংরক্ষিত হয়েছে`, `${payload.span} merged periods saved`)
+            : L("রুটিন পিরিয়ড সংরক্ষিত হয়েছে", "Routine period saved")
       );
     }
   };
@@ -1811,7 +1877,10 @@ export default function RoutineModule({
       return { ...prev, entries: nextEntries };
     });
     setSlotModal(null);
-    toast(daysToDelete.length > 1 ? "সকল দিনের এই রুটিন স্লট মুছে ফেলা হয়েছে" : "রুটিন স্লট মুছে ফেলা হয়েছে");
+    toast(daysToDelete.length > 1
+      ? L("সকল দিনের এই রুটিন স্লট মুছে ফেলা হয়েছে", "Slot deleted for all days")
+      : L("রুটিন স্লট মুছে ফেলা হয়েছে", "Routine slot deleted")
+    );
   };
 
   const clearTeacherFromRoutine = teacherId => {
@@ -1825,7 +1894,7 @@ export default function RoutineModule({
       return { ...prev, entries: nextEntries };
     });
     setConfirmActionKey(null);
-    toast("উক্ত শিক্ষকের সকল বরাদ্দকৃত ক্লাস রুটিন থেকে খালি করা হয়েছে");
+    toast(L("উক্ত শিক্ষকের সকল বরাদ্দকৃত ক্লাস রুটিন থেকে খালি করা হয়েছে", "Cleared all scheduled periods for this teacher"));
   };
 
   const removeTeacherFromRoutineList = teacherId => {
@@ -1843,7 +1912,10 @@ export default function RoutineModule({
     });
     setConfirmActionKey(null);
     if (selectedTeacherId === teacherId) setSelectedTeacherId("সব");
-    toast(`${tObj ? tObj.name : "শিক্ষক"}-কে রুটিন তালিকা থেকে রিমুভ করা হয়েছে (ওয়েবসাইটের “শিক্ষক” তালিকায় অক্ষত রয়েছে)`);
+    toast(L(
+      `${tObj ? tObj.name : "শিক্ষক"}-কে রুটিন তালিকা থেকে রিমুভ করা হয়েছে (ওয়েবসাইটের “শিক্ষক” তালিকায় অক্ষত রয়েছে)`,
+      `${tObj ? tObj.name : "Teacher"} removed from routine list (main teacher roster unchanged)`
+    ));
   };
 
   const handleAddTeacherToRoutine = payload => {
@@ -1874,7 +1946,7 @@ export default function RoutineModule({
       }
     }
     setAddRoutineTeacherOpen(false);
-    toast(`${tObj ? tObj.name : "শিক্ষক"}-কে রুটিনের শিক্ষক তালিকায় যুক্ত করা হয়েছে!`);
+    toast(L(`${tObj ? tObj.name : "শিক্ষক"}-কে রুটিনের শিক্ষক তালিকায় যুক্ত করা হয়েছে!`, `${tObj ? tObj.name : "Teacher"} added to routine!`));
   };
 
   const addSubjectToTeacherInline = (teacherId, rawSub) => {
@@ -1891,7 +1963,7 @@ export default function RoutineModule({
     }));
     setSubAddInput("");
     setSubAddForTeacherId(null);
-    toast(`শিক্ষকের বিষয়ে "${sub}" যুক্ত হয়েছে`);
+    toast(L(`শিক্ষকের বিষয়ে "${sub}" যুক্ত হয়েছে`, `Added "${tSubject(sub, lang)}" to teacher subjects`));
   };
 
   const removeExtraSubjectFromTeacher = (teacherId, subName) => {
@@ -1906,7 +1978,7 @@ export default function RoutineModule({
         };
       })
     }));
-    toast(`"${subName}" বিষয় তালিকা থেকে সরানো হয়েছে`);
+    toast(L(`"${subName}" বিষয় তালিকা থেকে সরানো হয়েছে`, `Removed "${tSubject(subName, lang)}" from teacher subjects`));
   };
 
   const saveTeacherShortCodeInline = (teacherId, rawCode) => {
@@ -1921,7 +1993,10 @@ export default function RoutineModule({
     }));
     setEditCodeForTeacherId(null);
     setEditCodeInput("");
-    toast(clean ? `শিক্ষকের শর্ট কোড "${clean}" সংরক্ষিত হয়েছে` : "শিক্ষকের স্বয়ংক্রিয় শর্ট কোড চালু হয়েছে");
+    toast(clean
+      ? L(`শিক্ষকের শর্ট কোড "${clean}" সংরক্ষিত হয়েছে`, `Teacher short code "${clean}" saved`)
+      : L("শিক্ষকের স্বয়ংক্রিয় শর্ট কোড চালু হয়েছে", "Auto short code enabled for teacher")
+    );
   };
 
   const saveTeacherClassAssignments = ({ teacherId, teachingClasses, assignments }) => {
@@ -1943,7 +2018,10 @@ export default function RoutineModule({
       })
     }));
     setClassAssignModal(null);
-    toast(`শিক্ষকের বরাদ্দকৃত শ্রেণি (${toBnStr(teachingClasses.length)}টি) ও বিষয় সংরক্ষিত হয়েছে`);
+    toast(L(
+      `শিক্ষকের বরাদ্দকৃত শ্রেণি (${toBnStr(teachingClasses.length, lang)}টি) ও বিষয় সংরক্ষিত হয়েছে`,
+      `Saved ${teachingClasses.length} assigned class(es) & subjects`
+    ));
   };
 
   const triggerPrintRoutine = () => {
@@ -1954,18 +2032,21 @@ export default function RoutineModule({
   const downloadRoutineHtml = () => {
     const area = document.querySelector(".routine-print-area");
     if (!area) return;
+    const yrDisp = fmtYear(activeYear, lang);
     const titleLabel =
       activeTab === "master"
-        ? "মাস্টার ক্লাস রুটিন (Summary Timetable)"
+        ? L(`মাস্টার ক্লাস রুটিন (${yrDisp})`, `Master Class Routine (${yrDisp})`)
         : activeTab === "teacher"
-          ? "শিক্ষক ভিত্তিক ক্লাস রুটিন"
-          : "শ্রেণি ভিত্তিক ক্লাস রুটিন";
+          ? L(`শিক্ষক ভিত্তিক ক্লাস রুটিন (${yrDisp})`, `Teacher-wise Class Routine (${yrDisp})`)
+          : L(`শ্রেণি ভিত্তিক ক্লাস রুটিন (${yrDisp})`, `Class-wise Routine (${yrDisp})`);
     const isSummaryMaster = activeTab === "master" && masterLayout === "summary";
+    const schoolTitle = lang === "en" && settings && settings.nameEn ? settings.nameEn : ((settings && settings.name) || L("স্কুল", "School"));
+    const bodyHtml = translateHtmlFragment(area.innerHTML, lang);
     const html = `<!doctype html>
-<html lang="bn">
+<html lang="${lang}">
 <head>
 <meta charset="utf-8" />
-<title>${escapeHtml((settings && settings.name) || "স্কুল")} — ${escapeHtml(titleLabel)}</title>
+<title>${escapeHtml(schoolTitle)} — ${escapeHtml(titleLabel)}</title>
 <style>
   @page{size:${isSummaryMaster ? "A4 landscape" : "auto"};margin:7mm}
   *{box-sizing:border-box}
@@ -2000,18 +2081,18 @@ export default function RoutineModule({
 </style>
 </head>
 <body>
-  ${isSummaryMaster ? "" : `<h1>${escapeHtml((settings && settings.name) || "বিদ্যালয়")}</h1><div class="meta">${escapeHtml((settings && settings.address) || "")} · ${escapeHtml(titleLabel)}</div>`}
-  ${area.innerHTML}
+  ${isSummaryMaster ? "" : `<h1>${escapeHtml(schoolTitle)}</h1><div class="meta">${escapeHtml((settings && settings.address) || "")} · ${escapeHtml(titleLabel)}</div>`}
+  ${bodyHtml}
 </body>
 </html>`;
     const blob = new Blob([html], { type: "text/html;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `class-routine-${activeTab}.html`;
+    a.download = `class-routine-${activeTab}-${activeYear}.html`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-    toast(`${titleLabel} ডাউনলোড হয়েছে`);
+    toast(L(`${titleLabel} ডাউনলোড হয়েছে`, `${titleLabel} downloaded`));
   };
 
   // Filtered collections for views
@@ -2074,17 +2155,25 @@ export default function RoutineModule({
     <div className="routine-root">
       <div className="routine-header">
         <div>
-          <h1 style={{ marginBottom: 4 }}>মাস্টার ক্লাস রুটিন ও সাপ্তাহিক সময়সূচী</h1>
+          <h1 style={{ marginBottom: 4 }}>
+            {L("মাস্টার ক্লাস রুটিন ও সাপ্তাহিক সময়সূচী", "Master Class Routine & Weekly Schedule")}
+            <span className="pill pill-brand tabular-nums" style={{ marginLeft: 10, fontSize: 12, verticalAlign: "middle" }}>
+              {L(`শিক্ষাবর্ষ ${fmtYear(activeYear, lang)}`, `Year ${fmtYear(activeYear, lang)}`)}
+            </span>
+          </h1>
           <p className="lede" style={{ marginBottom: 0 }}>
-            মাস্টার রুটিন তৈরি করলে অটো তৈরি হয় শিক্ষক ভিত্তিক রুটিন ও শ্রেণি ভিত্তিক রুটিন · সময়, বিরতি, স্প্লিট গ্রুপ ও কমন ক্লাস কাস্টোমাইজযোগ্য
+            {L(
+              "মাস্টার রুটিন তৈরি করলে অটো তৈরি হয় শিক্ষক ভিত্তিক রুটিন ও শ্রেণি ভিত্তিক রুটিন · সময়, বিরতি, স্প্লিট গ্রুপ ও কমন ক্লাস কাস্টোমাইজযোগ্য",
+              "Generating the Master Routine auto-builds Teacher-wise and Class-wise routines · Customizable timing, breaks, split groups & common classes"
+            )}
           </p>
         </div>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
           <button type="button" className="btn btn-ghost btn-sm" onClick={downloadRoutineHtml}>
-            HTML ডাউনলোড
+            {L("HTML ডাউনলোড", "Download HTML")}
           </button>
           <button type="button" className="btn btn-brand btn-sm" onClick={triggerPrintRoutine}>
-            প্রিন্ট / PDF
+            {L("প্রিন্ট / PDF", "Print / PDF")}
           </button>
         </div>
       </div>
@@ -2092,44 +2181,44 @@ export default function RoutineModule({
       {/* KPI Strip — Tabular Numerals */}
       <div className="routine-kpis">
         <div className="routine-kpi">
-          <b className="tabular-nums">{toBnStr(allSectionsMeta.length)}</b>
-          <span>মোট শ্রেণি-শাখা</span>
+          <b className="tabular-nums">{toBnStr(allSectionsMeta.length, lang)}</b>
+          <span>{L("মোট শ্রেণি-শাখা", "Total Class-Sections")}</span>
         </div>
         <div className="routine-kpi">
-          <b className="tabular-nums">{toBnStr(cfg.periodsPerDay)} × {toBnStr(cfg.breaks.length)}</b>
-          <span>দৈনিক পিরিয়ড ও বিরতি ({startTimeFormatted}–{endTimeFormatted})</span>
+          <b className="tabular-nums">{toBnStr(cfg.periodsPerDay, lang)} × {toBnStr(cfg.breaks.length, lang)}</b>
+          <span>{L("দৈনিক পিরিয়ড ও বিরতি", "Daily Periods & Breaks")} ({startTimeFormatted}–{endTimeFormatted})</span>
         </div>
         <div className="routine-kpi">
-          <b className="tabular-nums">{toBnStr(totalScheduledSlots)}</b>
-          <span>নির্ধারিত সাপ্তাহিক পিরিয়ড</span>
+          <b className="tabular-nums">{toBnStr(totalScheduledSlots, lang)}</b>
+          <span>{L("নির্ধারিত সাপ্তাহিক পিরিয়ড", "Scheduled Weekly Periods")}</span>
         </div>
         <div className={`routine-kpi ${clashKeys.length > 0 ? "danger" : "ok"}`}>
-          <b className="tabular-nums">{toBnStr(clashKeys.length)}টি</b>
-          <span>{clashKeys.length === 0 ? "শিক্ষক সংঘর্ষ মুক্ত" : "শিক্ষক সময় সংঘর্ষ — ঠিক করুন"}</span>
+          <b className="tabular-nums">{toBnStr(clashKeys.length, lang)}{L("টি", "")}</b>
+          <span>{clashKeys.length === 0 ? L("শিক্ষক সংঘর্ষ মুক্ত", "Zero Teacher Conflicts") : L("শিক্ষক সময় সংঘর্ষ — ঠিক করুন", "Teacher Time Conflicts — Fix")}</span>
         </div>
         <div className={`routine-kpi ${unapprovedStreakRuns.length > 0 ? "danger" : "ok"}`}>
           <b className="tabular-nums">
             {unapprovedStreakRuns.length > 0
-              ? `${toBnStr(unapprovedStreakRuns.length)}টি`
+              ? `${toBnStr(unapprovedStreakRuns.length, lang)}${L("টি", "")}`
               : approvedStreakRuns.length > 0
-                ? `${toBnStr(approvedStreakRuns.length)}টি অনুমোদিত`
-                : "০টি"}
+                ? `${toBnStr(approvedStreakRuns.length, lang)}${L("টি অনুমোদিত", " Approved")}`
+                : toBnStr(0, lang) + L("টি", "")}
           </b>
           <span>
             {unapprovedStreakRuns.length > 0
-              ? "টানা ৩+ ক্লাস — সমন্বয় / অনুমোদন দিন"
-              : "সর্বোচ্চ ২ টানা ক্লাস শর্ত সুরক্ষিত"}
+              ? L("টানা ৩+ ক্লাস — সমন্বয় / অনুমোদন দিন", "3+ Consecutive — Coordinate / Approve")
+              : L("সর্বোচ্চ ২ টানা ক্লাস শর্ত সুরক্ষিত", "Max-2 Consecutive Rule Met")}
           </span>
         </div>
       </div>
 
       {/* Segmented Navigation Tabs (৩ ধরনের রুটিন) + Builder Controls */}
       <div className="routine-nav-bar">
-        <div className="routine-tabs" role="tablist" aria-label="রুটিনের ধরন">
+        <div className="routine-tabs" role="tablist" aria-label={L("রুটিনের ধরন", "Routine View Type")}>
           {[
-            { id: "master", label: "১. মাস্টার ক্লাস রুটিন" },
-            { id: "teacher", label: "২. শিক্ষক ভিত্তিক রুটিন" },
-            { id: "class", label: "৩. শ্রেণি ভিত্তিক রুটিন" }
+            { id: "master", label: L("১. মাস্টার ক্লাস রুটিন", "1. Master Routine") },
+            { id: "teacher", label: L("২. শিক্ষক ভিত্তিক রুটিন", "2. Teacher-wise Routine") },
+            { id: "class", label: L("৩. শ্রেণি ভিত্তিক রুটিন", "3. Class-wise Routine") }
           ].map(tab => (
             <button
               key={tab.id}
@@ -2150,32 +2239,32 @@ export default function RoutineModule({
               type="button"
               className="btn btn-accent btn-sm"
               onClick={runSmartGenerate}
-              title="নির্বাচিত শ্রেণি, শিক্ষক ও বরাদ্দকৃত বিষয় অনুযায়ী স্বয়ংক্রিয়ভাবে রুটিন তৈরি করুন"
+              title={L("নির্বাচিত শ্রেণি, শিক্ষক ও বরাদ্দকৃত বিষয় অনুযায়ী স্বয়ংক্রিয়ভাবে রুটিন তৈরি করুন", "Auto-generate routine from selected classes, teachers & subjects")}
             >
               {isAllClassesSelected || selectedClassesList.length === schoolClasses.length
-                ? "⚡ জেনারেট"
-                : `⚡ জেনারেট (${toBnStr(selectedClassesList.length)} শ্রেণি)`}
+                ? L("⚡ জেনারেট", "⚡ Generate")
+                : L(`⚡ জেনারেট (${toBnStr(selectedClassesList.length, lang)} শ্রেণি)`, `⚡ Generate (${selectedClassesList.length} Classes)`)}
             </button>
             <button
               type="button"
               className={`mini-btn ${showClassSelector ? "active-chip" : ""}`}
               onClick={() => setShowClassSelector(v => !v)}
             >
-              {showClassSelector ? "▾" : "▸"} শ্রেণি নির্বাচন ({toBnStr(selectedClassesList.length)}/{toBnStr(schoolClasses.length)})
+              {showClassSelector ? "▾" : "▸"} {L("শ্রেণি নির্বাচন", "Select Classes")} ({toBnStr(selectedClassesList.length, lang)}/{toBnStr(schoolClasses.length, lang)})
             </button>
             <button
               type="button"
               className={`mini-btn ${showCustomizer ? "active-chip" : ""}`}
               onClick={() => setShowCustomizer(v => !v)}
             >
-              {showCustomizer ? "▾ সময় ও বিরতি কাস্টোমাইজ" : "▸ সময় ও বিরতি কাস্টোমাইজ"}
+              {showCustomizer ? "▾" : "▸"} {L("সময় ও বিরতি কাস্টোমাইজ", "Time & Break Settings")}
             </button>
             <button
               type="button"
               className={`mini-btn ${showTeacherPanel ? "active-chip" : ""}`}
               onClick={() => setShowTeacherPanel(v => !v)}
             >
-              {showTeacherPanel ? "▾ শিক্ষক ও সাপ্তাহিক ক্লাস" : "▸ শিক্ষক ও সাপ্তাহিক ক্লাস"}
+              {showTeacherPanel ? "▾" : "▸"} {L("শিক্ষক ও সাপ্তাহিক ক্লাস", "Teachers & Weekly Load")}
             </button>
             <button
               type="button"
@@ -2183,7 +2272,7 @@ export default function RoutineModule({
               onClick={() => {
                 if (!allSectionsMeta[0]) {
                   setShowClassSelector(true);
-                  toast("প্রথমে উপরের তালিকা থেকে কমপক্ষে ১টি শ্রেণি সিলেক্ট করুন", true);
+                  toast(L("প্রথমে উপরের তালিকা থেকে কমপক্ষে ১টি শ্রেণি সিলেক্ট করুন", "Please select at least 1 class above first"), true);
                   return;
                 }
                 setSlotModal({
@@ -2193,7 +2282,7 @@ export default function RoutineModule({
                 });
               }}
             >
-              + নতুন ক্লাস যোগ
+              {L("+ নতুন ক্লাস যোগ", "+ Add Class Slot")}
             </button>
           </div>
         )}
@@ -2201,17 +2290,20 @@ export default function RoutineModule({
 
       {/* ০. মাস্টার রুটিনের জন্য শ্রেণি নির্বাচন প্যানেল */}
       {!isStudent && showClassSelector && (
-        <section className="card routine-panel" aria-label="রুটিনের জন্য শ্রেণি নির্বাচন" style={{ padding: "12px 16px" }}>
+        <section className="card routine-panel" aria-label={L("রুটিনের জন্য শ্রেণি নির্বাচন", "Select Classes for Routine")} style={{ padding: "12px 16px" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 10 }}>
             <div>
               <h3 style={{ margin: 0, fontSize: "15px" }}>
-                রুটিনের জন্য শ্রেণি নির্বাচন{" "}
+                {L("রুটিনের জন্য শ্রেণি নির্বাচন", "Select Classes for Routine")}{" "}
                 <span className={`pill tabular-nums ${selectedClassesList.length > 0 ? "pill-ok" : "pill-warn"}`} style={{ marginLeft: 6 }}>
-                  {toBnStr(selectedClassesList.length)} / {toBnStr(schoolClasses.length)} শ্রেণি নির্বাচিত
+                  {toBnStr(selectedClassesList.length, lang)} / {toBnStr(schoolClasses.length, lang)} {L("শ্রেণি নির্বাচিত", "Selected")}
                 </span>
               </h3>
               <p style={{ margin: "2px 0 0", fontSize: "12.5px", color: "var(--muted)" }}>
-                যে যে শ্রেণির জন্য মাস্টার রুটিন তৈরি করতে চান শুধু সেই শ্রেণিগুলো সিলেক্ট করুন — রুটিন তৈরি, সময়সূচী, শিক্ষক ক্লাস হিসাব ও প্রিন্ট শুধু নির্বাচিত শ্রেণির জন্যই কাজ করবে।
+                {L(
+                  "যে যে শ্রেণির জন্য মাস্টার রুটিন তৈরি করতে চান শুধু সেই শ্রেণিগুলো সিলেক্ট করুন — রুটিন তৈরি, সময়সূচী, শিক্ষক ক্লাস হিসাব ও প্রিন্ট শুধু নির্বাচিত শ্রেণির জন্যই কাজ করবে।",
+                  "Select only the classes you want to schedule — generation, timetable, workload & printing will scope to selected classes."
+                )}
               </p>
             </div>
             <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
@@ -2221,7 +2313,7 @@ export default function RoutineModule({
                 onClick={selectAllRoutineClasses}
                 disabled={selectedClassesList.length === schoolClasses.length}
               >
-                ✓ সব শ্রেণি সিলেক্ট
+                {L("✓ সব শ্রেণি সিলেক্ট", "✓ Select All")}
               </button>
               <button
                 type="button"
@@ -2229,7 +2321,7 @@ export default function RoutineModule({
                 onClick={clearAllRoutineClasses}
                 disabled={selectedClassesList.length === 0}
               >
-                ✕ সব বাতিল
+                {L("✕ সব বাতিল", "✕ Clear All")}
               </button>
               <button
                 type="button"
@@ -2237,7 +2329,7 @@ export default function RoutineModule({
                 onClick={runSmartGenerate}
                 disabled={selectedClassesList.length === 0}
               >
-                ⚡ নির্বাচিত শ্রেণির রুটিন তৈরি
+                {L("⚡ নির্বাচিত শ্রেণির রুটিন তৈরি", "⚡ Generate Selected")}
               </button>
             </div>
           </div>
@@ -2254,8 +2346,8 @@ export default function RoutineModule({
                   onClick={() => toggleRoutineClass(c.name)}
                   aria-pressed={active}
                 >
-                  {active ? "✓ " : ""}{c.name}
-                  {secCnt > 1 ? ` (${toBnStr(secCnt)} শাখা)` : ""}
+                  {active ? "✓ " : ""}{tClass(c.name, lang)}
+                  {secCnt > 1 ? ` (${toBnStr(secCnt, lang)} ${L("শাখা", "sec")})` : ""}
                 </button>
               );
             })}
@@ -2263,7 +2355,10 @@ export default function RoutineModule({
 
           {selectedClassesList.length === 0 && (
             <div className="note-box" style={{ marginTop: 10, marginBottom: 0, borderColor: "var(--danger)", color: "var(--danger)", background: "#fff5f5" }}>
-              কোনো শ্রেণি নির্বাচিত নেই — রুটিন তৈরি বা দেখতে উপরের তালিকা থেকে কমপক্ষে ১টি শ্রেণি সিলেক্ট করুন।
+              {L(
+                "কোনো শ্রেণি নির্বাচিত নেই — রুটিন তৈরি বা দেখতে উপরের তালিকা থেকে কমপক্ষে ১টি শ্রেণি সিলেক্ট করুন।",
+                "No classes selected — please choose at least 1 class above to view or build the routine."
+              )}
             </div>
           )}
         </section>
@@ -2271,12 +2366,15 @@ export default function RoutineModule({
 
       {/* ১. সময়সূচী ও বিরতি কাস্টোমাইজার প্যানেল */}
       {!isStudent && showCustomizer && (
-        <section className="card routine-panel" aria-label="ক্লাস সময় ও বিরতি কাস্টোমাইজ">
+        <section className="card routine-panel" aria-label={L("ক্লাস সময় ও বিরতি কাস্টোমাইজ", "Customize Periods & Breaks")}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 12 }}>
             <div>
-              <h3 style={{ margin: 0 }}>রুটিনের সময়, পিরিয়ড ও বিরতি কাস্টোমাইজ</h3>
+              <h3 style={{ margin: 0 }}>{L("রুটিনের সময়, পিরিয়ড ও বিরতি কাস্টোমাইজ", "Customize Schedule, Periods & Breaks")}</h3>
               <p style={{ margin: "2px 0 0", fontSize: "12.5px", color: "var(--muted)" }}>
-                দিনে কয়টি ক্লাস, প্রতিটি ক্লাস কত মিনিট, দিনে কয়টা বিরতি ও প্রতিটি বিরতির সময় নির্ধারণ করলে সকল রুটিন সাথে সাথে আপডেট হবে।
+                {L(
+                  "দিনে কয়টি ক্লাস, প্রতিটি ক্লাস কত মিনিট, দিনে কয়টা বিরতি ও প্রতিটি বিরতির সময় নির্ধারণ করলে সকল রুটিন সাথে সাথে আপডেট হবে।",
+                  "Adjust daily period count, period duration, break count and break timings — all views update immediately."
+                )}
               </p>
             </div>
             <div style={{ display: "flex", gap: 7, flexWrap: "wrap", alignItems: "center" }}>
@@ -2285,17 +2383,17 @@ export default function RoutineModule({
                 className="btn btn-accent btn-sm"
                 onClick={runSmartGenerate}
               >
-                ⚡ জেনারেট (এই সময়সূচীতে)
+                {L("⚡ জেনারেট (এই সময়সূচীতে)", "⚡ Generate with This Schedule")}
               </button>
 
               {confirmClearAll ? (
                 <span style={{ display: "inline-flex", gap: 5, alignItems: "center" }}>
-                  <button type="button" className="mini-btn red" onClick={runClearAllEntries}>সব মুছুন নিশ্চিত</button>
-                  <button type="button" className="mini-btn" onClick={() => setConfirmClearAll(false)}>না</button>
+                  <button type="button" className="mini-btn red" onClick={runClearAllEntries}>{L("সব মুছুন নিশ্চিত", "Confirm Clear All")}</button>
+                  <button type="button" className="mini-btn" onClick={() => setConfirmClearAll(false)}>{L("না", "No")}</button>
                 </span>
               ) : (
                 <button type="button" className="mini-btn red" onClick={() => setConfirmClearAll(true)}>
-                  সব ক্লাস খালি করুন
+                  {L("সব ক্লাস খালি করুন", "Clear All Slots")}
                 </button>
               )}
             </div>
@@ -2303,7 +2401,7 @@ export default function RoutineModule({
 
           <div className="routine-customizer-grid">
             <div>
-              <label>ক্লাস শুরুর সময় ({startTimeFormatted})</label>
+              <label>{L("ক্লাস শুরুর সময়", "Start Time")} ({startTimeFormatted})</label>
               <input
                 type="time"
                 value={cfg.startTime}
@@ -2311,18 +2409,18 @@ export default function RoutineModule({
               />
             </div>
             <div>
-              <label>দিনে মোট ক্লাস (পিরিয়ড)</label>
+              <label>{L("দিনে মোট ক্লাস (পিরিয়ড)", "Periods Per Day")}</label>
               <select
                 value={cfg.periodsPerDay}
                 onChange={e => updateConfig({ periodsPerDay: Number(e.target.value) })}
               >
                 {Array.from({ length: 12 }, (_, i) => i + 1).map(n => (
-                  <option key={n} value={n}>{toBnStr(n)}টি পিরিয়ড</option>
+                  <option key={n} value={n}>{toBnStr(n, lang)}{L("টি পিরিয়ড", " Periods")}</option>
                 ))}
               </select>
             </div>
             <div>
-              <label>প্রতি ক্লাসের সময় (মিনিট)</label>
+              <label>{L("প্রতি ক্লাসের সময় (মিনিট)", "Period Duration (min)")}</label>
               <input
                 type="number"
                 min="15"
@@ -2333,13 +2431,13 @@ export default function RoutineModule({
               />
             </div>
             <div>
-              <label>দিনে বিরতির সংখ্যা</label>
+              <label>{L("দিনে বিরতির সংখ্যা", "Breaks Per Day")}</label>
               <select
                 value={cfg.breaks.length}
                 onChange={e => handleSetBreakCount(Number(e.target.value))}
               >
                 {[0, 1, 2, 3, 4].map(n => (
-                  <option key={n} value={n}>{n === 0 ? "কোনো বিরতি নেই" : `${toBnStr(n)}টি বিরতি`}</option>
+                  <option key={n} value={n}>{n === 0 ? L("কোনো বিরতি নেই", "No Breaks") : `${toBnStr(n, lang)}${L("টি বিরতি", " Break(s)")}`}</option>
                 ))}
               </select>
             </div>
@@ -2347,7 +2445,7 @@ export default function RoutineModule({
 
           {/* কার্যদিবস নির্বাচন */}
           <div style={{ marginTop: 12, display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-            <span style={{ fontSize: "13px", fontWeight: 700, color: "var(--ink)" }}>সাপ্তাহিক কার্যদিবস:</span>
+            <span style={{ fontSize: "13px", fontWeight: 700, color: "var(--ink)" }}>{L("সাপ্তাহিক কার্যদিবস:", "Weekly Working Days:")}</span>
             {ROUTINE_ALL_DAYS.map(d => {
               const active = cfg.days.includes(d);
               return (
@@ -2357,7 +2455,7 @@ export default function RoutineModule({
                   className={`class-chip-btn ${active ? "on" : ""}`}
                   onClick={() => handleToggleDay(d)}
                 >
-                  {d}
+                  {tDay(d, lang)}
                 </button>
               );
             })}
@@ -2367,7 +2465,8 @@ export default function RoutineModule({
               style={{ marginLeft: "auto" }}
               onClick={() => setShowPeriodDurations(v => !v)}
             >
-              {showPeriodDurations ? "▾ প্রতিটি পিরিয়ডের আলাদা মিনিট" : "▸ প্রতিটি পিরিয়ডের আলাদা মিনিট (ঐচ্ছিক)"}
+              {showPeriodDurations ? "▾ " : "▸ "}
+              {L("প্রতিটি পিরিয়ডের আলাদা মিনিট (ঐচ্ছিক)", "Per-Period Minutes (Optional)")}
             </button>
           </div>
 
@@ -2375,7 +2474,7 @@ export default function RoutineModule({
             <div className="routine-per-period-grid">
               {Array.from({ length: cfg.periodsPerDay }, (_, i) => i + 1).map(p => (
                 <div key={p}>
-                  <label>{ordinalPeriodBn(p)} (মি.)</label>
+                  <label>{ordinalPeriodBn(p, lang)} ({L("মি.", "min")})</label>
                   <input
                     type="number"
                     min="15"
@@ -2398,30 +2497,30 @@ export default function RoutineModule({
           {/* প্রতিটি বিরতির কনফিগারেশন */}
           {cfg.breaks.length > 0 && (
             <div style={{ marginTop: 12, display: "grid", gap: 8 }}>
-              <div style={{ fontSize: "13px", fontWeight: 700, color: "var(--ink)" }}>বিরতির বিস্তারিত সময়সূচী:</div>
+              <div style={{ fontSize: "13px", fontWeight: 700, color: "var(--ink)" }}>{L("বিরতির বিস্তারিত সময়সূচী:", "Break Details:")}</div>
               {cfg.breaks.map((brk, idx) => (
                 <div key={brk.id || idx} className="routine-break-row">
                   <div>
-                    <label>বিরতি #{toBnStr(idx + 1)}-এর নাম</label>
+                    <label>{L(`বিরতি #${toBnStr(idx + 1, lang)}-এর নাম`, `Break #${idx + 1} Label`)}</label>
                     <input
                       value={brk.label}
                       onChange={e => handleBreakChange(idx, "label", e.target.value)}
-                      placeholder="যেমন: টিফিন বিরতি"
+                      placeholder={L("যেমন: টিফিন বিরতি", "e.g. Tiffin Break")}
                     />
                   </div>
                   <div>
-                    <label>কোন পিরিয়ডের পর হবে?</label>
+                    <label>{L("কোন পিরিয়ডের পর হবে?", "After Which Period?")}</label>
                     <select
                       value={brk.afterPeriod}
                       onChange={e => handleBreakChange(idx, "afterPeriod", Number(e.target.value))}
                     >
                       {Array.from({ length: Math.max(1, cfg.periodsPerDay - 1) }, (_, i) => i + 1).map(p => (
-                        <option key={p} value={p}>{ordinalPeriodBn(p)} পিরিয়ডের পর</option>
+                        <option key={p} value={p}>{ordinalPeriodBn(p, lang)} {L("পিরিয়ডের পর", "After Period")}</option>
                       ))}
                     </select>
                   </div>
                   <div>
-                    <label>বিরতির দৈর্ঘ্য (মিনিট)</label>
+                    <label>{L("বিরতির দৈর্ঘ্য (মিনিট)", "Break Duration (min)")}</label>
                     <input
                       type="number"
                       min="5"
@@ -2437,12 +2536,12 @@ export default function RoutineModule({
           )}
 
           {/* লাইভ সময়সূচী প্রিভিউ */}
-          <div className="routine-timeline-strip" aria-label="দৈনিক সময়সূচী প্রিভিউ">
+          <div className="routine-timeline-strip" aria-label={L("দৈনিক সময়সূচী প্রিভিউ", "Daily Timeline Preview")}>
             {timeline.map((slot, i) => (
               <div key={i} className={`routine-tl-slot ${slot.type === "break" ? "is-break" : ""}`}>
-                <b>{slot.type === "break" ? slot.label : slot.shortLabel + " পিরিয়ড"}</b>
+                <b>{slot.type === "break" ? tBreakLabel(slot.label, lang) : slot.shortLabel + L(" পিরিয়ড", " Period")}</b>
                 <span className="tabular-nums">{slot.timeBn}</span>
-                <small className="tabular-nums">{toBnStr(slot.duration)} মি.</small>
+                <small className="tabular-nums">{toBnStr(slot.duration, lang)} {L("মি.", "min")}</small>
               </div>
             ))}
           </div>
@@ -2452,18 +2551,18 @@ export default function RoutineModule({
       {/* সংঘর্ষ সতর্কতা তালিকা (যদি থাকে) */}
       {clashKeys.length > 0 && (
         <div className="routine-clash-banner">
-          <b>সময় সংঘর্ষ সনাক্ত হয়েছে ({toBnStr(clashKeys.length)}টি):</b>{" "}
+          <b>{L(`সময় সংঘর্ষ সনাক্ত হয়েছে (${toBnStr(clashKeys.length, lang)}টি):`, `Time Conflicts Detected (${clashKeys.length}):`)}</b>{" "}
           {clashKeys.slice(0, 6).map((ck, i) => {
             const [d, tid, pStr] = ck.split("|");
             const t = teacherById.get(tid);
             return (
               <span key={ck}>
                 {i > 0 ? " · " : ""}
-                <b>{t ? t.name : tid}</b> ({d}, {ordinalPeriodBn(Number(pStr))} পিরিয়ড → {clashMap[ck].map(s => s.replace("::", " ")).join(" ও ")})
+                <b>{t ? t.name : tid}</b> ({tDay(d, lang)}, {ordinalPeriodBn(Number(pStr), lang)} {L("পিরিয়ড", "Period")} → {clashMap[ck].map(s => s.replace("::", " ")).join(L(" ও ", " & "))})
               </span>
             );
           })}
-          {clashKeys.length > 6 ? ` এবং আরও ${toBnStr(clashKeys.length - 6)}টি` : ""}
+          {clashKeys.length > 6 ? L(` এবং আরও ${toBnStr(clashKeys.length - 6, lang)}টি`, ` and ${clashKeys.length - 6} more`) : ""}
         </div>
       )}
 
@@ -2472,8 +2571,11 @@ export default function RoutineModule({
         <div className="routine-streak-banner">
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10, flexWrap: "wrap" }}>
             <div>
-              <b>টানা ৩+ ক্লাস সীমা সতর্কতা ({toBnStr(unapprovedStreakRuns.length)}টি):</b>{" "}
-              একজন শিক্ষকের বিরতি/টিফিন ছাড়া পর পর ৩টি ক্লাস থাকতে পারবে না — দুই ক্লাসের পর কমপক্ষে ১টি পিরিয়ড বা টিফিন থাকতে হবে।
+              <b>{L(`টানা ৩+ ক্লাস সীমা সতর্কতা (${toBnStr(unapprovedStreakRuns.length, lang)}টি):`, `3+ Consecutive Periods Warning (${unapprovedStreakRuns.length}):`)}</b>{" "}
+              {L(
+                "একজন শিক্ষকের বিরতি/টিফিন ছাড়া পর পর ৩টি ক্লাস থাকতে পারবে না — দুই ক্লাসের পর কমপক্ষে ১টি পিরিয়ড বা টিফিন থাকতে হবে।",
+                "A teacher cannot take 3 consecutive classes without a break or free period."
+              )}
             </div>
             {!isStudent && (
               <button
@@ -2481,7 +2583,7 @@ export default function RoutineModule({
                 className="btn btn-brand btn-sm"
                 onClick={runAutoCoordinateStreaks}
               >
-                অন্য শিক্ষকের সাথে অটো-সমন্বয় করুন
+                {L("অন্য শিক্ষকের সাথে অটো-সমন্বয় করুন", "Auto-Coordinate Teachers")}
               </button>
             )}
           </div>
@@ -2491,9 +2593,9 @@ export default function RoutineModule({
               return (
                 <div key={`${run.day}|${run.teacherId}|${idx}`} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap", padding: "6px 10px", borderRadius: 8, background: "rgba(255,255,255,.55)", border: "1px solid rgba(217,119,6,.3)" }}>
                   <span style={{ fontSize: "12.5px" }}>
-                    <b>{t ? t.name : run.teacherId}</b> · {run.day} · বিরতিহীন{" "}
-                    <b className="tabular-nums">{toBnStr(run.periods.length)} ক্লাস</b> (
-                    {run.periods.map(pNum => ordinalPeriodBn(pNum)).join(", ")})
+                    <b>{t ? t.name : run.teacherId}</b> · {tDay(run.day, lang)} · {L("বিরতিহীন", "Non-stop")}{" "}
+                    <b className="tabular-nums">{toBnStr(run.periods.length, lang)} {L("ক্লাস", "classes")}</b> (
+                    {run.periods.map(pNum => ordinalPeriodBn(pNum, lang)).join(", ")})
                   </span>
                   {!isStudent && canApproveConsecutive && (
                     <button
@@ -2502,7 +2604,7 @@ export default function RoutineModule({
                       style={{ minHeight: 30, background: "var(--accent)", color: "#fff", borderColor: "var(--accent)" }}
                       onClick={() => approveStreakRun(run)}
                     >
-                      অ্যাডমিন অনুমোদন দিন
+                      {L("অ্যাডমিন অনুমোদন দিন", "Admin Approve")}
                     </button>
                   )}
                 </div>
@@ -2516,10 +2618,10 @@ export default function RoutineModule({
         <div className="routine-streak-banner approved">
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
             <span>
-              <b>অ্যাডমিন অনুমোদিত ব্যতিক্রম ({toBnStr(approvedStreakRuns.length)}টি):</b>{" "}
+              <b>{L(`অ্যাডমিন অনুমোদিত ব্যতিক্রম (${toBnStr(approvedStreakRuns.length, lang)}টি):`, `Admin Approved Exceptions (${approvedStreakRuns.length}):`)}</b>{" "}
               {approvedStreakRuns.map((r, idx) => {
                 const t = teacherById.get(r.teacherId);
-                return `${idx > 0 ? ", " : ""}${t ? t.name : r.teacherId} (${r.day}: ${r.periods.map(pN => ordinalPeriodBn(pN)).join("+")})`;
+                return `${idx > 0 ? ", " : ""}${t ? t.name : r.teacherId} (${tDay(r.day, lang)}: ${r.periods.map(pN => ordinalPeriodBn(pN, lang)).join("+")})`;
               }).join("")}
             </span>
             {!isStudent && canApproveConsecutive && (
@@ -2534,7 +2636,7 @@ export default function RoutineModule({
                       style={{ minHeight: 28, fontSize: "12px" }}
                       onClick={() => revokeStreakApproval(r)}
                     >
-                      অনুমোদন প্রত্যাহার ({t ? t.name : ""})
+                      {L("অনুমোদন প্রত্যাহার", "Revoke")} ({t ? t.name : ""})
                     </button>
                   );
                 })}
@@ -2546,19 +2648,22 @@ export default function RoutineModule({
 
       {/* ২. শিক্ষক তালিকা, বরাদ্দকৃত বিষয় ও পুরো সপ্তাহে মোট ক্লাস সংখ্যা প্যানেল */}
       {!isStudent && showTeacherPanel && (
-        <section className="card routine-panel" aria-label="শিক্ষক, বরাদ্দকৃত বিষয় ও সাপ্তাহিক ক্লাস সংখ্যা">
+        <section className="card routine-panel" aria-label={L("শিক্ষক, বরাদ্দকৃত বিষয় ও সাপ্তাহিক ক্লাস সংখ্যা", "Teachers, Subjects & Weekly Load")}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 10 }}>
             <div>
-              <h3 style={{ margin: 0 }}>শিক্ষক তালিকা, বরাদ্দকৃত বিষয় ও পুরো সপ্তাহে মোট ক্লাসের সংখ্যা</h3>
+              <h3 style={{ margin: 0 }}>{L("শিক্ষক তালিকা, বরাদ্দকৃত বিষয় ও পুরো সপ্তাহে মোট ক্লাসের সংখ্যা", "Teachers, Assigned Subjects & Weekly Periods")}</h3>
               <p style={{ margin: "2px 0 0", fontSize: "12.5px", color: "var(--muted)" }}>
-                রুটিন তৈরির সময় থেকেই প্রতিটি শিক্ষকের শ্রেণি শিক্ষক দায়িত্ব, বরাদ্দকৃত শ্রেণি, বিষয় ও সাপ্তাহিক ক্লাস সংখ্যা দেখা, যোগ ও রুটিন থেকে রিমুভ করা যাবে (ওয়েবসাইটের মূল “শিক্ষক” তালিকা থেকে কখনোই ডিলিট হবে না)।
+                {L(
+                  "রুটিন তৈরির সময় থেকেই প্রতিটি শিক্ষকের শ্রেণি শিক্ষক দায়িত্ব, বরাদ্দকৃত শ্রেণি, বিষয় ও সাপ্তাহিক ক্লাস সংখ্যা দেখা, যোগ ও রুটিন থেকে রিমুভ করা যাবে (ওয়েবসাইটের মূল “শিক্ষক” তালিকা থেকে কখনোই ডিলিট হবে না)।",
+                  "View/edit each teacher's class-teacher role, assigned classes, subjects and weekly periods — removing here only hides them from the routine list."
+                )}
               </p>
             </div>
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
               <input
                 type="search"
                 style={{ width: 230, minHeight: 36 }}
-                placeholder="শিক্ষক, বিষয় বা মোবাইল খুঁজুন…"
+                placeholder={L("শিক্ষক, বিষয় বা মোবাইল খুঁজুন…", "Search teacher, subject or phone…")}
                 value={workloadQ}
                 onChange={e => setWorkloadQ(e.target.value)}
               />
@@ -2567,7 +2672,7 @@ export default function RoutineModule({
                 className="btn btn-brand btn-sm"
                 onClick={() => setAddRoutineTeacherOpen(true)}
               >
-                + নতুন শিক্ষক যোগ
+                {L("+ নতুন শিক্ষক যোগ", "+ Add Teacher")}
               </button>
             </div>
           </div>
@@ -2576,19 +2681,19 @@ export default function RoutineModule({
             <table>
               <thead>
                 <tr>
-                  <th>শিক্ষক ও মোবাইল</th>
-                  <th>শ্রেণি শিক্ষক</th>
-                  <th>বরাদ্দকৃত শ্রেণি</th>
-                  <th>বরাদ্দকৃত বিষয়সমূহ</th>
-                  <th style={{ textAlign: "center" }}>সাপ্তাহিক মোট ক্লাস</th>
-                  <th style={{ textAlign: "right" }}>কার্যক্রম</th>
+                  <th>{L("শিক্ষক ও মোবাইল", "Teacher & Phone")}</th>
+                  <th>{L("শ্রেণি শিক্ষক", "Class Teacher")}</th>
+                  <th>{L("বরাদ্দকৃত শ্রেণি", "Assigned Classes")}</th>
+                  <th>{L("বরাদ্দকৃত বিষয়সমূহ", "Assigned Subjects")}</th>
+                  <th style={{ textAlign: "center" }}>{L("সাপ্তাহিক মোট ক্লাস", "Weekly Classes")}</th>
+                  <th style={{ textAlign: "right" }}>{L("কার্যক্রম", "Actions")}</th>
                 </tr>
               </thead>
               <tbody>
                 {filteredWorkloadTeachers.length === 0 && (
                   <tr>
                     <td colSpan={6} style={{ textAlign: "center", color: "var(--muted)", padding: 18 }}>
-                      কোনো শিক্ষক পাওয়া যায়নি।
+                      {L("কোনো শিক্ষক পাওয়া যায়নি।", "No teachers found.")}
                     </td>
                   </tr>
                 )}
@@ -2609,18 +2714,18 @@ export default function RoutineModule({
                         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                           {t.photo
                             ? <img src={t.photo} alt={t.name} className="stu-ava-sm" style={{ borderRadius: "50%" }} />
-                            : <span className="stu-ava-sm" style={{ borderRadius: "50%" }}>{(t.name || "শ").trim().charAt(0)}</span>}
+                            : <span className="stu-ava-sm" style={{ borderRadius: "50%" }}>{(t.name || "T").trim().charAt(0)}</span>}
                           <div>
                             <button
                               type="button"
                               onClick={() => onOpenTeacherProfile && onOpenTeacherProfile(t.id)}
                               style={{ background: "none", border: "none", padding: 0, fontWeight: 700, color: "var(--brand)", textAlign: "left", fontSize: "13.5px" }}
-                              title="শিক্ষকের পূর্ণ প্রোফাইল দেখুন"
+                              title={L("শিক্ষকের পূর্ণ প্রোফাইল দেখুন", "View full teacher profile")}
                             >
                               {t.name}
                             </button>
                             <div className="tabular-nums" style={{ fontSize: "12px", color: "var(--muted)", display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", marginTop: 2 }}>
-                              <span>{t.teacherCode} · {t.phone || "মোবাইল নেই"}</span>
+                              <span>{toBnStr(t.teacherCode, lang)} · {toBnStr(t.phone || L("মোবাইল নেই", "No phone"), lang)}</span>
                               <span>·</span>
                               {editCodeForTeacherId === t.id ? (
                                 <span style={{ display: "inline-flex", gap: 4, alignItems: "center" }}>
@@ -2629,11 +2734,11 @@ export default function RoutineModule({
                                     value={editCodeInput}
                                     maxLength={12}
                                     onChange={e => setEditCodeInput(e.target.value)}
-                                    placeholder="LR / নু.আ"
+                                    placeholder="LR / AK"
                                     autoFocus
                                   />
                                   <button type="button" className="mini-btn" style={{ minHeight: 24, padding: "1px 6px", fontSize: "11px" }} onClick={() => saveTeacherShortCodeInline(t.id, editCodeInput)}>
-                                    সেভ
+                                    {L("সেভ", "Save")}
                                   </button>
                                   <button type="button" className="mini-btn" style={{ minHeight: 24, padding: "1px 6px", fontSize: "11px" }} onClick={() => setEditCodeForTeacherId(null)}>
                                     ×
@@ -2644,9 +2749,9 @@ export default function RoutineModule({
                                   type="button"
                                   onClick={() => { setEditCodeForTeacherId(t.id); setEditCodeInput(t.shortCode || teacherShortCodeMap.get(t.id) || ""); }}
                                   style={{ background: "none", border: "none", padding: 0, fontSize: "11.5px", fontWeight: 700, color: "var(--brand)", textDecoration: "underline dotted" }}
-                                  title="মাস্টার রুটিনে দেখানো শিক্ষকের শর্ট কোড পরিবর্তন করুন"
+                                  title={L("মাস্টার রুটিনে দেখানো শিক্ষকের শর্ট কোড পরিবর্তন করুন", "Change teacher short code shown in routine")}
                                 >
-                                  কোড: {teacherShortCodeMap.get(t.id) || "—"}
+                                  {L("কোড:", "Code:")} {teacherShortCodeMap.get(t.id) || "—"}
                                 </button>
                               )}
                             </div>
@@ -2657,7 +2762,7 @@ export default function RoutineModule({
                       <td>
                         <select
                           className="sec-ct-select"
-                          aria-label={`${t.name}-এর শ্রেণি শিক্ষক দায়িত্ব`}
+                          aria-label={L(`${t.name}-এর শ্রেণি শিক্ষক দায়িত্ব`, `Class teacher assignment for ${t.name}`)}
                           value={t.classTeacherClass ? secSlotKey(t.classTeacherClass, t.classTeacherSection || "ক") : ""}
                           onChange={e => {
                             const v = e.target.value;
@@ -2671,10 +2776,10 @@ export default function RoutineModule({
                             if (onAssignClassTeacher) onAssignClassTeacher(t.id, clsN, secN || "ক");
                           }}
                         >
-                          <option value="">— শ্রেণি শিক্ষক নন —</option>
+                          <option value="">{L("— শ্রেণি শিক্ষক নন —", "— None —")}</option>
                           {fullSchoolSectionsMeta.map(m => (
                             <option key={m.secKey} value={m.secKey}>
-                              {m.clsName} ({m.secName})
+                              {tClass(m.clsName, lang)} ({tSection(m.secName, lang)})
                             </option>
                           ))}
                         </select>
@@ -2691,10 +2796,10 @@ export default function RoutineModule({
                                 type="button"
                                 className={`mini-btn tabular-nums ${subCount > 0 ? "active-chip" : ""}`}
                                 style={{ padding: "2px 7px", fontSize: "11.5px" }}
-                                title={`${clsName} শ্রেণির জন্য বিষয় বরাদ্দ করুন`}
+                                title={L(`${clsName} শ্রেণির জন্য বিষয় বরাদ্দ করুন`, `Assign subjects for ${tClass(clsName, lang)}`)}
                                 onClick={() => setClassAssignModal({ teacherId: t.id, focusClassName: clsName })}
                               >
-                                {clsName}{subCount > 0 ? ` (${toBnStr(subCount)})` : ""}
+                                {tClass(clsName, lang)}{subCount > 0 ? ` (${toBnStr(subCount, lang)})` : ""}
                               </button>
                             );
                           })}
@@ -2704,20 +2809,20 @@ export default function RoutineModule({
                             style={{ padding: "2px 7px", fontSize: "11.5px", borderStyle: "dashed", borderColor: "var(--brand)", color: "var(--brand)" }}
                             onClick={() => setClassAssignModal({ teacherId: t.id, focusClassName: assignedClasses[0] || "" })}
                           >
-                            + শ্রেণি ও বিষয়
+                            {L("+ শ্রেণি ও বিষয়", "+ Class & Subject")}
                           </button>
                         </div>
                       </td>
 
                       <td>
                         <div style={{ display: "flex", flexWrap: "wrap", gap: 4, alignItems: "center" }}>
-                          <span className="sub-badge">{t.subject}</span>
+                          <span className="sub-badge">{tSubject(t.subject, lang)}</span>
                           {extraSubs.map(es => (
                             <span key={es} className="sub-badge warn" style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-                              {es}
+                              {tSubject(es, lang)}
                               <button
                                 type="button"
-                                aria-label={`${es} বিষয় সরান`}
+                                aria-label={L(`${es} বিষয় সরান`, `Remove ${tSubject(es, lang)}`)}
                                 onClick={() => removeExtraSubjectFromTeacher(t.id, es)}
                                 style={{ background: "none", border: "none", padding: 0, fontWeight: 700, color: "inherit", lineHeight: 1 }}
                               >
@@ -2732,14 +2837,14 @@ export default function RoutineModule({
                                 style={{ width: 145, minHeight: 28, padding: "2px 6px", fontSize: "12px" }}
                                 value={subAddInput}
                                 onChange={e => setSubAddInput(e.target.value)}
-                                placeholder="বিষয়ের নাম…"
+                                placeholder={L("বিষয়ের নাম…", "Subject name…")}
                                 autoFocus
                               />
                               <button type="button" className="mini-btn" style={{ background: "var(--brand)", color: "#fff" }} onClick={() => addSubjectToTeacherInline(t.id, subAddInput)}>
-                                যুক্ত
+                                {L("যুক্ত", "Add")}
                               </button>
                               <button type="button" className="mini-btn" onClick={() => { setSubAddForTeacherId(null); setSubAddInput(""); }}>
-                                বাতিল
+                                {L("বাতিল", "Cancel")}
                               </button>
                             </span>
                           ) : (
@@ -2748,7 +2853,7 @@ export default function RoutineModule({
                               className="mini-btn"
                               onClick={() => { setSubAddForTeacherId(t.id); setSubAddInput(""); }}
                             >
-                              + বিষয়
+                              {L("+ বিষয়", "+ Subject")}
                             </button>
                           )}
                         </div>
@@ -2757,23 +2862,23 @@ export default function RoutineModule({
                             {perClassEntries.slice(0, 3).map(([clsN, info], i) => (
                               <span key={clsN}>
                                 {i > 0 ? " · " : ""}
-                                <b style={{ color: "var(--ink2)" }}>{clsN}:</b> {info.subjects.join(", ")}
+                                <b style={{ color: "var(--ink2)" }}>{tClass(clsN, lang)}:</b> {info.subjects.map(sb => tSubject(sb, lang)).join(", ")}
                               </span>
                             ))}
-                            {perClassEntries.length > 3 ? ` (+${toBnStr(perClassEntries.length - 3)} শ্রেণি)` : ""}
+                            {perClassEntries.length > 3 ? L(` (+${toBnStr(perClassEntries.length - 3, lang)} শ্রেণি)`, ` (+${perClassEntries.length - 3} more)`) : ""}
                           </div>
                         )}
                       </td>
 
                       <td style={{ textAlign: "center" }}>
                         <div className="tabular-nums" style={{ fontSize: "16px", fontWeight: 800, color: st.weeklyPeriods > 0 ? "var(--brand)" : "var(--muted)" }}>
-                          {toBnStr(st.weeklyPeriods)}টি ক্লাস
+                          {toBnStr(st.weeklyPeriods, lang)}{L("টি ক্লাস", " classes")}
                         </div>
                         {(st.commonPeriods > 0 || st.splitPeriods > 0 || st.classesUsed.size > 0) && (
                           <div style={{ fontSize: "11.5px", color: "var(--muted)" }}>
-                            {st.classesUsed.size > 0 ? Array.from(st.classesUsed).slice(0, 3).join(", ") : ""}
-                            {st.commonPeriods > 0 ? ` · কমন ${toBnStr(st.commonPeriods)}` : ""}
-                            {st.splitPeriods > 0 ? ` · বিভক্ত ${toBnStr(st.splitPeriods)}` : ""}
+                            {st.classesUsed.size > 0 ? Array.from(st.classesUsed).slice(0, 3).map(cn => tClass(cn, lang)).join(", ") : ""}
+                            {st.commonPeriods > 0 ? ` · ${L("কমন", "Common")} ${toBnStr(st.commonPeriods, lang)}` : ""}
+                            {st.splitPeriods > 0 ? ` · ${L("বিভক্ত", "Split")} ${toBnStr(st.splitPeriods, lang)}` : ""}
                           </div>
                         )}
                       </td>
@@ -2787,7 +2892,7 @@ export default function RoutineModule({
                             onClick={() => {
                               if (!allSectionsMeta[0]) {
                                 setShowClassSelector(true);
-                                toast("প্রথমে কমপক্ষে ১টি শ্রেণি সিলেক্ট করুন", true);
+                                toast(L("প্রথমে কমপক্ষে ১টি শ্রেণি সিলেক্ট করুন", "Please select at least 1 class first"), true);
                                 return;
                               }
                               setSlotModal({
@@ -2798,7 +2903,7 @@ export default function RoutineModule({
                               });
                             }}
                           >
-                            + ক্লাস দিন
+                            {L("+ ক্লাস দিন", "+ Assign Slot")}
                           </button>
                           <button
                             type="button"
@@ -2808,21 +2913,21 @@ export default function RoutineModule({
                               setActiveTab("teacher");
                             }}
                           >
-                            রুটিন দেখুন
+                            {L("রুটিন দেখুন", "View Routine")}
                           </button>
                           {onEditTeacher && (
                             <button type="button" className="mini-btn" onClick={() => onEditTeacher(t)}>
-                              সম্পাদনা
+                              {L("সম্পাদনা", "Edit")}
                             </button>
                           )}
                           {st.weeklyPeriods > 0 && (
                             clrConfirm ? (
                               <button type="button" className="mini-btn red" onClick={() => clearTeacherFromRoutine(t.id)}>
-                                খালি নিশ্চিত?
+                                {L("খালি নিশ্চিত?", "Confirm Clear?")}
                               </button>
                             ) : (
                               <button type="button" className="mini-btn" onClick={() => setConfirmActionKey(`clear:${t.id}`)}>
-                                ক্লাস খালি
+                                {L("ক্লাস খালি", "Clear Load")}
                               </button>
                             )
                           )}
@@ -2832,12 +2937,12 @@ export default function RoutineModule({
                                 type="button"
                                 className="mini-btn red"
                                 onClick={() => removeTeacherFromRoutineList(t.id)}
-                                title="শুধুমাত্র রুটিন তালিকা থেকে রিমুভ করুন (মূল শিক্ষক তালিকা থেকে মুছবে না)"
+                                title={L("শুধুমাত্র রুটিন তালিকা থেকে রিমুভ করুন (মূল শিক্ষক তালিকা থেকে মুছবে না)", "Remove from routine list only")}
                               >
-                                রিমুভ নিশ্চিত?
+                                {L("রিমুভ নিশ্চিত?", "Confirm?")}
                               </button>
                               <button type="button" className="mini-btn" onClick={() => setConfirmActionKey(null)}>
-                                না
+                                {L("না", "No")}
                               </button>
                             </span>
                           ) : (
@@ -2845,9 +2950,9 @@ export default function RoutineModule({
                               type="button"
                               className="mini-btn red"
                               onClick={() => setConfirmActionKey(`del:${t.id}`)}
-                              title="শুধুমাত্র রুটিন তালিকা থেকে রিমুভ করুন (ওয়েবসাইটের মূল শিক্ষক তালিকা থেকে মুছবে না)"
+                              title={L("শুধুমাত্র রুটিন তালিকা থেকে রিমুভ করুন (ওয়েবসাইটের মূল শিক্ষক তালিকা থেকে মুছবে না)", "Remove from routine list only")}
                             >
-                              রিমুভ
+                              {L("রিমুভ", "Remove")}
                             </button>
                           )}
                         </div>
@@ -2868,33 +2973,35 @@ export default function RoutineModule({
       {activeTab === "master" && (
         <div>
           <div className="toolbar no-print">
-            <div className="routine-tabs" role="group" aria-label="মাস্টার রুটিন ফরমেট">
+            <div className="routine-tabs" role="group" aria-label={L("মাস্টার রুটিন ফরমেট", "Master Routine Format")}>
               <button
                 type="button"
                 className={`routine-tab-btn ${masterLayout === "summary" ? "on" : ""}`}
                 onClick={() => setMasterLayout("summary")}
               >
-                মাস্টার শীট (PDF ফরমেট)
+                {L("মাস্টার শীট (PDF ফরমেট)", "Summary Sheet (Print)")}
               </button>
               <button
                 type="button"
                 className={`routine-tab-btn ${masterLayout === "detailed" ? "on" : ""}`}
                 onClick={() => setMasterLayout("detailed")}
               >
-                দিনভিত্তিক বিস্তারিত
+                {L("দিনভিত্তিক বিস্তারিত", "Day-by-Day Detailed")}
               </button>
             </div>
             <select style={{ maxWidth: 180 }} value={masterDayFilter} onChange={e => setMasterDayFilter(e.target.value)}>
-              <option value="সব">সকল দিন ({toBnStr(cfg.days.length)} দিন)</option>
-              {cfg.days.map(d => <option key={d} value={d}>{d}</option>)}
+              <option value="সব">{L(`সকল দিন (${toBnStr(cfg.days.length, lang)} দিন)`, `All Days (${cfg.days.length})`)}</option>
+              {cfg.days.map(d => <option key={d} value={d}>{tDay(d, lang)}</option>)}
             </select>
             <select style={{ maxWidth: 195 }} value={effectiveMasterClsFilter} onChange={e => setMasterClsFilter(e.target.value)}>
-              <option value="সব">নির্বাচিত শ্রেণি ও শাখা ({toBnStr(selectedClassesList.length)}টি)</option>
-              {selectedClassesList.map(c => <option key={c.id} value={c.name}>{c.name}</option>)}
+              <option value="সব">{L(`নির্বাচিত শ্রেণি ও শাখা (${toBnStr(selectedClassesList.length, lang)}টি)`, `Selected Classes (${selectedClassesList.length})`)}</option>
+              {selectedClassesList.map(c => <option key={c.id} value={c.name}>{tClass(c.name, lang)}</option>)}
             </select>
             <span className="sp"></span>
             <span style={{ fontSize: "12.5px", color: "var(--muted)" }}>
-              {isStudent ? "শ্রেণি, বার ও পিরিয়ড অনুযায়ী মাস্টার ক্লাস রুটিন" : "যেকোনো ঘরে ক্লিক করে বিষয়, শিক্ষক, স্প্লিট গ্রুপ বা কমন ক্লাস সম্পাদনা করুন"}
+              {isStudent
+                ? L("শ্রেণি, বার ও পিরিয়ড অনুযায়ী মাস্টার ক্লাস রুটিন", "Master class routine by class, day and period")
+                : L("যেকোনো ঘরে ক্লিক করে বিষয়, শিক্ষক, স্প্লিট গ্রুপ বা কমন ক্লাস সম্পাদনা করুন", "Click any cell to edit subject, teacher, split group or common class")}
             </span>
           </div>
 
@@ -2903,10 +3010,10 @@ export default function RoutineModule({
               <div className="card card-block routine-summary-card">
                 <div className="routine-sum-sheet-head">
                   <div className="inst">
-                    {(settings && settings.name) || "বিদ্যালয়"}
-                    {settings && settings.address ? `, ${settings.address}` : ""}
+                    {(lang === "en" && settings && settings.nameEn ? settings.nameEn : ((settings && settings.name) || L("বিদ্যালয়", "School")))}
+                    {settings && settings.address ? `, ${settings.address}` : ""} · {L(`শিক্ষাবর্ষ ${fmtYear(activeYear, lang)}`, `Academic Year ${fmtYear(activeYear, lang)}`)}
                   </div>
-                  <h2>মাস্টার ক্লাস রুটিন (Summary Timetable of Classes)</h2>
+                  <h2>{L("মাস্টার ক্লাস রুটিন (Summary Timetable of Classes)", "Master Class Routine (Summary Timetable of Classes)")}</h2>
                 </div>
 
                 <div className="routine-summary-wrap">
@@ -2914,7 +3021,7 @@ export default function RoutineModule({
                     <thead>
                       <tr>
                         <th rowSpan={2} className="routine-sum-corner-th">
-                          শ্রেণি ও শাখা
+                          {L("শ্রেণি ও শাখা", "Class & Section")}
                         </th>
                         {visibleDays.map(day => (
                           <th
@@ -2922,7 +3029,7 @@ export default function RoutineModule({
                             colSpan={timeline.length}
                             className="routine-sum-day-th day-end"
                           >
-                            {day}
+                            {tDay(day, lang)}
                           </th>
                         ))}
                       </tr>
@@ -2936,7 +3043,7 @@ export default function RoutineModule({
                                   key={`sum-bh-${day}-${sIdx}`}
                                   className={`routine-sum-brk-th ${isDayEnd ? "day-end" : ""}`}
                                 >
-                                  <div>বিরতি</div>
+                                  <div>{L("বিরতি", "Break")}</div>
                                   <small className="tabular-nums">{formatMinutes12hBn(slot.startMin)}</small>
                                   <small className="tabular-nums">{formatMinutes12hBn(slot.endMin)}</small>
                                 </th>
@@ -2947,7 +3054,7 @@ export default function RoutineModule({
                                 key={`sum-ph-${day}-${slot.period}`}
                                 className={`routine-sum-p-th ${isDayEnd ? "day-end" : ""}`}
                               >
-                                <div className="tabular-nums">{toBnStr(slot.period)}</div>
+                                <div className="tabular-nums">{toBnStr(slot.period, lang)}</div>
                                 <small className="tabular-nums">{formatMinutes12hBn(slot.startMin)}</small>
                                 <small className="tabular-nums">{formatMinutes12hBn(slot.endMin)}</small>
                               </th>
@@ -2961,7 +3068,7 @@ export default function RoutineModule({
                       {visibleMasterSections.length === 0 && (
                         <tr>
                           <td colSpan={1 + visibleDays.length * timeline.length} style={{ textAlign: "center", padding: 24, color: "var(--muted)" }}>
-                            রুটিন দেখার বা তৈরি করার জন্য উপরে কমপক্ষে ১টি শ্রেণি সিলেক্ট করুন।
+                            {L("রুটিন দেখার বা তৈরি করার জন্য উপরে কমপক্ষে ১টি শ্রেণি সিলেক্ট করুন।", "Please select at least 1 class above to view or generate the routine.")}
                           </td>
                         </tr>
                       )}
@@ -2970,18 +3077,20 @@ export default function RoutineModule({
                           t => t.classTeacherClass === secMeta.clsName && (t.classTeacherSection || "ক") === secMeta.secName
                         );
                         const hasMultiSec = (classSectionCounts[secMeta.clsName] || 1) > 1;
-                        const rowLabel = hasMultiSec ? `${secMeta.clsName} (${secMeta.secName})` : secMeta.clsName;
+                        const rowLabel = hasMultiSec
+                          ? `${tClass(secMeta.clsName, lang)} (${tSection(secMeta.secName, lang)})`
+                          : tClass(secMeta.clsName, lang);
 
                         return (
                           <tr key={`sum-r-${secMeta.secKey}`}>
                             <td
                               className="routine-sum-cls-td"
-                              title={`রুম: ${secMeta.room} · শ্রেণি শিক্ষক: ${ctTeacher ? `${ctTeacher.name} (${ctTeacher.phone || "—"})` : "নির্ধারিত নয়"}`}
+                              title={`${L("রুম", "Room")}: ${toBnStr(secMeta.room, lang)} · ${L("শ্রেণি শিক্ষক", "Class Teacher")}: ${ctTeacher ? `${ctTeacher.name} (${toBnStr(ctTeacher.phone || "—", lang)})` : L("নির্ধারিত নয়", "Unassigned")}`}
                             >
                               <div>{rowLabel}</div>
                               {!hasMultiSec && secMeta.secName && secMeta.secName !== "ক" && (
                                 <small style={{ fontSize: "10.5px", color: "var(--muted)", fontWeight: 500 }}>
-                                  {secMeta.secName}
+                                  {tSection(secMeta.secName, lang)}
                                 </small>
                               )}
                             </td>
@@ -3000,7 +3109,7 @@ export default function RoutineModule({
                                         className={`routine-sum-brk-td ${isLastSlotInDay ? "day-end" : ""}`}
                                       >
                                         <div className="routine-sum-brk-rot">
-                                          {slot.label} ({toBnStr(slot.duration)} মিনিট)
+                                          {tBreakLabel(slot.label, lang)} ({toBnStr(slot.duration, lang)} {L("মিনিট", "min")})
                                         </div>
                                       </td>
                                     );
@@ -3034,7 +3143,7 @@ export default function RoutineModule({
                                 const isMerged = cellSpan > 1;
 
                                 const subjectText = entry
-                                  ? entry.items.map(it => it.subject || "—").join(" / ")
+                                  ? entry.items.map(it => tSubject(it.subject, lang) || "—").join(" / ")
                                   : "";
                                 const teacherCodesText = entry
                                   ? entry.items
@@ -3047,20 +3156,20 @@ export default function RoutineModule({
 
                                 const tooltipText = entry
                                   ? [
-                                      `${secMeta.clsName} (${secMeta.secName}) · ${day} · ${ordinalPeriodBn(p)}${isMerged ? `–${ordinalPeriodBn(p + cellSpan - 1)}` : ""}`,
+                                      `${tClass(secMeta.clsName, lang)} (${tSection(secMeta.secName, lang)}) · ${tDay(day, lang)} · ${ordinalPeriodBn(p, lang)}${isMerged ? `–${ordinalPeriodBn(p + cellSpan - 1, lang)}` : ""}`,
                                       ...entry.items.map(it => {
                                         const tr = teacherById.get(it.teacherId);
                                         const code = tr ? (teacherShortCodeMap.get(tr.id) || "") : "";
-                                        return `${it.subject || "—"} — ${tr ? `${tr.name} [${code}] (${tr.phone || "—"})` : "শিক্ষক নির্ধারিত নয়"}${isSplit && it.studentCount ? ` (${toBnStr(it.studentCount)} জন)` : ""}`;
+                                        return `${tSubject(it.subject, lang) || "—"} — ${tr ? `${tr.name} [${code}] (${toBnStr(tr.phone || "—", lang)})` : L("শিক্ষক নির্ধারিত নয়", "Unassigned")}${isSplit && it.studentCount ? ` (${toBnStr(it.studentCount, lang)} ${L("জন", "students")})` : ""}`;
                                       }),
-                                      isCommon ? "কমন / সম্মিলিত ক্লাস" : "",
-                                      cellHasClash ? "⚠ শিক্ষকের সময় সংঘর্ষ!" : "",
-                                      streakSt === "unapproved" ? "⚠ বিরতি ছাড়া টানা ৩+ ক্লাস!" : "",
-                                      streakSt === "approved" ? "অ্যাডমিন অনুমোদিত টানা ৩+ ক্লাস" : ""
+                                      isCommon ? L("কমন / সম্মিলিত ক্লাস", "Common / Combined Class") : "",
+                                      cellHasClash ? L("⚠ শিক্ষকের সময় সংঘর্ষ!", "⚠ Teacher Time Conflict!") : "",
+                                      streakSt === "unapproved" ? L("⚠ বিরতি ছাড়া টানা ৩+ ক্লাস!", "⚠ 3+ Consecutive Periods!") : "",
+                                      streakSt === "approved" ? L("অ্যাডমিন অনুমোদিত টানা ৩+ ক্লাস", "Admin Approved 3+ Consecutive") : ""
                                     ]
                                       .filter(Boolean)
                                       .join("\n")
-                                  : `${secMeta.clsName} (${secMeta.secName}) · ${day} · ${ordinalPeriodBn(p)} পিরিয়ড${isStudent ? "" : " (ক্লিক করে ক্লাস যোগ করুন)"}`;
+                                  : `${tClass(secMeta.clsName, lang)} (${tSection(secMeta.secName, lang)}) · ${tDay(day, lang)} · ${ordinalPeriodBn(p, lang)} ${L("পিরিয়ড", "Period")}${isStudent ? "" : L(" (ক্লিক করে ক্লাস যোগ করুন)", " (Click to assign)")}`;
 
                                 return (
                                   <td
@@ -3091,10 +3200,10 @@ export default function RoutineModule({
                                       <div className="routine-sum-cell-box">
                                         {(isCommon || isMerged || cellHasClash || streakSt) && (
                                           <div className="routine-sum-badges">
-                                            {isCommon && <span className="sum-mark common">কমন</span>}
-                                            {isMerged && <span className="sum-mark merged">{toBnStr(cellSpan)}পি.</span>}
+                                            {isCommon && <span className="sum-mark common">{L("কমন", "Cmn")}</span>}
+                                            {isMerged && <span className="sum-mark merged">{toBnStr(cellSpan, lang)}{L("পি.", "P")}</span>}
                                             {cellHasClash && <span className="sum-mark clash">!</span>}
-                                            {streakSt === "unapproved" && <span className="sum-mark warn">৩+</span>}
+                                            {streakSt === "unapproved" && <span className="sum-mark warn">{toBnStr(3, lang)}+</span>}
                                           </div>
                                         )}
                                         <div className="routine-sum-sub">{subjectText}</div>
@@ -3115,44 +3224,44 @@ export default function RoutineModule({
                 {/* শিক্ষক শর্ট কোড পরিচিতি (Legend) */}
                 {teachers.length > 0 && (
                   <div className="routine-sum-legend">
-                    <b>শিক্ষক শর্ট কোড পরিচিতি:</b>{" "}
+                    <b>{L("শিক্ষক শর্ট কোড পরিচিতি:", "Teacher Short Codes:")}</b>{" "}
                     {teachers.map((t, idx) => (
                       <span key={t.id}>
                         {idx > 0 ? " · " : ""}
-                        <b>{teacherShortCodeMap.get(t.id)}</b> = {t.name} ({t.subject}{t.phone && t.phone !== "—" ? `, ${t.phone}` : ""})
+                        <b>{teacherShortCodeMap.get(t.id)}</b> = {t.name} ({tSubject(t.subject, lang)}{t.phone && t.phone !== "—" ? `, ${toBnStr(t.phone, lang)}` : ""})
                       </span>
                     ))}
                   </div>
                 )}
 
                 <div className="routine-sum-footer tabular-nums">
-                  <span>রুটিন তৈরি: {new Date().toLocaleDateString("bn-BD")}</span>
-                  <span>{(settings && settings.name) || "স্কুল ম্যানেজমেন্ট"} · ক্লাস রুটিন</span>
+                  <span>{L("রুটিন তৈরি:", "Generated:")} {new Date().toLocaleDateString(lang === "en" ? "en-GB" : "bn-BD")} · {L(`শিক্ষাবর্ষ ${fmtYear(activeYear, lang)}`, `Year ${fmtYear(activeYear, lang)}`)}</span>
+                  <span>{(lang === "en" && settings && settings.nameEn ? settings.nameEn : ((settings && settings.name) || L("স্কুল ম্যানেজমেন্ট", "School Management")))} · {L("ক্লাস রুটিন", "Class Routine")}</span>
                 </div>
               </div>
             ) : (
               visibleDays.map(day => (
                 <div className="card card-block" key={day} style={{ marginBottom: 16 }}>
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 10, flexWrap: "wrap" }}>
-                    <h3 style={{ margin: 0 }}>{day} — মাস্টার ক্লাস রুটিন</h3>
+                    <h3 style={{ margin: 0 }}>{tDay(day, lang)} — {L("মাস্টার ক্লাস রুটিন", "Master Class Routine")}</h3>
                     <span style={{ fontSize: "12.5px", color: "var(--muted)" }}>
-                      শুরু: {startTimeFormatted} · মোট {toBnStr(cfg.periodsPerDay)} পিরিয়ড
+                      {L("শুরু:", "Start:")} {startTimeFormatted} · {L(`মোট ${toBnStr(cfg.periodsPerDay, lang)} পিরিয়ড`, `${cfg.periodsPerDay} Periods`)}
                     </span>
                   </div>
                   <div className="table-wrap">
                     <table className="routine-table">
                       <thead>
                         <tr>
-                          <th style={{ minWidth: 155, textAlign: "left" }}>শ্রেণি ও শাখা</th>
+                          <th style={{ minWidth: 155, textAlign: "left" }}>{L("শ্রেণি ও শাখা", "Class & Section")}</th>
                           {timeline.map((slot, idx) =>
                             slot.type === "break" ? (
                               <th key={`b-${idx}`} className="routine-break-th">
-                                <div>{slot.label}</div>
+                                <div>{tBreakLabel(slot.label, lang)}</div>
                                 <small className="tabular-nums">{slot.timeBn}</small>
                               </th>
                             ) : (
                               <th key={`p-${slot.period}`}>
-                                <div>{slot.shortLabel} পিরিয়ড</div>
+                                <div>{slot.shortLabel} {L("পিরিয়ড", "Period")}</div>
                                 <small className="tabular-nums">{slot.timeBn}</small>
                               </th>
                             )
@@ -3163,7 +3272,7 @@ export default function RoutineModule({
                         {visibleMasterSections.length === 0 && (
                           <tr>
                             <td colSpan={1 + timeline.length} style={{ textAlign: "center", padding: 24, color: "var(--muted)" }}>
-                              রুটিন দেখার বা তৈরি করার জন্য উপরে কমপক্ষে ১টি শ্রেণি সিলেক্ট করুন।
+                              {L("রুটিন দেখার বা তৈরি করার জন্য উপরে কমপক্ষে ১টি শ্রেণি সিলেক্ট করুন।", "Select at least 1 class above to view or create the routine.")}
                             </td>
                           </tr>
                         )}
@@ -3177,14 +3286,14 @@ export default function RoutineModule({
                             <tr key={secMeta.secKey}>
                               <td className="routine-sec-td">
                                 <div style={{ fontWeight: 700, color: "var(--ink)" }}>
-                                  {secMeta.clsName} ({secMeta.secName})
+                                  {tClass(secMeta.clsName, lang)} ({tSection(secMeta.secName, lang)})
                                 </div>
                                 <div style={{ fontSize: "11.5px", color: "var(--muted)" }}>
-                                  রুম: {secMeta.room} · আসন {toBnStr(secMeta.capacity)}
+                                  {L("রুম:", "Room:")} {toBnStr(secMeta.room, lang)} · {L("আসন", "Seats")} {toBnStr(secMeta.capacity, lang)}
                                 </div>
                                 {ctTeacher && (
                                   <div style={{ fontSize: "11px", color: "var(--brand-dark)", fontWeight: 600, marginTop: 2 }}>
-                                    শ্রেণি শিক্ষক: {ctTeacher.name}
+                                    {L("শ্রেণি শিক্ষক:", "Class Teacher:")} {ctTeacher.name}
                                   </div>
                                 )}
                               </td>
@@ -3199,8 +3308,8 @@ export default function RoutineModule({
                                         className="routine-break-td"
                                       >
                                         <div className="routine-break-vertical">
-                                          <b>{slot.label}</b>
-                                          <span className="tabular-nums">{toBnStr(slot.duration)} মি.</span>
+                                          <b>{tBreakLabel(slot.label, lang)}</b>
+                                          <span className="tabular-nums">{toBnStr(slot.duration, lang)} {L("মি.", "m")}</span>
                                         </div>
                                       </td>
                                     );
@@ -3234,7 +3343,7 @@ export default function RoutineModule({
                                 const commonLabels = isCommon
                                   ? (entry.commonTargets || []).map(tk => {
                                       const m = secMetaByKey.get(tk);
-                                      return m ? m.secName : tk;
+                                      return m ? tSection(m.secName, lang) : tk;
                                     })
                                   : [];
 
@@ -3258,26 +3367,26 @@ export default function RoutineModule({
                                     }}
                                   >
                                     {!entry ? (
-                                      <span className="routine-empty-hint">{isStudent ? "—" : "+ যুক্ত করুন"}</span>
+                                      <span className="routine-empty-hint">{isStudent ? "—" : L("+ যুক্ত করুন", "+ Add")}</span>
                                     ) : (
                                       <div className="routine-cell-inner">
                                         <div className="routine-cell-tags">
                                           {isCommon && (
                                             <span className="routine-tag common">
-                                              কমন: {commonLabels.join(" + ")}
+                                              {L("কমন:", "Common:")} {commonLabels.join(" + ")}
                                             </span>
                                           )}
                                           {isMerged && (
                                             <span className="routine-tag merged">
-                                              {toBnStr(cellSpan)} পিরিয়ড মার্জ ({mergedPeriodTimeRangeBn(timeline, p, cellSpan)})
+                                              {L(`${toBnStr(cellSpan, lang)} পিরিয়ড মার্জ`, `${cellSpan}P Merged`)} ({mergedPeriodTimeRangeBn(timeline, p, cellSpan)})
                                             </span>
                                           )}
                                           {isSplit && (
-                                            <span className="routine-tag split">বিভক্ত ({toBnStr(entry.items.length)} গ্রুপ)</span>
+                                            <span className="routine-tag split">{L(`বিভক্ত (${toBnStr(entry.items.length, lang)} গ্রুপ)`, `Split (${entry.items.length})`)}</span>
                                           )}
-                                          {cellHasClash && <span className="routine-tag clash">সংঘর্ষ!</span>}
-                                          {streakSt === "unapproved" && <span className="routine-tag streak-warn">টানা ৩+ ক্লাস!</span>}
-                                          {streakSt === "approved" && <span className="routine-tag streak-approved">অ্যাডমিন অনুমোদিত (৩+)</span>}
+                                          {cellHasClash && <span className="routine-tag clash">{L("সংঘর্ষ!", "Conflict!")}</span>}
+                                          {streakSt === "unapproved" && <span className="routine-tag streak-warn">{L("টানা ৩+ ক্লাস!", "3+ Streak!")}</span>}
+                                          {streakSt === "approved" && <span className="routine-tag streak-approved">{L("অ্যাডমিন অনুমোদিত (৩+)", "Admin Approved")}</span>}
                                         </div>
 
                                         <div className="routine-items-list">
@@ -3286,10 +3395,10 @@ export default function RoutineModule({
                                             return (
                                               <div key={iIdx} className="routine-item-line">
                                                 <b>
-                                                  {it.subject || "—"}
-                                                  {isSplit && it.studentCount > 0 ? ` (${toBnStr(it.studentCount)} জন)` : ""}
+                                                  {tSubject(it.subject, lang) || "—"}
+                                                  {isSplit && it.studentCount > 0 ? ` (${toBnStr(it.studentCount, lang)} ${L("জন", "")})` : ""}
                                                 </b>
-                                                <span>{t ? `${t.name} (${teacherShortCodeMap.get(t.id) || ""})` : "শিক্ষক নির্ধারিত নয়"}</span>
+                                                <span>{t ? `${t.name} (${teacherShortCodeMap.get(t.id) || ""})` : L("শিক্ষক নির্ধারিত নয়", "Unassigned")}</span>
                                               </div>
                                             );
                                           })}
@@ -3297,7 +3406,7 @@ export default function RoutineModule({
 
                                         {entry.room && entry.room !== secMeta.room && (
                                           <div style={{ fontSize: "10.5px", color: "var(--muted)", marginTop: 2 }}>
-                                            স্থান: {entry.room}
+                                            {L("স্থান:", "Room:")} {toBnStr(entry.room, lang)}
                                           </div>
                                         )}
                                       </div>
@@ -3323,16 +3432,16 @@ export default function RoutineModule({
         <div>
           <div className="toolbar no-print">
             <select style={{ maxWidth: 260 }} value={selectedTeacherId} onChange={e => setSelectedTeacherId(e.target.value)}>
-              <option value="সব">সকল শিক্ষক ({toBnStr(teachers.length)} জন)</option>
+              <option value="সব">{L(`সকল শিক্ষক (${toBnStr(teachers.length, lang)} জন)`, `All Teachers (${teachers.length})`)}</option>
               {teachers.map(t => (
                 <option key={t.id} value={t.id}>
-                  {t.name} ({t.subject}) — {t.phone}
+                  {t.name} ({tSubject(t.subject, lang)}) — {toBnStr(t.phone, lang)}
                 </option>
               ))}
             </select>
             <input
               type="search"
-              placeholder="শিক্ষকের নাম, বিষয় বা মোবাইল খুঁজুন…"
+              placeholder={L("শিক্ষকের নাম, বিষয় বা মোবাইল খুঁজুন…", "Search teacher name, subject or phone…")}
               value={teacherRoutineQ}
               onChange={e => setTeacherRoutineQ(e.target.value)}
             />
@@ -3340,13 +3449,13 @@ export default function RoutineModule({
 
           <div className="routine-print-area">
             {visibleTeachersForRoutine.length === 0 && (
-              <div className="card empty"><b>কোনো শিক্ষক পাওয়া যায়নি</b>অনুসন্ধান পরিবর্তন করুন।</div>
+              <div className="card empty"><b>{L("কোনো শিক্ষক পাওয়া যায়নি", "No Teachers Found")}</b>{L("অনুসন্ধান পরিবর্তন করুন।", "Try adjusting your search.")}</div>
             )}
             {visibleTeachersForRoutine.map(t => {
               const st = teacherStats[t.id] || { weeklyPeriods: 0, commonPeriods: 0, splitPeriods: 0, subjectsUsed: new Set() };
               const ctDuty = t.classTeacherClass
-                ? `${t.classTeacherClass} (${t.classTeacherSection || "ক"})`
-                : "শ্রেণি শিক্ষক নির্ধারিত নয়";
+                ? `${tClass(t.classTeacherClass, lang)} (${tSection(t.classTeacherSection || "ক", lang)})`
+                : L("শ্রেণি শিক্ষক নির্ধারিত নয়", "Not Assigned");
 
               return (
                 <div className="card card-block" key={t.id} style={{ marginBottom: 16 }}>
@@ -3354,27 +3463,27 @@ export default function RoutineModule({
                     <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
                       {t.photo
                         ? <img src={t.photo} alt={t.name} className="stu-ava-sm" style={{ width: 46, height: 46, borderRadius: "50%" }} />
-                        : <div className="stu-ava-sm" style={{ width: 46, height: 46, borderRadius: "50%", fontSize: 18 }}>{(t.name || "শ").trim().charAt(0)}</div>}
+                        : <div className="stu-ava-sm" style={{ width: 46, height: 46, borderRadius: "50%", fontSize: 18 }}>{(t.name || "T").trim().charAt(0)}</div>}
                       <div>
                         <h3 style={{ margin: 0, fontSize: 17 }}>
                           {t.name}{" "}
                           <span style={{ fontSize: "13px", fontWeight: 500, color: "var(--muted)" }}>
-                            ({t.designation} · {t.teacherCode})
+                            ({tDesignation(t.designation, lang)} · {toBnStr(t.teacherCode, lang)})
                           </span>
                         </h3>
                         <div className="tabular-nums" style={{ fontSize: "13px", color: "var(--ink2)", marginTop: 2, display: "flex", gap: 12, flexWrap: "wrap" }}>
-                          <span><b>মোবাইল:</b> {t.phone || "—"}</span>
+                          <span><b>{L("মোবাইল:", "Phone:")}</b> {toBnStr(t.phone || "—", lang)}</span>
                           <span>
-                            <b>শ্রেণি শিক্ষক:</b>{" "}
+                            <b>{L("শ্রেণি শিক্ষক:", "Class Teacher:")}</b>{" "}
                             <b style={{ color: t.classTeacherClass ? "var(--brand-dark)" : "var(--muted)" }}>{ctDuty}</b>
                           </span>
-                          <span><b>বিষয়:</b> {[t.subject, ...(t.additionalSubjects || [])].filter(Boolean).join(", ")}</span>
+                          <span><b>{L("বিষয়:", "Subjects:")}</b> {[t.subject, ...(t.additionalSubjects || [])].filter(Boolean).map(sb => tSubject(sb, lang)).join(", ")}</span>
                         </div>
                       </div>
                     </div>
                     <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
                       <span className="sub-badge tabular-nums">
-                        সাপ্তাহিক মোট ক্লাস: {toBnStr(st.weeklyPeriods)}টি
+                        {L("সাপ্তাহিক মোট ক্লাস:", "Weekly Classes:")} {toBnStr(st.weeklyPeriods, lang)}{L("টি", "")}
                       </span>
                       {!isStudent && (
                         <button
@@ -3383,7 +3492,7 @@ export default function RoutineModule({
                           onClick={() => {
                             if (!allSectionsMeta[0]) {
                               setShowClassSelector(true);
-                              toast("প্রথমে কমপক্ষে ১টি শ্রেণি সিলেক্ট করুন", true);
+                              toast(L("প্রথমে কমপক্ষে ১টি শ্রেণি সিলেক্ট করুন", "Select at least 1 class first"), true);
                               return;
                             }
                             setSlotModal({
@@ -3394,7 +3503,7 @@ export default function RoutineModule({
                             });
                           }}
                         >
-                          + ক্লাস যুক্ত করুন
+                          {L("+ ক্লাস যুক্ত করুন", "+ Assign Class")}
                         </button>
                       )}
                     </div>
@@ -3404,16 +3513,16 @@ export default function RoutineModule({
                     <table className="routine-table">
                       <thead>
                         <tr>
-                          <th style={{ width: 115, textAlign: "left" }}>বার</th>
+                          <th style={{ width: 115, textAlign: "left" }}>{L("বার", "Day")}</th>
                           {timeline.map((slot, idx) =>
                             slot.type === "break" ? (
                               <th key={`tb-${idx}`} className="routine-break-th">
-                                <div>{slot.label}</div>
+                                <div>{tBreakLabel(slot.label, lang)}</div>
                                 <small className="tabular-nums">{slot.timeBn}</small>
                               </th>
                             ) : (
                               <th key={`tp-${slot.period}`}>
-                                <div>{slot.shortLabel} পিরিয়ড</div>
+                                <div>{slot.shortLabel} {L("পিরিয়ড", "Period")}</div>
                                 <small className="tabular-nums">{slot.timeBn}</small>
                               </th>
                             )
@@ -3425,15 +3534,15 @@ export default function RoutineModule({
                           const { startBlocks, coveredPeriods } = deriveTeacherDayRow(routine, timeline, t.id, day, allSectionsMeta);
                           return (
                             <tr key={day}>
-                              <td><b>{day}</b></td>
+                              <td><b>{tDay(day, lang)}</b></td>
                               {timeline.map((slot, sIdx) => {
                                 if (slot.type === "break") {
                                   if (dIdx === 0) {
                                     return (
                                       <td key={`tbrk-${sIdx}`} rowSpan={cfg.days.length} className="routine-break-td">
                                         <div className="routine-break-vertical">
-                                          <b>{slot.label}</b>
-                                          <span className="tabular-nums">{toBnStr(slot.duration)} মি.</span>
+                                          <b>{tBreakLabel(slot.label, lang)}</b>
+                                          <span className="tabular-nums">{toBnStr(slot.duration, lang)} {L("মি.", "m")}</span>
                                         </div>
                                       </td>
                                     );
@@ -3447,7 +3556,7 @@ export default function RoutineModule({
                                 if (!cell) {
                                   return (
                                     <td key={`tp-${p}`} className="routine-cell empty-cell">
-                                      <span className="routine-empty-hint">ফাঁকা</span>
+                                      <span className="routine-empty-hint">{L("ফাঁকা", "Free")}</span>
                                     </td>
                                   );
                                 }
@@ -3474,16 +3583,16 @@ export default function RoutineModule({
                                     <div className="routine-cell-inner">
                                       {(cell.span > 1 || tStreakSt) && (
                                         <div className="routine-cell-tags">
-                                          {cell.span > 1 && <span className="routine-tag merged">{toBnStr(cell.span)} পিরিয়ড মার্জ</span>}
-                                          {tStreakSt === "unapproved" && <span className="routine-tag streak-warn">টানা ৩+ ক্লাস!</span>}
-                                          {tStreakSt === "approved" && <span className="routine-tag streak-approved">অ্যাডমিন অনুমোদিত</span>}
+                                          {cell.span > 1 && <span className="routine-tag merged">{L(`${toBnStr(cell.span, lang)} পিরিয়ড মার্জ`, `${cell.span}P Merged`)}</span>}
+                                          {tStreakSt === "unapproved" && <span className="routine-tag streak-warn">{L("টানা ৩+ ক্লাস!", "3+ Streak!")}</span>}
+                                          {tStreakSt === "approved" && <span className="routine-tag streak-approved">{L("অ্যাডমিন অনুমোদিত", "Admin Approved")}</span>}
                                         </div>
                                       )}
                                       {cell.blocks.map((blk, bIdx) => {
                                         const firstSec = blk.sections[0];
                                         const secListText = blk.sections.length > 1
-                                          ? `${firstSec.clsName} (${blk.sections.map(s => s.secName).join(" + ")})`
-                                          : `${firstSec.clsName} (${firstSec.secName})`;
+                                          ? `${tClass(firstSec.clsName, lang)} (${blk.sections.map(s => tSection(s.secName, lang)).join(" + ")})`
+                                          : `${tClass(firstSec.clsName, lang)} (${tSection(firstSec.secName, lang)})`;
                                         return (
                                           <div
                                             key={bIdx}
@@ -3496,17 +3605,17 @@ export default function RoutineModule({
                                           >
                                             <b>
                                               {secListText}
-                                              {blk.commonId ? " · কমন" : ""}
+                                              {blk.commonId ? L(" · কমন", " · Common") : ""}
                                             </b>
                                             <span>
-                                              {blk.subject}
-                                              {blk.isSplit && blk.studentCount > 0 ? ` (${toBnStr(blk.studentCount)} জন)` : ""}
+                                              {tSubject(blk.subject, lang)}
+                                              {blk.isSplit && blk.studentCount > 0 ? ` (${toBnStr(blk.studentCount, lang)} ${L("জন", "")})` : ""}
                                             </span>
-                                            <small style={{ color: "var(--muted)", fontSize: "11px" }}>রুম: {blk.room}</small>
+                                            <small style={{ color: "var(--muted)", fontSize: "11px" }}>{L("রুম:", "Room:")} {toBnStr(blk.room, lang)}</small>
                                           </div>
                                         );
                                       })}
-                                      {cell.hasClash && <span className="routine-tag clash">সংঘর্ষ!</span>}
+                                      {cell.hasClash && <span className="routine-tag clash">{L("সংঘর্ষ!", "Conflict!")}</span>}
                                     </div>
                                   </td>
                                 );
@@ -3529,10 +3638,10 @@ export default function RoutineModule({
         <div>
           <div className="toolbar no-print">
             <select style={{ maxWidth: 260 }} value={effectiveSelectedClassSecKey} onChange={e => setSelectedClassSecKey(e.target.value)}>
-              <option value="সব">নির্বাচিত শ্রেণি ও শাখা ({toBnStr(allSectionsMeta.length)}টি)</option>
+              <option value="সব">{L(`নির্বাচিত শ্রেণি ও শাখা (${toBnStr(allSectionsMeta.length, lang)}টি)`, `Selected Class-Sections (${allSectionsMeta.length})`)}</option>
               {allSectionsMeta.map(m => (
                 <option key={m.secKey} value={m.secKey}>
-                  {m.clsName} — {m.secName} (রুম {m.room})
+                  {tClass(m.clsName, lang)} — {tSection(m.secName, lang)} ({L("রুম", "Room")} {toBnStr(m.room, lang)})
                 </option>
               ))}
             </select>
@@ -3541,8 +3650,8 @@ export default function RoutineModule({
           <div className="routine-print-area">
             {visibleClassSectionsForView.length === 0 && (
               <div className="card empty">
-                <b>কোনো শ্রেণি নির্বাচিত নেই</b>
-                উপরের “রুটিনের জন্য শ্রেণি নির্বাচন” অংশ থেকে কমপক্ষে ১টি শ্রেণি সিলেক্ট করুন।
+                <b>{L("কোনো শ্রেণি নির্বাচিত নেই", "No Classes Selected")}</b>
+                {L("উপরের “রুটিনের জন্য শ্রেণি নির্বাচন” অংশ থেকে কমপক্ষে ১টি শ্রেণি সিলেক্ট করুন।", "Select at least 1 class from the selector above.")}
               </div>
             )}
             {visibleClassSectionsForView.map(secMeta => {
@@ -3555,16 +3664,16 @@ export default function RoutineModule({
                   <div className="routine-profile-bar">
                     <div>
                       <h3 style={{ margin: 0, fontSize: 17 }}>
-                        শ্রেণি: {secMeta.clsName} — শাখা/বিভাগ: {secMeta.secName}
+                        {L("শ্রেণি:", "Class:")} {tClass(secMeta.clsName, lang)} — {L("শাখা/বিভাগ:", "Section:")} {tSection(secMeta.secName, lang)}
                       </h3>
                       <div className="tabular-nums" style={{ fontSize: "13px", color: "var(--ink2)", marginTop: 3, display: "flex", gap: 14, flexWrap: "wrap" }}>
-                        <span><b>রুম নং:</b> {secMeta.room}</span>
-                        <span><b>আসন সংখ্যা:</b> {toBnStr(secMeta.capacity)} জন</span>
+                        <span><b>{L("রুম নং:", "Room No:")}</b> {toBnStr(secMeta.room, lang)}</span>
+                        <span><b>{L("আসন সংখ্যা:", "Capacity:")}</b> {toBnStr(secMeta.capacity, lang)} {L("জন", "")}</span>
                         <span>
-                          <b>শ্রেণি শিক্ষক:</b>{" "}
+                          <b>{L("শ্রেণি শিক্ষক:", "Class Teacher:")}</b>{" "}
                           {ctTeacher
-                            ? <b style={{ color: "var(--brand)" }}>{ctTeacher.name} (মোবাইল: {ctTeacher.phone || "—"})</b>
-                            : <span style={{ color: "var(--muted)" }}>নির্ধারিত নয়</span>}
+                            ? <b style={{ color: "var(--brand)" }}>{ctTeacher.name} ({L("মোবাইল:", "Phone:")} {toBnStr(ctTeacher.phone || "—", lang)})</b>
+                            : <span style={{ color: "var(--muted)" }}>{L("নির্ধারিত নয়", "Unassigned")}</span>}
                         </span>
                       </div>
                     </div>
@@ -3572,13 +3681,13 @@ export default function RoutineModule({
                       <div className="no-print" style={{ display: "flex", alignItems: "center", gap: 6 }}>
                         <select
                           className="sec-ct-select"
-                          aria-label={`${secMeta.clsName} ${secMeta.secName}-এর শ্রেণি শিক্ষক পরিবর্তন`}
+                          aria-label={L(`${secMeta.clsName} ${secMeta.secName}-এর শ্রেণি শিক্ষক পরিবর্তন`, `Change class teacher for ${tClass(secMeta.clsName, lang)} ${tSection(secMeta.secName, lang)}`)}
                           value={ctTeacher ? ctTeacher.id : ""}
                           onChange={e => onAssignClassTeacher && onAssignClassTeacher(e.target.value, secMeta.clsName, secMeta.secName)}
                         >
-                          <option value="">— শ্রেণি শিক্ষক পরিবর্তন —</option>
+                          <option value="">{L("— শ্রেণি শিক্ষক পরিবর্তন —", "— Change Class Teacher —")}</option>
                           {allTeachers.map(t => (
-                            <option key={t.id} value={t.id}>{t.name} ({t.phone})</option>
+                            <option key={t.id} value={t.id}>{t.name} ({toBnStr(t.phone, lang)})</option>
                           ))}
                         </select>
                       </div>
@@ -3589,16 +3698,16 @@ export default function RoutineModule({
                     <table className="routine-table">
                       <thead>
                         <tr>
-                          <th style={{ width: 115, textAlign: "left" }}>বার</th>
+                          <th style={{ width: 115, textAlign: "left" }}>{L("বার", "Day")}</th>
                           {timeline.map((slot, idx) =>
                             slot.type === "break" ? (
                               <th key={`cb-${idx}`} className="routine-break-th">
-                                <div>{slot.label}</div>
+                                <div>{tBreakLabel(slot.label, lang)}</div>
                                 <small className="tabular-nums">{slot.timeBn}</small>
                               </th>
                             ) : (
                               <th key={`cp-${slot.period}`}>
-                                <div>{slot.shortLabel} পিরিয়ড</div>
+                                <div>{slot.shortLabel} {L("পিরিয়ড", "Period")}</div>
                                 <small className="tabular-nums">{slot.timeBn}</small>
                               </th>
                             )
@@ -3610,15 +3719,15 @@ export default function RoutineModule({
                           const { coveredBy, effectiveSpan } = getCoveredPeriodsForRow(routine.entries, day, secMeta.secKey, timeline);
                           return (
                             <tr key={day}>
-                              <td><b>{day}</b></td>
+                              <td><b>{tDay(day, lang)}</b></td>
                               {timeline.map((slot, sIdx) => {
                                 if (slot.type === "break") {
                                   if (dIdx === 0) {
                                     return (
                                       <td key={`cbrk-${sIdx}`} rowSpan={cfg.days.length} className="routine-break-td">
                                         <div className="routine-break-vertical">
-                                          <b>{slot.label}</b>
-                                          <span className="tabular-nums">{toBnStr(slot.duration)} মি.</span>
+                                          <b>{tBreakLabel(slot.label, lang)}</b>
+                                          <span className="tabular-nums">{toBnStr(slot.duration, lang)} {L("মি.", "m")}</span>
                                         </div>
                                       </td>
                                     );
@@ -3637,7 +3746,7 @@ export default function RoutineModule({
                                 const commonLabels = isCommon
                                   ? (entry.commonTargets || []).map(tk => {
                                       const m = secMetaByKey.get(tk);
-                                      return m ? m.secName : tk;
+                                      return m ? tSection(m.secName, lang) : tk;
                                     })
                                   : [];
 
@@ -3660,16 +3769,16 @@ export default function RoutineModule({
                                     }}
                                   >
                                     {!entry ? (
-                                      <span className="routine-empty-hint">{isStudent ? "—" : "+ যুক্ত"}</span>
+                                      <span className="routine-empty-hint">{isStudent ? "—" : L("+ যুক্ত", "+ Add")}</span>
                                     ) : (
                                       <div className="routine-cell-inner">
                                         {(isCommon || cellSpan > 1 || isSplit || cStreakSt) && (
                                           <div className="routine-cell-tags">
-                                            {isCommon && <span className="routine-tag common">কমন: {commonLabels.join(" + ")}</span>}
-                                            {cellSpan > 1 && <span className="routine-tag merged">{toBnStr(cellSpan)} পিরিয়ড একত্রে</span>}
-                                            {isSplit && <span className="routine-tag split">বিভক্ত ক্লাস</span>}
-                                            {cStreakSt === "unapproved" && <span className="routine-tag streak-warn">টানা ৩+ ক্লাস!</span>}
-                                            {cStreakSt === "approved" && <span className="routine-tag streak-approved">অ্যাডমিন অনুমোদিত</span>}
+                                            {isCommon && <span className="routine-tag common">{L("কমন:", "Common:")} {commonLabels.join(" + ")}</span>}
+                                            {cellSpan > 1 && <span className="routine-tag merged">{L(`${toBnStr(cellSpan, lang)} পিরিয়ড একত্রে`, `${cellSpan}P Merged`)}</span>}
+                                            {isSplit && <span className="routine-tag split">{L("বিভক্ত ক্লাস", "Split Class")}</span>}
+                                            {cStreakSt === "unapproved" && <span className="routine-tag streak-warn">{L("টানা ৩+ ক্লাস!", "3+ Streak!")}</span>}
+                                            {cStreakSt === "approved" && <span className="routine-tag streak-approved">{L("অ্যাডমিন অনুমোদিত", "Admin Approved")}</span>}
                                           </div>
                                         )}
                                         <div className="routine-items-list">
@@ -3678,11 +3787,11 @@ export default function RoutineModule({
                                             return (
                                               <div key={iIdx} className="routine-item-line">
                                                 <b>
-                                                  {it.subject || "—"}
-                                                  {isSplit && it.studentCount > 0 ? ` (${toBnStr(it.studentCount)} জন)` : ""}
+                                                  {tSubject(it.subject, lang) || "—"}
+                                                  {isSplit && it.studentCount > 0 ? ` (${toBnStr(it.studentCount, lang)} ${L("জন", "")})` : ""}
                                                 </b>
                                                 <span>{t ? t.name : "—"}</span>
-                                                {t && t.phone && <small className="tabular-nums" style={{ color: "var(--muted)", fontSize: "11px" }}>{t.phone}</small>}
+                                                {t && t.phone && <small className="tabular-nums" style={{ color: "var(--muted)", fontSize: "11px" }}>{toBnStr(t.phone, lang)}</small>}
                                               </div>
                                             );
                                           })}

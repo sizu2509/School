@@ -432,9 +432,10 @@ export async function loadPublicSnapshot() {
       extraActsRes.rows
     );
 
-    const [teacherMetaMap, savedRoutine] = await Promise.all([
+    const [teacherMetaMap, savedRoutine, savedYearState] = await Promise.all([
       loadTeacherMetaMapFromSupabase(client),
       loadRoutineFromSupabase(client),
+      loadYearStateFromSupabase(client),
     ]);
 
     return {
@@ -484,6 +485,7 @@ export async function loadPublicSnapshot() {
         })),
         media: ((mediaRes.data || []) as Record<string, unknown>[]).map(mapMediaFromDb),
         routine: savedRoutine,
+        yearState: sanitizePublicYearState(savedYearState),
         studentCount: stuClsRes.rows.length,
         classStudentCounts,
         issuedLoansCount: loansCountRes.count || 0,
@@ -635,12 +637,27 @@ export async function loadFullSnapshot(includeOfficeSensitive: boolean) {
       ? rawTeacherRows.rows.map((r) => mergeTeacherRow(r, fullMetaMap[String(r.id || "")], true))
       : pub.data.teachers;
 
+    const yearStateDocRow = docsRes.rows.find((r) => String(r.id || "") === "__school_years_v1__");
+    let fullYearState: Record<string, unknown> | null = pub.data.yearState || null;
+    if (includeOfficeSensitive && yearStateDocRow && yearStateDocRow.note) {
+      try {
+        const parsed = JSON.parse(String(yearStateDocRow.note || "null"));
+        if (parsed && typeof parsed === "object") fullYearState = parsed as Record<string, unknown>;
+      } catch {
+        // Keep public fallback
+      }
+    } else if (includeOfficeSensitive) {
+      const dbYearState = await loadYearStateFromSupabase(client);
+      if (dbYearState) fullYearState = dbYearState;
+    }
+
     return {
       ok: true,
       configured: true,
       schemaReady: true,
       data: {
         ...pub.data,
+        yearState: includeOfficeSensitive ? fullYearState : pub.data.yearState,
         teachers: teachersWithDetails,
         students: studentsRes.rows
           .map((r) => ({
@@ -759,7 +776,9 @@ export async function loadFullSnapshot(includeOfficeSensitive: boolean) {
                 id !== "__teacher_profiles_v1__" &&
                 cat !== "__system_teacher_meta__" &&
                 id !== "__class_routine_v1__" &&
-                cat !== "__system_routine__"
+                cat !== "__system_routine__" &&
+                id !== "__school_years_v1__" &&
+                cat !== "__system_years__"
               );
             }
           )
@@ -1172,6 +1191,12 @@ export async function syncSlicesToSupabase(
     // ৯.৫ মাস্টার ক্লাস রুটিন
     if (changes.routine && typeof changes.routine === "object") {
       await saveRoutineToSupabase(client, changes.routine as Record<string, unknown>);
+      touchedTables.push("office_docs");
+    }
+
+    // ৯.৬ শিক্ষাবর্ষ ও মাল্টি-ইয়ার আর্কাইভ
+    if (changes.yearState && typeof changes.yearState === "object") {
+      await saveYearStateToSupabase(client, changes.yearState as Record<string, unknown>);
       touchedTables.push("office_docs");
     }
 
@@ -1859,6 +1884,74 @@ async function saveRoutineToSupabase(
       category: "__system_routine__",
       doc_date: now.slice(0, 10),
       note: JSON.stringify(routineObj),
+      updated_at: now,
+    },
+    { onConflict: "id" }
+  );
+}
+
+async function loadYearStateFromSupabase(
+  client: SupabaseClient
+): Promise<Record<string, unknown> | null> {
+  try {
+    const { data, error } = await client
+      .from("office_docs")
+      .select("id, category, note")
+      .eq("id", "__school_years_v1__")
+      .maybeSingle();
+    if (error || !data) return null;
+    if (String(data.category || "") !== "__system_years__") return null;
+    const parsed = JSON.parse(String(data.note || "null"));
+    return parsed && typeof parsed === "object"
+      ? (parsed as Record<string, unknown>)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function sanitizePublicYearState(
+  raw: Record<string, unknown> | null
+): Record<string, unknown> | null {
+  if (!raw || typeof raw !== "object") return null;
+  const rawSnaps =
+    raw.yearSnapshots && typeof raw.yearSnapshots === "object"
+      ? (raw.yearSnapshots as Record<string, Record<string, unknown>>)
+      : {};
+  const publicSnaps: Record<string, Record<string, unknown>> = {};
+  for (const [yr, snap] of Object.entries(rawSnaps)) {
+    if (!snap || typeof snap !== "object") continue;
+    publicSnaps[yr] = {
+      settings: snap.settings || null,
+      classes: Array.isArray(snap.classes) ? snap.classes : [],
+      subjects: Array.isArray(snap.subjects) ? snap.subjects : [],
+      teachers: Array.isArray(snap.teachers) ? snap.teachers : [],
+      notices: Array.isArray(snap.notices) ? snap.notices : [],
+      books: Array.isArray(snap.books) ? snap.books : [],
+      routes: Array.isArray(snap.routes) ? snap.routes : [],
+      costTypes: Array.isArray(snap.costTypes) ? snap.costTypes : [],
+      routine: snap.routine || null,
+    };
+  }
+  return {
+    activeYear: String(raw.activeYear || "2026"),
+    availableYears: Array.isArray(raw.availableYears) ? raw.availableYears : [],
+    yearSnapshots: publicSnaps,
+  };
+}
+
+async function saveYearStateToSupabase(
+  client: SupabaseClient,
+  yearStateObj: Record<string, unknown>
+): Promise<void> {
+  const now = new Date().toISOString();
+  await client.from("office_docs").upsert(
+    {
+      id: "__school_years_v1__",
+      title: "School Multi-Year State & Archives",
+      category: "__system_years__",
+      doc_date: now.slice(0, 10),
+      note: JSON.stringify(yearStateObj),
       updated_at: now,
     },
     { onConflict: "id" }

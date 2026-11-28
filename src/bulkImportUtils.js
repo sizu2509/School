@@ -1,4 +1,5 @@
 import * as XLSX from "xlsx";
+import { getAppLang, tClass, tSection, tSubject, normalizeYearId } from "./i18n.js";
 
 const BN_DIGITS = "০১২৩৪৫৬৭৮৯";
 
@@ -105,6 +106,7 @@ function normalizeHeaderKey(h) {
 }
 
 const STUDENT_HEADER_ALIASES = {
+  year: ["সাল", "শিক্ষাবর্ষ", "year", "academic year", "session"],
   name: ["নাম", "শিক্ষার্থীর নাম", "শিক্ষার্থী", "ছাত্র/ছাত্রীর নাম", "ছাত্র/ছাত্রী", "ছাত্রের নাম", "ছাত্রীর নাম", "ছাত্র", "ছাত্রী", "student name", "name of student", "student's name", "student", "name", "full name", "candidate"],
   cls: ["শ্রেণি", "শ্রেণী", "ক্লাস", "class", "class name", "cls", "grade", "standard"],
   roll: ["রোল", "রোল নং", "রোল নম্বর", "roll", "roll no", "roll no.", "roll number", "id", "student id", "ক্রমিক", "ক্রমিক নং", "sl", "sl no"],
@@ -116,6 +118,7 @@ const STUDENT_HEADER_ALIASES = {
 };
 
 const TEACHER_HEADER_ALIASES = {
+  year: ["সাল", "শিক্ষাবর্ষ", "year", "academic year", "session"],
   name: ["নাম", "শিক্ষকের নাম", "শিক্ষক", "শিক্ষিকা", "teacher name", "name of teacher", "teacher's name", "teacher", "instructor", "lecturer", "name", "full name"],
   teacherCode: ["কোড", "শিক্ষক কোড", "টিচার কোড", "আইডি", "teacher code", "code", "teacher id", "emp id", "id", "sl", "sl no"],
   shortCode: ["সংক্ষিপ্ত কোড", "শর্ট কোড", "short code", "shortcode", "initials"],
@@ -154,7 +157,8 @@ function resolveFieldKey(headerCell, aliasMap) {
 }
 
 export async function parseSpreadsheetFile(file) {
-  if (!file) throw new Error("কোনো ফাইল নির্বাচন করা হয়নি।");
+  const isEn = getAppLang() === "en";
+  if (!file) throw new Error(isEn ? "No file selected." : "কোনো ফাইল নির্বাচন করা হয়নি।");
   const lower = (file.name || "").toLowerCase();
   const isCsv = lower.endsWith(".csv") || lower.endsWith(".tsv") || file.type === "text/csv";
   let wb;
@@ -167,7 +171,7 @@ export async function parseSpreadsheetFile(file) {
     wb = XLSX.read(buf, { type: "array", cellDates: true });
   }
   if (!wb || !wb.SheetNames || wb.SheetNames.length === 0) {
-    throw new Error("ফাইলটিতে কোনো শীট পাওয়া যায়নি।");
+    throw new Error(isEn ? "No worksheet found inside this file." : "ফাইলটিতে কোনো শীট পাওয়া যায়নি।");
   }
   let bestRows = [];
   for (const sheetName of wb.SheetNames) {
@@ -179,7 +183,7 @@ export async function parseSpreadsheetFile(file) {
     }
   }
   if (bestRows.length === 0) {
-    throw new Error("ফাইলটি খালি অথবা এতে কোনো তথ্য পাওয়া যায়নি।");
+    throw new Error(isEn ? "The file is empty or contains no readable rows." : "ফাইলটি খালি অথবা এতে কোনো তথ্য পাওয়া যায়নি।");
   }
   return {
     fileName: file.name,
@@ -222,10 +226,11 @@ export function parseStudentsFromRows(rows, availableClasses = [], optionsOrPaya
   let startRowIdx = headerIdx + 1;
   let colMap = [];
 
+  const isEn = getAppLang() === "en";
   if (matchedColumns <= 0) {
     const firstNonEmpty = rows.findIndex(r => Array.isArray(r) && r.some(v => String(v == null ? "" : v).trim() !== ""));
     if (firstNonEmpty < 0) {
-      throw new Error("ফাইলে কোনো শিক্ষার্থীর তথ্য পাওয়া যায়নি।");
+      throw new Error(isEn ? "No student records found in the file." : "ফাইলে কোনো শিক্ষার্থীর তথ্য পাওয়া যায়নি।");
     }
     const sampleRow = rows[firstNonEmpty] || [];
     const col0Text = String(sampleRow[0] == null ? "" : sampleRow[0]).trim();
@@ -238,7 +243,9 @@ export function parseStudentsFromRows(rows, availableClasses = [], optionsOrPaya
       colMap = ["name", "roll", "guardian", "phone"];
       startRowIdx = firstNonEmpty;
     } else {
-      throw new Error("কলামের শিরোনাম চেনা যায়নি। দয়া করে 'নাম' / 'Name', 'রোল' / 'Roll', 'অভিভাবক' / 'Guardian', 'মোবাইল' / 'Phone' কলাম রাখুন অথবা নমুনা ফাইল ডাউনলোড করুন।");
+      throw new Error(isEn
+        ? "Could not detect column headers. Please include columns like Name, Roll, Guardian, Phone or download the sample template."
+        : "কলামের শিরোনাম চেনা যায়নি। দয়া করে 'নাম' / 'Name', 'রোল' / 'Roll', 'অভিভাবক' / 'Guardian', 'মোবাইল' / 'Phone' কলাম রাখুন অথবা নমুনা ফাইল ডাউনলোড করুন।");
     }
   } else {
     const headerRow = rows[headerIdx] || [];
@@ -276,6 +283,7 @@ export function parseStudentsFromRows(rows, availableClasses = [], optionsOrPaya
     const phone = normalizePhone(rawObj.phone);
     const payable = Math.max(0, Math.round(parseFlexibleNumber(rawObj.payable, defaultPayable)));
     const paid = Math.max(0, Math.round(parseFlexibleNumber(rawObj.paid, 0)));
+    const year = normalizeYearId(rawObj.year, opts.activeYear || "");
 
     records.push({
       name,
@@ -287,6 +295,7 @@ export function parseStudentsFromRows(rows, availableClasses = [], optionsOrPaya
       photo: "",
       payable,
       paid,
+      ...(year ? { year } : {}),
     });
   }
 
@@ -306,10 +315,11 @@ export function parseTeachersFromRows(rows, availableClasses = [], options = {})
   let startRowIdx = headerIdx + 1;
   let colMap = [];
 
+  const isEn = getAppLang() === "en";
   if (matchedColumns <= 0) {
     const firstNonEmpty = rows.findIndex(r => Array.isArray(r) && r.some(v => String(v == null ? "" : v).trim() !== ""));
     if (firstNonEmpty < 0) {
-      throw new Error("ফাইলে কোনো শিক্ষকের তথ্য পাওয়া যায়নি।");
+      throw new Error(isEn ? "No teacher records found in the file." : "ফাইলে কোনো শিক্ষকের তথ্য পাওয়া যায়নি।");
     }
     const sampleRow = rows[firstNonEmpty] || [];
     const col0Text = String(sampleRow[0] == null ? "" : sampleRow[0]).trim();
@@ -322,7 +332,9 @@ export function parseTeachersFromRows(rows, availableClasses = [], options = {})
       colMap = ["name", "subject", "designation", "phone"];
       startRowIdx = firstNonEmpty;
     } else {
-      throw new Error("কলামের শিরোনাম চেনা যায়নি। দয়া করে 'নাম' / 'Name', 'বিষয়' / 'Subject', 'পদবি' / 'Designation', 'মোবাইল' / 'Phone' কলাম রাখুন অথবা নমুনা ফাইল ডাউনলোড করুন।");
+      throw new Error(isEn
+        ? "Could not detect column headers. Please include columns like Name, Subject, Designation, Phone or download the sample template."
+        : "কলামের শিরোনাম চেনা যায়নি। দয়া করে 'নাম' / 'Name', 'বিষয়' / 'Subject', 'পদবি' / 'Designation', 'মোবাইল' / 'Phone' কলাম রাখুন অথবা নমুনা ফাইল ডাউনলোড করুন।");
     }
   } else {
     const headerRow = rows[headerIdx] || [];
@@ -387,6 +399,7 @@ export function parseTeachersFromRows(rows, availableClasses = [], options = {})
     const monthlySalary = Math.max(0, Math.round(parseFlexibleNumber(rawObj.monthlySalary, 26000)));
     const monthlyAllowance = Math.max(0, Math.round(parseFlexibleNumber(rawObj.monthlyAllowance, 4500)));
 
+    const year = rawObj.year ? normalizeYearId(rawObj.year) : (opts.activeYear ? normalizeYearId(opts.activeYear) : "");
     records.push({
       teacherCode: String(rawObj.teacherCode == null ? "" : rawObj.teacherCode).trim(),
       shortCode: String(rawObj.shortCode == null ? "" : rawObj.shortCode).trim(),
@@ -407,6 +420,7 @@ export function parseTeachersFromRows(rows, availableClasses = [], options = {})
       monthlySalary,
       monthlyAllowance,
       status: String(rawObj.status == null ? "" : rawObj.status).trim() || "সক্রিয়",
+      ...(year ? { year } : {}),
     });
   }
 
@@ -417,29 +431,46 @@ export function parseTeachersFromRows(rows, availableClasses = [], options = {})
   };
 }
 
-export function downloadBulkTemplate(type, format = "xlsx", targetClass = "", targetSection = "", targetSubject = "") {
+export function downloadBulkTemplate(type, format = "xlsx", targetClass = "", targetSection = "", targetSubject = "", activeYear = "2026") {
+  const isEn = getAppLang() === "en";
   const isStudents = type === "students";
+  const yr = normalizeYearId(activeYear || "2026");
   const sampleCls = targetClass && targetClass !== "__AUTO__" ? targetClass : "ষষ্ঠ";
   const sampleSec = targetClass && targetClass !== "__AUTO__" && targetSection && targetSection !== "__AUTO__" ? targetSection : "ক";
   const sampleSub = targetSubject && targetSubject !== "__AUTO__" ? targetSubject : "";
-  const aoa = isStudents
-    ? [
-        ["নাম", "শ্রেণি", "রোল", "শাখা", "অভিভাবক", "মোবাইল", "জমা"],
-        ["তাসনিম তাবাসসুম", sampleCls, "১০১", sampleSec, "মোঃ কামরুল হাসান", "01711000001", "5000"],
-        ["রাফিউল ইসলাম", targetClass && targetClass !== "__AUTO__" ? sampleCls : "সপ্তম", targetClass && targetClass !== "__AUTO__" ? "১০২" : "২০২", targetClass && targetClass !== "__AUTO__" ? sampleSec : "খ", "মোঃ সাইফুল ইসলাম", "01812000002", "4000"],
-        ["নুসরাত জাহান মিম", targetClass && targetClass !== "__AUTO__" ? sampleCls : "অষ্টম", targetClass && targetClass !== "__AUTO__" ? "১০৩" : "৩০১", sampleSec, "জাহিদুল ইসলাম", "01913000003", "6000"],
-      ]
-    : [
-        ["শিক্ষকের নাম", "কোড", "পদবি", "বিষয়", "অতিরিক্ত বিষয়", "যোগ্যতা", "মোবাইল", "শ্রেণি শিক্ষক", "ক্লাস নেন", "মাসিক বেতন", "মাসিক ভাতা", "যোগদানের তারিখ"],
-        ["ড. মাহবুবুল আলম", "TCH-201", "সিনিয়র শিক্ষক", sampleSub || "বাংলা", "বাংলা সাহিত্য", "পিএইচডি / এমএ (বাংলা)", "01711223344", `${sampleCls} (${sampleSec})`, targetClass && targetClass !== "__AUTO__" ? sampleCls : "ষষ্ঠ, সপ্তম, অষ্টম", "32000", "5500", "2019-02-01"],
-        ["ফারহানা ইয়াসমিন", "TCH-202", "সহকারী শিক্ষক", sampleSub || "ইংরেজি", "English Grammar", "এমএ (ইংরেজি)", "01811223355", "", targetClass && targetClass !== "__AUTO__" ? sampleCls : "সপ্তম, অষ্টম, নবম", "28000", "4500", "2021-01-10"],
-        ["মোঃ তানভীর আহমেদ", "TCH-203", "সহকারী শিক্ষক", sampleSub || "গণিত", "উচ্চতর গণিত", "এমএসসি (গণিত)", "01911223366", "", targetClass && targetClass !== "__AUTO__" ? sampleCls : "অষ্টম, নবম, দশম", "29000", "5000", "2020-06-15"],
-      ];
+
+  const aoa = isEn
+    ? (isStudents
+        ? [
+            ["Year", "Name", "Class", "Roll", "Section", "Guardian", "Phone", "Paid"],
+            [yr, "Tasnim Tabassum", tClass(sampleCls, "en"), "101", tSection(sampleSec, "en"), "Md. Kamrul Hasan", "01711000001", "5000"],
+            [yr, "Rafiul Islam", tClass(targetClass && targetClass !== "__AUTO__" ? sampleCls : "সপ্তম", "en"), targetClass && targetClass !== "__AUTO__" ? "102" : "202", tSection(targetClass && targetClass !== "__AUTO__" ? sampleSec : "খ", "en"), "Md. Saiful Islam", "01812000002", "4000"],
+            [yr, "Nusrat Jahan Mim", tClass(targetClass && targetClass !== "__AUTO__" ? sampleCls : "অষ্টম", "en"), targetClass && targetClass !== "__AUTO__" ? "103" : "301", tSection(sampleSec, "en"), "Jahidul Islam", "01913000003", "6000"],
+          ]
+        : [
+            ["Year", "Name", "Code", "Designation", "Subject", "Additional Subjects", "Qualification", "Phone", "Class Teacher", "Classes", "Salary", "Allowance", "Join Date"],
+            [yr, "Dr. Mahbubul Alam", "TCH-201", "Senior Teacher", tSubject(sampleSub || "বাংলা", "en"), "Bangla Literature", "PhD / MA (Bangla)", "01711223344", `${tClass(sampleCls, "en")} (${tSection(sampleSec, "en")})`, tClass(targetClass && targetClass !== "__AUTO__" ? sampleCls : "ষষ্ঠ", "en"), "32000", "5500", `${yr}-02-01`],
+            [yr, "Farhana Yasmin", "TCH-202", "Assistant Teacher", tSubject(sampleSub || "ইংরেজি", "en"), "English Grammar", "MA (English)", "01811223355", "", tClass(targetClass && targetClass !== "__AUTO__" ? sampleCls : "সপ্তম", "en"), "28000", "4500", `${yr}-01-10`],
+            [yr, "Md. Tanvir Ahmed", "TCH-203", "Assistant Teacher", tSubject(sampleSub || "গণিত", "en"), "Higher Math", "MSc (Math)", "01911223366", "", tClass(targetClass && targetClass !== "__AUTO__" ? sampleCls : "অষ্টম", "en"), "29000", "5000", `${yr}-06-15`],
+          ])
+    : (isStudents
+        ? [
+            ["সাল", "নাম", "শ্রেণি", "রোল", "শাখা", "অভিভাবক", "মোবাইল", "জমা"],
+            [yr, "তাসনিম তাবাসসুম", sampleCls, "১০১", sampleSec, "মোঃ কামরুল হাসান", "01711000001", "5000"],
+            [yr, "রাফিউল ইসলাম", targetClass && targetClass !== "__AUTO__" ? sampleCls : "সপ্তম", targetClass && targetClass !== "__AUTO__" ? "১০২" : "২০২", targetClass && targetClass !== "__AUTO__" ? sampleSec : "খ", "মোঃ সাইফুল ইসলাম", "01812000002", "4000"],
+            [yr, "নুসরাত জাহান মিম", targetClass && targetClass !== "__AUTO__" ? sampleCls : "অষ্টম", targetClass && targetClass !== "__AUTO__" ? "১০৩" : "৩০১", sampleSec, "জাহিদুল ইসলাম", "01913000003", "6000"],
+          ]
+        : [
+            ["সাল", "শিক্ষকের নাম", "কোড", "পদবি", "বিষয়", "অতিরিক্ত বিষয়", "যোগ্যতা", "মোবাইল", "শ্রেণি শিক্ষক", "ক্লাস নেন", "মাসিক বেতন", "মাসিক ভাতা", "যোগদানের তারিখ"],
+            [yr, "ড. মাহবুবুল আলম", "TCH-201", "সিনিয়র শিক্ষক", sampleSub || "বাংলা", "বাংলা সাহিত্য", "পিএইচডি / এমএ (বাংলা)", "01711223344", `${sampleCls} (${sampleSec})`, targetClass && targetClass !== "__AUTO__" ? sampleCls : "ষষ্ঠ, সপ্তম, অষ্টম", "32000", "5500", `${yr}-02-01`],
+            [yr, "ফারহানা ইয়াসমিন", "TCH-202", "সহকারী শিক্ষক", sampleSub || "ইংরেজি", "English Grammar", "এমএ (ইংরেজি)", "01811223355", "", targetClass && targetClass !== "__AUTO__" ? sampleCls : "সপ্তম, অষ্টম, নবম", "28000", "4500", `${yr}-01-10`],
+            [yr, "মোঃ তানভীর আহমেদ", "TCH-203", "সহকারী শিক্ষক", sampleSub || "গণিত", "উচ্চতর গণিত", "এমএসসি (গণিত)", "01911223366", "", targetClass && targetClass !== "__AUTO__" ? sampleCls : "অষ্টম, নবম, দশম", "29000", "5000", `${yr}-06-15`],
+          ]);
 
   const ws = XLSX.utils.aoa_to_sheet(aoa);
   ws["!cols"] = aoa[0].map(() => ({ wch: 20 }));
 
-  const baseName = isStudents ? "students-template" : "teachers-template";
+  const baseName = `${isStudents ? "students-template" : "teachers-template"}-${yr}`;
   if (format === "csv") {
     const csv = "\uFEFF" + XLSX.utils.sheet_to_csv(ws);
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });

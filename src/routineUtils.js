@@ -1,3 +1,5 @@
+import { getAppLang, fmtNum, fmtOrdinal, tBreakLabel } from "./i18n.js";
+
 export const ROUTINE_ALL_DAYS = [
   "রবিবার",
   "সোমবার",
@@ -15,30 +17,12 @@ export const ROUTINE_DEFAULT_DAYS = [
   "বৃহস্পতিবার"
 ];
 
-const BN_DIGITS = ["০", "১", "২", "৩", "৪", "৫", "৬", "৭", "৮", "৯"];
-export function toBnStr(v) {
-  return String(v == null ? "" : v).replace(/\d/g, d => BN_DIGITS[+d]);
+export function toBnStr(v, lang = getAppLang()) {
+  return fmtNum(v, lang);
 }
 
-const ORDINAL_BN = [
-  "",
-  "১ম",
-  "২য়",
-  "৩য়",
-  "৪র্থ",
-  "৫ম",
-  "৬ষ্ঠ",
-  "৭ম",
-  "৮ম",
-  "৯ম",
-  "১০ম",
-  "১১শ",
-  "১২শ"
-];
-
-export function ordinalPeriodBn(n) {
-  const num = Math.max(1, Math.round(Number(n) || 1));
-  return ORDINAL_BN[num] || toBnStr(num) + "তম";
+export function ordinalPeriodBn(n, lang = getAppLang()) {
+  return fmtOrdinal(n, lang);
 }
 
 export function secSlotKey(clsName, secName) {
@@ -222,7 +206,7 @@ export function normalizeRoutineConfig(raw) {
   };
 }
 
-export function buildRoutineTimeline(rawConfig) {
+export function buildRoutineTimeline(rawConfig, lang = getAppLang()) {
   const cfg = normalizeRoutineConfig(rawConfig);
   const timeline = [];
   let cursor = parseTimeMinutes(cfg.startTime);
@@ -237,8 +221,8 @@ export function buildRoutineTimeline(rawConfig) {
     timeline.push({
       type: "period",
       period: p,
-      label: `${ordinalPeriodBn(p)} পিরিয়ড`,
-      shortLabel: `${ordinalPeriodBn(p)}`,
+      label: lang === "en" ? `${ordinalPeriodBn(p, "en")} Period` : `${ordinalPeriodBn(p, "bn")} পিরিয়ড`,
+      shortLabel: `${ordinalPeriodBn(p, lang)}`,
       duration: dur,
       startMin: start,
       endMin: end,
@@ -257,7 +241,7 @@ export function buildRoutineTimeline(rawConfig) {
           breakIndex: bIdx + 1,
           id: b.id,
           afterPeriod: p,
-          label: b.label || "বিরতি",
+          label: tBreakLabel(b.label, lang),
           duration: b.duration,
           startMin: bStart,
           endMin: bEnd,

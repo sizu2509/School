@@ -455,6 +455,7 @@ export function createApiApp(): express.Express {
       const user: AuthUser = {
         id: MASTER_ADMIN_EMAIL,
         role: "master",
+        year,
         isSuper: true,
         isMasterAdmin: true,
         allowedModules: ALL_MODULES,
@@ -468,6 +469,7 @@ export function createApiApp(): express.Express {
       const user: AuthUser = {
         id: rawId,
         role: "admin",
+        year,
         isSuper: false,
         isMasterAdmin: false,
         allowedModules: STAFF_MODULES,
