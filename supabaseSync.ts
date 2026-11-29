@@ -33,12 +33,13 @@ export function loadDotEnvFile(envFilePath: string): void {
 const STORAGE_BUCKET = "school-media";
 const MAX_MEDIA_BYTES = 50 * 1024 * 1024; // 50 MB
 
-const ALLOWED_MEDIA_MIME: Record<string, { ext: string; type: "photo" | "video" }> = {
+const ALLOWED_MEDIA_MIME: Record<string, { ext: string; type: "photo" | "video" | "document" }> = {
   "image/jpeg": { ext: "jpg", type: "photo" },
   "image/jpg": { ext: "jpg", type: "photo" },
   "image/png": { ext: "png", type: "photo" },
   "image/webp": { ext: "webp", type: "photo" },
   "image/gif": { ext: "gif", type: "photo" },
+  "application/pdf": { ext: "pdf", type: "document" },
   "video/mp4": { ext: "mp4", type: "video" },
   "video/webm": { ext: "webm", type: "video" },
   "video/ogg": { ext: "ogv", type: "video" },
@@ -663,6 +664,21 @@ export async function loadFullSnapshot(includeOfficeSensitive: boolean) {
       if (dbYearState) fullYearState = dbYearState;
     }
 
+    let questionBank: Record<string, unknown>[] = [];
+    if (includeOfficeSensitive) {
+      const qbDocRow = docsRes.rows.find((r) => String(r.id || "") === "__question_bank_v1__");
+      if (qbDocRow && qbDocRow.note) {
+        try {
+          const parsed = JSON.parse(String(qbDocRow.note || "[]"));
+          if (Array.isArray(parsed)) questionBank = parsed as Record<string, unknown>[];
+        } catch {
+          questionBank = [];
+        }
+      } else {
+        questionBank = await loadQuestionBankFromSupabase(client);
+      }
+    }
+
     return {
       ok: true,
       configured: true,
@@ -670,6 +686,7 @@ export async function loadFullSnapshot(includeOfficeSensitive: boolean) {
       data: {
         ...pub.data,
         yearState: includeOfficeSensitive ? fullYearState : pub.data.yearState,
+        ...(includeOfficeSensitive ? { questionBank } : {}),
         teachers: teachersWithDetails,
         students: studentsRes.rows
           .map((r) => ({
@@ -791,6 +808,8 @@ export async function loadFullSnapshot(includeOfficeSensitive: boolean) {
                 cat !== "__system_routine__" &&
                 id !== "__exam_seat_plans_v1__" &&
                 cat !== "__system_exam_seat_plans__" &&
+                id !== "__question_bank_v1__" &&
+                cat !== "__system_question_bank__" &&
                 id !== "__school_years_v1__" &&
                 cat !== "__system_years__"
               );
@@ -1230,6 +1249,72 @@ export async function syncSlicesToSupabase(
       touchedTables.push("office_docs");
     }
 
+    // ৯.৭ প্রশ্ন ব্যাংক (শিক্ষক আপলোড -> পেন্ডিং; মাস্টার অ্যাডমিন অ্যাপ্রুভ / ডিসঅ্যাপ্রুভ / ডিলিট)
+    if (Array.isArray(changes.questionBank)) {
+      const prevItems = await loadQuestionBankFromSupabase(client);
+      const prevMap = new Map<string, Record<string, unknown>>();
+      for (const p of prevItems) {
+        if (p && p.id) prevMap.set(String(p.id), p);
+      }
+      const incoming = changes.questionBank as Record<string, unknown>[];
+      let nextItems: Record<string, unknown>[];
+      if (options.isMaster) {
+        nextItems = incoming.filter((x) => x && typeof x === "object" && x.id);
+        const nextIds = new Set(nextItems.map((x) => String(x.id)));
+        const deletedPaths = prevItems
+          .filter((p) => p && p.id && !nextIds.has(String(p.id)) && typeof p.storagePath === "string" && p.storagePath)
+          .map((p) => String(p.storagePath));
+        if (deletedPaths.length > 0) {
+          await client.storage.from(STORAGE_BUCKET).remove(deletedPaths).catch(() => {});
+        }
+      } else {
+        // Non-master staff/teachers can upload new items (always pending) and modify/delete only non-approved items
+        const nextIds = new Set<string>();
+        const sanitized: Record<string, unknown>[] = [];
+        for (const raw of incoming) {
+          if (!raw || typeof raw !== "object" || !raw.id) continue;
+          const id = String(raw.id);
+          nextIds.add(id);
+          const existing = prevMap.get(id);
+          if (existing && (existing.status === "approved" || existing.status === "disapproved")) {
+            // Preserve existing reviewed record unless replaced with a newly uploaded file (different uploadedAt/fileName)
+            const replacedFile =
+              String(raw.uploadedAt || "") !== String(existing.uploadedAt || "") ||
+              String(raw.fileName || "") !== String(existing.fileName || "");
+            if (replacedFile && existing.status === "disapproved") {
+              sanitized.push({
+                ...raw,
+                status: "pending",
+                reviewedBy: "",
+                reviewedAt: "",
+                reviewNote: "",
+              });
+            } else {
+              sanitized.push(existing);
+            }
+          } else {
+            sanitized.push({
+              ...raw,
+              status: "pending",
+              reviewedBy: "",
+              reviewedAt: "",
+              reviewNote: "",
+            });
+          }
+        }
+        // Keep any existing approved items that a non-master user tried to drop
+        for (const prevItem of prevItems) {
+          const pid = String(prevItem?.id || "");
+          if (pid && !nextIds.has(pid) && prevItem.status === "approved") {
+            sanitized.push(prevItem);
+          }
+        }
+        nextItems = sanitized;
+      }
+      await saveQuestionBankToSupabase(client, nextItems);
+      touchedTables.push("office_docs");
+    }
+
     // ১০. হাজিরা ও ফলাফল
     if (changes.attendance && typeof changes.attendance === "object") {
       const attObj = changes.attendance as Record<string, Record<string, string>>;
@@ -1451,6 +1536,7 @@ export async function syncSlicesToSupabase(
             s !== "__teacher_profiles_v1__" &&
             s !== "__class_routine_v1__" &&
             s !== "__exam_seat_plans_v1__" &&
+            s !== "__question_bank_v1__" &&
             s !== "__school_years_v1__"
           );
         });
@@ -1473,6 +1559,8 @@ export async function syncSlicesToSupabase(
               cat !== "__system_routine__" &&
               id !== "__exam_seat_plans_v1__" &&
               cat !== "__system_exam_seat_plans__" &&
+              id !== "__question_bank_v1__" &&
+              cat !== "__system_question_bank__" &&
               id !== "__school_years_v1__" &&
               cat !== "__system_years__"
             );
@@ -1597,7 +1685,7 @@ export async function uploadMediaToSupabase(params: {
     return {
       ok: false,
       status: 400,
-      error: "অনুমোদিত ফাইল ফরম্যাট: JPG, PNG, WebP, GIF, MP4, WebM, OGG, MOV।",
+      error: "অনুমোদিত ফাইল ফরম্যাট: PDF, JPG, PNG, WebP, GIF, MP4, WebM, OGG, MOV।",
     };
   }
 
@@ -1610,7 +1698,7 @@ export async function uploadMediaToSupabase(params: {
     };
   }
 
-  const folder = info.type === "video" ? "videos" : "photos";
+  const folder = info.type === "document" ? "documents" : info.type === "video" ? "videos" : "photos";
   const storagePath = `${folder}/${Date.now()}-${crypto.randomUUID().slice(0, 8)}.${info.ext}`;
 
   const { error: uploadErr } = await client.storage
@@ -1963,6 +2051,43 @@ async function saveExamSeatPlansToSupabase(
       category: "__system_exam_seat_plans__",
       doc_date: now.slice(0, 10),
       note: JSON.stringify(seatPlansObj),
+      updated_at: now,
+    },
+    { onConflict: "id" }
+  );
+  if (error) throw error;
+}
+
+async function loadQuestionBankFromSupabase(
+  client: SupabaseClient
+): Promise<Record<string, unknown>[]> {
+  try {
+    const { data, error } = await client
+      .from("office_docs")
+      .select("id, category, note")
+      .eq("id", "__question_bank_v1__")
+      .maybeSingle();
+    if (error || !data) return [];
+    if (String(data.category || "") !== "__system_question_bank__") return [];
+    const parsed = JSON.parse(String(data.note || "[]"));
+    return Array.isArray(parsed) ? (parsed as Record<string, unknown>[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+async function saveQuestionBankToSupabase(
+  client: SupabaseClient,
+  items: Record<string, unknown>[]
+): Promise<void> {
+  const now = new Date().toISOString();
+  const { error } = await client.from("office_docs").upsert(
+    {
+      id: "__question_bank_v1__",
+      title: "Question Bank Archive",
+      category: "__system_question_bank__",
+      doc_date: now.slice(0, 10),
+      note: JSON.stringify(items),
       updated_at: now,
     },
     { onConflict: "id" }

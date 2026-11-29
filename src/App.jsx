@@ -3,6 +3,7 @@ import QRCode from "qrcode";
 import jsQR from "jsqr";
 import RoutineModule from "./RoutineModule.jsx";
 import ExamSeatPlanModule from "./ExamSeatPlanModule.jsx";
+import QuestionBankModule from "./QuestionBankModule.jsx";
 import { createDefaultRoutineData, normalizeRoutineState } from "./routineUtils.js";
 import { parseSpreadsheetFile, parseStudentsFromRows, parseTeachersFromRows, downloadBulkTemplate } from "./bulkImportUtils.js";
 import {
@@ -1282,6 +1283,7 @@ function defaultStudentsData(costTypes, classes) {
 }
 const YEAR_ARCHIVE_STORAGE_KEY = "school_year_archives_v1";
 const ROUTINE_SEATPLAN_BACKUP_KEY = "school_routine_seatplan_backup_v1";
+const QUESTION_BANK_BACKUP_KEY = "school_question_bank_backup_v1";
 const YEAR_SCOPED_KEYS = [
   "settings", "students", "teachers", "classes", "subjects", "routine",
   "notices", "admissions", "attendance", "attendanceTimes", "results",
@@ -1343,6 +1345,32 @@ function buildFreshYearSnapshot(targetYear, baseData) {
     media: Array.isArray(baseData?.media) ? baseData.media : [],
     _year: yr
   };
+}
+
+function loadQuestionBankBackup() {
+  try {
+    if (typeof window === "undefined" || !window.localStorage) return [];
+    const raw = window.localStorage.getItem(QUESTION_BANK_BACKUP_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveQuestionBankBackup(items) {
+  try {
+    if (typeof window === "undefined" || !window.localStorage || !Array.isArray(items)) return;
+    const compact = items.map(it =>
+      it && typeof it.fileDataUrl === "string" && it.fileDataUrl.length > 350000
+        ? { ...it, fileDataUrl: "" }
+        : it
+    );
+    window.localStorage.setItem(QUESTION_BANK_BACKUP_KEY, JSON.stringify(compact));
+  } catch {
+    // Ignore storage quota errors (IndexedDB retains large binary blobs)
+  }
 }
 
 function loadRoutineSeatPlanBackup() {
@@ -2398,6 +2426,7 @@ const MODULES = [
   { id: "attendance", label: "হাজিরা", labelEn: "Attendance", icon: "✓" },
   { id: "results", label: "পরীক্ষা ও ফলাফল", labelEn: "Exams & Results", icon: "📊" },
   { id: "exam-seat-plan", label: "পরীক্ষার সীট প্লান", labelEn: "Exam Seat Plan", icon: "🪑" },
+  { id: "question-bank", label: "প্রশ্ন ব্যাংক", labelEn: "Question Bank", icon: "📂" },
   { id: "fees", label: "ফি ও বকেয়া", labelEn: "Fees & Dues", icon: "💰" },
   { id: "notices", label: "নোটিশ", labelEn: "Notices", icon: "📢" },
   { id: "routine", label: "ক্লাস রুটিন", labelEn: "Class Routine", icon: "🕐" },
@@ -2456,7 +2485,10 @@ function Console({
     if (isMaster) return new Set(MODULES.map(m => m.id));
     if (user && Array.isArray(user.allowedModules) && user.allowedModules.length > 0) {
       const s = new Set(user.allowedModules);
-      if (s.has("results") || s.has("routine")) s.add("exam-seat-plan");
+      if (s.has("results") || s.has("routine")) {
+        s.add("exam-seat-plan");
+        s.add("question-bank");
+      }
       return s;
     }
     return new Set(["dashboard"]);
@@ -4284,6 +4316,7 @@ function Console({
                 {!isStudent && allowedSet.has("notices") && <button className="btn btn-ghost btn-sm" onClick={() => { setMod("notices"); setNoticeForm(true); }}>+ {L("নোটিশ", "Notice")}</button>}
                 {allowedSet.has("results") && <button className="btn btn-ghost btn-sm" onClick={() => setMod("results")}>{isStudent ? L("ফলাফল দেখুন", "View Results") : L("ফলাফল দিন", "Enter Results")}</button>}
                 {allowedSet.has("exam-seat-plan") && !isStudent && <button className="btn btn-ghost btn-sm" onClick={() => setMod("exam-seat-plan")}>{L("পরীক্ষার সীট প্লান", "Exam Seat Plan")}</button>}
+                {allowedSet.has("question-bank") && !isStudent && <button className="btn btn-ghost btn-sm" onClick={() => setMod("question-bank")}>{L("প্রশ্ন ব্যাংক", "Question Bank")}</button>}
                 {allowedSet.has("routine") && <button className="btn btn-ghost btn-sm" onClick={() => setMod("routine")}>{L("ক্লাস রুটিন", "Class Routine")}</button>}
               </div>
               {data.students.length === 0 && isMaster && <div className="note-box">{L("তথ্য এখনো খালি। উপরের বার থেকে আগের সালের সেটআপ আনুন অথবা সেটিংস থেকে নমুনা তথ্য যোগ করুন।", "No data yet for this year. Carry forward setup from a previous year above or load sample data in Settings.")}</div>}
@@ -6069,6 +6102,23 @@ function Console({
             activeYear={curYr}
             allSchoolSubjectNames={allSchoolSubjectNames}
             classOptions={classOptionsOf(data)}
+            normalizeClassSections={normalizeClassSections}
+            normalizeSectionSubjects={normalizeSectionSubjects}
+            toast={toast}
+          />
+        )}
+
+        {mod === "question-bank" && !isStudent && (
+          <QuestionBankModule
+            data={data}
+            setData={setData}
+            user={user}
+            authToken={authToken}
+            isMaster={isMaster}
+            activeYear={curYr}
+            availableYears={yearList}
+            classOptions={classOptionsOf(data)}
+            allSchoolSubjectNames={allSchoolSubjectNames}
             normalizeClassSections={normalizeClassSections}
             normalizeSectionSubjects={normalizeSectionSubjects}
             toast={toast}
@@ -9525,6 +9575,11 @@ function computeSliceDiff(prevSnap, nextSnap) {
     hasAny = true;
   }
 
+  if (prevSnap.questionBank !== nextSnap.questionBank && Array.isArray(nextSnap.questionBank)) {
+    changes.questionBank = nextSnap.questionBank;
+    hasAny = true;
+  }
+
   return { changes, removals, hasAny };
 }
 
@@ -9639,16 +9694,18 @@ function AppInner() {
   const { L } = useLang();
   const [initialBoot] = useState(() => {
     const loc = loadLocalYearArchive();
+    const qbLocal = loadQuestionBankBackup();
     const yr = normalizeYearId(loc?.activeYear || DEFAULT_ACTIVE_YEAR);
     const av = sortYearList(loc?.availableYears);
     const snaps = loc?.yearSnapshots && typeof loc.yearSnapshots === "object" ? { ...loc.yearSnapshots } : {};
     if (snaps[yr]) {
+      const built = buildYearData(yr, snaps[yr], snaps[yr].settings, av, snaps);
       return {
         hasLocal: true,
         yr,
         av,
         snaps,
-        initData: buildYearData(yr, snaps[yr], snaps[yr].settings, av, snaps),
+        initData: { ...built, questionBank: qbLocal },
       };
     }
     const base = emptyData(yr);
@@ -9659,6 +9716,7 @@ function AppInner() {
       snaps,
       initData: {
         ...base,
+        questionBank: qbLocal,
         settings: {
           ...base.settings,
           activeYear: yr,
@@ -9741,6 +9799,9 @@ function AppInner() {
         availableYears: availableYearsRef.current,
         yearSnapshots: nextSnaps,
       });
+      if (Array.isArray(dataRef.current?.questionBank)) {
+        saveQuestionBankBackup(dataRef.current.questionBank);
+      }
     }, 150);
     return () => clearTimeout(timer);
   }, [data, activeYear, availableYears]);
@@ -9828,7 +9889,11 @@ function AppInner() {
       const activeSlice = curYr === serverActive
         ? { ...snapshotOfData(prev), ...serverPublicSlice }
         : (nextSnaps[curYr] || snapshotOfData(prev));
-      const next = buildYearData(curYr, activeSlice, mergedSettingsObj, nextAvail, nextSnaps);
+      const built = buildYearData(curYr, activeSlice, mergedSettingsObj, nextAvail, nextSnaps);
+      const next = {
+        ...built,
+        questionBank: Array.isArray(prev.questionBank) ? prev.questionBank : loadQuestionBankBackup(),
+      };
 
       if (!authTokenRef.current) {
         lastSyncedRef.current = next;
@@ -9952,7 +10017,20 @@ function AppInner() {
       const targetSlice = curYr === serverActive
         ? serverFullSlice
         : (nextSnaps[curYr] || snapshotOfData(prev));
-      const next = buildYearData(curYr, targetSlice, mergedSettingsObj, nextAvail, nextSnaps);
+      const built = buildYearData(curYr, targetSlice, mergedSettingsObj, nextAvail, nextSnaps);
+      const prevQb = Array.isArray(prev.questionBank) ? prev.questionBank : [];
+      const serverQb = Array.isArray(snapData.questionBank) ? snapData.questionBank : null;
+      const keepLocalQb = Boolean(
+        isAdminReader &&
+        prevQb.length > 0 &&
+        (!serverQb || (recentLocalWrite && serverQb.length === 0))
+      );
+      const nextQb = !isAdminReader
+        ? []
+        : keepLocalQb
+        ? prevQb
+        : (serverQb || prevQb);
+      const next = { ...built, questionBank: nextQb };
 
       let syncBaseline = next;
       if (curYr === serverActive && shouldSeedTeachers && !teachersAutoSeededRef.current && isAdminReader) {
@@ -9969,6 +10047,12 @@ function AppInner() {
         syncBaseline = {
           ...syncBaseline,
           routine: serverRoutine || null,
+        };
+      }
+      if (keepLocalQb) {
+        syncBaseline = {
+          ...syncBaseline,
+          questionBank: serverQb || [],
         };
       }
       lastSyncedRef.current = syncBaseline;
@@ -10124,9 +10208,13 @@ function AppInner() {
       [curYr]: curSnap,
     };
     const existingTarget = nextSnaps[targetYr];
-    const targetData = existingTarget
+    const builtTarget = existingTarget
       ? buildYearData(targetYr, existingTarget, curSnap.settings, nextAvail, nextSnaps)
       : buildYearData(targetYr, buildFreshYearSnapshot(targetYr, dataRef.current), curSnap.settings, nextAvail, nextSnaps);
+    const targetData = {
+      ...builtTarget,
+      questionBank: Array.isArray(dataRef.current?.questionBank) ? dataRef.current.questionBank : [],
+    };
     if (!existingTarget) {
       nextSnaps[targetYr] = snapshotOfData(targetData);
     }
@@ -10270,6 +10358,9 @@ function AppInner() {
     }
     if (cur.routine) {
       fullChanges.routine = cur.routine;
+    }
+    if (Array.isArray(cur.questionBank) && cur.questionBank.length > 0) {
+      fullChanges.questionBank = cur.questionBank;
     }
     const nextRef = { ...cur, settings: syncedSettings };
     const ok = await sendSyncPayload(fullChanges, {}, nextRef);
