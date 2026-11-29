@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo, useRef } from "react";
 import QRCode from "qrcode";
 import jsQR from "jsqr";
 import RoutineModule from "./RoutineModule.jsx";
+import ExamSeatPlanModule from "./ExamSeatPlanModule.jsx";
 import { createDefaultRoutineData, normalizeRoutineState } from "./routineUtils.js";
 import { parseSpreadsheetFile, parseStudentsFromRows, parseTeachersFromRows, downloadBulkTemplate } from "./bulkImportUtils.js";
 import {
@@ -2292,6 +2293,7 @@ const MODULES = [
   { id: "classes", label: "শ্রেণি ও বিষয়", labelEn: "Classes & Subjects", icon: "🏫" },
   { id: "attendance", label: "হাজিরা", labelEn: "Attendance", icon: "✓" },
   { id: "results", label: "পরীক্ষা ও ফলাফল", labelEn: "Exams & Results", icon: "📊" },
+  { id: "exam-seat-plan", label: "পরীক্ষার সীট প্লান", labelEn: "Exam Seat Plan", icon: "🪑" },
   { id: "fees", label: "ফি ও বকেয়া", labelEn: "Fees & Dues", icon: "💰" },
   { id: "notices", label: "নোটিশ", labelEn: "Notices", icon: "📢" },
   { id: "routine", label: "ক্লাস রুটিন", labelEn: "Class Routine", icon: "🕐" },
@@ -2349,7 +2351,9 @@ function Console({
   const allowedSet = useMemo(() => {
     if (isMaster) return new Set(MODULES.map(m => m.id));
     if (user && Array.isArray(user.allowedModules) && user.allowedModules.length > 0) {
-      return new Set(user.allowedModules);
+      const s = new Set(user.allowedModules);
+      if (s.has("results") || s.has("routine")) s.add("exam-seat-plan");
+      return s;
     }
     return new Set(["dashboard"]);
   }, [isMaster, user]);
@@ -4175,6 +4179,7 @@ function Console({
                 {!isStudent && allowedSet.has("attendance") && <button className="btn btn-ghost btn-sm" onClick={() => setMod("attendance")}>{L("আজকের হাজিরা", "Today's Attendance")}</button>}
                 {!isStudent && allowedSet.has("notices") && <button className="btn btn-ghost btn-sm" onClick={() => { setMod("notices"); setNoticeForm(true); }}>+ {L("নোটিশ", "Notice")}</button>}
                 {allowedSet.has("results") && <button className="btn btn-ghost btn-sm" onClick={() => setMod("results")}>{isStudent ? L("ফলাফল দেখুন", "View Results") : L("ফলাফল দিন", "Enter Results")}</button>}
+                {allowedSet.has("exam-seat-plan") && !isStudent && <button className="btn btn-ghost btn-sm" onClick={() => setMod("exam-seat-plan")}>{L("পরীক্ষার সীট প্লান", "Exam Seat Plan")}</button>}
                 {allowedSet.has("routine") && <button className="btn btn-ghost btn-sm" onClick={() => setMod("routine")}>{L("ক্লাস রুটিন", "Class Routine")}</button>}
               </div>
               {data.students.length === 0 && isMaster && <div className="note-box">{L("তথ্য এখনো খালি। উপরের বার থেকে আগের সালের সেটআপ আনুন অথবা সেটিংস থেকে নমুনা তথ্য যোগ করুন।", "No data yet for this year. Carry forward setup from a previous year above or load sample data in Settings.")}</div>}
@@ -5947,6 +5952,21 @@ function Console({
               patch({ teachers: next });
               toast(L("শিক্ষকের তথ্য মুছে ফেলা হয়েছে", "Teacher deleted"));
             }}
+            toast={toast}
+          />
+        )}
+
+        {mod === "exam-seat-plan" && (
+          <ExamSeatPlanModule
+            data={data}
+            setData={setData}
+            isStudent={isStudent}
+            settings={S}
+            activeYear={curYr}
+            allSchoolSubjectNames={allSchoolSubjectNames}
+            classOptions={classOptionsOf(data)}
+            normalizeClassSections={normalizeClassSections}
+            normalizeSectionSubjects={normalizeSectionSubjects}
             toast={toast}
           />
         )}
