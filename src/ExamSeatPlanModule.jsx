@@ -2667,8 +2667,6 @@ export default function ExamSeatPlanModule({
                       <table>
                         <thead>
                           <tr>
-                            <th style={{ width: 42 }}>{L("ক্র.নং", "SL")}</th>
-                            <th style={{ width: 52 }}>{L("সীট", "Seat")}</th>
                             <th style={{ width: 58 }}>{L("রোল", "Roll")}</th>
                             <th style={{ minWidth: 160, textAlign: "left" }}>{L("শিক্ষার্থীর নাম", "Student Name")}</th>
                             {!grp.cls && <th>{L("শ্রেণি ও শাখা", "Class & Sec")}</th>}
@@ -2691,10 +2689,8 @@ export default function ExamSeatPlanModule({
                           </tr>
                         </thead>
                         <tbody>
-                          {grp.students.map((st, sIdx) => (
+                          {grp.students.map(st => (
                             <tr key={st.studentId}>
-                              <td style={{ textAlign: "center" }}>{fmtNum(sIdx + 1, lang)}</td>
-                              <td style={{ textAlign: "center" }}><b>{fmtNum(st.seatNo, lang)}</b></td>
                               <td style={{ textAlign: "center" }}><b>{fmtNum(st.roll, lang)}</b></td>
                               <td>
                                 <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
@@ -2715,7 +2711,7 @@ export default function ExamSeatPlanModule({
                           ))}
                           {/* Daily Present / Absent Summary Rows */}
                           <tr style={{ background: "var(--surface2)", fontWeight: 700 }}>
-                            <td colSpan={grp.cls ? 4 : 5} style={{ textAlign: "right" }}>
+                            <td colSpan={grp.cls ? 2 : 3} style={{ textAlign: "right" }}>
                               {L("মোট উপস্থিত / অনুপস্থিত:", "Total Present / Absent:")}
                             </td>
                             {displayCols.map(ex => (
@@ -2726,7 +2722,7 @@ export default function ExamSeatPlanModule({
                             {attMode === "single-day" && <td />}
                           </tr>
                           <tr style={{ background: "var(--surface2)", fontWeight: 700 }}>
-                            <td colSpan={grp.cls ? 4 : 5} style={{ textAlign: "right" }}>
+                            <td colSpan={grp.cls ? 2 : 3} style={{ textAlign: "right" }}>
                               {L("কক্ষ পরিদর্শকের স্বাক্ষর:", "Invigilator Signature:")}
                             </td>
                             {displayCols.map(ex => (
