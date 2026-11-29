@@ -176,8 +176,11 @@ export default function ExamSeatPlanModule({
 
   const updateActivePlan = updater => {
     updateStore(prevStore => {
+      const targetPlanId = prevStore.plans.some(p => p.id === activePlan.id)
+        ? activePlan.id
+        : prevStore.activePlanId;
       const nextPlans = prevStore.plans.map(p => {
-        if (p.id !== activePlan.id) return p;
+        if (p.id !== targetPlanId) return p;
         const patched = typeof updater === "function" ? updater(p) : { ...p, ...updater };
         return { ...patched, updatedAt: new Date().toISOString() };
       });

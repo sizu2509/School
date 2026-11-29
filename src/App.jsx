@@ -1281,6 +1281,7 @@ function defaultStudentsData(costTypes, classes) {
   return fillClassesWithStudents(clsList, baseStudents, studentCosts, types);
 }
 const YEAR_ARCHIVE_STORAGE_KEY = "school_year_archives_v1";
+const ROUTINE_SEATPLAN_BACKUP_KEY = "school_routine_seatplan_backup_v1";
 const YEAR_SCOPED_KEYS = [
   "settings", "students", "teachers", "classes", "subjects", "routine",
   "notices", "admissions", "attendance", "attendanceTimes", "results",
@@ -1344,10 +1345,10 @@ function buildFreshYearSnapshot(targetYear, baseData) {
   };
 }
 
-function loadLocalYearArchive() {
+function loadRoutineSeatPlanBackup() {
   try {
     if (typeof window === "undefined" || !window.localStorage) return null;
-    const raw = window.localStorage.getItem(YEAR_ARCHIVE_STORAGE_KEY);
+    const raw = window.localStorage.getItem(ROUTINE_SEATPLAN_BACKUP_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw);
     return parsed && typeof parsed === "object" ? parsed : null;
@@ -1356,12 +1357,115 @@ function loadLocalYearArchive() {
   }
 }
 
-function saveLocalYearArchive(stateObj) {
+function saveRoutineSeatPlanBackup(stateObj) {
   try {
     if (typeof window === "undefined" || !window.localStorage || !stateObj) return;
-    window.localStorage.setItem(YEAR_ARCHIVE_STORAGE_KEY, JSON.stringify(stateObj));
+    const prevBackup = loadRoutineSeatPlanBackup() || {};
+    const byYear = prevBackup.byYear && typeof prevBackup.byYear === "object" ? { ...prevBackup.byYear } : {};
+    const snaps = stateObj.yearSnapshots && typeof stateObj.yearSnapshots === "object" ? stateObj.yearSnapshots : {};
+    for (const [yr, snap] of Object.entries(snaps)) {
+      if (!snap || typeof snap !== "object") continue;
+      const entry = { ...(byYear[yr] || {}) };
+      if (snap.routine && typeof snap.routine === "object") entry.routine = snap.routine;
+      if (snap.settings?.examSeatPlans && typeof snap.settings.examSeatPlans === "object") {
+        entry.examSeatPlans = snap.settings.examSeatPlans;
+      }
+      if (entry.routine || entry.examSeatPlans) {
+        byYear[yr] = entry;
+      }
+    }
+    window.localStorage.setItem(
+      ROUTINE_SEATPLAN_BACKUP_KEY,
+      JSON.stringify({
+        activeYear: stateObj.activeYear || DEFAULT_ACTIVE_YEAR,
+        byYear,
+        updatedAt: Date.now(),
+      })
+    );
   } catch {
     // Ignore storage quota errors
+  }
+}
+
+function loadLocalYearArchive() {
+  let parsed = null;
+  try {
+    if (typeof window !== "undefined" && window.localStorage) {
+      const raw = window.localStorage.getItem(YEAR_ARCHIVE_STORAGE_KEY);
+      if (raw) {
+        const obj = JSON.parse(raw);
+        if (obj && typeof obj === "object") parsed = obj;
+      }
+    }
+  } catch {
+    parsed = null;
+  }
+  const rtBackup = loadRoutineSeatPlanBackup();
+  if (!parsed && rtBackup?.byYear) {
+    const activeYr = normalizeYearId(rtBackup.activeYear || DEFAULT_ACTIVE_YEAR);
+    const curBk = rtBackup.byYear[activeYr] || {};
+    return {
+      activeYear: activeYr,
+      availableYears: Object.keys(rtBackup.byYear),
+      yearSnapshots: {
+        [activeYr]: {
+          ...(curBk.routine ? { routine: curBk.routine } : {}),
+          ...(curBk.examSeatPlans ? { settings: { examSeatPlans: curBk.examSeatPlans } } : {}),
+        },
+      },
+    };
+  }
+  if (parsed && rtBackup?.byYear && typeof rtBackup.byYear === "object") {
+    const snaps = parsed.yearSnapshots && typeof parsed.yearSnapshots === "object" ? { ...parsed.yearSnapshots } : {};
+    for (const [yr, bk] of Object.entries(rtBackup.byYear)) {
+      if (!bk || typeof bk !== "object") continue;
+      const curSnap = snaps[yr] && typeof snaps[yr] === "object" ? { ...snaps[yr] } : {};
+      if (bk.routine && (!curSnap.routine || (!Object.keys(curSnap.routine.entries || {}).length && Object.keys(bk.routine.entries || {}).length))) {
+        curSnap.routine = bk.routine;
+      }
+      if (bk.examSeatPlans) {
+        const curExam = curSnap.settings?.examSeatPlans;
+        const curMaxTs = Math.max(0, ...((curExam?.plans || []).map(p => Date.parse(p?.updatedAt || 0) || 0)));
+        const bkMaxTs = Math.max(0, ...((bk.examSeatPlans?.plans || []).map(p => Date.parse(p?.updatedAt || 0) || 0)));
+        if (!curExam || bkMaxTs > curMaxTs) {
+          curSnap.settings = { ...(curSnap.settings || {}), examSeatPlans: bk.examSeatPlans };
+        }
+      }
+      snaps[yr] = curSnap;
+    }
+    parsed.yearSnapshots = snaps;
+  }
+  return parsed;
+}
+
+function saveLocalYearArchive(stateObj) {
+  if (typeof window === "undefined" || !window.localStorage || !stateObj) return;
+  saveRoutineSeatPlanBackup(stateObj);
+  try {
+    window.localStorage.setItem(YEAR_ARCHIVE_STORAGE_KEY, JSON.stringify(stateObj));
+  } catch {
+    try {
+      const compactSnaps = {};
+      for (const [yr, snap] of Object.entries(stateObj.yearSnapshots || {})) {
+        if (!snap || typeof snap !== "object") continue;
+        compactSnaps[yr] = {
+          ...snap,
+          students: Array.isArray(snap.students)
+            ? snap.students.map(s => (s && typeof s.photo === "string" && s.photo.startsWith("data:") ? { ...s, photo: "" } : s))
+            : [],
+          teachers: Array.isArray(snap.teachers)
+            ? snap.teachers.map(t => (t && typeof t.photo === "string" && t.photo.startsWith("data:") ? { ...t, photo: "" } : t))
+            : [],
+          media: [],
+        };
+      }
+      window.localStorage.setItem(
+        YEAR_ARCHIVE_STORAGE_KEY,
+        JSON.stringify({ ...stateObj, yearSnapshots: compactSnaps })
+      );
+    } catch {
+      // Dedicated routine & examSeatPlans backup already persisted above
+    }
   }
 }
 
@@ -9274,6 +9378,22 @@ const SYNC_ARRAY_SLICES = [
   "paymentHistory", "media"
 ];
 
+function cleanSettingsForSync(s) {
+  if (!s || typeof s !== "object") return {};
+  const { yearSnapshots: _ys, activeYear: _ay, availableYears: _av, examSeatPlans: _esp, ...rest } = s;
+  return rest;
+}
+
+function shallowSettingsEqual(a, b) {
+  const ka = Object.keys(a);
+  const kb = Object.keys(b);
+  if (ka.length !== kb.length) return false;
+  for (const k of ka) {
+    if (a[k] !== b[k]) return false;
+  }
+  return true;
+}
+
 function computeSliceDiff(prevSnap, nextSnap) {
   const changes = {};
   const removals = {};
@@ -9281,8 +9401,18 @@ function computeSliceDiff(prevSnap, nextSnap) {
   if (!prevSnap || !nextSnap) return { changes, removals, hasAny };
 
   if (prevSnap.settings !== nextSnap.settings && nextSnap.settings) {
-    changes.settings = nextSnap.settings;
-    hasAny = true;
+    const prevExam = prevSnap.settings?.examSeatPlans;
+    const nextExam = nextSnap.settings?.examSeatPlans;
+    if (prevExam !== nextExam && nextExam && typeof nextExam === "object") {
+      changes.examSeatPlans = nextExam;
+      hasAny = true;
+    }
+    const prevBase = cleanSettingsForSync(prevSnap.settings);
+    const nextBase = cleanSettingsForSync(nextSnap.settings);
+    if (!shallowSettingsEqual(prevBase, nextBase)) {
+      changes.settings = nextBase;
+      hasAny = true;
+    }
   }
 
   for (const key of SYNC_ARRAY_SLICES) {
@@ -9410,10 +9540,14 @@ function buildYearData(yearId, snap, prevSettings, availYears, snapsMap) {
   const yr = normalizeYearId(yearId);
   const fresh = buildFreshYearSnapshot(yr, snap || { settings: cleanBaseSettings(prevSettings) });
   const src = snap && typeof snap === "object" ? snap : {};
+  const basePrev = cleanBaseSettings(prevSettings);
+  const baseSrc = cleanBaseSettings(src.settings);
+  const resolvedExamSeatPlans = baseSrc.examSeatPlans || basePrev.examSeatPlans || fresh.settings?.examSeatPlans;
   const mergedSettings = {
     ...fresh.settings,
-    ...cleanBaseSettings(prevSettings),
-    ...cleanBaseSettings(src.settings),
+    ...basePrev,
+    ...baseSrc,
+    ...(resolvedExamSeatPlans ? { examSeatPlans: resolvedExamSeatPlans } : {}),
     activeYear: yr,
     availableYears: sortYearList(availYears),
     yearSnapshots: snapsMap || {},
@@ -9423,6 +9557,72 @@ function buildYearData(yearId, snap, prevSettings, availYears, snapsMap) {
     ...src,
     activeYear: yr,
     settings: mergedSettings,
+  };
+}
+
+function latestExamStoreTs(store) {
+  if (!store || typeof store !== "object" || !Array.isArray(store.plans)) return 0;
+  let maxTs = 0;
+  for (const p of store.plans) {
+    const ts = Date.parse(p?.updatedAt || "");
+    if (!Number.isNaN(ts) && ts > maxTs) maxTs = ts;
+  }
+  return maxTs;
+}
+
+function hasExamPlanContent(store) {
+  if (!store || typeof store !== "object" || !Array.isArray(store.plans)) return false;
+  if (store.plans.length > 1) return true;
+  return store.plans.some(
+    p =>
+      (Array.isArray(p?.routineItems) && p.routineItems.length > 0) ||
+      (Array.isArray(p?.seatAllocations) && p.seatAllocations.length > 0)
+  );
+}
+
+function resolveMergedExamSeatPlans(prevExam, serverExam) {
+  const hasPrev = Boolean(prevExam && typeof prevExam === "object" && Array.isArray(prevExam.plans));
+  const hasServer = Boolean(serverExam && typeof serverExam === "object" && Array.isArray(serverExam.plans));
+  if (!hasServer) {
+    return { store: hasPrev ? prevExam : null, keepLocal: hasPrev && hasExamPlanContent(prevExam) };
+  }
+  if (!hasPrev) {
+    return { store: serverExam, keepLocal: false };
+  }
+  const prevTs = latestExamStoreTs(prevExam);
+  const serverTs = latestExamStoreTs(serverExam);
+  if (prevTs > serverTs) {
+    return { store: prevExam, keepLocal: true };
+  }
+  if (hasExamPlanContent(prevExam) && !hasExamPlanContent(serverExam) && prevTs >= serverTs) {
+    return { store: prevExam, keepLocal: true };
+  }
+  return { store: serverExam, keepLocal: false };
+}
+
+function routineHasContent(r) {
+  return Boolean(r && typeof r === "object" && r.entries && Object.keys(r.entries).length > 0);
+}
+
+function buildCompactYearStateForSync(activeYr, availList, snapsMap) {
+  const compactSnaps = {};
+  for (const [yr, s] of Object.entries(snapsMap || {})) {
+    if (!s || typeof s !== "object") continue;
+    compactSnaps[yr] = {
+      settings: cleanBaseSettings(s.settings),
+      classes: Array.isArray(s.classes) ? s.classes : [],
+      subjects: Array.isArray(s.subjects) ? s.subjects : [],
+      costTypes: Array.isArray(s.costTypes) ? s.costTypes : [],
+      notices: Array.isArray(s.notices) ? s.notices : [],
+      books: Array.isArray(s.books) ? s.books : [],
+      routes: Array.isArray(s.routes) ? s.routes : [],
+      routine: s.routine || null,
+    };
+  }
+  return {
+    activeYear: activeYr,
+    availableYears: sortYearList(availList),
+    yearSnapshots: compactSnaps,
   };
 }
 
@@ -9497,6 +9697,9 @@ function AppInner() {
   const userClearedTeachersRef = useRef(false);
   const teachersAutoSeededRef = useRef(false);
   const syncTimerRef = useRef(null);
+  const isSyncingRef = useRef(false);
+  const applyingServerSnapRef = useRef(false);
+  const didMountDataRef = useRef(false);
   const lastLocalWriteAtRef = useRef(0);
   const dataRef = useRef(data);
   dataRef.current = data;
@@ -9518,6 +9721,13 @@ function AppInner() {
   };
 
   useEffect(() => {
+    if (!didMountDataRef.current) {
+      didMountDataRef.current = true;
+    } else if (applyingServerSnapRef.current) {
+      applyingServerSnapRef.current = false;
+    } else {
+      lastLocalWriteAtRef.current = Date.now();
+    }
     const timer = setTimeout(() => {
       const curYr = activeYearRef.current;
       const curSnap = snapshotOfData(dataRef.current);
@@ -9531,7 +9741,7 @@ function AppInner() {
         availableYears: availableYearsRef.current,
         yearSnapshots: nextSnaps,
       });
-    }, 500);
+    }, 150);
     return () => clearTimeout(timer);
   }, [data, activeYear, availableYears]);
 
@@ -9543,15 +9753,22 @@ function AppInner() {
       classStudentCounts: snapData.classStudentCounts || {},
       issuedLoansCount: Number(snapData.issuedLoansCount || 0),
     });
-    const serverSnaps = snapData.settings?.yearSnapshots && typeof snapData.settings.yearSnapshots === "object"
-      ? snapData.settings.yearSnapshots
-      : {};
-    const serverAvail = Array.isArray(snapData.settings?.availableYears) ? snapData.settings.availableYears : [];
-    const serverActive = normalizeYearId(snapData.settings?.activeYear || activeYearRef.current || DEFAULT_ACTIVE_YEAR);
-    const adoptServerActive = !isHydratedRef.current && !hasLocalArchiveRef.current && !userSelectedYearRef.current && Boolean(snapData.settings?.activeYear);
+    const serverYearState = snapData.yearState && typeof snapData.yearState === "object" ? snapData.yearState : null;
+    const serverSnaps = serverYearState?.yearSnapshots && typeof serverYearState.yearSnapshots === "object"
+      ? serverYearState.yearSnapshots
+      : (snapData.settings?.yearSnapshots && typeof snapData.settings.yearSnapshots === "object"
+          ? snapData.settings.yearSnapshots
+          : {});
+    const serverAvail = Array.isArray(serverYearState?.availableYears)
+      ? serverYearState.availableYears
+      : (Array.isArray(snapData.settings?.availableYears) ? snapData.settings.availableYears : []);
+    const serverActiveRaw = serverYearState?.activeYear || snapData.settings?.activeYear;
+    const serverActive = normalizeYearId(serverActiveRaw || activeYearRef.current || DEFAULT_ACTIVE_YEAR);
+    const adoptServerActive = !isHydratedRef.current && !hasLocalArchiveRef.current && !userSelectedYearRef.current && Boolean(serverActiveRaw);
     const curYr = adoptServerActive ? serverActive : activeYearRef.current;
     const nextAvail = sortYearList([...availableYearsRef.current, ...serverAvail, ...Object.keys(serverSnaps), serverActive, curYr]);
 
+    applyingServerSnapRef.current = true;
     setData(prev => {
       const baseServerSnap = serverSnaps[serverActive] && typeof serverSnaps[serverActive] === "object" ? serverSnaps[serverActive] : {};
       const rawTeachers = Array.isArray(snapData.teachers) ? snapData.teachers : [];
@@ -9559,9 +9776,29 @@ function AppInner() {
         ? rawTeachers.map(t => normalizeTeacherRecord(t, false))
         : (userClearedTeachersRef.current ? [] : (prev.teachers.length > 0 ? prev.teachers : defaultSubjectTeachers(false)));
 
+      const serverExamRaw =
+        (snapData.examSeatPlans && typeof snapData.examSeatPlans === "object" ? snapData.examSeatPlans : null) ||
+        (snapData.settings?.examSeatPlans && typeof snapData.settings.examSeatPlans === "object" ? snapData.settings.examSeatPlans : null) ||
+        (baseServerSnap.settings?.examSeatPlans && typeof baseServerSnap.settings.examSeatPlans === "object" ? baseServerSnap.settings.examSeatPlans : null);
+      const { store: mergedExamStore } = resolveMergedExamSeatPlans(prev.settings?.examSeatPlans, serverExamRaw);
+      const mergedSettingsObj = {
+        ...(prev.settings?.examSeatPlans ? { examSeatPlans: prev.settings.examSeatPlans } : {}),
+        ...cleanBaseSettings(baseServerSnap.settings),
+        ...cleanBaseSettings(snapData.settings),
+        ...(mergedExamStore ? { examSeatPlans: mergedExamStore } : {}),
+      };
+
+      const serverRoutine = snapData.routine && typeof snapData.routine === "object"
+        ? normalizeRoutineState(snapData.routine)
+        : (baseServerSnap.routine || null);
+      const recentLocalWrite = Date.now() - lastLocalWriteAtRef.current < 8000;
+      const nextRoutine = serverRoutine && (!recentLocalWrite || !routineHasContent(prev.routine) || routineHasContent(serverRoutine))
+        ? serverRoutine
+        : (prev.routine || serverRoutine);
+
       const serverPublicSlice = {
         ...baseServerSnap,
-        settings: snapData.settings ? { ...cleanBaseSettings(baseServerSnap.settings), ...cleanBaseSettings(snapData.settings) } : cleanBaseSettings(baseServerSnap.settings),
+        settings: mergedSettingsObj,
         classes: Array.isArray(snapData.classes) && snapData.classes.length ? snapData.classes : (baseServerSnap.classes || prev.classes),
         subjects: Array.isArray(snapData.subjects) && snapData.subjects.length ? snapData.subjects : (baseServerSnap.subjects || prev.subjects),
         teachers: nextTeachers,
@@ -9570,9 +9807,7 @@ function AppInner() {
         routes: Array.isArray(snapData.routes) ? snapData.routes : (baseServerSnap.routes || prev.routes),
         costTypes: Array.isArray(snapData.costTypes) && snapData.costTypes.length ? snapData.costTypes : (baseServerSnap.costTypes || prev.costTypes),
         media: Array.isArray(snapData.media) ? snapData.media : (baseServerSnap.media || prev.media),
-        routine: snapData.routine && typeof snapData.routine === "object"
-          ? normalizeRoutineState(snapData.routine)
-          : (baseServerSnap.routine || prev.routine),
+        routine: nextRoutine,
       };
 
       const nextSnaps = {
@@ -9593,7 +9828,7 @@ function AppInner() {
       const activeSlice = curYr === serverActive
         ? { ...snapshotOfData(prev), ...serverPublicSlice }
         : (nextSnaps[curYr] || snapshotOfData(prev));
-      const next = buildYearData(curYr, activeSlice, snapData.settings || prev.settings, nextAvail, nextSnaps);
+      const next = buildYearData(curYr, activeSlice, mergedSettingsObj, nextAvail, nextSnaps);
 
       if (!authTokenRef.current) {
         lastSyncedRef.current = next;
@@ -9627,15 +9862,22 @@ function AppInner() {
         ? snapData.loans.filter(l => !l.returned).length
         : Number(snapData.issuedLoansCount || 0),
     });
-    const serverSnaps = snapData.settings?.yearSnapshots && typeof snapData.settings.yearSnapshots === "object"
-      ? snapData.settings.yearSnapshots
-      : {};
-    const serverAvail = Array.isArray(snapData.settings?.availableYears) ? snapData.settings.availableYears : [];
-    const serverActive = normalizeYearId(snapData.settings?.activeYear || activeYearRef.current || DEFAULT_ACTIVE_YEAR);
-    const adoptServerActive = !isHydratedRef.current && !hasLocalArchiveRef.current && !userSelectedYearRef.current && Boolean(snapData.settings?.activeYear);
+    const serverYearState = snapData.yearState && typeof snapData.yearState === "object" ? snapData.yearState : null;
+    const serverSnaps = serverYearState?.yearSnapshots && typeof serverYearState.yearSnapshots === "object"
+      ? serverYearState.yearSnapshots
+      : (snapData.settings?.yearSnapshots && typeof snapData.settings.yearSnapshots === "object"
+          ? snapData.settings.yearSnapshots
+          : {});
+    const serverAvail = Array.isArray(serverYearState?.availableYears)
+      ? serverYearState.availableYears
+      : (Array.isArray(snapData.settings?.availableYears) ? snapData.settings.availableYears : []);
+    const serverActiveRaw = serverYearState?.activeYear || snapData.settings?.activeYear;
+    const serverActive = normalizeYearId(serverActiveRaw || activeYearRef.current || DEFAULT_ACTIVE_YEAR);
+    const adoptServerActive = !isHydratedRef.current && !hasLocalArchiveRef.current && !userSelectedYearRef.current && Boolean(serverActiveRaw);
     const curYr = adoptServerActive ? serverActive : activeYearRef.current;
     const nextAvail = sortYearList([...availableYearsRef.current, ...serverAvail, ...Object.keys(serverSnaps), serverActive, curYr]);
 
+    applyingServerSnapRef.current = true;
     setData(prev => {
       const rawTeachers = Array.isArray(snapData.teachers) ? snapData.teachers : [];
       const shouldSeedTeachers = rawTeachers.length === 0 && !userClearedTeachersRef.current;
@@ -9643,9 +9885,31 @@ function AppInner() {
         ? rawTeachers.map(t => normalizeTeacherRecord(t, isAdminReader))
         : (userClearedTeachersRef.current ? [] : defaultSubjectTeachers(isAdminReader));
       const baseServerSnap = serverSnaps[serverActive] && typeof serverSnaps[serverActive] === "object" ? serverSnaps[serverActive] : {};
+
+      const serverExamRaw =
+        (snapData.examSeatPlans && typeof snapData.examSeatPlans === "object" ? snapData.examSeatPlans : null) ||
+        (snapData.settings?.examSeatPlans && typeof snapData.settings.examSeatPlans === "object" ? snapData.settings.examSeatPlans : null) ||
+        (baseServerSnap.settings?.examSeatPlans && typeof baseServerSnap.settings.examSeatPlans === "object" ? baseServerSnap.settings.examSeatPlans : null);
+      const { store: mergedExamStore, keepLocal: keepLocalExam } = resolveMergedExamSeatPlans(prev.settings?.examSeatPlans, serverExamRaw);
+      const mergedSettingsObj = {
+        ...(prev.settings?.examSeatPlans ? { examSeatPlans: prev.settings.examSeatPlans } : {}),
+        ...cleanBaseSettings(baseServerSnap.settings),
+        ...cleanBaseSettings(snapData.settings),
+        ...(mergedExamStore ? { examSeatPlans: mergedExamStore } : {}),
+      };
+
+      const serverRoutine = snapData.routine && typeof snapData.routine === "object"
+        ? normalizeRoutineState(snapData.routine)
+        : (baseServerSnap.routine || null);
+      const recentLocalWrite = Date.now() - lastLocalWriteAtRef.current < 8000;
+      const keepLocalRoutine = Boolean(recentLocalWrite && routineHasContent(prev.routine) && !routineHasContent(serverRoutine));
+      const nextRoutine = keepLocalRoutine
+        ? prev.routine
+        : (serverRoutine || prev.routine);
+
       const serverFullSlice = {
         ...baseServerSnap,
-        settings: snapData.settings ? { ...cleanBaseSettings(baseServerSnap.settings), ...cleanBaseSettings(snapData.settings) } : cleanBaseSettings(baseServerSnap.settings),
+        settings: mergedSettingsObj,
         classes: Array.isArray(snapData.classes) && snapData.classes.length ? snapData.classes : (baseServerSnap.classes || prev.classes),
         subjects: Array.isArray(snapData.subjects) && snapData.subjects.length ? snapData.subjects : (baseServerSnap.subjects || prev.subjects),
         teachers: nextTeachers,
@@ -9654,9 +9918,7 @@ function AppInner() {
         routes: Array.isArray(snapData.routes) ? snapData.routes : (baseServerSnap.routes || prev.routes),
         costTypes: Array.isArray(snapData.costTypes) && snapData.costTypes.length ? snapData.costTypes : (baseServerSnap.costTypes || prev.costTypes),
         media: Array.isArray(snapData.media) ? snapData.media : (baseServerSnap.media || prev.media),
-        routine: snapData.routine && typeof snapData.routine === "object"
-          ? normalizeRoutineState(snapData.routine)
-          : (baseServerSnap.routine || prev.routine),
+        routine: nextRoutine,
         students: Array.isArray(snapData.students) && snapData.students.length ? snapData.students : (baseServerSnap.students || prev.students),
         studentCosts: Array.isArray(snapData.studentCosts) && snapData.studentCosts.length ? snapData.studentCosts : (baseServerSnap.studentCosts || prev.studentCosts),
         paymentHistory: Array.isArray(snapData.paymentHistory) ? snapData.paymentHistory : (baseServerSnap.paymentHistory || prev.paymentHistory),
@@ -9690,14 +9952,26 @@ function AppInner() {
       const targetSlice = curYr === serverActive
         ? serverFullSlice
         : (nextSnaps[curYr] || snapshotOfData(prev));
-      const next = buildYearData(curYr, targetSlice, snapData.settings || prev.settings, nextAvail, nextSnaps);
+      const next = buildYearData(curYr, targetSlice, mergedSettingsObj, nextAvail, nextSnaps);
 
+      let syncBaseline = next;
       if (curYr === serverActive && shouldSeedTeachers && !teachersAutoSeededRef.current && isAdminReader) {
         teachersAutoSeededRef.current = true;
-        lastSyncedRef.current = { ...next, teachers: [] };
-      } else {
-        lastSyncedRef.current = next;
+        syncBaseline = { ...syncBaseline, teachers: [] };
       }
+      if (keepLocalExam) {
+        syncBaseline = {
+          ...syncBaseline,
+          settings: { ...syncBaseline.settings, examSeatPlans: serverExamRaw || undefined },
+        };
+      }
+      if (keepLocalRoutine) {
+        syncBaseline = {
+          ...syncBaseline,
+          routine: serverRoutine || null,
+        };
+      }
+      lastSyncedRef.current = syncBaseline;
       isHydratedRef.current = true;
       return next;
     });
@@ -9714,6 +9988,9 @@ function AppInner() {
         const boot = await fetch("/api/school/bootstrap", {
           headers: { Authorization: "Bearer " + token },
         }).then(r => r.json()).catch(() => null);
+        if (!showToast && (syncTimerRef.current !== null || isSyncingRef.current || Date.now() - lastLocalWriteAtRef.current < 8000)) {
+          return;
+        }
         if (boot && boot.ok && boot.data) {
           applyFullSnapshot(boot.data);
           setSyncStatus(prev => ({
@@ -9726,6 +10003,9 @@ function AppInner() {
         }
       }
       const pub = await fetch("/api/school/public").then(r => r.json()).catch(() => null);
+      if (!showToast && (syncTimerRef.current !== null || isSyncingRef.current || Date.now() - lastLocalWriteAtRef.current < 8000)) {
+        return;
+      }
       if (pub && pub.ok && pub.data) {
         applyPublicSnapshot(pub.data);
         setSyncStatus(prev => ({
@@ -9747,9 +10027,10 @@ function AppInner() {
     try {
       es = new EventSource("/api/school/events");
       es.addEventListener("db-updated", () => {
-        if (Date.now() - lastLocalWriteAtRef.current < 1600) return;
+        if (syncTimerRef.current !== null || isSyncingRef.current || Date.now() - lastLocalWriteAtRef.current < 8000) return;
         if (refreshTimer) clearTimeout(refreshTimer);
         refreshTimer = setTimeout(() => {
+          if (syncTimerRef.current !== null || isSyncingRef.current || Date.now() - lastLocalWriteAtRef.current < 8000) return;
           refreshFromDb(false);
         }, 700);
       });
@@ -9771,9 +10052,10 @@ function AppInner() {
   const sendSyncPayload = async (changes, removals, nextRefSnapshot) => {
     const token = authTokenRef.current;
     if (!token || !userRef.current || userRef.current.role === "student") return false;
+    isSyncingRef.current = true;
+    lastLocalWriteAtRef.current = Date.now();
     setSyncStatus(prev => ({ ...prev, syncing: true }));
     try {
-      lastLocalWriteAtRef.current = Date.now();
       const res = await fetch("/api/school/sync", {
         method: "POST",
         headers: {
@@ -9804,6 +10086,9 @@ function AppInner() {
     } catch {
       setSyncStatus(prev => ({ ...prev, syncing: false }));
       return false;
+    } finally {
+      isSyncingRef.current = false;
+      lastLocalWriteAtRef.current = Date.now();
     }
   };
 
@@ -9813,12 +10098,17 @@ function AppInner() {
     if (prevSnap === data) return;
     const { changes, removals, hasAny } = computeSliceDiff(prevSnap, data);
     if (!hasAny) return;
+    lastLocalWriteAtRef.current = Date.now();
     if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
     syncTimerRef.current = setTimeout(() => {
+      syncTimerRef.current = null;
       sendSyncPayload(changes, removals, dataRef.current);
     }, 450);
     return () => {
-      if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
+      if (syncTimerRef.current) {
+        clearTimeout(syncTimerRef.current);
+        syncTimerRef.current = null;
+      }
     };
   }, [data, authToken, user]);
 
@@ -9854,7 +10144,14 @@ function AppInner() {
     setData(targetData);
     saveLocalYearArchive({ activeYear: targetYr, availableYears: nextAvail, yearSnapshots: nextSnaps });
     if (authTokenRef.current && userRef.current && userRef.current.role !== "student") {
-      sendSyncPayload({ settings: targetData.settings }, {}, targetData);
+      const switchChanges = {
+        settings: cleanSettingsForSync(targetData.settings),
+        yearState: buildCompactYearStateForSync(targetYr, nextAvail, nextSnaps),
+      };
+      if (targetData.settings?.examSeatPlans) {
+        switchChanges.examSeatPlans = targetData.settings.examSeatPlans;
+      }
+      sendSyncPayload(switchChanges, {}, targetData);
     }
     toast(L(`${fmtYear(targetYr, "bn")} শিক্ষাবর্ষে পরিবর্তন করা হয়েছে`, `Switched to academic year ${targetYr}`));
   };
@@ -9945,7 +10242,13 @@ function AppInner() {
       availableYears: availableYearsRef.current,
       yearSnapshots: latestSnaps,
     };
-    const fullChanges = { settings: syncedSettings };
+    const fullChanges = {
+      settings: cleanSettingsForSync(syncedSettings),
+      yearState: buildCompactYearStateForSync(curYr, availableYearsRef.current, latestSnaps),
+    };
+    if (cur.settings?.examSeatPlans) {
+      fullChanges.examSeatPlans = cur.settings.examSeatPlans;
+    }
     for (const k of SYNC_ARRAY_SLICES) {
       if (Array.isArray(cur[k]) && cur[k].length > 0) {
         fullChanges[k] = cur[k];

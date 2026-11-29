@@ -432,18 +432,29 @@ export async function loadPublicSnapshot() {
       extraActsRes.rows
     );
 
-    const [teacherMetaMap, savedRoutine, savedYearState] = await Promise.all([
+    const [teacherMetaMap, savedRoutine, savedYearState, savedExamSeatPlans] = await Promise.all([
       loadTeacherMetaMapFromSupabase(client),
       loadRoutineFromSupabase(client),
       loadYearStateFromSupabase(client),
+      loadExamSeatPlansFromSupabase(client),
     ]);
+
+    const mappedSettings = mapSettingsFromDb(settingsRes.data as Record<string, unknown> | null);
+    const mergedSettings = mappedSettings
+      ? {
+          ...mappedSettings,
+          ...(savedExamSeatPlans ? { examSeatPlans: savedExamSeatPlans } : {}),
+        }
+      : savedExamSeatPlans
+      ? { examSeatPlans: savedExamSeatPlans }
+      : null;
 
     return {
       ok: true,
       configured: true,
       schemaReady: true,
       data: {
-        settings: mapSettingsFromDb(settingsRes.data as Record<string, unknown> | null),
+        settings: mergedSettings,
         classes,
         subjects: subjectsRes.rows.map((r) => ({
           id: String(r.id || ""),
@@ -485,6 +496,7 @@ export async function loadPublicSnapshot() {
         })),
         media: ((mediaRes.data || []) as Record<string, unknown>[]).map(mapMediaFromDb),
         routine: savedRoutine,
+        examSeatPlans: savedExamSeatPlans,
         yearState: sanitizePublicYearState(savedYearState),
         studentCount: stuClsRes.rows.length,
         classStudentCounts,
@@ -777,6 +789,8 @@ export async function loadFullSnapshot(includeOfficeSensitive: boolean) {
                 cat !== "__system_teacher_meta__" &&
                 id !== "__class_routine_v1__" &&
                 cat !== "__system_routine__" &&
+                id !== "__exam_seat_plans_v1__" &&
+                cat !== "__system_exam_seat_plans__" &&
                 id !== "__school_years_v1__" &&
                 cat !== "__system_years__"
               );
@@ -1194,6 +1208,22 @@ export async function syncSlicesToSupabase(
       touchedTables.push("office_docs");
     }
 
+    // ৯.৫৫ পরীক্ষার সীট প্লান ও পরীক্ষার রুটিন
+    const incomingExamSeatPlans =
+      (changes.examSeatPlans && typeof changes.examSeatPlans === "object"
+        ? changes.examSeatPlans
+        : null) ||
+      (changes.settings &&
+      typeof changes.settings === "object" &&
+      (changes.settings as Record<string, unknown>).examSeatPlans &&
+      typeof (changes.settings as Record<string, unknown>).examSeatPlans === "object"
+        ? (changes.settings as Record<string, unknown>).examSeatPlans
+        : null);
+    if (incomingExamSeatPlans && typeof incomingExamSeatPlans === "object") {
+      await saveExamSeatPlansToSupabase(client, incomingExamSeatPlans as Record<string, unknown>);
+      touchedTables.push("office_docs");
+    }
+
     // ৯.৬ শিক্ষাবর্ষ ও মাল্টি-ইয়ার আর্কাইভ
     if (changes.yearState && typeof changes.yearState === "object") {
       await saveYearStateToSupabase(client, changes.yearState as Record<string, unknown>);
@@ -1416,7 +1446,13 @@ export async function syncSlicesToSupabase(
       if (Array.isArray(removals.officeDocs) && removals.officeDocs.length) {
         const safeIds = removals.officeDocs.filter((id) => {
           const s = String(id || "");
-          return s !== "__master_auth_v1__" && s !== "__teacher_profiles_v1__" && s !== "__class_routine_v1__";
+          return (
+            s !== "__master_auth_v1__" &&
+            s !== "__teacher_profiles_v1__" &&
+            s !== "__class_routine_v1__" &&
+            s !== "__exam_seat_plans_v1__" &&
+            s !== "__school_years_v1__"
+          );
         });
         if (safeIds.length) {
           await deleteIdsInChunks(client, "office_docs", safeIds);
@@ -1434,7 +1470,11 @@ export async function syncSlicesToSupabase(
               id !== "__teacher_profiles_v1__" &&
               cat !== "__system_teacher_meta__" &&
               id !== "__class_routine_v1__" &&
-              cat !== "__system_routine__"
+              cat !== "__system_routine__" &&
+              id !== "__exam_seat_plans_v1__" &&
+              cat !== "__system_exam_seat_plans__" &&
+              id !== "__school_years_v1__" &&
+              cat !== "__system_years__"
             );
           }
         );
@@ -1877,7 +1917,7 @@ async function saveRoutineToSupabase(
   routineObj: Record<string, unknown>
 ): Promise<void> {
   const now = new Date().toISOString();
-  await client.from("office_docs").upsert(
+  const { error } = await client.from("office_docs").upsert(
     {
       id: "__class_routine_v1__",
       title: "Class Routine Master Data",
@@ -1888,6 +1928,46 @@ async function saveRoutineToSupabase(
     },
     { onConflict: "id" }
   );
+  if (error) throw error;
+}
+
+async function loadExamSeatPlansFromSupabase(
+  client: SupabaseClient
+): Promise<Record<string, unknown> | null> {
+  try {
+    const { data, error } = await client
+      .from("office_docs")
+      .select("id, category, note")
+      .eq("id", "__exam_seat_plans_v1__")
+      .maybeSingle();
+    if (error || !data) return null;
+    if (String(data.category || "") !== "__system_exam_seat_plans__") return null;
+    const parsed = JSON.parse(String(data.note || "null"));
+    return parsed && typeof parsed === "object"
+      ? (parsed as Record<string, unknown>)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+async function saveExamSeatPlansToSupabase(
+  client: SupabaseClient,
+  seatPlansObj: Record<string, unknown>
+): Promise<void> {
+  const now = new Date().toISOString();
+  const { error } = await client.from("office_docs").upsert(
+    {
+      id: "__exam_seat_plans_v1__",
+      title: "Exam Routine & Seat Plan Data",
+      category: "__system_exam_seat_plans__",
+      doc_date: now.slice(0, 10),
+      note: JSON.stringify(seatPlansObj),
+      updated_at: now,
+    },
+    { onConflict: "id" }
+  );
+  if (error) throw error;
 }
 
 async function loadYearStateFromSupabase(
@@ -1945,7 +2025,7 @@ async function saveYearStateToSupabase(
   yearStateObj: Record<string, unknown>
 ): Promise<void> {
   const now = new Date().toISOString();
-  await client.from("office_docs").upsert(
+  const { error } = await client.from("office_docs").upsert(
     {
       id: "__school_years_v1__",
       title: "School Multi-Year State & Archives",
@@ -1956,6 +2036,7 @@ async function saveYearStateToSupabase(
     },
     { onConflict: "id" }
   );
+  if (error) throw error;
 }
 
 async function saveTeacherMetaToSupabase(
