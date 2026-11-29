@@ -2163,8 +2163,8 @@ export default function RoutineModule({
           </h1>
           <p className="lede" style={{ marginBottom: 0 }}>
             {L(
-              "মাস্টার রুটিন তৈরি করলে অটো তৈরি হয় শিক্ষক ভিত্তিক রুটিন ও শ্রেণি ভিত্তিক রুটিন · সময়, বিরতি, স্প্লিট গ্রুপ ও কমন ক্লাস কাস্টোমাইজযোগ্য",
-              "Generating the Master Routine auto-builds Teacher-wise and Class-wise routines · Customizable timing, breaks, split groups & common classes"
+              "প্রথমে মাস্টার রুটিন তৈরি করুন — সেখান থেকে স্বয়ংক্রিয়ভাবে শ্রেণি ভিত্তিক (ক্লাস ওয়াইজ) ও শিক্ষক ভিত্তিক রুটিন তৈরি হবে · সময়, বিরতি, স্প্লিট গ্রুপ ও কমন ক্লাস কাস্টোমাইজযোগ্য",
+              "First build the Master Routine — Class-wise and Teacher-wise routines are automatically generated from it · Customizable timing, breaks, split groups & common classes"
             )}
           </p>
         </div>
@@ -2217,8 +2217,8 @@ export default function RoutineModule({
         <div className="routine-tabs" role="tablist" aria-label={L("রুটিনের ধরন", "Routine View Type")}>
           {[
             { id: "master", label: L("১. মাস্টার ক্লাস রুটিন", "1. Master Routine") },
-            { id: "teacher", label: L("২. শিক্ষক ভিত্তিক রুটিন", "2. Teacher-wise Routine") },
-            { id: "class", label: L("৩. শ্রেণি ভিত্তিক রুটিন", "3. Class-wise Routine") }
+            { id: "class", label: L("২. শ্রেণি ভিত্তিক রুটিন (মাস্টার থেকে)", "2. Class-wise Routine (From Master)") },
+            { id: "teacher", label: L("৩. শিক্ষক ভিত্তিক রুটিন", "3. Teacher-wise Routine") }
           ].map(tab => (
             <button
               key={tab.id}
@@ -2998,6 +2998,9 @@ export default function RoutineModule({
               {selectedClassesList.map(c => <option key={c.id} value={c.name}>{tClass(c.name, lang)}</option>)}
             </select>
             <span className="sp"></span>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setActiveTab("class")}>
+              🎓 {L("ক্লাস ওয়াইজ (শ্রেণি ভিত্তিক) রুটিন দেখুন →", "View Class-wise Routine →")}
+            </button>
             <span style={{ fontSize: "12.5px", color: "var(--muted)" }}>
               {isStudent
                 ? L("শ্রেণি, বার ও পিরিয়ড অনুযায়ী মাস্টার ক্লাস রুটিন", "Master class routine by class, day and period")
@@ -3633,10 +3636,13 @@ export default function RoutineModule({
         </div>
       )}
 
-      {/* ==================== ভিউ ৩: শ্রেণি ভিত্তিক রুটিন (অটো তৈরি) ==================== */}
+      {/* ==================== ভিউ ২: শ্রেণি ভিত্তিক রুটিন (মাস্টার থেকে অটো তৈরি) ==================== */}
       {activeTab === "class" && (
         <div>
           <div className="toolbar no-print">
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setActiveTab("master")}>
+              ← {L("১. মাস্টার রুটিন সম্পাদনা", "1. Edit Master Routine")}
+            </button>
             <select style={{ maxWidth: 260 }} value={effectiveSelectedClassSecKey} onChange={e => setSelectedClassSecKey(e.target.value)}>
               <option value="সব">{L(`নির্বাচিত শ্রেণি ও শাখা (${toBnStr(allSectionsMeta.length, lang)}টি)`, `Selected Class-Sections (${allSectionsMeta.length})`)}</option>
               {allSectionsMeta.map(m => (
@@ -3645,7 +3651,32 @@ export default function RoutineModule({
                 </option>
               ))}
             </select>
+            <span className="sp" />
+            <span style={{ fontSize: 12.5, color: "var(--muted)" }}>
+              {L("মাস্টার ক্লাস রুটিন থেকে স্বয়ংক্রিয়ভাবে তৈরি", "Auto-generated from Master Class Routine")}
+            </span>
           </div>
+
+          {totalScheduledSlots === 0 && !isStudent && (
+            <div className="card no-print" style={{ marginBottom: 14, border: "1.5px solid var(--accent)", background: "#fffbeb" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+                <div>
+                  <b style={{ color: "#92400e", display: "block", marginBottom: 2 }}>
+                    {L("প্রথমে মাস্টার রুটিন তৈরি করুন", "Build the Master Routine First")}
+                  </b>
+                  <span style={{ fontSize: 13, color: "#78350f" }}>
+                    {L(
+                      "মাস্টার রুটিনে এখনো কোনো ক্লাস পিরিয়ড যুক্ত হয়নি। প্রথমে ১. মাস্টার রুটিন তৈরি করলে সেখান থেকে এই শ্রেণি ভিত্তিক রুটিন স্বয়ংক্রিয়ভাবে তৈরি হবে।",
+                      "No periods are scheduled in Master Routine yet. Create or auto-generate the Master Routine first to populate Class-wise routines."
+                    )}
+                  </span>
+                </div>
+                <button type="button" className="btn btn-brand btn-sm" onClick={() => setActiveTab("master")}>
+                  ← {L("১. মাস্টার রুটিনে যান", "Go to 1. Master Routine")}
+                </button>
+              </div>
+            </div>
+          )}
 
           <div className="routine-print-area">
             {visibleClassSectionsForView.length === 0 && (

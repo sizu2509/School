@@ -68,6 +68,13 @@ function formatTime12h(hhmm, lang) {
   return `${periodBn} ${fmtNum(h12, "bn")}:${fmtNum(mmStr, "bn")}`;
 }
 
+function isHolidayRoutineRow(row) {
+  if (!row) return false;
+  if (row.isHoliday) return true;
+  const s = String(row.subject || "").trim().toLowerCase();
+  return s === "ছুটি" || s === "holiday" || s === "বন্ধ";
+}
+
 function defaultRoomsList() {
   return [
     { id: "rm-101", roomNo: "১০১", title: "ভবন ১ · নিচতলা", capacity: 30, cols: 3 },
@@ -178,28 +185,41 @@ export default function ExamSeatPlanModule({
     });
   };
 
-  // Top sub-tabs inside Exam Seat Plan
-  const [subTab, setSubTab] = useState("generator"); // routine | generator | seatplan | tags | attendance
+  // Top sub-tabs inside Exam Seat Plan (1. Routine [Master -> Class-wise] -> 2. Select Students & Room -> 3. Seat Plan -> 4. Seat Tags -> 5. Attendance)
+  const [subTab, setSubTab] = useState("routine"); // routine | generator | seatplan | tags | attendance
+  const [routineView, setRoutineView] = useState("master"); // master | classwise
 
   // Create new Exam Campaign inline
   const [newExamModal, setNewExamModal] = useState(false);
   const [newExamForm, setNewExamForm] = useState({ name: "", examType: "annual", startTime: "10:00", endTime: "13:00" });
 
-  // Routine Builder state
+  // Master Exam Routine & Class-wise Routine Builder state
   const firstClass = classOptions[0] || "";
+  const [masterRtClasses, setMasterRtClasses] = useState(() => classOptions.slice());
   const [rtCls, setRtCls] = useState(firstClass);
   const [rtSection, setRtSection] = useState("সব শাখা");
   const [rtDate, setRtDate] = useState(() => yearToday(curYr));
   const [rtStart, setRtStart] = useState(activePlan?.defaultStartTime || "10:00");
   const [rtEnd, setRtEnd] = useState(activePlan?.defaultEndTime || "13:00");
+  const [rtEntryType, setRtEntryType] = useState("exam"); // exam | holiday
   const [rtSubject, setRtSubject] = useState("");
   const [rtCustomSubject, setRtCustomSubject] = useState("");
   const [rtNote, setRtNote] = useState("");
+  const [showAutoGenPanel, setShowAutoGenPanel] = useState(false);
   const [rtFilterCls, setRtFilterCls] = useState("সব");
+  const [rtFilterSec, setRtFilterSec] = useState("সব শাখা");
   const [rtSkipWeekend, setRtSkipWeekend] = useState(true);
+  const [editingMatrixCell, setEditingMatrixCell] = useState(null); // { rowId, date, startTime, endTime, cls, section, isHoliday, subject, note }
+  const [editingSlotTime, setEditingSlotTime] = useState(null); // { origDate, origStart, origEnd, date, startTime, endTime }
 
   useEffect(() => {
-    if (!rtCls && classOptions.length > 0) setRtCls(classOptions[0]);
+    setMasterRtClasses(prev => {
+      const valid = prev.filter(c => classOptions.includes(c));
+      return valid.length > 0 ? valid : classOptions.slice();
+    });
+    if (classOptions.length > 0 && !classOptions.includes(rtCls)) {
+      setRtCls(classOptions[0]);
+    }
   }, [classOptions, rtCls]);
 
   useEffect(() => {
@@ -258,6 +278,52 @@ export default function ExamSeatPlanModule({
   const rtSections = useMemo(() => getSectionsForClass(rtCls), [rtCls, data?.classes, data?.students]);
   const selSections = useMemo(() => getSectionsForClass(selCls), [selCls, data?.classes, data?.students]);
 
+  // Helper: subjects configured for any class (+ school fallback)
+  const getSubjectsForClass = (clsName, secFilter = "সব শাখা") => {
+    const clsObj = (data?.classes || []).find(c => c.name === clsName);
+    const list = [];
+    const seen = new Set();
+    const pushName = nm => {
+      const clean = String(nm || "").trim();
+      if (clean && !seen.has(clean)) {
+        seen.add(clean);
+        list.push(clean);
+      }
+    };
+    if (clsObj) {
+      const secs = normalizeClassSections(clsObj);
+      const targetSecs = secFilter === "সব শাখা" ? secs : secs.filter(s => s.name === secFilter);
+      targetSecs.forEach(sec => {
+        normalizeSectionSubjects(clsObj, sec, data?.subjects || []).forEach(sb => pushName(sb.name));
+      });
+    }
+    if (list.length === 0) {
+      (allSchoolSubjectNames || []).forEach(pushName);
+    }
+    return list;
+  };
+
+  const rtSubjects = useMemo(
+    () => getSubjectsForClass(rtCls, rtSection),
+    [rtCls, rtSection, data?.classes, data?.subjects, allSchoolSubjectNames]
+  );
+
+  // Reset rtSection when class changes if current section isn't in new class
+  useEffect(() => {
+    if (rtSection !== "সব শাখা" && !rtSections.includes(rtSection)) {
+      setRtSection("সব শাখা");
+    }
+  }, [rtCls, rtSections]);
+
+  // Keep rtSubject synced with selected class's subjects
+  useEffect(() => {
+    if (rtSubjects.length > 0 && !rtSubjects.includes(rtSubject)) {
+      setRtSubject(rtSubjects[0]);
+    } else if (rtSubjects.length === 0) {
+      setRtSubject("");
+    }
+  }, [rtSubjects, rtSubject]);
+
   // Default selSection to first section of selected class (Step 1 -> Step 2 -> Step 3)
   useEffect(() => {
     if (selSections.length === 0) {
@@ -271,35 +337,6 @@ export default function ExamSeatPlanModule({
   useEffect(() => {
     setSelectedStudentIds([]);
   }, [selSection]);
-
-  // Subjects available for routine builder
-  const rtSubjects = useMemo(() => {
-    const clsObj = (data?.classes || []).find(c => c.name === rtCls);
-    const list = [];
-    const seen = new Set();
-    const pushName = nm => {
-      const clean = String(nm || "").trim();
-      if (clean && !seen.has(clean)) {
-        seen.add(clean);
-        list.push(clean);
-      }
-    };
-    if (clsObj) {
-      const secs = normalizeClassSections(clsObj);
-      const targetSecs = rtSection === "সব শাখা" ? secs : secs.filter(s => s.name === rtSection);
-      targetSecs.forEach(sec => {
-        normalizeSectionSubjects(clsObj, sec, data?.subjects || []).forEach(sb => pushName(sb.name));
-      });
-    }
-    (allSchoolSubjectNames || []).forEach(pushName);
-    return list;
-  }, [rtCls, rtSection, data?.classes, data?.subjects, allSchoolSubjectNames]);
-
-  useEffect(() => {
-    if (rtSubjects.length > 0 && !rtSubjects.includes(rtSubject)) {
-      setRtSubject(rtSubjects[0]);
-    }
-  }, [rtSubjects, rtSubject]);
 
   // Live student map (to enrich allocations with latest photo/name/roll)
   const studentById = useMemo(() => {
@@ -395,28 +432,127 @@ export default function ExamSeatPlanModule({
       });
   }, [activePlan?.routineItems]);
 
-  // Helper: get routine dates/subjects for a given class + section
+  // Non-holiday exam entries (for Attendance Sheets)
+  const examRoutineItems = useMemo(
+    () => routineItems.filter(it => !isHolidayRoutineRow(it)),
+    [routineItems]
+  );
+
+  // Entries already added on currently selected builder date
+  const sameDateEntries = useMemo(
+    () => routineItems.filter(it => (it.date || "") === (rtDate || "")),
+    [routineItems, rtDate]
+  );
+
+  // Helper: get routine dates/subjects for a given class + section (excludes holidays for attendance sheets)
   const getRoutineForClassSection = (clsName, secName) => {
-    return routineItems.filter(it => {
+    return examRoutineItems.filter(it => {
       if (it.cls !== clsName) return false;
       if (!it.section || it.section === "সব শাখা") return true;
       return it.section === (secName || "ক");
     });
   };
 
-  // Actions: Routine Builder
-  const addRoutineRow = () => {
-    const subName = rtCustomSubject.trim() || rtSubject.trim();
-    if (!rtCls) { toast(L("শ্রেণি নির্বাচন করুন", "Select a class"), true); return; }
-    if (!rtDate) { toast(L("পরীক্ষার তারিখ দিন", "Select an exam date"), true); return; }
-    if (!subName) { toast(L("বিষয়ের নাম নির্বাচন বা লিখুন", "Select or enter a subject name"), true); return; }
-    const duplicate = routineItems.find(
-      r => r.cls === rtCls && (r.section || "সব শাখা") === (rtSection || "সব শাখা") && r.date === rtDate && r.subject === subName
+  // Master Exam Routine Matrix slots grouped by Date + Time
+  const masterRoutineColumns = useMemo(() => {
+    const fromItems = new Set(routineItems.map(r => r.cls).filter(Boolean));
+    const ordered = classOptions.filter(c => masterRtClasses.includes(c) || fromItems.has(c));
+    fromItems.forEach(c => {
+      if (!ordered.includes(c)) ordered.push(c);
+    });
+    return ordered;
+  }, [classOptions, masterRtClasses, routineItems]);
+
+  const masterRoutineSlots = useMemo(() => {
+    const map = new Map();
+    routineItems.forEach(it => {
+      const key = `${it.date || ""}||${it.startTime || "10:00"}||${it.endTime || "13:00"}`;
+      if (!map.has(key)) {
+        map.set(key, {
+          key,
+          date: it.date || "",
+          startTime: it.startTime || "10:00",
+          endTime: it.endTime || "13:00",
+          byClass: {},
+        });
+      }
+      const slot = map.get(key);
+      if (!slot.byClass[it.cls]) slot.byClass[it.cls] = [];
+      slot.byClass[it.cls].push(it);
+    });
+    return Array.from(map.values()).sort((a, b) => {
+      const dCmp = String(a.date).localeCompare(String(b.date));
+      if (dCmp !== 0) return dCmp;
+      return String(a.startTime).localeCompare(String(b.startTime));
+    });
+  }, [routineItems]);
+
+  // Derived Class-wise Exam Routine grouped by Class (auto-generated from Master Routine)
+  const classwiseRoutineGroups = useMemo(() => {
+    const map = new Map();
+    routineItems.forEach(it => {
+      if (rtFilterCls !== "সব" && it.cls !== rtFilterCls) return;
+      if (rtFilterSec !== "সব শাখা" && it.section && it.section !== "সব শাখা" && it.section !== rtFilterSec) return;
+      if (!map.has(it.cls)) map.set(it.cls, []);
+      map.get(it.cls).push(it);
+    });
+    const ordered = [];
+    classOptions.forEach(cls => {
+      if (map.has(cls)) ordered.push({ cls, rows: map.get(cls) });
+    });
+    map.forEach((rows, cls) => {
+      if (!classOptions.includes(cls)) ordered.push({ cls, rows });
+    });
+    return ordered;
+  }, [routineItems, rtFilterCls, rtFilterSec, classOptions]);
+
+  const nextExamDate = isoDate => {
+    let nextD = addDaysIso(isoDate || yearToday(curYr), 1);
+    if (rtSkipWeekend) {
+      let guard = 0;
+      while (guard < 6) {
+        const wd = new Date(nextD + "T00:00:00").getDay();
+        if (wd === 5 || wd === 6) nextD = addDaysIso(nextD, 1);
+        else break;
+        guard++;
+      }
+    }
+    return nextD;
+  };
+
+  const toggleMasterRtClass = clsName => {
+    setMasterRtClasses(prev =>
+      prev.includes(clsName) ? prev.filter(c => c !== clsName) : [...prev, clsName]
     );
-    if (duplicate) {
-      toast(L("এই শ্রেণি, তারিখ ও বিষয়ের রুটিন ইতিমধ্যেই যুক্ত আছে", "Routine entry for this class, date & subject already exists"), true);
+  };
+
+  // Sequential Class-by-Class Master Routine Add (same date stays pinned -> advances to next class!)
+  const addSingleMasterEntry = (advanceDateAfter = false) => {
+    if (!rtDate) { toast(L("পরীক্ষার তারিখ দিন", "Select an exam date"), true); return; }
+    if (!rtCls) { toast(L("শ্রেণি নির্বাচন করুন", "Select a class"), true); return; }
+    const isHol = rtEntryType === "holiday";
+    const subName = isHol ? "ছুটি" : (rtCustomSubject.trim() || rtSubject.trim());
+    if (!subName) {
+      toast(L("বিষয়ের নাম নির্বাচন বা লিখুন, অথবা 'ছুটি' নির্বাচন করুন", "Select/enter a subject or choose Holiday"), true);
       return;
     }
+
+    const duplicate = routineItems.find(
+      r =>
+        r.cls === rtCls &&
+        (r.section || "সব শাখা") === (rtSection || "সব শাখা") &&
+        r.date === rtDate &&
+        (r.startTime || "10:00") === (rtStart || "10:00") &&
+        r.subject === subName
+    );
+    if (duplicate) {
+      toast(
+        L("এই তারিখ, শ্রেণি, শাখা ও সময়ের জন্য এটি ইতিমধ্যেই যুক্ত আছে", "Already added for this date, class, section & time"),
+        true
+      );
+      return;
+    }
+
     const newRow = {
       id: makeId("rt"),
       cls: rtCls,
@@ -425,42 +561,76 @@ export default function ExamSeatPlanModule({
       startTime: rtStart || "10:00",
       endTime: rtEnd || "13:00",
       subject: subName,
+      isHoliday: isHol,
       note: rtNote.trim(),
     };
+
     updateActivePlan(p => ({ ...p, routineItems: [...(p.routineItems || []), newRow] }));
+    if (!masterRtClasses.includes(rtCls)) {
+      setMasterRtClasses(prev => [...prev, rtCls]);
+    }
+
     setRtCustomSubject("");
     setRtNote("");
-    // Advance suggested date by 1 or 2 days cleanly
-    let nextD = addDaysIso(rtDate, 1);
-    if (rtSkipWeekend) {
-      let guard = 0;
-      while (guard < 5) {
-        const wd = new Date(nextD + "T00:00:00").getDay();
-        if (wd === 5 || wd === 6) nextD = addDaysIso(nextD, 1);
-        else break;
-        guard++;
+    setRtEntryType("exam");
+    setRtSection("সব শাখা");
+
+    if (advanceDateAfter) {
+      setRtDate(nextExamDate(rtDate));
+      if (classOptions.length > 0) setRtCls(classOptions[0]);
+      toast(
+        L(
+          `${tClass(rtCls, "bn")} (${rtSection === "সব শাখা" ? "সব শাখা" : tSection(rtSection, "bn")}) যুক্ত হয়েছে — পরবর্তী তারিখে প্রস্তুত!`,
+          `Added ${tClass(rtCls, "en")} — ready for next date!`
+        )
+      );
+    } else {
+      // Advance to next class on the SAME date so admin can quickly set Play -> 1st -> 2nd -> 3rd
+      const curIdx = classOptions.indexOf(rtCls);
+      if (curIdx >= 0 && curIdx + 1 < classOptions.length) {
+        setRtCls(classOptions[curIdx + 1]);
       }
+      toast(
+        L(
+          `${fmtDate(rtDate, "bn")} তারিখে ${tClass(rtCls, "bn")} (${rtSection === "সব শাখা" ? "সব শাখা" : tSection(rtSection, "bn")}) যুক্ত হয়েছে — পরবর্তী শ্রেণি বাছুন`,
+          `Added ${tClass(rtCls, "en")} on ${fmtDate(rtDate, "en")} — select next class`
+        )
+      );
     }
-    setRtDate(nextD);
-    toast(L("পরীক্ষার রুটিনে বিষয়টি যুক্ত হয়েছে", "Subject added to exam routine"));
   };
 
-  const autoGenerateRoutineForClass = () => {
-    if (!rtCls) { toast(L("শ্রেণি নির্বাচন করুন", "Select a class"), true); return; }
-    if (!rtSubjects.length) { toast(L("এই শ্রেণির কোনো বিষয় পাওয়া যায়নি", "No subjects found for this class"), true); return; }
-    const existing = activePlan?.routineItems || [];
-    const existingSubs = new Set(
-      existing
-        .filter(r => r.cls === rtCls && (r.section || "সব শাখা") === (rtSection || "সব শাখা"))
-        .map(r => r.subject)
-    );
-    const toAdd = rtSubjects.filter(s => !existingSubs.has(s));
-    if (toAdd.length === 0) {
-      toast(L("এই শ্রেণির সব বিষয় ইতিমধ্যেই রুটিনে যুক্ত আছে", "All subjects of this class are already in the routine"));
+  const autoGenerateMasterRoutine = () => {
+    if (masterRtClasses.length === 0) {
+      toast(L("অন্তত একটি শ্রেণি নির্বাচন করুন", "Select at least one class"), true);
       return;
     }
-    let cursor = rtDate || yearToday(curYr);
-    const created = toAdd.map(subName => {
+    const existing = activePlan?.routineItems || [];
+    const created = [];
+    const startCursor = rtDate || yearToday(curYr);
+
+    const classQueues = masterRtClasses.map(clsName => {
+      const subs = getSubjectsForClass(clsName, "সব শাখা");
+      const existingSubs = new Set(
+        existing
+          .filter(r => r.cls === clsName && !isHolidayRoutineRow(r))
+          .map(r => r.subject)
+      );
+      return {
+        clsName,
+        pending: subs.filter(s => !existingSubs.has(s)),
+      };
+    });
+
+    const maxRounds = Math.max(0, ...classQueues.map(q => q.pending.length));
+    if (maxRounds === 0) {
+      toast(
+        L("নির্বাচিত শ্রেণিগুলোর সব বিষয় ইতিমধ্যেই মাস্টার রুটিনে যুক্ত আছে", "All subjects of selected classes are already scheduled")
+      );
+      return;
+    }
+
+    let cursor = startCursor;
+    for (let round = 0; round < maxRounds; round++) {
       if (rtSkipWeekend) {
         let guard = 0;
         while (guard < 6) {
@@ -470,24 +640,160 @@ export default function ExamSeatPlanModule({
           guard++;
         }
       }
-      const row = {
-        id: makeId("rt"),
-        cls: rtCls,
-        section: rtSection || "সব শাখা",
-        date: cursor,
-        startTime: rtStart || "10:00",
-        endTime: rtEnd || "13:00",
-        subject: subName,
-        note: "",
-      };
+      classQueues.forEach(q => {
+        const subName = q.pending[round];
+        if (!subName) return;
+        created.push({
+          id: makeId("rt"),
+          cls: q.clsName,
+          section: "সব শাখা",
+          date: cursor,
+          startTime: rtStart || "10:00",
+          endTime: rtEnd || "13:00",
+          subject: subName,
+          isHoliday: false,
+          note: "",
+        });
+      });
       cursor = addDaysIso(cursor, 1);
-      return row;
-    });
+    }
+
     updateActivePlan(p => ({ ...p, routineItems: [...(p.routineItems || []), ...created] }));
-    toast(L(
-      `${tClass(rtCls, "bn")} শ্রেণির ${fmtNum(created.length, "bn")}টি বিষয়ের রুটিন তৈরি হয়েছে`,
-      `Created routine for ${created.length} subjects of ${tClass(rtCls, "en")}`
-    ));
+    toast(
+      L(
+        `${fmtNum(masterRtClasses.length, "bn")}টি শ্রেণির মোট ${fmtNum(created.length, "bn")}টি বিষয়ের মাস্টার রুটিন তৈরি হয়েছে! নিচে থেকে তারিখ/বিষয় এডিট করতে পারবেন।`,
+        `Generated Master Routine (${created.length} entries across ${masterRtClasses.length} classes)! You can edit any cell anytime.`
+      )
+    );
+  };
+
+  const openEntryModal = (opts = {}) => {
+    const cls = opts.cls || classOptions[0] || "";
+    const isHol = Boolean(opts.isHoliday || isHolidayRoutineRow(opts));
+    setEditingMatrixCell({
+      rowId: opts.rowId || null,
+      date: opts.date || rtDate || yearToday(curYr),
+      startTime: opts.startTime || rtStart || "10:00",
+      endTime: opts.endTime || rtEnd || "13:00",
+      cls,
+      section: opts.section || "সব শাখা",
+      isHoliday: isHol,
+      subject: isHol ? "ছুটি" : (opts.subject || ""),
+      note: opts.note || "",
+    });
+  };
+
+  const saveMatrixCellEdit = (openAnotherOnSameDate = false) => {
+    if (!editingMatrixCell) return;
+    if (!editingMatrixCell.date) { toast(L("তারিখ দিন", "Select a date"), true); return; }
+    if (!editingMatrixCell.cls) { toast(L("শ্রেণি নির্বাচন করুন", "Select a class"), true); return; }
+    const isHol = Boolean(editingMatrixCell.isHoliday);
+    const subName = isHol ? "ছুটি" : (editingMatrixCell.subject || "").trim();
+    const noteVal = (editingMatrixCell.note || "").trim();
+    const secVal = editingMatrixCell.section || "সব শাখা";
+
+    updateActivePlan(p => {
+      const list = p.routineItems || [];
+      if (editingMatrixCell.rowId) {
+        if (!subName) {
+          return { ...p, routineItems: list.filter(r => r.id !== editingMatrixCell.rowId) };
+        }
+        return {
+          ...p,
+          routineItems: list.map(r =>
+            r.id === editingMatrixCell.rowId
+              ? {
+                  ...r,
+                  date: editingMatrixCell.date,
+                  startTime: editingMatrixCell.startTime || "10:00",
+                  endTime: editingMatrixCell.endTime || "13:00",
+                  cls: editingMatrixCell.cls,
+                  section: secVal,
+                  isHoliday: isHol,
+                  subject: subName,
+                  note: noteVal,
+                }
+              : r
+          ),
+        };
+      }
+      if (!subName) return p;
+      return {
+        ...p,
+        routineItems: [
+          ...list,
+          {
+            id: makeId("rt"),
+            cls: editingMatrixCell.cls,
+            section: secVal,
+            date: editingMatrixCell.date,
+            startTime: editingMatrixCell.startTime || "10:00",
+            endTime: editingMatrixCell.endTime || "13:00",
+            isHoliday: isHol,
+            subject: subName,
+            note: noteVal,
+          },
+        ],
+      };
+    });
+
+    if (openAnotherOnSameDate) {
+      setEditingMatrixCell(prev => ({
+        rowId: null,
+        date: prev.date,
+        startTime: prev.startTime,
+        endTime: prev.endTime,
+        cls: prev.cls,
+        section: "সব শাখা",
+        isHoliday: false,
+        subject: "",
+        note: "",
+      }));
+      toast(L("সংরক্ষণ হয়েছে — এই তারিখে নতুন এন্ট্রি লিখুন", "Saved — add another entry for this date"));
+    } else {
+      setEditingMatrixCell(null);
+      toast(L("মাস্টার ও ক্লাস ওয়াইজ রুটিন আপডেট হয়েছে", "Master & Class-wise Routine updated"));
+    }
+  };
+
+  const saveSlotDateTimeEdit = () => {
+    if (!editingSlotTime) return;
+    if (!editingSlotTime.date) { toast(L("নতুন তারিখ দিন", "Enter a date"), true); return; }
+    updateActivePlan(p => ({
+      ...p,
+      routineItems: (p.routineItems || []).map(r => {
+        if (
+          (r.date || "") === editingSlotTime.origDate &&
+          (r.startTime || "10:00") === editingSlotTime.origStart &&
+          (r.endTime || "13:00") === editingSlotTime.origEnd
+        ) {
+          return {
+            ...r,
+            date: editingSlotTime.date,
+            startTime: editingSlotTime.startTime || "10:00",
+            endTime: editingSlotTime.endTime || "13:00",
+          };
+        }
+        return r;
+      }),
+    }));
+    setEditingSlotTime(null);
+    toast(L("তারিখ ও সময় আপডেট হয়েছে", "Slot date & time updated"));
+  };
+
+  const deleteMasterDateSlot = slot => {
+    updateActivePlan(p => ({
+      ...p,
+      routineItems: (p.routineItems || []).filter(
+        r =>
+          !(
+            (r.date || "") === slot.date &&
+            (r.startTime || "10:00") === slot.startTime &&
+            (r.endTime || "13:00") === slot.endTime
+          )
+      ),
+    }));
+    toast(L("তারিখ স্লটটি মাস্টার রুটিন থেকে সরানো হয়েছে", "Date slot removed from Master Routine"));
   };
 
   const updateRoutineRowField = (rowId, field, value) => {
@@ -746,11 +1052,11 @@ export default function ExamSeatPlanModule({
       if (g.cls) {
         g.exams = getRoutineForClassSection(g.cls, g.section);
       } else {
-        // Room contains potentially multiple classes -> collect union of all classes' routine rows sorted by date+subject
+        // Room contains potentially multiple classes -> collect union of all classes' non-holiday exam rows sorted by date+subject
         const roomClasses = new Set(g.students.map(s => `${s.cls}||${s.section || "ক"}`));
         const seenEx = new Set();
         const combined = [];
-        routineItems.forEach(it => {
+        examRoutineItems.forEach(it => {
           const matches = Array.from(roomClasses).some(rc => {
             const [rcCls, rcSec] = rc.split("||");
             return it.cls === rcCls && (!it.section || it.section === "সব শাখা" || it.section === rcSec);
@@ -766,7 +1072,7 @@ export default function ExamSeatPlanModule({
       }
     });
     return groups;
-  }, [allocations, viewRoomFilter, attClsFilter, attSecFilter, attGroupBy, routineItems]);
+  }, [allocations, viewRoomFilter, attClsFilter, attSecFilter, attGroupBy, examRoutineItems]);
 
   // Print & Download HTML helpers
   const triggerPrint = () => {
@@ -878,9 +1184,9 @@ export default function ExamSeatPlanModule({
   };
 
   const singleRoutineRow = useMemo(() => {
-    if (!routineItems.length) return null;
-    return routineItems.find(r => r.id === attSingleRoutineId) || routineItems[0];
-  }, [routineItems, attSingleRoutineId]);
+    if (!examRoutineItems.length) return null;
+    return examRoutineItems.find(r => r.id === attSingleRoutineId) || examRoutineItems[0];
+  }, [examRoutineItems, attSingleRoutineId]);
 
   return (
     <div className="esp-root">
@@ -947,7 +1253,7 @@ export default function ExamSeatPlanModule({
       <div className="routine-nav-bar no-print">
         <div className="routine-tabs">
           <button type="button" className={`routine-tab-btn${subTab === "routine" ? " on" : ""}`} onClick={() => setSubTab("routine")}>
-            📅 {L("১. পরীক্ষার রুটিন তৈরি", "1. Exam Routine")}
+            📅 {L("১. মাস্টার ও ক্লাস ওয়াইজ রুটিন", "1. Master & Class-wise Routine")}
           </button>
           <button type="button" className={`routine-tab-btn${subTab === "generator" ? " on" : ""}`} onClick={() => setSubTab("generator")}>
             ⚡ {L("২. শ্রেণি/শাখা/শিক্ষার্থী নির্বাচন ও জেনারেট", "2. Select Students & Generate")}
@@ -965,148 +1271,733 @@ export default function ExamSeatPlanModule({
       </div>
 
       {/* ================================================================
-          TAB 1: পরীক্ষার রুটিন তৈরি (EXAM ROUTINE BUILDER)
+          TAB 1: প্রথমে মাস্টার পরীক্ষার রুটিন তৈরি ➔ তারপর ক্লাস ওয়াইজ রুটিন
       ================================================================ */}
       {subTab === "routine" && (
         <div style={{ display: "grid", gap: 14 }}>
-          {!isStudent && (
-            <div className="card no-print">
-              <h3 style={{ marginTop: 0, marginBottom: 10 }}>📅 {L("পরীক্ষার রুটিন তৈরি ও সময়সূচি যোগ করুন", "Build Exam Routine & Schedule Subjects")}</h3>
-              <div className="form-grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(175px, 1fr))" }}>
-                <Field label={L("১. শ্রেণি নির্বাচন", "1. Select Class")}>
-                  <select value={rtCls} onChange={e => setRtCls(e.target.value)}>
+          {/* Master-First -> Class-Wise Step Switcher */}
+          <div className="card no-print" style={{ padding: "12px 16px" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+              <div className="routine-tabs">
+                <button
+                  type="button"
+                  className={`routine-tab-btn${routineView === "master" ? " on" : ""}`}
+                  onClick={() => setRoutineView("master")}
+                >
+                  📋 {L("ধাপ ১: মাস্টার পরীক্ষার রুটিন (সকল শ্রেণি)", "Step 1: Master Exam Routine (All Classes)")}
+                </button>
+                <button
+                  type="button"
+                  className={`routine-tab-btn${routineView === "classwise" ? " on" : ""}`}
+                  onClick={() => setRoutineView("classwise")}
+                >
+                  🎓 {L("ধাপ ২: ক্লাস ওয়াইজ রুটিন (মাস্টার থেকে তৈরি)", "Step 2: Class-wise Routine (From Master)")} ({fmtNum(classwiseRoutineGroups.length, lang)})
+                </button>
+              </div>
+              <button type="button" className="btn btn-brand btn-sm" onClick={() => setSubTab("generator")}>
+                {L("পরবর্তী ধাপ: শিক্ষার্থী ও রুম নির্বাচন →", "Next: Select Students & Room →")}
+              </button>
+            </div>
+            <div style={{ marginTop: 8, fontSize: 13, color: "var(--muted)" }}>
+              {routineView === "master"
+                ? L(
+                    "প্রথমে এখানে সকল শ্রেণির একত্রে মাস্টার পরীক্ষার রুটিন তৈরি করুন — সেখান থেকে স্বয়ংক্রিয়ভাবে প্রতিটি শ্রেণির জন্য আলাদা ক্লাস ওয়াইজ রুটিন তৈরি হবে।",
+                    "First build the unified Master Exam Routine here — individual Class-wise Exam Routines are automatically derived from it."
+                  )
+                : L(
+                    "এই ক্লাস ওয়াইজ রুটিনটি সরাসরি ধাপ ১-এর মাস্টার পরীক্ষার রুটিন থেকে স্বয়ংক্রিয়ভাবে তৈরি হয়েছে। কোনো পরিবর্তন দরকার হলে মাস্টার রুটিন আপডেট করুন।",
+                    "These Class-wise Exam Routines are auto-generated directly from Step 1 Master Exam Routine. Edit the Master Routine to update them."
+                  )}
+            </div>
+          </div>
+
+          {/* ── STEP 1A: MASTER EXAM ROUTINE BUILDER & MATRIX ── */}
+          {routineView === "master" && (
+            <>
+              {!isStudent && (
+                <div className="card no-print">
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 10 }}>
+                    <div>
+                      <h3 style={{ margin: 0 }}>📋 {L("পরীক্ষার মাস্টার রুটিন তৈরি ও সময়সূচি যোগ করুন", "Build Master Exam Routine")}</h3>
+                      <div style={{ fontSize: 12.5, color: "var(--muted)", marginTop: 2 }}>
+                        {L(
+                          "একই তারিখে ভিন্ন ভিন্ন শ্রেণির ভিন্ন শাখা ও ভিন্ন বিষয় (অথবা ছুটি) একের পর এক যুক্ত করুন — তৈরি হওয়ার পরও যেকোনো ঘর এডিট/ডিলিট করা যাবে।",
+                          "Add different classes, sections & subjects (or Holidays) on the same or different dates step by step — edit or delete any entry anytime."
+                        )}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      className={`mini-btn ${showAutoGenPanel ? "active-chip" : ""}`}
+                      onClick={() => setShowAutoGenPanel(v => !v)}
+                    >
+                      ⚡ {showAutoGenPanel ? L("অটো-জেনারেট বন্ধ", "Hide Auto-Generate") : L("অটো-জেনারেট ও শ্রেণি কলাম", "Auto-Generate & Columns")}
+                    </button>
+                  </div>
+
+                  {/* Step A: Date & Time (pinned for adding multiple classes on the same date) */}
+                  <div style={{ padding: 12, borderRadius: 10, background: "var(--surface2)", border: "1px solid var(--line)", marginBottom: 12 }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
+                      <b style={{ fontSize: 13, color: "var(--brand-dark)" }}>
+                        📅 {L("ধাপ ক · পরীক্ষার তারিখ ও সময় ঠিক করুন (একই তারিখে একাধিক শ্রেণি যোগ করতে তারিখ পরিবর্তন না করে নিচে যুক্ত করুন)", "Part A · Set Exam Date & Time (keep date pinned to add multiple classes on the same day)")}
+                      </b>
+                      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+                        <button
+                          type="button"
+                          className="mini-btn"
+                          onClick={() => setRtDate(nextExamDate(rtDate))}
+                        >
+                          {L("পরবর্তী তারিখ ➔", "Next Date ➔")}
+                        </button>
+                        <label style={{ display: "inline-flex", alignItems: "center", gap: 5, margin: 0, cursor: "pointer", fontSize: 12.5 }}>
+                          <input type="checkbox" style={{ width: "auto", minHeight: "auto" }} checked={rtSkipWeekend} onChange={e => setRtSkipWeekend(e.target.checked)} />
+                          {L("শুক্র ও শনি বাদ", "Skip Fri/Sat")}
+                        </label>
+                      </div>
+                    </div>
+                    <div className="form-grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))" }}>
+                      <Field label={L("পরীক্ষার তারিখ*", "Exam Date*")}>
+                        <input type="date" value={rtDate} onChange={e => setRtDate(e.target.value)} />
+                      </Field>
+                      <Field label={L("শুরুর সময়", "Start Time")}>
+                        <input type="time" value={rtStart} onChange={e => setRtStart(e.target.value)} />
+                      </Field>
+                      <Field label={L("শেষের সময়", "End Time")}>
+                        <input type="time" value={rtEnd} onChange={e => setRtEnd(e.target.value)} />
+                      </Field>
+                    </div>
+                  </div>
+
+                  {/* Step B: Sequential Class -> Section -> Subject or Holiday */}
+                  <div className="form-grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))" }}>
+                    <Field label={L("১. শ্রেণি নির্বাচন", "1. Select Class")}>
+                      <select value={rtCls} onChange={e => setRtCls(e.target.value)}>
+                        {classOptions.map(c => <option key={c} value={c}>{tClass(c, lang)}</option>)}
+                      </select>
+                    </Field>
+                    <Field label={L("২. শাখা নির্বাচন", "2. Select Section")}>
+                      <select value={rtSection} onChange={e => setRtSection(e.target.value)}>
+                        <option value="সব শাখা">{L("সব শাখা", "All Sections")}</option>
+                        {rtSections.map(s => <option key={s} value={s}>{tSection(s, lang)}</option>)}
+                      </select>
+                    </Field>
+                    <Field label={L("৩. ধরন (পরীক্ষা / ছুটি)", "3. Type (Exam / Holiday)")}>
+                      <select value={rtEntryType} onChange={e => setRtEntryType(e.target.value)}>
+                        <option value="exam">📝 {L("পরীক্ষা (বিষয়)", "Exam (Subject)")}</option>
+                        <option value="holiday">🏖 {L("ছুটি / পরীক্ষা নেই", "Holiday / Off")}</option>
+                      </select>
+                    </Field>
+                    {rtEntryType === "exam" ? (
+                      <>
+                        <Field label={L("৪. বিষয় নির্বাচন", "4. Select Subject")}>
+                          <select value={rtSubject} onChange={e => setRtSubject(e.target.value)}>
+                            {rtSubjects.length === 0 && <option value="">{L("— বিষয় লিখুন —", "— Type subject —")}</option>}
+                            {rtSubjects.map(s => <option key={s} value={s}>{tSubject(s, lang)}</option>)}
+                          </select>
+                        </Field>
+                        <Field label={L("অথবা কাস্টম বিষয় লিখুন", "Or Custom Subject")}>
+                          <input
+                            value={rtCustomSubject}
+                            onChange={e => setRtCustomSubject(e.target.value)}
+                            placeholder={L("যেমন: ব্যবহারিক / মৌখিক", "e.g. Practical / Viva")}
+                          />
+                        </Field>
+                      </>
+                    ) : (
+                      <Field label={L("ছুটির অবস্থা", "Holiday Status")}>
+                        <div style={{ minHeight: 40, display: "flex", alignItems: "center", padding: "0 12px", borderRadius: 8, background: "#fef3c7", border: "1px solid #f59e0b", color: "#92400e", fontWeight: 700, fontSize: 13 }}>
+                          🏖 {L("ছুটি / পরীক্ষা নেই", "Holiday / No Exam")}
+                        </div>
+                      </Field>
+                    )}
+                    <Field label={L("মন্তব্য / নোট (ঐচ্ছিক)", "Note (Optional)")}>
+                      <input
+                        value={rtNote}
+                        onChange={e => setRtNote(e.target.value)}
+                        placeholder={rtEntryType === "holiday" ? L("যেমন: পরীক্ষা বিরতি", "e.g. Exam Break") : L("যেমন: সৃজনশীল + MCQ", "e.g. Written + MCQ")}
+                      />
+                    </Field>
+                  </div>
+
+                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", marginTop: 14 }}>
+                    <button type="button" className="btn btn-brand" onClick={() => addSingleMasterEntry(false)}>
+                      + {L("এই তারিখে যুক্ত করুন (পরবর্তী শ্রেণি)", "Add to Date & Next Class")}
+                    </button>
+                    <button type="button" className="btn btn-accent" onClick={() => addSingleMasterEntry(true)}>
+                      + {L("যুক্ত করে পরবর্তী তারিখে যান ➔", "Add & Advance Date ➔")}
+                    </button>
+                    <span style={{ flex: 1 }} />
+                    <button type="button" className="btn btn-ghost btn-sm" onClick={() => setRoutineView("classwise")}>
+                      🎓 {L("ক্লাস ওয়াইজ রুটিন দেখুন →", "View Class-wise Routine →")}
+                    </button>
+                  </div>
+
+                  {/* Live Summary of entries scheduled on selected date */}
+                  <div style={{ marginTop: 12, padding: "10px 12px", borderRadius: 9, background: "var(--surface2)", border: "1px solid var(--line)" }}>
+                    <div style={{ fontSize: 12.5, fontWeight: 700, color: "var(--brand-dark)", marginBottom: 6 }}>
+                      📌 {L(
+                        `${fmtDate(rtDate, "bn")} তারিখে মাস্টার রুটিনে যুক্ত হয়েছে (${fmtNum(sameDateEntries.length, "bn")}টি):`,
+                        `Scheduled on ${fmtDate(rtDate, "en")} (${sameDateEntries.length}):`
+                      )}
+                    </div>
+                    {sameDateEntries.length === 0 ? (
+                      <div style={{ fontSize: 12.5, color: "var(--muted)" }}>
+                        {L("এই তারিখে এখনো কোনো শ্রেণির পরীক্ষা বা ছুটি যুক্ত হয়নি। উপরের ফরম থেকে শ্রেণি ও বিষয়/ছুটি বেছে '+ যুক্ত করুন' চাপুন।", "Nothing scheduled on this date yet. Select class, section & subject/holiday above and click Add.")}
+                      </div>
+                    ) : (
+                      <div style={{ display: "flex", gap: 7, flexWrap: "wrap" }}>
+                        {sameDateEntries.map(it => {
+                          const isHol = isHolidayRoutineRow(it);
+                          return (
+                            <span
+                              key={it.id}
+                              style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: 6,
+                                padding: "5px 9px",
+                                borderRadius: 8,
+                                fontSize: 12.5,
+                                background: isHol ? "#fef3c7" : "#eef6ee",
+                                border: `1px solid ${isHol ? "#f59e0b" : "var(--brand)"}`,
+                                color: isHol ? "#92400e" : "var(--brand-dark)",
+                                fontWeight: 600,
+                              }}
+                            >
+                              <span style={{ cursor: "pointer" }} onClick={() => openEntryModal(it)} title={L("এডিট করতে ক্লিক করুন", "Click to edit")}>
+                                <b>{tClass(it.cls, lang)}</b> ({it.section === "সব শাখা" ? L("সব শাখা", "All Sec") : tSection(it.section, lang)}):{" "}
+                                {isHol ? `🏖 ${L("ছুটি", "Holiday")}` : tSubject(it.subject, lang)}
+                              </span>
+                              <button
+                                type="button"
+                                style={{ border: "none", background: "transparent", cursor: "pointer", padding: "0 2px", fontSize: 13, color: "inherit", minHeight: "auto" }}
+                                title={L("এডিট", "Edit")}
+                                onClick={() => openEntryModal(it)}
+                              >
+                                ✎
+                              </button>
+                              <button
+                                type="button"
+                                style={{ border: "none", background: "transparent", cursor: "pointer", padding: "0 2px", fontSize: 14, color: "#b91c1c", fontWeight: 700, minHeight: "auto" }}
+                                title={L("মুছুন", "Delete")}
+                                onClick={() => deleteRoutineRow(it.id)}
+                              >
+                                ×
+                              </button>
+                            </span>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Optional Collapsible Multi-Class Column Selector & Auto-Generate */}
+                  {showAutoGenPanel && (
+                    <div style={{ marginTop: 12, padding: 12, borderRadius: 10, background: "#f8faf7", border: "1px dashed var(--brand)" }}>
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
+                        <b style={{ fontSize: 13, color: "var(--brand-dark)" }}>
+                          {L("মাস্টার রুটিনের কলাম শ্রেণি নির্বাচন ও এক-ক্লিক অটো-তৈরি:", "Master Table Class Columns & One-Click Auto-Fill:")}
+                        </b>
+                        <div style={{ display: "flex", gap: 6 }}>
+                          <button type="button" className="mini-btn" onClick={() => setMasterRtClasses(classOptions.slice())}>
+                            {L("সব শ্রেণি", "All Classes")}
+                          </button>
+                          <button type="button" className="mini-btn" onClick={() => setMasterRtClasses([])}>
+                            {L("ক্লিয়ার", "Clear")}
+                          </button>
+                        </div>
+                      </div>
+                      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 10 }}>
+                        {classOptions.map(c => {
+                          const checked = masterRtClasses.includes(c);
+                          return (
+                            <button
+                              key={c}
+                              type="button"
+                              className={`mini-btn ${checked ? "active-chip" : ""}`}
+                              onClick={() => toggleMasterRtClass(c)}
+                            >
+                              {checked ? "✓ " : ""}{tClass(c, lang)}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <button type="button" className="btn btn-accent btn-sm" onClick={autoGenerateMasterRoutine}>
+                        ⚡ {L("নির্বাচিত সব শ্রেণির বিষয় দিয়ে মাস্টার রুটিন অটো-তৈরি করুন", "Auto-Generate Master Routine for Selected Classes")}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Master Routine Print Sheet (Unified Multi-Class Matrix) */}
+              <div className="card esp-print-area">
+                <div className="toolbar no-print">
+                  <span style={{ fontWeight: 700, color: "var(--brand-dark)", fontSize: 14 }}>
+                    📋 {L("মাস্টার পরীক্ষার রুটিন (যেকোনো ঘরে ক্লিক করে এডিট/যোগ/ডিলিট করুন)", "Master Exam Routine (Click any cell to Edit/Add/Delete)")}
+                  </span>
+                  <span className="sp" />
+                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => setRoutineView("classwise")}>
+                    🎓 {L("ক্লাস ওয়াইজ রুটিনে যান →", "Go to Class-wise Routine →")}
+                  </button>
+                  <button type="button" className="btn btn-ghost btn-sm" onClick={triggerPrint}>
+                    🖨 {L("মাস্টার রুটিন প্রিন্ট", "Print Master Routine")}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-brand btn-sm"
+                    onClick={() => downloadSectionHtml(".esp-print-area", `master-exam-routine-${activePlan?.id || "plan"}`, true)}
+                  >
+                    ⬇ {L("HTML ডাউনলোড", "Download HTML")}
+                  </button>
+                </div>
+
+                <div className="esp-sheet-card" style={{ border: "none", padding: 0, margin: 0 }}>
+                  <div style={{ textAlign: "center", borderBottom: "2px solid var(--ink)", paddingBottom: 10, marginBottom: 12 }}>
+                    <div style={{ fontSize: 13, fontWeight: 600, color: "var(--muted)" }}>{settings?.name || L("আমার স্কুল", "My School")} · {settings?.address || ""}</div>
+                    <h2 style={{ margin: "2px 0", fontSize: 21, color: "var(--brand-dark)" }}>
+                      {activePlan?.name} — {L("মাস্টার পরীক্ষার রুটিন (সকল শ্রেণি)", "Master Exam Routine (All Classes)")} ({fmtYear(curYr, lang)})
+                    </h2>
+                  </div>
+
+                  {masterRoutineSlots.length === 0 ? (
+                    <div className="empty">
+                      <b>{L("এখনো কোনো মাস্টার পরীক্ষার রুটিন তৈরি করা হয়নি", "No Master Exam Routine created yet")}</b>
+                      {L("উপরের ফরম থেকে তারিখ, শ্রেণি, শাখা এবং বিষয় বা ছুটি নির্বাচন করে '+ এই তারিখে যুক্ত করুন' বাটনে ক্লিক করুন।", "Choose Date, Class, Section and Subject or Holiday above and click Add.")}
+                    </div>
+                  ) : (
+                    <div className="table-wrap">
+                      <table>
+                        <thead>
+                          <tr>
+                            <th>{L("তারিখ ও বার", "Date & Day")}</th>
+                            <th>{L("সময়", "Time")}</th>
+                            {masterRoutineColumns.map(cls => (
+                              <th key={`mcol-${cls}`} style={{ textAlign: "center" }}>{tClass(cls, lang)}</th>
+                            ))}
+                            {!isStudent && <th className="no-print">{L("অ্যাকশন", "Action")}</th>}
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {masterRoutineSlots.map(slot => (
+                            <tr key={slot.key}>
+                              <td style={{ whiteSpace: "nowrap" }}>
+                                <b>{fmtDate(slot.date, lang)}</b>
+                                <div style={{ fontSize: 11.5, color: "var(--muted)" }}>{tDay(weekdayBnFromIso(slot.date), lang)}</div>
+                                {!isStudent && (
+                                  <button
+                                    type="button"
+                                    className="mini-btn no-print"
+                                    style={{ marginTop: 4, minHeight: 24, padding: "1px 6px", fontSize: 11 }}
+                                    onClick={() => setEditingSlotTime({
+                                      origDate: slot.date,
+                                      origStart: slot.startTime,
+                                      origEnd: slot.endTime,
+                                      date: slot.date,
+                                      startTime: slot.startTime,
+                                      endTime: slot.endTime,
+                                    })}
+                                  >
+                                    ✎ {L("তারিখ/সময়", "Date/Time")}
+                                  </button>
+                                )}
+                              </td>
+                              <td style={{ whiteSpace: "nowrap", fontSize: 12.5 }}>
+                                {formatTime12h(slot.startTime, lang)} — {formatTime12h(slot.endTime, lang)}
+                              </td>
+                              {masterRoutineColumns.map(cls => {
+                                const cellRows = slot.byClass[cls] || [];
+                                return (
+                                  <td
+                                    key={`mcell-${slot.key}-${cls}`}
+                                    style={{
+                                      textAlign: "center",
+                                      background: cellRows.length > 0 ? "#fafcf9" : "transparent",
+                                      minWidth: 125,
+                                      verticalAlign: "middle",
+                                    }}
+                                  >
+                                    {cellRows.length === 0 ? (
+                                      !isStudent ? (
+                                        <button
+                                          type="button"
+                                          className="mini-btn no-print"
+                                          style={{ minHeight: 28, fontSize: 11.5, padding: "2px 8px" }}
+                                          onClick={() => openEntryModal({ date: slot.date, startTime: slot.startTime, endTime: slot.endTime, cls })}
+                                        >
+                                          + {L("যুক্ত / ছুটি", "Add / Off")}
+                                        </button>
+                                      ) : "—"
+                                    ) : (
+                                      <div style={{ display: "grid", gap: 5 }}>
+                                        {cellRows.map(r => {
+                                          const isHol = isHolidayRoutineRow(r);
+                                          return (
+                                            <div
+                                              key={r.id}
+                                              onClick={() => { if (!isStudent) openEntryModal(r); }}
+                                              title={!isStudent ? L("এডিট / ডিলিট করতে ক্লিক করুন", "Click to Edit / Delete") : ""}
+                                              style={{
+                                                cursor: !isStudent ? "pointer" : "default",
+                                                padding: "4px 6px",
+                                                borderRadius: 6,
+                                                background: isHol ? "#fef3c7" : "#eef6ee",
+                                                border: `1px solid ${isHol ? "#f59e0b" : "#cde3ce"}`,
+                                              }}
+                                            >
+                                              <b style={{ color: isHol ? "#92400e" : "var(--brand-dark)", fontSize: 12.5 }}>
+                                                {isHol ? `🏖 ${L("ছুটি", "Holiday")}` : tSubject(r.subject, lang)}
+                                              </b>
+                                              <div style={{ fontSize: 11, color: "var(--ink2)" }}>
+                                                ({r.section === "সব শাখা" ? L("সব শাখা", "All Sec") : `${tSection(r.section, lang)} ${L("শাখা", "Sec")}`})
+                                              </div>
+                                              {r.note && <div style={{ fontSize: 10.5, color: "var(--muted)" }}>{r.note}</div>}
+                                            </div>
+                                          );
+                                        })}
+                                        {!isStudent && (
+                                          <button
+                                            type="button"
+                                            className="mini-btn no-print"
+                                            style={{ minHeight: 22, fontSize: 10.5, padding: "1px 6px", justifySelf: "center" }}
+                                            onClick={() => openEntryModal({ date: slot.date, startTime: slot.startTime, endTime: slot.endTime, cls })}
+                                          >
+                                            + {L("আরও শাখা", "+ Section")}
+                                          </button>
+                                        )}
+                                      </div>
+                                    )}
+                                  </td>
+                                );
+                              })}
+                              {!isStudent && (
+                                <td className="no-print" style={{ textAlign: "center", whiteSpace: "nowrap" }}>
+                                  <div style={{ display: "grid", gap: 4 }}>
+                                    <button
+                                      type="button"
+                                      className="mini-btn"
+                                      onClick={() => {
+                                        setRtDate(slot.date);
+                                        setRtStart(slot.startTime);
+                                        setRtEnd(slot.endTime);
+                                        window.scrollTo({ top: 0, behavior: "smooth" });
+                                        toast(L(`${fmtDate(slot.date, lang)} তারিখ উপরের ফরমে সেট হয়েছে`, `Set ${fmtDate(slot.date, lang)} in builder above`));
+                                      }}
+                                    >
+                                      + {L("শ্রেণি যোগ", "Add Class")}
+                                    </button>
+                                    <button type="button" className="mini-btn red" onClick={() => deleteMasterDateSlot(slot)}>
+                                      {L("স্লট মুছুন", "Delete Slot")}
+                                    </button>
+                                  </div>
+                                </td>
+                              )}
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+
+                  <div className="esp-sheet-foot">
+                    <div className="esp-sig-line">{L("পরীক্ষা নিয়ন্ত্রক", "Exam Controller")}</div>
+                    <div className="esp-sig-line">{L("প্রধান শিক্ষক / অধ্যক্ষ", "Head Teacher / Principal")}</div>
+                  </div>
+                </div>
+              </div>
+            </>
+          )}
+
+          {/* ── STEP 1B: AUTO-DERIVED CLASS-WISE EXAM ROUTINE ── */}
+          {routineView === "classwise" && (
+            <div className="esp-print-area" style={{ display: "grid", gap: 14 }}>
+              <div className="card no-print">
+                <div className="toolbar" style={{ marginBottom: 0 }}>
+                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => setRoutineView("master")}>
+                    ← {L("ধাপ ১: মাস্টার রুটিন সম্পাদনা", "Step 1: Edit Master Routine")}
+                  </button>
+                  <select style={{ maxWidth: 185 }} value={rtFilterCls} onChange={e => setRtFilterCls(e.target.value)}>
+                    <option value="সব">{L("সকল শ্রেণির রুটিন", "All Classes Routine")}</option>
                     {classOptions.map(c => <option key={c} value={c}>{tClass(c, lang)}</option>)}
                   </select>
-                </Field>
-                <Field label={L("২. শাখা নির্বাচন", "2. Select Section")}>
-                  <select value={rtSection} onChange={e => setRtSection(e.target.value)}>
-                    <option value="সব শাখা">{L("সব শাখা", "All Sections")}</option>
-                    {rtSections.map(s => <option key={s} value={s}>{tSection(s, lang)}</option>)}
+                  <select style={{ maxWidth: 170 }} value={rtFilterSec} onChange={e => setRtFilterSec(e.target.value)}>
+                    <option value="সব শাখা">{L("সকল শাখা", "All Sections")}</option>
+                    {Array.from(new Set(classOptions.flatMap(c => getSectionsForClass(c)))).map(s => (
+                      <option key={s} value={s}>{tSection(s, lang)}</option>
+                    ))}
                   </select>
-                </Field>
-                <Field label={L("৩. পরীক্ষার তারিখ", "3. Exam Date")}>
-                  <input type="date" value={rtDate} onChange={e => setRtDate(e.target.value)} />
-                </Field>
-                <Field label={L("৪. শুরুর সময়", "4. Start Time")}>
-                  <input type="time" value={rtStart} onChange={e => setRtStart(e.target.value)} />
-                </Field>
-                <Field label={L("৫. শেষের সময়", "5. End Time")}>
-                  <input type="time" value={rtEnd} onChange={e => setRtEnd(e.target.value)} />
-                </Field>
-                <Field label={L("৬. বিষয় নির্বাচন", "6. Select Subject")}>
-                  <select value={rtSubject} onChange={e => setRtSubject(e.target.value)}>
-                    {rtSubjects.map(s => <option key={s} value={s}>{tSubject(s, lang)}</option>)}
-                  </select>
-                </Field>
-                <Field label={L("অথবা কাস্টম বিষয় লিখুন", "Or Type Custom Subject")}>
-                  <input
-                    value={rtCustomSubject}
-                    onChange={e => setRtCustomSubject(e.target.value)}
-                    placeholder={L("যেমন: ব্যবহারিক / মৌখিক", "e.g. Practical / Viva")}
-                  />
-                </Field>
-                <Field label={L("মন্তব্য / নোট (ঐচ্ছিক)", "Note / Paper Type (Optional)")}>
-                  <input
-                    value={rtNote}
-                    onChange={e => setRtNote(e.target.value)}
-                    placeholder={L("যেমন: সৃজনশীল + MCQ", "e.g. Written + MCQ")}
-                  />
-                </Field>
+                  <span className="sp" />
+                  <button type="button" className="btn btn-ghost btn-sm" onClick={triggerPrint}>
+                    🖨 {L("ক্লাস ওয়াইজ রুটিন প্রিন্ট", "Print Class-wise Routine")}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-brand btn-sm"
+                    onClick={() => downloadSectionHtml(".esp-print-area", `classwise-exam-routine-${activePlan?.id || "plan"}`, false)}
+                  >
+                    ⬇ {L("HTML ডাউনলোড", "Download HTML")}
+                  </button>
+                </div>
               </div>
-              <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center", marginTop: 14 }}>
-                <button type="button" className="btn btn-brand" onClick={addRoutineRow}>
-                  + {L("রুটিনে বিষয় যোগ করুন", "Add Subject to Routine")}
-                </button>
-                <button type="button" className="btn btn-accent" onClick={autoGenerateRoutineForClass}>
-                  ⚡ {L("এক ক্লিকে শ্রেণির সব বিষয় দিয়ে রুটিন তৈরি", "Auto-Fill All Subjects for Class")}
-                </button>
-                <label style={{ display: "inline-flex", alignItems: "center", gap: 6, margin: 0, cursor: "pointer", fontSize: 13 }}>
-                  <input type="checkbox" style={{ width: "auto", minHeight: "auto" }} checked={rtSkipWeekend} onChange={e => setRtSkipWeekend(e.target.checked)} />
-                  {L("শুক্র ও শনিবার বাদ দিন", "Skip Fri & Sat")}
-                </label>
-                <span style={{ flex: 1 }} />
-                <button type="button" className="btn btn-brand btn-sm" onClick={() => setSubTab("generator")}>
-                  {L("পরবর্তী ধাপ: শিক্ষার্থী ও রুম নির্বাচন →", "Next: Select Students & Room →")}
-                </button>
+
+              {routineItems.length === 0 ? (
+                <div className="card empty">
+                  <b>{L("এখনো মাস্টার পরীক্ষার রুটিন তৈরি হয়নি", "Master Exam Routine Not Created Yet")}</b>
+                  <p style={{ margin: "6px 0 12px", color: "var(--muted)" }}>
+                    {L(
+                      "প্রথমে ধাপ ১-এ মাস্টার পরীক্ষার রুটিন তৈরি করুন — সেখান থেকে প্রতিটি শ্রেণির জন্য আলাদা ক্লাস ওয়াইজ রুটিন স্বয়ংক্রিয়ভাবে তৈরি হবে।",
+                      "Create the Master Exam Routine in Step 1 first — individual Class-wise Routines will be automatically generated from it."
+                    )}
+                  </p>
+                  <button type="button" className="btn btn-brand" onClick={() => setRoutineView("master")}>
+                    ← {L("ধাপ ১: মাস্টার পরীক্ষার রুটিন তৈরি করুন", "Go to Step 1: Create Master Routine")}
+                  </button>
+                </div>
+              ) : classwiseRoutineGroups.length === 0 ? (
+                <div className="card empty">
+                  <b>{L("নির্বাচিত শ্রেণি বা শাখার জন্য কোনো রুটিন নেই", "No Routine Entries for Selected Class/Section")}</b>
+                  {L("মাস্টার রুটিনে এই শ্রেণির পরীক্ষা যুক্ত করুন বা ফিল্টার পরিবর্তন করুন।", "Add exam entries for this class in Master Routine or change the filter.")}
+                </div>
+              ) : (
+                classwiseRoutineGroups.map(group => (
+                  <div className="card esp-sheet-card" key={`cw-${group.cls}`}>
+                    <div style={{ textAlign: "center", borderBottom: "2px solid var(--ink)", paddingBottom: 10, marginBottom: 12 }}>
+                      <div style={{ fontSize: 13, fontWeight: 600, color: "var(--muted)" }}>{settings?.name || L("আমার স্কুল", "My School")} · {settings?.address || ""}</div>
+                      <h2 style={{ margin: "2px 0", fontSize: 20, color: "var(--brand-dark)" }}>
+                        {activePlan?.name} — {L("ক্লাস ওয়াইজ পরীক্ষার রুটিন", "Class-wise Exam Routine")} ({fmtYear(curYr, lang)})
+                      </h2>
+                      <div style={{ marginTop: 6 }}>
+                        <span className="pill" style={{ fontSize: 13, padding: "4px 12px" }}>
+                          {L("শ্রেণি:", "Class:")} {tClass(group.cls, lang)}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="table-wrap">
+                      <table>
+                        <thead>
+                          <tr>
+                            <th>{L("ক্র.নং", "SL")}</th>
+                            <th>{L("তারিখ", "Date")}</th>
+                            <th>{L("বার", "Day")}</th>
+                            <th>{L("সময়", "Time")}</th>
+                            <th>{L("শাখা", "Section")}</th>
+                            <th>{L("বিষয় / অবস্থা", "Subject / Status")}</th>
+                            <th>{L("মন্তব্য", "Note")}</th>
+                            {!isStudent && <th className="no-print">{L("অ্যাকশন", "Action")}</th>}
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {group.rows.map((row, idx) => {
+                            const isHol = isHolidayRoutineRow(row);
+                            return (
+                              <tr key={row.id} style={isHol ? { background: "#fffbeb" } : undefined}>
+                                <td style={{ textAlign: "center" }}>{fmtNum(idx + 1, lang)}</td>
+                                <td>
+                                  {isStudent ? fmtDate(row.date, lang) : (
+                                    <input
+                                      type="date"
+                                      style={{ minHeight: 34, padding: "4px 6px", fontSize: 13 }}
+                                      value={row.date}
+                                      onChange={e => updateRoutineRowField(row.id, "date", e.target.value)}
+                                    />
+                                  )}
+                                </td>
+                                <td>{tDay(weekdayBnFromIso(row.date), lang)}</td>
+                                <td style={{ whiteSpace: "nowrap" }}>
+                                  {isHol ? "—" : `${formatTime12h(row.startTime, lang)} — ${formatTime12h(row.endTime, lang)}`}
+                                </td>
+                                <td>{row.section === "সব শাখা" ? L("সব শাখা", "All Sections") : tSection(row.section, lang)}</td>
+                                <td>
+                                  {isHol ? (
+                                    <span className="pill" style={{ background: "#fef3c7", color: "#92400e" }}>
+                                      🏖 {L("ছুটি", "Holiday")}
+                                    </span>
+                                  ) : (
+                                    <b>{tSubject(row.subject, lang)}</b>
+                                  )}
+                                </td>
+                                <td>{row.note || "—"}</td>
+                                {!isStudent && (
+                                  <td className="no-print" style={{ whiteSpace: "nowrap" }}>
+                                    <button type="button" className="mini-btn" style={{ marginRight: 5 }} onClick={() => openEntryModal(row)}>
+                                      ✎ {L("এডিট", "Edit")}
+                                    </button>
+                                    <button type="button" className="mini-btn red" onClick={() => deleteRoutineRow(row.id)}>
+                                      {L("মুছুন", "Delete")}
+                                    </button>
+                                  </td>
+                                )}
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+
+                    <div className="esp-sheet-foot">
+                      <div className="esp-sig-line">{L("শ্রেণি শিক্ষক", "Class Teacher")}</div>
+                      <div className="esp-sig-line">{L("পরীক্ষা নিয়ন্ত্রক", "Exam Controller")}</div>
+                      <div className="esp-sig-line">{L("প্রধান শিক্ষক / অধ্যক্ষ", "Head Teacher / Principal")}</div>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          )}
+
+          {/* Full Admin Edit / Add Entry Modal (Editable Date, Time, Class, Section, Subject or Holiday, Note) */}
+          {editingMatrixCell && !isStudent && (
+            <div className="modal-bg" onClick={() => setEditingMatrixCell(null)}>
+              <div className="modal" onClick={e => e.stopPropagation()} style={{ maxWidth: 500 }}>
+                <h3 style={{ marginTop: 0 }}>
+                  {editingMatrixCell.rowId
+                    ? `✏ ${L("রুটিন এন্ট্রি এডিট করুন", "Edit Routine Entry")}`
+                    : `+ ${L("নতুন পরীক্ষা / ছুটি যোগ করুন", "Add Exam / Holiday Entry")}`}
+                </h3>
+                <div className="form-grid" style={{ gridTemplateColumns: "1fr 1fr" }}>
+                  <Field label={L("তারিখ*", "Date*")}>
+                    <input
+                      type="date"
+                      value={editingMatrixCell.date}
+                      onChange={e => setEditingMatrixCell(prev => ({ ...prev, date: e.target.value }))}
+                    />
+                  </Field>
+                  <Field label={L("শ্রেণি*", "Class*")}>
+                    <select
+                      value={editingMatrixCell.cls}
+                      onChange={e => {
+                        const nextCls = e.target.value;
+                        const secs = getSectionsForClass(nextCls);
+                        setEditingMatrixCell(prev => ({
+                          ...prev,
+                          cls: nextCls,
+                          section: prev.section === "সব শাখা" || secs.includes(prev.section) ? prev.section : "সব শাখা",
+                        }));
+                      }}
+                    >
+                      {classOptions.map(c => <option key={c} value={c}>{tClass(c, lang)}</option>)}
+                    </select>
+                  </Field>
+                  <Field label={L("শুরুর সময়", "Start Time")}>
+                    <input
+                      type="time"
+                      value={editingMatrixCell.startTime}
+                      onChange={e => setEditingMatrixCell(prev => ({ ...prev, startTime: e.target.value }))}
+                    />
+                  </Field>
+                  <Field label={L("শেষের সময়", "End Time")}>
+                    <input
+                      type="time"
+                      value={editingMatrixCell.endTime}
+                      onChange={e => setEditingMatrixCell(prev => ({ ...prev, endTime: e.target.value }))}
+                    />
+                  </Field>
+                  <Field label={L("শাখা", "Section")}>
+                    <select
+                      value={editingMatrixCell.section}
+                      onChange={e => setEditingMatrixCell(prev => ({ ...prev, section: e.target.value }))}
+                    >
+                      <option value="সব শাখা">{L("সব শাখা", "All Sections")}</option>
+                      {getSectionsForClass(editingMatrixCell.cls).map(s => (
+                        <option key={s} value={s}>{tSection(s, lang)}</option>
+                      ))}
+                    </select>
+                  </Field>
+                  <Field label={L("ধরন", "Type")}>
+                    <select
+                      value={editingMatrixCell.isHoliday ? "holiday" : "exam"}
+                      onChange={e => {
+                        const hol = e.target.value === "holiday";
+                        setEditingMatrixCell(prev => ({
+                          ...prev,
+                          isHoliday: hol,
+                          subject: hol ? "ছুটি" : (prev.subject === "ছুটি" ? "" : prev.subject),
+                        }));
+                      }}
+                    >
+                      <option value="exam">📝 {L("পরীক্ষা", "Exam")}</option>
+                      <option value="holiday">🏖 {L("ছুটি / পরীক্ষা নেই", "Holiday / Off")}</option>
+                    </select>
+                  </Field>
+                  {!editingMatrixCell.isHoliday && (
+                    <Field label={L("বিষয়ের নাম*", "Subject Name*")} full>
+                      <input
+                        list="esp-edit-cell-subs"
+                        value={editingMatrixCell.subject}
+                        onChange={e => setEditingMatrixCell(prev => ({ ...prev, subject: e.target.value }))}
+                        placeholder={L("বিষয় নির্বাচন বা লিখুন", "Select or enter subject")}
+                        autoFocus
+                      />
+                      <datalist id="esp-edit-cell-subs">
+                        {getSubjectsForClass(editingMatrixCell.cls, editingMatrixCell.section).map(s => (
+                          <option key={s} value={s} />
+                        ))}
+                      </datalist>
+                    </Field>
+                  )}
+                  <Field label={L("মন্তব্য / নোট (ঐচ্ছিক)", "Note (Optional)")} full>
+                    <input
+                      value={editingMatrixCell.note}
+                      onChange={e => setEditingMatrixCell(prev => ({ ...prev, note: e.target.value }))}
+                      placeholder={L("যেমন: সৃজনশীল + MCQ / পরীক্ষা বিরতি", "e.g. Written + MCQ / Break")}
+                    />
+                  </Field>
+                </div>
+                <div className="modal-actions" style={{ flexWrap: "wrap" }}>
+                  <button type="button" className="btn btn-brand" onClick={() => saveMatrixCellEdit(false)}>
+                    {L("সংরক্ষণ করুন", "Save")}
+                  </button>
+                  <button type="button" className="btn btn-accent" onClick={() => saveMatrixCellEdit(true)}>
+                    + {L("সংরক্ষণ ও আরেকটি যোগ", "Save & Add Another")}
+                  </button>
+                  {editingMatrixCell.rowId && (
+                    <button
+                      type="button"
+                      className="btn btn-danger"
+                      onClick={() => {
+                        deleteRoutineRow(editingMatrixCell.rowId);
+                        setEditingMatrixCell(null);
+                        toast(L("রুটিন এন্ট্রি মুছে ফেলা হয়েছে", "Routine entry removed"));
+                      }}
+                    >
+                      {L("মুছুন", "Delete")}
+                    </button>
+                  )}
+                  <button type="button" className="btn btn-ghost" onClick={() => setEditingMatrixCell(null)}>
+                    {L("বাতিল", "Cancel")}
+                  </button>
+                </div>
               </div>
             </div>
           )}
 
-          {/* Routine Print Sheet */}
-          <div className="card esp-print-area">
-            <div className="toolbar no-print">
-              <select style={{ maxWidth: 180 }} value={rtFilterCls} onChange={e => setRtFilterCls(e.target.value)}>
-                <option value="সব">{L("সকল শ্রেণির রুটিন", "All Classes Routine")}</option>
-                {classOptions.map(c => <option key={c} value={c}>{tClass(c, lang)}</option>)}
-              </select>
-              <span className="sp" />
-              <button type="button" className="btn btn-ghost btn-sm" onClick={triggerPrint}>
-                🖨 {L("রুটিন প্রিন্ট", "Print Routine")}
-              </button>
-              <button type="button" className="btn btn-brand btn-sm" onClick={() => downloadSectionHtml(".esp-print-area", `exam-routine-${activePlan?.id || "plan"}`, false)}>
-                ⬇ {L("HTML ডাউনলোড", "Download HTML")}
-              </button>
-            </div>
-
-            <div className="esp-sheet-card" style={{ border: "none", padding: 0, margin: 0 }}>
-              <div style={{ textAlign: "center", borderBottom: "2px solid var(--ink)", paddingBottom: 10, marginBottom: 12 }}>
-                <div style={{ fontSize: 13, fontWeight: 600, color: "var(--muted)" }}>{settings?.name || L("আমার স্কুল", "My School")} · {settings?.address || ""}</div>
-                <h2 style={{ margin: "2px 0", fontSize: 21, color: "var(--brand-dark)" }}>{activePlan?.name} — {L("পরীক্ষার রুটিন", "Exam Routine")} ({fmtYear(curYr, lang)})</h2>
+          {/* Slot-Wide Date & Time Shift Modal */}
+          {editingSlotTime && !isStudent && (
+            <div className="modal-bg" onClick={() => setEditingSlotTime(null)}>
+              <div className="modal" onClick={e => e.stopPropagation()} style={{ maxWidth: 420 }}>
+                <h3 style={{ marginTop: 0 }}>📅 {L("এই স্লটের তারিখ ও সময় পরিবর্তন করুন", "Change Slot Date & Time")}</h3>
+                <p style={{ fontSize: 13, color: "var(--muted)", marginTop: 0 }}>
+                  {L("এই তারিখের সকল শ্রেণির পরীক্ষার তারিখ ও সময় একসাথে আপডেট হবে।", "Updates the date & time for all classes scheduled in this slot.")}
+                </p>
+                <div className="form-grid" style={{ gridTemplateColumns: "1fr" }}>
+                  <Field label={L("নতুন তারিখ*", "New Date*")}>
+                    <input type="date" value={editingSlotTime.date} onChange={e => setEditingSlotTime(prev => ({ ...prev, date: e.target.value }))} />
+                  </Field>
+                  <Field label={L("শুরুর সময়", "Start Time")}>
+                    <input type="time" value={editingSlotTime.startTime} onChange={e => setEditingSlotTime(prev => ({ ...prev, startTime: e.target.value }))} />
+                  </Field>
+                  <Field label={L("শেষের সময়", "End Time")}>
+                    <input type="time" value={editingSlotTime.endTime} onChange={e => setEditingSlotTime(prev => ({ ...prev, endTime: e.target.value }))} />
+                  </Field>
+                </div>
+                <div className="modal-actions">
+                  <button type="button" className="btn btn-brand" onClick={saveSlotDateTimeEdit}>{L("আপডেট করুন", "Update")}</button>
+                  <button type="button" className="btn btn-ghost" onClick={() => setEditingSlotTime(null)}>{L("বাতিল", "Cancel")}</button>
+                </div>
               </div>
-
-              {routineItems.filter(r => rtFilterCls === "সব" || r.cls === rtFilterCls).length === 0 ? (
-                <div className="empty">
-                  <b>{L("এখনো কোনো পরীক্ষার রুটিন তৈরি করা হয়নি", "No exam routine entries added yet")}</b>
-                  {L("উপরের ফরম থেকে শ্রেণি, তারিখ, সময় ও বিষয় দিয়ে পরীক্ষার রুটিন তৈরি করুন।", "Use the form above to add exam dates, times, and subjects.")}
-                </div>
-              ) : (
-                <div className="table-wrap">
-                  <table>
-                    <thead>
-                      <tr>
-                        <th>{L("ক্র.নং", "SL")}</th>
-                        <th>{L("তারিখ", "Date")}</th>
-                        <th>{L("বার", "Day")}</th>
-                        <th>{L("সময়", "Time")}</th>
-                        <th>{L("শ্রেণি", "Class")}</th>
-                        <th>{L("শাখা", "Section")}</th>
-                        <th>{L("বিষয়", "Subject")}</th>
-                        <th>{L("মন্তব্য", "Note")}</th>
-                        {!isStudent && <th className="no-print">{L("অ্যাকশন", "Action")}</th>}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {routineItems
-                        .filter(r => rtFilterCls === "সব" || r.cls === rtFilterCls)
-                        .map((row, idx) => (
-                          <tr key={row.id}>
-                            <td style={{ textAlign: "center" }}>{fmtNum(idx + 1, lang)}</td>
-                            <td>
-                              {isStudent ? fmtDate(row.date, lang) : (
-                                <input type="date" style={{ minHeight: 34, padding: "4px 6px", fontSize: 13 }} value={row.date} onChange={e => updateRoutineRowField(row.id, "date", e.target.value)} />
-                              )}
-                            </td>
-                            <td>{tDay(weekdayBnFromIso(row.date), lang)}</td>
-                            <td style={{ whiteSpace: "nowrap" }}>
-                              {formatTime12h(row.startTime, lang)} — {formatTime12h(row.endTime, lang)}
-                            </td>
-                            <td><b>{tClass(row.cls, lang)}</b></td>
-                            <td>{row.section === "সব শাখা" ? L("সব শাখা", "All Sections") : tSection(row.section, lang)}</td>
-                            <td><b>{tSubject(row.subject, lang)}</b></td>
-                            <td>{row.note || "—"}</td>
-                            {!isStudent && (
-                              <td className="no-print">
-                                <button type="button" className="mini-btn red" onClick={() => deleteRoutineRow(row.id)}>{L("মুছুন", "Delete")}</button>
-                              </td>
-                            )}
-                          </tr>
-                        ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
             </div>
-          </div>
+          )}
         </div>
       )}
 
@@ -1668,7 +2559,7 @@ export default function ExamSeatPlanModule({
       ================================================================ */}
       {subTab === "attendance" && (
         <div style={{ display: "grid", gap: 14 }}>
-          {routineItems.length === 0 && (
+          {examRoutineItems.length === 0 && (
             <div className="note-box no-print" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
               <div>
                 <b>⚠ {L("পরীক্ষার রুটিনে এখনো কোনো বিষয় ও তারিখ যোগ করা হয়নি!", "No exam dates/subjects in the Exam Routine yet!")}</b>{" "}
@@ -1704,13 +2595,13 @@ export default function ExamSeatPlanModule({
               <option value="matrix">{L("সব পরীক্ষার তারিখ ও বিষয় (স্বাক্ষর শীট)", "All Dates & Subjects Matrix")}</option>
               <option value="single-day">{L("একক পরীক্ষার দিন ও বিষয় শীট", "Single Exam Day Sheet")}</option>
             </select>
-            {attMode === "single-day" && routineItems.length > 0 && (
+            {attMode === "single-day" && examRoutineItems.length > 0 && (
               <select
                 style={{ maxWidth: 230 }}
                 value={singleRoutineRow?.id || ""}
                 onChange={e => setAttSingleRoutineId(e.target.value)}
               >
-                {routineItems.map(r => (
+                {examRoutineItems.map(r => (
                   <option key={r.id} value={r.id}>
                     {fmtDate(r.date, lang)} — {tSubject(r.subject, lang)} ({tClass(r.cls, lang)})
                   </option>
