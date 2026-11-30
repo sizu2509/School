@@ -433,13 +433,14 @@ export async function loadPublicSnapshot() {
       extraActsRes.rows
     );
 
-    const [teacherMetaMap, savedRoutine, savedYearState, savedExamSeatPlans, savedCirculars, savedHomework] = await Promise.all([
+    const [teacherMetaMap, savedRoutine, savedYearState, savedExamSeatPlans, savedCirculars, savedHomework, savedAchievements] = await Promise.all([
       loadTeacherMetaMapFromSupabase(client),
       loadRoutineFromSupabase(client),
       loadYearStateFromSupabase(client),
       loadExamSeatPlansFromSupabase(client),
       loadCircularsFromSupabase(client),
       loadHomeworkFromSupabase(client),
+      loadAchievementsFromSupabase(client),
     ]);
 
     const mappedSettings = mapSettingsFromDb(settingsRes.data as Record<string, unknown> | null);
@@ -500,6 +501,7 @@ export async function loadPublicSnapshot() {
         media: ((mediaRes.data || []) as Record<string, unknown>[]).map(mapMediaFromDb),
         circulars: savedCirculars,
         homework: savedHomework,
+        achievements: savedAchievements,
         routine: savedRoutine,
         examSeatPlans: savedExamSeatPlans,
         yearState: sanitizePublicYearState(savedYearState),
@@ -818,6 +820,8 @@ export async function loadFullSnapshot(includeOfficeSensitive: boolean) {
                 cat !== "__system_circulars__" &&
                 id !== "__school_homework_v1__" &&
                 cat !== "__system_homework__" &&
+                id !== "__school_achievements_v1__" &&
+                cat !== "__system_achievements__" &&
                 id !== "__school_years_v1__" &&
                 cat !== "__system_years__"
               );
@@ -1363,6 +1367,65 @@ export async function syncSlicesToSupabase(
       touchedTables.push("office_docs");
     }
 
+    // ৯.১০ আমাদের অর্জনসমূহ ও গ্যালারি (অ্যাডমিন/স্টাফ আপলোড -> হেডারের "আমাদের অর্জনসমূহ" বাটনে লাইভ প্রদর্শন)
+    if (Array.isArray(changes.achievements)) {
+      const prevAch = await loadAchievementsFromSupabase(client);
+      const isSafeImgUrl = (val: unknown): string => {
+        if (typeof val !== "string") return "";
+        const s = val.trim();
+        if (/^https?:\/\//i.test(s)) return s;
+        if (/^data:image\/(jpeg|jpg|png|webp|gif);/i.test(s)) return s;
+        return "";
+      };
+      const nextAch = (changes.achievements as Record<string, unknown>[])
+        .filter((x) => x && typeof x === "object" && x.id && x.title)
+        .map((x) => ({
+          ...x,
+          id: String(x.id),
+          year: String(x.year || ""),
+          category: String(x.category || "result"),
+          title: String(x.title || ""),
+          awardLevel: String(x.awardLevel || ""),
+          date: String(x.date || ""),
+          description: String(x.description || ""),
+          photos: Array.isArray(x.photos)
+            ? (x.photos as Record<string, unknown>[])
+                .filter((ph) => ph && typeof ph === "object")
+                .map((ph) => ({
+                  id: String(ph.id || ""),
+                  fileName: String(ph.fileName || ""),
+                  mimeType: String(ph.mimeType || "image/jpeg"),
+                  fileSize: Number(ph.fileSize || 0),
+                  caption: String(ph.caption || ""),
+                  fileUrl: isSafeImgUrl(ph.fileUrl),
+                  storagePath: String(ph.storagePath || ""),
+                  fileDataUrl: isSafeImgUrl(ph.fileDataUrl),
+                  hasAttachment: Boolean(isSafeImgUrl(ph.fileUrl) || isSafeImgUrl(ph.fileDataUrl)),
+                }))
+            : [],
+        }));
+      const keptPaths = new Set<string>();
+      for (const item of nextAch) {
+        for (const ph of item.photos) {
+          if (ph.storagePath) keptPaths.add(ph.storagePath);
+        }
+      }
+      const deletedPaths: string[] = [];
+      for (const prevItem of prevAch) {
+        if (Array.isArray(prevItem.photos)) {
+          for (const ph of prevItem.photos as Record<string, unknown>[]) {
+            const sp = typeof ph?.storagePath === "string" ? ph.storagePath : "";
+            if (sp && !keptPaths.has(sp)) deletedPaths.push(sp);
+          }
+        }
+      }
+      if (deletedPaths.length > 0) {
+        await client.storage.from(STORAGE_BUCKET).remove(deletedPaths).catch(() => {});
+      }
+      await saveAchievementsToSupabase(client, nextAch);
+      touchedTables.push("office_docs");
+    }
+
     // ১০. হাজিরা ও ফলাফল
     if (changes.attendance && typeof changes.attendance === "object") {
       const attObj = changes.attendance as Record<string, Record<string, string>>;
@@ -1587,6 +1650,7 @@ export async function syncSlicesToSupabase(
             s !== "__question_bank_v1__" &&
             s !== "__school_circulars_v1__" &&
             s !== "__school_homework_v1__" &&
+            s !== "__school_achievements_v1__" &&
             s !== "__school_years_v1__"
           );
         });
@@ -1615,6 +1679,8 @@ export async function syncSlicesToSupabase(
               cat !== "__system_circulars__" &&
               id !== "__school_homework_v1__" &&
               cat !== "__system_homework__" &&
+              id !== "__school_achievements_v1__" &&
+              cat !== "__system_achievements__" &&
               id !== "__school_years_v1__" &&
               cat !== "__system_years__"
             );
@@ -2214,6 +2280,43 @@ async function saveHomeworkToSupabase(
       id: "__school_homework_v1__",
       title: "School Homework Archive",
       category: "__system_homework__",
+      doc_date: now.slice(0, 10),
+      note: JSON.stringify(items),
+      updated_at: now,
+    },
+    { onConflict: "id" }
+  );
+  if (error) throw error;
+}
+
+async function loadAchievementsFromSupabase(
+  client: SupabaseClient
+): Promise<Record<string, unknown>[]> {
+  try {
+    const { data, error } = await client
+      .from("office_docs")
+      .select("id, category, note")
+      .eq("id", "__school_achievements_v1__")
+      .maybeSingle();
+    if (error || !data) return [];
+    if (String(data.category || "") !== "__system_achievements__") return [];
+    const parsed = JSON.parse(String(data.note || "[]"));
+    return Array.isArray(parsed) ? (parsed as Record<string, unknown>[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+async function saveAchievementsToSupabase(
+  client: SupabaseClient,
+  items: Record<string, unknown>[]
+): Promise<void> {
+  const now = new Date().toISOString();
+  const { error } = await client.from("office_docs").upsert(
+    {
+      id: "__school_achievements_v1__",
+      title: "School Achievements & Gallery Archive",
+      category: "__system_achievements__",
       doc_date: now.slice(0, 10),
       note: JSON.stringify(items),
       updated_at: now,

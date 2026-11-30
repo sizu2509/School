@@ -6,6 +6,7 @@ import ExamSeatPlanModule from "./ExamSeatPlanModule.jsx";
 import QuestionBankModule from "./QuestionBankModule.jsx";
 import CircularsModule, { CircularsPublicSection } from "./CircularsModule.jsx";
 import HomeworkModule, { HomeworkPublicSection } from "./HomeworkModule.jsx";
+import AchievementsModule, { AchievementsPublicSection } from "./AchievementsModule.jsx";
 import { createDefaultRoutineData, normalizeRoutineState } from "./routineUtils.js";
 import { parseSpreadsheetFile, parseStudentsFromRows, parseTeachersFromRows, downloadBulkTemplate } from "./bulkImportUtils.js";
 import {
@@ -1288,6 +1289,7 @@ const ROUTINE_SEATPLAN_BACKUP_KEY = "school_routine_seatplan_backup_v1";
 const QUESTION_BANK_BACKUP_KEY = "school_question_bank_backup_v1";
 const CIRCULARS_BACKUP_KEY = "school_circulars_backup_v1";
 const HOMEWORK_BACKUP_KEY = "school_homework_backup_v1";
+const ACHIEVEMENTS_BACKUP_KEY = "school_achievements_backup_v1";
 const YEAR_SCOPED_KEYS = [
   "settings", "students", "teachers", "classes", "subjects", "routine",
   "notices", "admissions", "attendance", "attendanceTimes", "results",
@@ -1424,6 +1426,38 @@ function saveHomeworkBackup(items) {
         : it
     );
     window.localStorage.setItem(HOMEWORK_BACKUP_KEY, JSON.stringify(compact));
+  } catch {
+    // Ignore storage quota errors (IndexedDB retains large binary blobs)
+  }
+}
+
+function loadAchievementsBackup() {
+  try {
+    if (typeof window === "undefined" || !window.localStorage) return [];
+    const raw = window.localStorage.getItem(ACHIEVEMENTS_BACKUP_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveAchievementsBackup(items) {
+  try {
+    if (typeof window === "undefined" || !window.localStorage || !Array.isArray(items)) return;
+    const compact = items.map(it => {
+      if (!it || !Array.isArray(it.photos)) return it;
+      return {
+        ...it,
+        photos: it.photos.map(ph =>
+          ph && typeof ph.fileDataUrl === "string" && ph.fileDataUrl.length > 350000
+            ? { ...ph, fileDataUrl: "" }
+            : ph
+        ),
+      };
+    });
+    window.localStorage.setItem(ACHIEVEMENTS_BACKUP_KEY, JSON.stringify(compact));
   } catch {
     // Ignore storage quota errors (IndexedDB retains large binary blobs)
   }
@@ -1576,7 +1610,7 @@ function emptyData(activeYear = DEFAULT_ACTIVE_YEAR) {
     notices: [], admissions: [], attendance: {}, attendanceTimes: {}, results: {},
     books: [], loans: [], routes: [],
     employees: [], departments: [], officeAttendance: {}, leaves: [], payroll: [], tasks: [], expenses: [], officeDocs: [],
-    costTypes, studentCosts, paymentHistory: [], media: [], questionBank: [], circulars: [], homework: []
+    costTypes, studentCosts, paymentHistory: [], media: [], questionBank: [], circulars: [], homework: [], achievements: []
   };
 }
 
@@ -2191,6 +2225,7 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, toas
         <button className={page === "notices" ? "on" : ""} onClick={() => navTo("notices")}>{L("নোটিশ বোর্ড", "Notice Board")}</button>
         <button className={page === "circulars" ? "on" : ""} onClick={() => navTo("circulars")}>{L("সার্কুলার", "Circulars")}</button>
         <button className={page === "homework" ? "on" : ""} onClick={() => navTo("homework")}>{L("বাড়ির কাজ", "Homework")}</button>
+        <button className={page === "achievements" ? "on" : ""} onClick={() => navTo("achievements")}>{L("আমাদের অর্জনসমূহ", "Achievements")}</button>
         <button className={page === "govt-links" ? "on" : ""} onClick={() => navTo("govt-links")}>{L("সরকারি লিংক", "Govt. Links")}</button>
         <button className={page === "contact" ? "on" : ""} onClick={() => navTo("contact")}>{L("যোগাযোগ", "Contact")}</button>
         <button onClick={openAdmission}>{L("অনলাইন ভর্তি", "Online Admission")}</button>
@@ -2647,6 +2682,19 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, toas
         </div>
       )}
 
+      {page === "achievements" && (
+        <div className="wrap">
+          <AchievementsPublicSection
+            achievements={data.achievements || []}
+            availableYears={yrList}
+            activeYear={curYr}
+            onBackHome={() => navTo("home")}
+            canManage={Boolean(user && user.role !== "student")}
+            onOpenConsoleAchievements={() => goConsole("mod:achievements")}
+          />
+        </div>
+      )}
+
       {page === "teachers" && <div className="wrap"><section className="section">
         <div className="sec-head"><h2>{L("বিষয়ভিত্তিক শিক্ষকবৃন্দ", "Subject-wise Teachers")}</h2><p>{L("প্রোফাইল দেখতে যেকোনো শিক্ষকের কার্ডে ক্লিক করুন", "Click any teacher card to view full profile")}</p></div><TeachersBlock />
         <div className="grid3" style={{ marginTop: 16 }}>
@@ -2705,6 +2753,7 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, toas
               <li><button onClick={() => navTo("notices")}>{L("নোটিশ বোর্ড", "Notice Board")}</button></li>
               <li><button onClick={() => navTo("circulars")}>{L("সার্কুলার", "Circulars")}</button></li>
               <li><button onClick={() => navTo("homework")}>{L("বাড়ির কাজ", "Homework")}</button></li>
+              <li><button onClick={() => navTo("achievements")}>{L("আমাদের অর্জনসমূহ", "Achievements")}</button></li>
               <li><button onClick={() => navTo("govt-links")}>{L("সরকারি লিংক", "Govt. Links")}</button></li>
               <li><button onClick={() => navTo("teachers")}>{L("শিক্ষকবৃন্দ", "Teachers")}</button></li>
               <li><button onClick={() => navTo("principal")}>{L("প্রধানের বার্তা", "Principal's Message")}</button></li>
@@ -2997,6 +3046,7 @@ const MODULES = [
   { id: "notices", label: "নোটিশ", labelEn: "Notices", icon: "📢" },
   { id: "circulars", label: "সার্কুলার", labelEn: "Circulars", icon: "📜" },
   { id: "homework", label: "বাড়ির কাজ", labelEn: "Homework", icon: "📖" },
+  { id: "achievements", label: "আমাদের অর্জনসমূহ", labelEn: "Achievements", icon: "🏆" },
   { id: "routine", label: "ক্লাস রুটিন", labelEn: "Class Routine", icon: "🕐" },
   { id: "library", label: "লাইব্রেরি", labelEn: "Library", icon: "📚" },
   { id: "transport", label: "পরিবহন", labelEn: "Transport", icon: "🚌" },
@@ -3062,6 +3112,9 @@ function Console({
       }
       if (s.has("notices") || s.has("classes") || s.has("routine")) {
         s.add("homework");
+      }
+      if (s.has("notices") || s.has("media") || s.has("results")) {
+        s.add("achievements");
       }
       return s;
     }
@@ -4902,6 +4955,7 @@ function Console({
                 {!isStudent && allowedSet.has("notices") && <button className="btn btn-ghost btn-sm" onClick={() => { setMod("notices"); setNoticeForm(true); }}>+ {L("নোটিশ", "Notice")}</button>}
                 {!isStudent && allowedSet.has("circulars") && <button className="btn btn-ghost btn-sm" onClick={() => setMod("circulars")}>+ {L("সার্কুলার", "Circulars")}</button>}
                 {!isStudent && allowedSet.has("homework") && <button className="btn btn-ghost btn-sm" onClick={() => setMod("homework")}>+ {L("বাড়ির কাজ", "Homework")}</button>}
+                {!isStudent && allowedSet.has("achievements") && <button className="btn btn-ghost btn-sm" onClick={() => setMod("achievements")}>+ {L("আমাদের অর্জনসমূহ", "Achievements")}</button>}
                 {allowedSet.has("results") && <button className="btn btn-ghost btn-sm" onClick={() => setMod("results")}>{isStudent ? L("ফলাফল দেখুন", "View Results") : L("ফলাফল দিন", "Enter Results")}</button>}
                 {allowedSet.has("exam-seat-plan") && !isStudent && <button className="btn btn-ghost btn-sm" onClick={() => setMod("exam-seat-plan")}>{L("পরীক্ষার সীট প্লান", "Exam Seat Plan")}</button>}
                 {allowedSet.has("question-bank") && !isStudent && <button className="btn btn-ghost btn-sm" onClick={() => setMod("question-bank")}>{L("প্রশ্ন ব্যাংক", "Question Bank")}</button>}
@@ -6678,6 +6732,19 @@ function Console({
             allSchoolSubjectNames={allSchoolSubjectNames}
             normalizeClassSections={normalizeClassSections}
             normalizeSectionSubjects={normalizeSectionSubjects}
+            toast={toast}
+          />
+        )}
+
+        {mod === "achievements" && (
+          <AchievementsModule
+            data={data}
+            setData={setData}
+            user={user}
+            authToken={authToken}
+            isStudent={isStudent}
+            activeYear={curYr}
+            availableYears={yearList}
             toast={toast}
           />
         )}
@@ -10206,6 +10273,11 @@ function computeSliceDiff(prevSnap, nextSnap) {
     hasAny = true;
   }
 
+  if (prevSnap.achievements !== nextSnap.achievements && Array.isArray(nextSnap.achievements)) {
+    changes.achievements = nextSnap.achievements;
+    hasAny = true;
+  }
+
   return { changes, removals, hasAny };
 }
 
@@ -10323,6 +10395,7 @@ function AppInner() {
     const qbLocal = loadQuestionBankBackup();
     const circLocal = loadCircularsBackup();
     const hwLocal = loadHomeworkBackup();
+    const achLocal = loadAchievementsBackup();
     const yr = normalizeYearId(loc?.activeYear || DEFAULT_ACTIVE_YEAR);
     const av = sortYearList(loc?.availableYears);
     const snaps = loc?.yearSnapshots && typeof loc.yearSnapshots === "object" ? { ...loc.yearSnapshots } : {};
@@ -10333,7 +10406,7 @@ function AppInner() {
         yr,
         av,
         snaps,
-        initData: { ...built, questionBank: qbLocal, circulars: circLocal, homework: hwLocal },
+        initData: { ...built, questionBank: qbLocal, circulars: circLocal, homework: hwLocal, achievements: achLocal },
       };
     }
     const base = emptyData(yr);
@@ -10347,6 +10420,7 @@ function AppInner() {
         questionBank: qbLocal,
         circulars: circLocal,
         homework: hwLocal,
+        achievements: achLocal,
         settings: {
           ...base.settings,
           activeYear: yr,
@@ -10437,6 +10511,9 @@ function AppInner() {
       }
       if (Array.isArray(dataRef.current?.homework)) {
         saveHomeworkBackup(dataRef.current.homework);
+      }
+      if (Array.isArray(dataRef.current?.achievements)) {
+        saveAchievementsBackup(dataRef.current.achievements);
       }
     }, 150);
     return () => clearTimeout(timer);
@@ -10542,11 +10619,20 @@ function AppInner() {
         (!serverHw || serverHw.length === 0)
       );
       const nextHw = keepLocalHw ? prevHw : (serverHw || prevHw);
+      const prevAch = Array.isArray(prev.achievements) ? prev.achievements : loadAchievementsBackup();
+      const serverAch = Array.isArray(snapData.achievements) ? snapData.achievements : null;
+      const keepLocalAch = Boolean(
+        recentLocalWrite &&
+        prevAch.length > 0 &&
+        (!serverAch || serverAch.length === 0)
+      );
+      const nextAch = keepLocalAch ? prevAch : (serverAch || prevAch);
       const next = {
         ...built,
         questionBank: Array.isArray(prev.questionBank) ? prev.questionBank : loadQuestionBankBackup(),
         circulars: nextCirc,
         homework: nextHw,
+        achievements: nextAch,
       };
 
       if (!authTokenRef.current) {
@@ -10566,6 +10652,7 @@ function AppInner() {
           routine: next.routine,
           circulars: keepLocalCirc ? (serverCirc || []) : nextCirc,
           homework: keepLocalHw ? (serverHw || []) : nextHw,
+          achievements: keepLocalAch ? (serverAch || []) : nextAch,
         };
       }
       return next;
@@ -10702,7 +10789,15 @@ function AppInner() {
         (!serverHw || (recentLocalWrite && serverHw.length === 0))
       );
       const nextHw = keepLocalHw ? prevHw : (serverHw || prevHw);
-      const next = { ...built, questionBank: nextQb, circulars: nextCirc, homework: nextHw };
+      const prevAch = Array.isArray(prev.achievements) ? prev.achievements : loadAchievementsBackup();
+      const serverAch = Array.isArray(snapData.achievements) ? snapData.achievements : null;
+      const keepLocalAch = Boolean(
+        isAdminReader &&
+        prevAch.length > 0 &&
+        (!serverAch || (recentLocalWrite && serverAch.length === 0))
+      );
+      const nextAch = keepLocalAch ? prevAch : (serverAch || prevAch);
+      const next = { ...built, questionBank: nextQb, circulars: nextCirc, homework: nextHw, achievements: nextAch };
 
       let syncBaseline = next;
       if (curYr === serverActive && shouldSeedTeachers && !teachersAutoSeededRef.current && isAdminReader) {
@@ -10737,6 +10832,12 @@ function AppInner() {
         syncBaseline = {
           ...syncBaseline,
           homework: serverHw || [],
+        };
+      }
+      if (keepLocalAch) {
+        syncBaseline = {
+          ...syncBaseline,
+          achievements: serverAch || [],
         };
       }
       lastSyncedRef.current = syncBaseline;
@@ -10900,6 +11001,7 @@ function AppInner() {
       questionBank: Array.isArray(dataRef.current?.questionBank) ? dataRef.current.questionBank : [],
       circulars: Array.isArray(dataRef.current?.circulars) ? dataRef.current.circulars : [],
       homework: Array.isArray(dataRef.current?.homework) ? dataRef.current.homework : [],
+      achievements: Array.isArray(dataRef.current?.achievements) ? dataRef.current.achievements : [],
     };
     if (!existingTarget) {
       nextSnaps[targetYr] = snapshotOfData(targetData);
@@ -11053,6 +11155,9 @@ function AppInner() {
     }
     if (Array.isArray(cur.homework) && cur.homework.length > 0) {
       fullChanges.homework = cur.homework;
+    }
+    if (Array.isArray(cur.achievements) && cur.achievements.length > 0) {
+      fullChanges.achievements = cur.achievements;
     }
     const nextRef = { ...cur, settings: syncedSettings };
     const ok = await sendSyncPayload(fullChanges, {}, nextRef);

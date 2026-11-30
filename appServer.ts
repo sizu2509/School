@@ -38,6 +38,7 @@ const ALL_MODULES = [
   "transport",
   "admissions",
   "media",
+  "achievements",
   "employees",
   "departments",
   "office-attendance",
@@ -66,6 +67,7 @@ const STAFF_MODULES = [
   "library",
   "transport",
   "media",
+  "achievements",
 ];
 
 const STUDENT_MODULES = [
@@ -77,6 +79,7 @@ const STUDENT_MODULES = [
   "results",
   "library",
   "transport",
+  "achievements",
 ];
 
 const MASTER_ADMIN_EMAIL = (
