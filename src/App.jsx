@@ -3029,17 +3029,15 @@ function AdmissionModal({ close, submit, showCost, costTypes, classList, classes
     cls: initCls,
     section: sectionsFor(initCls)[0] || "",
     dob: "",
-    dobInWords: "",
     gender: "",
+    nationality: "",
     fatherName: "",
     fatherNameEn: "",
-    fatherNationality: "",
     motherName: "",
     motherNameEn: "",
-    motherNationality: "",
     birthPlace: "",
     birthPlaceEn: "",
-    permanentAddress: "",
+    presentAddress: "",
     permanentAddressEn: "",
     guardian: "",
     phone: "",
@@ -3047,6 +3045,7 @@ function AdmissionModal({ close, submit, showCost, costTypes, classList, classes
     birthCertificateDataUrl: "",
     studentPhotoDataUrl: "",
   });
+  const [sameAsPresent, setSameAsPresent] = useState(false);
   const [scanImagePayload, setScanImagePayload] = useState("");
   const [scanState, setScanState] = useState({ status: "idle", message: "" });
   const [photoStatus, setPhotoStatus] = useState("");
@@ -3065,25 +3064,25 @@ function AdmissionModal({ close, submit, showCost, costTypes, classList, classes
     setF(prev => {
       const nextGuardianAuto = x.fatherNameBn || x.fatherNameEn || x.motherNameBn || x.motherNameEn || "";
       const prevGuardianWasAuto = !prev.guardian || prev.guardian === prev.fatherName || prev.guardian === prev.fatherNameEn || prev.guardian === prev.motherName || prev.guardian === prev.motherNameEn;
-      const nextAddrAuto = x.permanentAddressBn || x.permanentAddressEn || "";
-      const prevAddrWasAuto = !prev.address || prev.address === prev.permanentAddress || prev.address === prev.permanentAddressEn;
+      const nextAddrAuto = x.permanentAddressEn || x.permanentAddressBn || "";
+      const prevAddrWasAuto = !prev.address || prev.address === prev.presentAddress || prev.address === prev.permanentAddressEn;
+      const nextNationality = x.fatherNationality || x.motherNationality || prev.nationality;
+      const nextPresentAddr = nextAddrAuto || prev.presentAddress;
       return {
         ...prev,
         name: x.nameBn || x.nameEn || prev.name,
         nameEn: x.nameEn || prev.nameEn,
         dob: isoDob || prev.dob,
-        dobInWords: x.dobInWords || prev.dobInWords,
         gender: x.gender || prev.gender,
         motherName: x.motherNameBn || x.motherNameEn || prev.motherName,
         motherNameEn: x.motherNameEn || prev.motherNameEn,
-        motherNationality: x.motherNationality || prev.motherNationality,
+        nationality: nextNationality,
         fatherName: x.fatherNameBn || x.fatherNameEn || prev.fatherName,
         fatherNameEn: x.fatherNameEn || prev.fatherNameEn,
-        fatherNationality: x.fatherNationality || prev.fatherNationality,
         birthPlace: x.birthPlaceBn || x.birthPlaceEn || prev.birthPlace,
         birthPlaceEn: x.birthPlaceEn || prev.birthPlaceEn,
-        permanentAddress: x.permanentAddressBn || x.permanentAddressEn || prev.permanentAddress,
-        permanentAddressEn: x.permanentAddressEn || prev.permanentAddressEn,
+        presentAddress: nextPresentAddr,
+        permanentAddressEn: sameAsPresent ? nextPresentAddr : (x.permanentAddressEn || nextAddrAuto || prev.permanentAddressEn),
         guardian: prevGuardianWasAuto ? (nextGuardianAuto || prev.guardian) : prev.guardian,
         address: prevAddrWasAuto ? (nextAddrAuto || prev.address) : prev.address,
       };
@@ -3200,12 +3199,20 @@ function AdmissionModal({ close, submit, showCost, costTypes, classList, classes
     e.preventDefault();
     if (!f.name.trim() || submitting) return;
     setSubmitting(true);
+    const resolvedPermEn = (sameAsPresent ? f.presentAddress : f.permanentAddressEn).trim();
+    const resolvedPresent = f.presentAddress.trim();
+    const resolvedNat = f.nationality.trim();
     try {
       await submit({
         ...f,
         year: normalizeYearId(f.year),
+        nationality: resolvedNat,
+        fatherNationality: resolvedNat,
+        presentAddress: resolvedPresent,
+        permanentAddressEn: resolvedPermEn,
+        permanentAddress: resolvedPermEn || resolvedPresent,
         guardian: f.guardian.trim() || f.fatherName.trim() || f.motherName.trim(),
-        address: f.address.trim() || f.permanentAddress.trim(),
+        address: f.address.trim() || resolvedPresent || resolvedPermEn,
       });
     } finally {
       setSubmitting(false);
@@ -3245,7 +3252,7 @@ function AdmissionModal({ close, submit, showCost, costTypes, classList, classes
                   <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2" /><circle cx="8" cy="12" r="2.2" /><line x1="13" y1="10" x2="19" y2="10" /><line x1="13" y1="14" x2="18" y2="14" /></svg>
                   <span>{L("ধাপ ২: জন্ম নিবন্ধন সনদ (JPG / ছবি) আপলোড ও অটো-স্ক্যান", "Step 2: Upload Birth Certificate (JPG / Image) for Auto-Fill")}</span>
                 </h3>
-                <p>{L("জন্ম নিবন্ধনের স্পষ্ট ছবি আপলোড করলে জন্ম তারিখ, কথায়, লিঙ্গ, নাম, মাতা ও পিতার নাম, জাতীয়তা, জন্মস্থান ও স্থায়ী ঠিকানা স্বয়ংক্রিয়ভাবে পূরণ হবে।", "Upload a clear Birth Certificate photo to auto-fill Date of Birth, In Word, Sex, Name, Mother & Father Names, Nationality, Place of Birth, and Permanent Address.")}</p>
+                <p>{L("জন্ম নিবন্ধনের স্পষ্ট ছবি আপলোড করলে জন্ম তারিখ, লিঙ্গ, নাম, মাতা ও পিতার নাম, জাতীয়তা, জন্মস্থান ও ঠিকানা স্বয়ংক্রিয়ভাবে পূরণ হবে।", "Upload a clear Birth Certificate photo to auto-fill Date of Birth, Sex, Name, Mother & Father Names, Nationality, Place of Birth, and Address.")}</p>
               </div>
             </div>
             <div className="adm-upload-row">
@@ -3316,11 +3323,6 @@ function AdmissionModal({ close, submit, showCost, costTypes, classList, classes
             </select>
           </div>
 
-          <div className="full">
-            <label>{L("জন্ম তারিখ কথায় (In Word)", "Date of Birth (In Word)")}</label>
-            <input value={f.dobInWords} onChange={set("dobInWords")} placeholder="e.g. Twenty fifth Of September Nineteen Ninety" />
-          </div>
-
           <div>
             <label>{L("মাতার নাম (বাংলা)", "Mother's Name (Bangla)")}</label>
             <input value={f.motherName} onChange={set("motherName")} placeholder={L("যেমন: রেজেদা বেগম", "e.g. রেজেদা বেগম")} />
@@ -3330,13 +3332,9 @@ function AdmissionModal({ close, submit, showCost, costTypes, classList, classes
             <input value={f.motherNameEn} onChange={set("motherNameEn")} placeholder="e.g. RAZEDA BEGUM" />
           </div>
 
-          <div>
-            <label>{L("মাতার জাতীয়তা (Nationality)", "Mother's Nationality")}</label>
-            <input value={f.motherNationality} onChange={set("motherNationality")} placeholder={L("যেমন: বাংলাদেশী (Bangladeshi)", "e.g. Bangladeshi")} />
-          </div>
-          <div>
-            <label>{L("পিতার জাতীয়তা (Nationality)", "Father's Nationality")}</label>
-            <input value={f.fatherNationality} onChange={set("fatherNationality")} placeholder={L("যেমন: বাংলাদেশী (Bangladeshi)", "e.g. Bangladeshi")} />
+          <div className="full">
+            <label>{L("জাতীয়তা (Nationality)", "Nationality")}</label>
+            <input value={f.nationality} onChange={set("nationality")} placeholder={L("যেমন: বাংলাদেশী (Bangladeshi)", "e.g. Bangladeshi")} />
           </div>
 
           <div>
@@ -3358,12 +3356,57 @@ function AdmissionModal({ close, submit, showCost, costTypes, classList, classes
           </div>
 
           <div className="full">
-            <label>{L("স্থায়ী ঠিকানা (বাংলা)", "Permanent Address (Bangla)")}</label>
-            <input value={f.permanentAddress} onChange={set("permanentAddress")} placeholder={L("গ্রাম, ডাক, উপজেলা, জেলা", "Village, Post, Upazila, District")} />
+            <label>{L("বর্তমান ঠিকানা", "Present Address")}</label>
+            <input
+              value={f.presentAddress}
+              onChange={e => {
+                const val = e.target.value;
+                setF(prev => {
+                  const addrWasSynced = !prev.address || prev.address === prev.presentAddress;
+                  return {
+                    ...prev,
+                    presentAddress: val,
+                    ...(sameAsPresent ? { permanentAddressEn: val } : {}),
+                    ...(addrWasSynced ? { address: val } : {}),
+                  };
+                });
+              }}
+              placeholder="Village, Post, Upazila, District"
+            />
           </div>
           <div className="full">
-            <label>{L("স্থায়ী ঠিকানা (ইংরেজি)", "Permanent Address (English)")}</label>
-            <input value={f.permanentAddressEn} onChange={set("permanentAddressEn")} placeholder="Village, Post, Upazila, District" />
+            <div className="adm-addr-head">
+              <label htmlFor="adm-perm-addr-en" style={{ marginBottom: 0 }}>
+                {L("স্থায়ী ঠিকানা (ইংরেজি)", "Permanent Address (English)")}
+              </label>
+              <label className="adm-check-label">
+                <input
+                  type="checkbox"
+                  checked={sameAsPresent}
+                  onChange={e => {
+                    const checked = e.target.checked;
+                    setSameAsPresent(checked);
+                    if (checked) {
+                      setF(prev => ({
+                        ...prev,
+                        permanentAddressEn: prev.presentAddress || prev.permanentAddressEn,
+                      }));
+                    }
+                  }}
+                />
+                <span>{L("বর্তমান ঠিকানার সাথে একই", "Same as Present Address")}</span>
+              </label>
+            </div>
+            <input
+              id="adm-perm-addr-en"
+              value={sameAsPresent ? f.presentAddress : f.permanentAddressEn}
+              onChange={e => {
+                const val = e.target.value;
+                if (sameAsPresent) setSameAsPresent(false);
+                setF(prev => ({ ...prev, permanentAddressEn: val }));
+              }}
+              placeholder="Village, Post, Upazila, District"
+            />
           </div>
 
           <div className="adm-sec-title">{L("ভর্তি ও যোগাযোগের তথ্য (পূর্বের সকল অপশন)", "Admission & Contact Information")}</div>
@@ -7611,17 +7654,15 @@ function Console({
               <div className="adm-detail-grid">
                 <div className="adm-detail-item"><small>{L("জন্ম তারিখ", "Date of Birth")}</small><b>{a.dob ? fmtDate(a.dob, lang) : "—"}</b></div>
                 <div className="adm-detail-item"><small>{L("লিঙ্গ", "Sex")}</small><b>{a.gender || "—"}</b></div>
-                <div className="adm-detail-item" style={{ gridColumn: "1 / -1" }}><small>{L("জন্ম তারিখ কথায়", "Date of Birth (In Word)")}</small><b>{a.dobInWords || "—"}</b></div>
                 <div className="adm-detail-item"><small>{L("মাতার নাম (বাংলা)", "Mother's Name (Bangla)")}</small><b>{a.motherName || "—"}</b></div>
                 <div className="adm-detail-item"><small>{L("মাতার নাম (ইংরেজি)", "Mother (English)")}</small><b>{a.motherNameEn || "—"}</b></div>
-                <div className="adm-detail-item"><small>{L("মাতার জাতীয়তা", "Mother's Nationality")}</small><b>{a.motherNationality || "—"}</b></div>
-                <div className="adm-detail-item"><small>{L("পিতার জাতীয়তা", "Father's Nationality")}</small><b>{a.fatherNationality || "—"}</b></div>
+                <div className="adm-detail-item" style={{ gridColumn: "1 / -1" }}><small>{L("জাতীয়তা (Nationality)", "Nationality")}</small><b>{a.nationality || a.fatherNationality || a.motherNationality || "—"}</b></div>
                 <div className="adm-detail-item"><small>{L("পিতার নাম (বাংলা)", "Father's Name (Bangla)")}</small><b>{a.fatherName || "—"}</b></div>
                 <div className="adm-detail-item"><small>{L("পিতার নাম (ইংরেজি)", "Father (English)")}</small><b>{a.fatherNameEn || "—"}</b></div>
                 <div className="adm-detail-item"><small>{L("জন্মস্থান (বাংলা)", "Place of Birth (Bangla)")}</small><b>{a.birthPlace || "—"}</b></div>
                 <div className="adm-detail-item"><small>{L("জন্মস্থান (ইংরেজি)", "Place of Birth (English)")}</small><b>{a.birthPlaceEn || "—"}</b></div>
-                <div className="adm-detail-item" style={{ gridColumn: "1 / -1" }}><small>{L("স্থায়ী ঠিকানা (বাংলা)", "Permanent Address (Bangla)")}</small><b>{a.permanentAddress || a.address || "—"}</b></div>
-                <div className="adm-detail-item" style={{ gridColumn: "1 / -1" }}><small>{L("স্থায়ী ঠিকানা (ইংরেজি)", "Permanent Address (English)")}</small><b>{a.permanentAddressEn || "—"}</b></div>
+                <div className="adm-detail-item" style={{ gridColumn: "1 / -1" }}><small>{L("বর্তমান ঠিকানা", "Present Address")}</small><b>{a.presentAddress || a.address || a.permanentAddress || "—"}</b></div>
+                <div className="adm-detail-item" style={{ gridColumn: "1 / -1" }}><small>{L("স্থায়ী ঠিকানা (ইংরেজি)", "Permanent Address (English)")}</small><b>{a.permanentAddressEn || a.permanentAddress || "—"}</b></div>
                 <div className="adm-detail-item"><small>{L("অভিভাবকের নাম", "Guardian Name")}</small><b>{a.guardian || a.fatherName || "—"}</b></div>
                 <div className="adm-detail-item"><small>{L("মোবাইল নম্বর", "Phone Number")}</small><b>{fmtNum(a.phone || "—", lang)}</b></div>
               </div>
