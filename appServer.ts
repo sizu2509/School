@@ -549,6 +549,340 @@ export function createApiApp(): express.Express {
     res.json(snap);
   });
 
+  // ============================================================
+  // সরকারি শিক্ষা বোর্ড ও অধিদপ্তরের লাইভ নোটিশ বোর্ড ফিড
+  // ============================================================
+  type OfficialNoticeSource = {
+    id: "rajshahi" | "dme" | "dshe";
+    nameBn: string;
+    nameEn: string;
+    domain: string;
+    noticesUrl: string;
+    baseUrl: string;
+  };
+
+  type OfficialNoticeItem = {
+    id: string;
+    sourceId: "rajshahi" | "dme" | "dshe";
+    sourceNameBn: string;
+    sourceNameEn: string;
+    sourceDomain: string;
+    title: string;
+    dateIso: string;
+    url: string;
+    fileUrl: string;
+  };
+
+  const OFFICIAL_NOTICE_SOURCES: OfficialNoticeSource[] = [
+    {
+      id: "rajshahi",
+      nameBn: "রাজশাহী শিক্ষা বোর্ড",
+      nameEn: "Rajshahi Education Board",
+      domain: "rajshahieducationboard.gov.bd",
+      noticesUrl: "https://rajshahieducationboard.gov.bd/site/view/notices",
+      baseUrl: "https://rajshahieducationboard.gov.bd",
+    },
+    {
+      id: "dme",
+      nameBn: "মাদরাসা শিক্ষা অধিদপ্তর",
+      nameEn: "Directorate of Madrasah Education",
+      domain: "dme.gov.bd",
+      noticesUrl: "https://dme.gov.bd/site/view/notices",
+      baseUrl: "https://dme.gov.bd",
+    },
+    {
+      id: "dshe",
+      nameBn: "মাউশি (মাধ্যমিক ও উচ্চশিক্ষা অধিদপ্তর)",
+      nameEn: "DSHE (Secondary & Higher Education)",
+      domain: "dshe.gov.bd",
+      noticesUrl: "https://dshe.gov.bd/site/view/notices",
+      baseUrl: "https://dshe.gov.bd",
+    },
+  ];
+
+  const BN_DIGIT_TO_EN: Record<string, string> = {
+    "০": "0",
+    "১": "1",
+    "২": "2",
+    "৩": "3",
+    "৪": "4",
+    "৫": "5",
+    "৬": "6",
+    "৭": "7",
+    "৮": "8",
+    "৯": "9",
+  };
+
+  function toAsciiDigits(input: string): string {
+    return input.replace(/[০-৯]/g, (ch) => BN_DIGIT_TO_EN[ch] ?? ch);
+  }
+
+  function decodeHtmlEntities(input: string): string {
+    return input
+      .replace(/&#(\d+);/g, (_m, dec) => {
+        const code = Number(dec);
+        return Number.isFinite(code) && code > 0 && code < 0x10ffff
+          ? String.fromCodePoint(code)
+          : "";
+      })
+      .replace(/&#x([0-9a-fA-F]+);/g, (_m, hex) => {
+        const code = parseInt(hex, 16);
+        return Number.isFinite(code) && code > 0 && code < 0x10ffff
+          ? String.fromCodePoint(code)
+          : "";
+      })
+      .replace(/&nbsp;/gi, " ")
+      .replace(/&amp;/gi, "&")
+      .replace(/&lt;/gi, "<")
+      .replace(/&gt;/gi, ">")
+      .replace(/&quot;/gi, '"')
+      .replace(/&#39;|&apos;/gi, "'");
+  }
+
+  function stripHtmlToText(html: string): string {
+    return decodeHtmlEntities(html.replace(/<[^>]+>/g, " "))
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  function sanitizeExternalUrl(rawHref: string, baseUrl: string): string {
+    if (!rawHref) return "";
+    const trimmed = decodeHtmlEntities(rawHref).trim();
+    if (!trimmed || trimmed.startsWith("#")) return "";
+    try {
+      const parsed = new URL(trimmed, baseUrl);
+      if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+        return "";
+      }
+      return parsed.toString();
+    } catch {
+      return "";
+    }
+  }
+
+  function parsePortalDateToIso(rawText: string): string {
+    const normalized = toAsciiDigits(rawText).trim();
+    // Match DD-MM-YYYY or DD/MM/YYYY
+    const dmy = normalized.match(/\b(\d{1,2})[-/](\d{1,2})[-/](\d{4})\b/);
+    if (dmy) {
+      const a = Number(dmy[1]);
+      const b = Number(dmy[2]);
+      const y = Number(dmy[3]);
+      // Notice table comment uses MM/DD/YYYY while visible span uses DD-MM-YYYY
+      const isSlash = normalized.includes("/");
+      const day = isSlash && b > 12 ? b : isSlash && a <= 12 && !normalized.includes("-") ? b : a;
+      const month = isSlash && b > 12 ? a : isSlash && a <= 12 && !normalized.includes("-") ? a : b;
+      if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+        return `${String(y).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+      }
+    }
+    const ymd = normalized.match(/\b(\d{4})[-/](\d{1,2})[-/](\d{1,2})\b/);
+    if (ymd) {
+      return `${ymd[1]}-${String(Number(ymd[2])).padStart(2, "0")}-${String(Number(ymd[3])).padStart(2, "0")}`;
+    }
+    return new Date().toISOString().slice(0, 10);
+  }
+
+  function parseNationalPortalNotices(
+    html: string,
+    src: OfficialNoticeSource
+  ): OfficialNoticeItem[] {
+    const items: OfficialNoticeItem[] = [];
+    const seen = new Set<string>();
+    const trMatches = html.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi);
+
+    for (const trMatch of trMatches) {
+      const rowHtml = trMatch[1];
+      if (!/data-column=["']title["']/i.test(rowHtml)) continue;
+
+      const titleCell = rowHtml.match(
+        /<td\b[^>]*data-column=["']title["'][^>]*>([\s\S]*?)<\/td>/i
+      );
+      if (!titleCell) continue;
+      const title = stripHtmlToText(titleCell[1]);
+      if (!title || title.length < 4) continue;
+
+      const dateCell = rowHtml.match(
+        /<td\b[^>]*data-column=["']publish_date["'][^>]*>([\s\S]*?)<\/td>/i
+      );
+      const commentDate = rowHtml.match(
+        /<!--\s*<td[^>]*>\s*([0-9০-৯]{1,2}\/[0-9০-৯]{1,2}\/[0-9০-৯]{4})\s*<\/td>\s*-->/i
+      );
+      const rawDateText = dateCell
+        ? stripHtmlToText(dateCell[1])
+        : commentDate
+        ? commentDate[1]
+        : "";
+      const dateIso = parsePortalDateToIso(rawDateText);
+
+      const filesCell = rowHtml.match(
+        /<td\b[^>]*data-column=["']files["'][^>]*>([\s\S]*?)<\/td>/i
+      );
+      const fileHrefMatch = filesCell?.[1].match(/href=["']([^"']+)["']/i);
+      const fileUrl = fileHrefMatch
+        ? sanitizeExternalUrl(fileHrefMatch[1], src.baseUrl)
+        : "";
+
+      const pageHrefMatch = rowHtml.match(
+        /href=["']([^"']*\/pages\/notices\/[^"']+)["']/i
+      );
+      const detailUrl = pageHrefMatch
+        ? sanitizeExternalUrl(pageHrefMatch[1], src.baseUrl)
+        : "";
+
+      const resolvedUrl = fileUrl || detailUrl || src.noticesUrl;
+      const dedupeKey = `${src.id}::${title}`;
+      if (seen.has(dedupeKey)) continue;
+      seen.add(dedupeKey);
+
+      items.push({
+        id: `${src.id}-${items.length + 1}-${crypto
+          .createHash("sha1")
+          .update(dedupeKey)
+          .digest("hex")
+          .slice(0, 8)}`,
+        sourceId: src.id,
+        sourceNameBn: src.nameBn,
+        sourceNameEn: src.nameEn,
+        sourceDomain: src.domain,
+        title,
+        dateIso,
+        url: resolvedUrl,
+        fileUrl,
+      });
+
+      if (items.length >= 10) break;
+    }
+
+    return items;
+  }
+
+  let officialNoticesCache: {
+    fetchedAt: number;
+    items: OfficialNoticeItem[];
+    sources: Array<{
+      id: string;
+      nameBn: string;
+      nameEn: string;
+      domain: string;
+      noticesUrl: string;
+      ok: boolean;
+      count: number;
+    }>;
+  } | null = null;
+  const OFFICIAL_CACHE_TTL_MS = 15 * 60 * 1000;
+  const OFFICIAL_REFRESH_COOLDOWN_MS = 60 * 1000;
+
+  async function fetchOfficialNoticesFromPortals(forceRefresh: boolean) {
+    const now = Date.now();
+    if (
+      officialNoticesCache &&
+      (!forceRefresh || now - officialNoticesCache.fetchedAt < OFFICIAL_REFRESH_COOLDOWN_MS) &&
+      now - officialNoticesCache.fetchedAt < OFFICIAL_CACHE_TTL_MS
+    ) {
+      return officialNoticesCache;
+    }
+
+    const prevItemsBySource = new Map<string, OfficialNoticeItem[]>();
+    if (officialNoticesCache) {
+      for (const item of officialNoticesCache.items) {
+        const list = prevItemsBySource.get(item.sourceId) || [];
+        list.push(item);
+        prevItemsBySource.set(item.sourceId, list);
+      }
+    }
+
+    const settled = await Promise.allSettled(
+      OFFICIAL_NOTICE_SOURCES.map(async (src) => {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 8000);
+        try {
+          const resp = await fetch(src.noticesUrl, {
+            signal: controller.signal,
+            headers: {
+              "User-Agent": "Mozilla/5.0 (compatible; SchoolNoticeAggregator/1.0)",
+              Accept: "text/html,application/xhtml+xml",
+            },
+          });
+          if (!resp.ok) {
+            throw new Error(`HTTP ${resp.status}`);
+          }
+          const html = await resp.text();
+          const parsed = parseNationalPortalNotices(html, src);
+          return { src, items: parsed, ok: parsed.length > 0 };
+        } finally {
+          clearTimeout(timer);
+        }
+      })
+    );
+
+    const allItems: OfficialNoticeItem[] = [];
+    const sourceMeta: Array<{
+      id: string;
+      nameBn: string;
+      nameEn: string;
+      domain: string;
+      noticesUrl: string;
+      ok: boolean;
+      count: number;
+    }> = [];
+
+    settled.forEach((res, idx) => {
+      const src = OFFICIAL_NOTICE_SOURCES[idx];
+      if (res.status === "fulfilled" && res.value.items.length > 0) {
+        allItems.push(...res.value.items);
+        sourceMeta.push({
+          id: src.id,
+          nameBn: src.nameBn,
+          nameEn: src.nameEn,
+          domain: src.domain,
+          noticesUrl: src.noticesUrl,
+          ok: true,
+          count: res.value.items.length,
+        });
+      } else {
+        const cachedFallback = prevItemsBySource.get(src.id) || [];
+        allItems.push(...cachedFallback);
+        sourceMeta.push({
+          id: src.id,
+          nameBn: src.nameBn,
+          nameEn: src.nameEn,
+          domain: src.domain,
+          noticesUrl: src.noticesUrl,
+          ok: cachedFallback.length > 0,
+          count: cachedFallback.length,
+        });
+      }
+    });
+
+    allItems.sort((a, b) => b.dateIso.localeCompare(a.dateIso));
+    officialNoticesCache = {
+      fetchedAt: now,
+      items: allItems,
+      sources: sourceMeta,
+    };
+    return officialNoticesCache;
+  }
+
+  app.get("/api/school/official-notices", async (req: Request, res: Response) => {
+    try {
+      const force = req.query.refresh === "1" || req.query.refresh === "true";
+      const result = await fetchOfficialNoticesFromPortals(force);
+      res.json({
+        ok: true,
+        fetchedAt: result.fetchedAt,
+        items: result.items,
+        sources: result.sources,
+      });
+    } catch {
+      res.status(502).json({
+        ok: false,
+        items: officialNoticesCache?.items || [],
+        sources: officialNoticesCache?.sources || [],
+      });
+    }
+  });
+
   app.post("/api/school/admissions", async (req: Request, res: Response) => {
     const b = req.body || {};
     const name = typeof b.name === "string" ? b.name.trim() : "";

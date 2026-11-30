@@ -1636,6 +1636,82 @@ const IC = {
   ig: "M16 3H8a5 5 0 0 0-5 5v8a5 5 0 0 0 5 5h8a5 5 0 0 0 5-5V8a5 5 0 0 0-5-5z M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M17.5 6.5h.01"
 };
 
+const OFFICIAL_EDU_PORTALS = [
+  {
+    id: "ministry",
+    titleBn: "মন্ত্রণালয় ও বিভাগ",
+    titleEn: "Ministry & Divisions",
+    links: [
+      { nameBn: "শিক্ষা মন্ত্রণালয়", nameEn: "Ministry of Education", domain: "moedu.gov.bd", url: "https://moedu.gov.bd" },
+      { nameBn: "মাধ্যমিক ও উচ্চ শিক্ষা বিভাগ", nameEn: "Secondary & Higher Education Division", domain: "shed.gov.bd", url: "https://shed.gov.bd" },
+      { nameBn: "কারিগরি ও মাদরাসা শিক্ষা বিভাগ", nameEn: "Technical & Madrasah Education Division", domain: "tmed.gov.bd", url: "https://tmed.gov.bd" }
+    ]
+  },
+  {
+    id: "directorate",
+    titleBn: "অধিদপ্তর",
+    titleEn: "Directorates",
+    links: [
+      { nameBn: "মাধ্যমিক ও উচ্চশিক্ষা অধিদপ্তর (মাউশি)", nameEn: "Directorate of Secondary & Higher Education (DSHE)", domain: "dshe.gov.bd", url: "https://dshe.gov.bd" },
+      { nameBn: "মাদরাসা শিক্ষা অধিদপ্তর", nameEn: "Directorate of Madrasah Education", domain: "dme.gov.bd", url: "https://dme.gov.bd" },
+      { nameBn: "কারিগরি শিক্ষা অধিদপ্তর", nameEn: "Directorate of Technical Education", domain: "techedu.gov.bd", url: "https://techedu.gov.bd" },
+      { nameBn: "পরিদর্শন ও নিরীক্ষা অধিদপ্তর", nameEn: "Directorate of Inspection & Audit (DIA)", domain: "dia.gov.bd", url: "https://dia.gov.bd" }
+    ]
+  },
+  {
+    id: "boards",
+    titleBn: "শিক্ষা বোর্ড",
+    titleEn: "Education Boards",
+    links: [
+      { nameBn: "বাংলাদেশ মাদরাসা শিক্ষা বোর্ড (দাখিল/আলিম)", nameEn: "Bangladesh Madrasah Education Board (Dakhil/Alim)", domain: "bmeb.gov.bd", url: "https://bmeb.gov.bd" },
+      { nameBn: "ঢাকা বোর্ড", nameEn: "Dhaka Education Board", domain: "dhakaeducationboard.gov.bd", url: "https://dhakaeducationboard.gov.bd" },
+      { nameBn: "রাজশাহী বোর্ড", nameEn: "Rajshahi Education Board", domain: "rajshahieducationboard.gov.bd", url: "https://rajshahieducationboard.gov.bd" },
+      { nameBn: "কুমিল্লা বোর্ড", nameEn: "Cumilla Education Board", domain: "comillaboard.portal.gov.bd", url: "https://comillaboard.portal.gov.bd" },
+      { nameBn: "যশোর বোর্ড", nameEn: "Jashore Education Board", domain: "jessoreboard.gov.bd", url: "https://jessoreboard.gov.bd" },
+      { nameBn: "চট্টগ্রাম বোর্ড", nameEn: "Chattogram Education Board", domain: "bise-ctg.portal.gov.bd", url: "https://bise-ctg.portal.gov.bd" },
+      { nameBn: "বরিশাল বোর্ড", nameEn: "Barishal Education Board", domain: "barisalboard.portal.gov.bd", url: "https://barisalboard.portal.gov.bd" },
+      { nameBn: "সিলেট বোর্ড", nameEn: "Sylhet Education Board", domain: "sylhetboard.gov.bd", url: "https://sylhetboard.gov.bd" },
+      { nameBn: "দিনাজপুর বোর্ড", nameEn: "Dinajpur Education Board", domain: "dinajpureducationboard.gov.bd", url: "https://dinajpureducationboard.gov.bd" },
+      { nameBn: "ময়মনসিংহ বোর্ড", nameEn: "Mymensingh Education Board", domain: "mymensingheducationboard.gov.bd", url: "https://mymensingheducationboard.gov.bd" },
+      { nameBn: "বাংলাদেশ কারিগরি শিক্ষা বোর্ড", nameEn: "Bangladesh Technical Education Board (BTEB)", domain: "bteb.gov.bd", url: "https://bteb.gov.bd" }
+    ]
+  },
+  {
+    id: "results_books",
+    titleBn: "ফলাফল ও পাঠ্যপুস্তক",
+    titleEn: "Results & Textbooks",
+    links: [
+      { nameBn: "সব বোর্ডের ফলাফল (একসাথে)", nameEn: "All Education Board Results", domain: "educationboardresults.gov.bd", url: "https://educationboardresults.gov.bd" },
+      { nameBn: "জাতীয় শিক্ষাক্রম ও পাঠ্যপুস্তক বোর্ড (NCTB — সব পাঠ্যবই PDF)", nameEn: "NCTB — All Textbooks PDF", domain: "nctb.gov.bd", url: "https://nctb.gov.bd" }
+    ]
+  },
+  {
+    id: "other",
+    titleBn: "অন্যান্য গুরুত্বপূর্ণ",
+    titleEn: "Other Important Portals",
+    links: [
+      { nameBn: "ব্যানবেইস (শিক্ষা তথ্য ও পরিসংখ্যান)", nameEn: "BANBEIS (Education Data & Statistics)", domain: "banbeis.gov.bd", url: "https://banbeis.gov.bd" },
+      { nameBn: "শিক্ষক বাতায়ন", nameEn: "Teachers' Portal", domain: "teachers.gov.bd", url: "https://teachers.gov.bd" },
+      { nameBn: "মুক্তপাঠ (অনলাইন কোর্স)", nameEn: "Muktopaath (Online Courses)", domain: "muktopaath.gov.bd", url: "https://muktopaath.gov.bd" },
+      { nameBn: "নায়েম (শিক্ষক প্রশিক্ষণ)", nameEn: "NAEM (Teacher Training)", domain: "naem.gov.bd", url: "https://naem.gov.bd" },
+      { nameBn: "প্রধানমন্ত্রীর শিক্ষা সহায়তা ট্রাস্ট (উপবৃত্তি)", nameEn: "PM Education Assistance Trust (Stipend)", domain: "pmeat.gov.bd", url: "https://pmeat.gov.bd" },
+      { nameBn: "বিশ্ববিদ্যালয় মঞ্জুরী কমিশন (UGC)", nameEn: "University Grants Commission (UGC)", domain: "ugc.gov.bd", url: "https://ugc.gov.bd" }
+    ]
+  }
+];
+
+function safeHttpUrl(raw) {
+  if (typeof raw !== "string") return "";
+  const trimmed = raw.trim();
+  if (!/^https?:\/\//i.test(trimmed)) return "";
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === "https:" || parsed.protocol === "http:" ? parsed.toString() : "";
+  } catch {
+    return "";
+  }
+}
+
 /* ================================================================
    ল্যান্ডিং পেজ — হেডার, স্লাইডশো বডি, ফুটার
 ================================================================ */
@@ -1645,15 +1721,42 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, toas
   const yrList = sortYearList(availableYears);
   const curYr = normalizeYearId(activeYear || data.activeYear || DEFAULT_ACTIVE_YEAR);
   const [slide, setSlide] = useState(0);
-  const [page, setPage] = useState("home"); // home | notices | teachers | principal | contact
+  const [page, setPage] = useState("home"); // home | notices | teachers | principal | contact | govt-links
   const [openLandingSec, setOpenLandingSec] = useState(null);
   const [publicTeacherId, setPublicTeacherId] = useState(null);
+  const [eduLinkCat, setEduLinkCat] = useState("all");
+  const [officialNotices, setOfficialNotices] = useState([]);
+  const [officialSources, setOfficialSources] = useState([]);
+  const [officialLoading, setOfficialLoading] = useState(true);
+  const [officialError, setOfficialError] = useState(false);
+  const [noticeFilter, setNoticeFilter] = useState("all"); // all | school | rajshahi | dme | dshe
   const tRef = useRef(null);
   const clsTrackRef = useRef(null);
   const clsManualScrollLockRef = useRef(0);
   const [clsSlide, setClsSlide] = useState(0);
   const [clsPaused, setClsPaused] = useState(false);
   const [clsHover, setClsHover] = useState(false);
+  const loadOfficialNotices = async (refresh = false) => {
+    setOfficialLoading(true);
+    setOfficialError(false);
+    try {
+      const resp = await fetch(`/api/school/official-notices${refresh ? "?refresh=1" : ""}`);
+      if (!resp.ok) throw new Error("HTTP " + resp.status);
+      const json = await resp.json();
+      const list = Array.isArray(json.items) ? json.items : [];
+      const srcs = Array.isArray(json.sources) ? json.sources : [];
+      setOfficialNotices(list);
+      setOfficialSources(srcs);
+      if (!json.ok && list.length === 0) setOfficialError(true);
+    } catch {
+      setOfficialError(true);
+    } finally {
+      setOfficialLoading(false);
+    }
+  };
+  useEffect(() => {
+    loadOfficialNotices(false);
+  }, []);
   const heroSlides = useMemo(() => {
     const uploaded = (data.media || [])
       .filter(m => m && m.mediaType === "photo" && m.category === "স্লাইডার" && m.fileUrl)
@@ -1744,27 +1847,179 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, toas
   const navTo = p => { setPage(p); window.scrollTo({ top: 0, behavior: "smooth" }); };
   const teacherScroll = dir => { if (tRef.current) tRef.current.scrollBy({ left: dir * 250, behavior: "smooth" }); };
 
-  const NoticesBlock = ({ full }) => (
-    <div className="card">
-      {data.notices.length === 0 && (
-        <div className="empty">
-          <b>{L("কোনো নোটিশ নেই", "No notices yet")}</b>
-          {L(`${fmtYear(curYr, lang)} শিক্ষাবর্ষের নোটিশ কনসোল থেকে যোগ করলে এখানে দেখা যাবে।`, `Notices added in the console for ${fmtYear(curYr, lang)} will appear here.`)}
-        </div>
-      )}
-      {(full ? data.notices : data.notices.slice(0, 4)).map(n => {
-        const sd = fmtShortDate(n.date, lang);
-        const dayStr = typeof sd === "object" ? sd.day : fmtNum(n.date, lang);
-        const monStr = typeof sd === "object" ? sd.month : "";
-        return (
-          <div className="notice-item" key={n.id}>
-            <div className="notice-date">{dayStr}<small>{monStr}</small></div>
-            <div><h3>{n.title}</h3><p>{n.body}</p></div>
+  const NoticesBlock = ({ full }) => {
+    const schoolList = data.notices || [];
+    const extBySource = useMemo(() => {
+      const map = { rajshahi: [], dme: [], dshe: [] };
+      officialNotices.forEach(item => {
+        if (item && map[item.sourceId]) map[item.sourceId].push(item);
+      });
+      return map;
+    }, [officialNotices]);
+
+    const visibleSchool = noticeFilter === "all"
+      ? (full ? schoolList : schoolList.slice(0, 3))
+      : noticeFilter === "school"
+      ? (full ? schoolList : schoolList.slice(0, 6))
+      : [];
+
+    const visibleOfficial = (() => {
+      if (noticeFilter === "school") return [];
+      if (noticeFilter === "all") {
+        if (full) return officialNotices;
+        const balanced = [
+          ...extBySource.rajshahi.slice(0, 2),
+          ...extBySource.dme.slice(0, 2),
+          ...extBySource.dshe.slice(0, 2)
+        ];
+        balanced.sort((a, b) => String(b.dateIso || "").localeCompare(String(a.dateIso || "")));
+        return balanced;
+      }
+      const list = extBySource[noticeFilter] || [];
+      return full ? list : list.slice(0, 6);
+    })();
+
+    const tabs = [
+      { id: "all", label: L("সব নোটিশ", "All Notices") },
+      { id: "school", label: `${L("স্কুলের নোটিশ", "School")} (${fmtNum(schoolList.length, lang)})` },
+      { id: "rajshahi", label: `${L("রাজশাহী বোর্ড", "Rajshahi Board")} (${fmtNum(extBySource.rajshahi.length, lang)})` },
+      { id: "dme", label: `${L("মাদরাসা শিক্ষা অধিদপ্তর", "DME")} (${fmtNum(extBySource.dme.length, lang)})` },
+      { id: "dshe", label: `${L("মাউশি (DSHE)", "DSHE")} (${fmtNum(extBySource.dshe.length, lang)})` }
+    ];
+
+    const renderDateBox = rawDate => {
+      const sd = fmtShortDate(rawDate, lang);
+      const dayStr = typeof sd === "object" ? sd.day : fmtNum(rawDate || "—", lang);
+      const monStr = typeof sd === "object" ? sd.month : "";
+      return <div className="notice-date">{dayStr}<small>{monStr}</small></div>;
+    };
+
+    return (
+      <div className="card">
+        <div className="notice-bar">
+          <div className="notice-tabs" role="tablist" aria-label={L("নোটিশ উৎস নির্বাচন", "Filter notice source")}>
+            {tabs.map(tb => (
+              <button
+                type="button"
+                key={tb.id}
+                role="tab"
+                aria-selected={noticeFilter === tb.id}
+                className={`notice-tab-btn${noticeFilter === tb.id ? " on" : ""}`}
+                onClick={() => setNoticeFilter(tb.id)}
+              >
+                {tb.label}
+              </button>
+            ))}
           </div>
-        );
-      })}
-    </div>
-  );
+          <button
+            type="button"
+            className="notice-refresh-btn"
+            onClick={() => loadOfficialNotices(true)}
+            disabled={officialLoading}
+            title={L("বোর্ড ও অধিদপ্তরের সর্বশেষ নোটিশ আপডেট করুন", "Refresh board and directorate notices")}
+          >
+            {officialLoading ? L("লোড হচ্ছে...", "Updating...") : L("↻ আপডেট", "↻ Refresh")}
+          </button>
+        </div>
+
+        {(noticeFilter === "all" || noticeFilter === "school") && (
+          <React.Fragment>
+            {visibleSchool.length === 0 && noticeFilter === "school" && (
+              <div className="empty">
+                <b>{L("স্কুলের কোনো নোটিশ নেই", "No school notices yet")}</b>
+                {L(`${fmtYear(curYr, lang)} শিক্ষাবর্ষের নোটিশ কনসোল থেকে যোগ করলে এখানে দেখা যাবে।`, `Notices added in the console for ${fmtYear(curYr, lang)} will appear here.`)}
+              </div>
+            )}
+            {visibleSchool.map(n => (
+              <div className="notice-item" key={n.id}>
+                {renderDateBox(n.date)}
+                <div className="notice-body">
+                  <h3>{n.title}</h3>
+                  <p>{n.body}</p>
+                  <div className="notice-meta">
+                    <span>{L("স্কুল নোটিশ", "School Notice")}</span>
+                    <span>·</span>
+                    <span>{fmtYear(curYr, lang)}</span>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </React.Fragment>
+        )}
+
+        {noticeFilter !== "school" && (
+          <React.Fragment>
+            {noticeFilter === "all" && visibleSchool.length > 0 && (
+              <div className="notice-subhead">
+                <div>{L("রাজশাহী বোর্ড, শিক্ষা অধিদপ্তর ও মাউশির আপডেট নোটিশ", "Latest Official Notices — Rajshahi Board, DME & DSHE")}</div>
+                <span>{L("অফিসিয়াল পোর্টাল থেকে সরাসরি সংগৃহীত", "Fetched directly from official .gov.bd portals")}</span>
+              </div>
+            )}
+
+            {officialLoading && visibleOfficial.length === 0 && (
+              <div className="notice-status">
+                {L("রাজশাহী বোর্ড, মাদরাসা শিক্ষা অধিদপ্তর ও মাউশির সর্বশেষ নোটিশ লোড হচ্ছে...", "Loading latest notices from Rajshahi Board, DME, and DSHE...")}
+              </div>
+            )}
+
+            {!officialLoading && visibleOfficial.length === 0 && (
+              <div className="notice-status">
+                {officialError
+                  ? L("এই মুহূর্তে সরকারি পোর্টাল থেকে নোটিশ লোড করা যায়নি। সরাসরি ওয়েবসাইটে দেখুন:", "Unable to reach official portals right now. Open directly:")
+                  : L("এই ক্যাটাগরিতে কোনো নোটিশ পাওয়া যায়নি।", "No notices found for this source.")}{" "}
+                <a href="https://rajshahieducationboard.gov.bd/site/view/notices" target="_blank" rel="noopener noreferrer" className="notice-ext-link">rajshahieducationboard.gov.bd ↗</a>{" · "}
+                <a href="https://dme.gov.bd/site/view/notices" target="_blank" rel="noopener noreferrer" className="notice-ext-link">dme.gov.bd ↗</a>{" · "}
+                <a href="https://dshe.gov.bd/site/view/notices" target="_blank" rel="noopener noreferrer" className="notice-ext-link">dshe.gov.bd ↗</a>
+              </div>
+            )}
+
+            {visibleOfficial.map(item => {
+              const targetHref = safeHttpUrl(item.fileUrl) || safeHttpUrl(item.url);
+              const srcLabel = lang === "en" ? item.sourceNameEn : item.sourceNameBn;
+              return (
+                <div className="notice-item" key={item.id}>
+                  {renderDateBox(item.dateIso)}
+                  <div className="notice-body">
+                    <h3>
+                      {targetHref
+                        ? <a href={targetHref} target="_blank" rel="noopener noreferrer" className="notice-title-link">{item.title}</a>
+                        : item.title}
+                    </h3>
+                    <div className="notice-meta">
+                      <span>{srcLabel}</span>
+                      <span>·</span>
+                      <span className="notice-domain">{item.sourceDomain}</span>
+                      {targetHref && (
+                        <React.Fragment>
+                          <span>·</span>
+                          <a href={targetHref} target="_blank" rel="noopener noreferrer" className="notice-ext-link">
+                            {item.fileUrl ? L("PDF / বিস্তারিত ↗", "View PDF / Details ↗") : L("নোটিশ দেখুন ↗", "View Notice ↗")}
+                          </a>
+                        </React.Fragment>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+
+            {noticeFilter !== "all" && (() => {
+              const srcObj = officialSources.find(x => x.id === noticeFilter);
+              const portalUrl = safeHttpUrl(srcObj?.noticesUrl || "");
+              if (!portalUrl) return null;
+              return (
+                <div style={{ paddingTop: 10, borderTop: "1px solid var(--line)", display: "flex", justifyContent: "flex-end" }}>
+                  <a href={portalUrl} target="_blank" rel="noopener noreferrer" className="notice-ext-link" style={{ fontSize: 13.5 }}>
+                    {L("মূল পোর্টালে সব নোটিশ দেখুন ↗", "Open Official Notice Archive ↗")}
+                  </a>
+                </div>
+              );
+            })()}
+          </React.Fragment>
+        )}
+      </div>
+    );
+  };
 
   const TeachersBlock = () => (
     <div>
@@ -1878,6 +2133,7 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, toas
         <button className={page === "principal" ? "on" : ""} onClick={() => navTo("principal")}>{L("প্রধানের বার্তা", "Principal's Message")}</button>
         <button className={page === "teachers" ? "on" : ""} onClick={() => navTo("teachers")}>{L("শিক্ষকবৃন্দ", "Teachers")}</button>
         <button className={page === "notices" ? "on" : ""} onClick={() => navTo("notices")}>{L("নোটিশ বোর্ড", "Notice Board")}</button>
+        <button className={page === "govt-links" ? "on" : ""} onClick={() => navTo("govt-links")}>{L("সরকারি লিংক", "Govt. Links")}</button>
         <button className={page === "contact" ? "on" : ""} onClick={() => navTo("contact")}>{L("যোগাযোগ", "Contact")}</button>
         <button onClick={openAdmission}>{L("অনলাইন ভর্তি", "Online Admission")}</button>
       </div></nav>
@@ -1956,8 +2212,13 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, toas
           </section>
 
           <section className="section">
-            <div className="sec-head"><h2>{L(`নোটিশ বোর্ড (${fmtYear(curYr, lang)})`, `Notice Board (${fmtYear(curYr, lang)})`)}</h2>
-              <button className="btn btn-ghost btn-sm" onClick={() => navTo("notices")}>{L("সব নোটিশ দেখুন", "View All Notices")}</button></div>
+            <div className="cls-sec-head">
+              <div className="sec-head">
+                <h2>{L(`নোটিশ বোর্ড (${fmtYear(curYr, lang)})`, `Notice Board (${fmtYear(curYr, lang)})`)}</h2>
+                <p>{L("স্কুল ও সরকারি বোর্ড/অধিদপ্তরের সর্বশেষ আপডেট নোটিশ", "Latest updates from school, Rajshahi Board, DME & DSHE")}</p>
+              </div>
+              <button className="btn btn-ghost btn-sm" onClick={() => navTo("notices")}>{L("সব নোটিশ দেখুন →", "View All Notices →")}</button>
+            </div>
             <NoticesBlock full={false} />
           </section>
 
@@ -2230,8 +2491,72 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, toas
         </div>
       </React.Fragment>}
 
+      {page === "govt-links" && <div className="wrap"><section className="section">
+        <div className="cls-sec-head">
+          <div className="sec-head">
+            <h2>{L("গুরুত্বপূর্ণ শিক্ষা ও সরকারি ওয়েবসাইটসমূহ", "Important Education & Government Portals")}</h2>
+            <p>{L("শিক্ষা মন্ত্রণালয়, অধিদপ্তর, শিক্ষা বোর্ড, ফলাফল ও পাঠ্যপুস্তকসহ সকল অফিসিয়াল লিংক", "Official links for Ministry of Education, Directorates, Boards, Results & Textbooks")}</p>
+          </div>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => navTo("home")}>{L("← হোমপেজে ফিরুন", "← Back to Home")}</button>
+        </div>
+        <div className="edu-filter-bar" role="tablist" aria-label={L("ওয়েবসাইট ক্যাটাগরি", "Website category filter")}>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={eduLinkCat === "all"}
+            className={`edu-filter-btn${eduLinkCat === "all" ? " on" : ""}`}
+            onClick={() => setEduLinkCat("all")}
+          >
+            {L(`সব লিংক (${fmtNum(OFFICIAL_EDU_PORTALS.reduce((sum, g) => sum + g.links.length, 0), lang)})`, `All Portals (${OFFICIAL_EDU_PORTALS.reduce((sum, g) => sum + g.links.length, 0)})`)}
+          </button>
+          {OFFICIAL_EDU_PORTALS.map(grp => (
+            <button
+              type="button"
+              key={grp.id}
+              role="tab"
+              aria-selected={eduLinkCat === grp.id}
+              className={`edu-filter-btn${eduLinkCat === grp.id ? " on" : ""}`}
+              onClick={() => setEduLinkCat(grp.id)}
+            >
+              {lang === "en" ? grp.titleEn : grp.titleBn} ({fmtNum(grp.links.length, lang)})
+            </button>
+          ))}
+        </div>
+        {OFFICIAL_EDU_PORTALS
+          .filter(grp => eduLinkCat === "all" || grp.id === eduLinkCat)
+          .map(grp => (
+            <div className="edu-cat-block" key={grp.id}>
+              <div className="edu-cat-head">
+                <h3>{lang === "en" ? grp.titleEn : grp.titleBn}</h3>
+                <span className="edu-cat-count">{fmtNum(grp.links.length, lang)} {L("টি ওয়েবসাইট", "portals")}</span>
+              </div>
+              <div className="edu-links-grid">
+                {grp.links.map(item => (
+                  <a
+                    key={item.domain}
+                    href={safeHttpUrl(item.url)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="edu-link-card"
+                  >
+                    <div className="edu-link-info">
+                      <span className="edu-link-title">{lang === "en" ? item.nameEn : item.nameBn}</span>
+                      <span className="edu-link-domain">{item.domain}</span>
+                    </div>
+                    <span className="edu-link-ext" aria-hidden="true">↗</span>
+                  </a>
+                ))}
+              </div>
+            </div>
+          ))}
+      </section></div>}
+
       {page === "notices" && <div className="wrap"><section className="section">
-        <div className="sec-head"><h2>{L(`নোটিশ বোর্ড (${fmtYear(curYr, lang)})`, `Notice Board (${fmtYear(curYr, lang)})`)}</h2><p>{L("স্কুলের সব ঘোষণা", "All school announcements")}</p></div><NoticesBlock full={true} />
+        <div className="sec-head">
+          <h2>{L(`নোটিশ বোর্ড (${fmtYear(curYr, lang)})`, `Notice Board (${fmtYear(curYr, lang)})`)}</h2>
+          <p>{L("স্কুল, রাজশাহী বোর্ড, মাদরাসা শিক্ষা অধিদপ্তর ও মাউশির সব আপডেট নোটিশ", "All announcements from school, Rajshahi Board, DME & DSHE")}</p>
+        </div>
+        <NoticesBlock full={true} />
       </section></div>}
 
       {page === "teachers" && <div className="wrap"><section className="section">
@@ -2290,6 +2615,7 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, toas
             <ul className="foot-links">
               <li><button onClick={() => navTo("home")}>{L("হোম", "Home")}</button></li>
               <li><button onClick={() => navTo("notices")}>{L("নোটিশ বোর্ড", "Notice Board")}</button></li>
+              <li><button onClick={() => navTo("govt-links")}>{L("সরকারি লিংক", "Govt. Links")}</button></li>
               <li><button onClick={() => navTo("teachers")}>{L("শিক্ষকবৃন্দ", "Teachers")}</button></li>
               <li><button onClick={() => navTo("principal")}>{L("প্রধানের বার্তা", "Principal's Message")}</button></li>
               <li><button onClick={openAdmission}>{L("অনলাইন ভর্তি", "Online Admission")}</button></li>
