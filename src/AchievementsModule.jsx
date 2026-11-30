@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useEffect } from "react";
-import { useLang, fmtNum, fmtDate, fmtShortDate, fmtYear } from "./i18n.js";
+import { useLang, fmtNum, fmtDate, fmtYear } from "./i18n.js";
 
 export const ACHIEVEMENT_CATEGORIES = [
   { id: "result", bn: "রেজাল্ট / একাডেমিক সাফল্য", en: "Results & Academic" },
@@ -1059,7 +1059,7 @@ export default function AchievementsModule({
                     <span>·</span>
                     <span>{getCatLabel(item.category, lang)}</span>
                     {item.awardLevel && <><span>·</span><span>{item.awardLevel}</span></>}
-                    {item.date && <><span>·</span><span>{fmtShortDate(item.date, lang)}</span></>}
+                    {item.date && <><span>·</span><span>{fmtDate(item.date, lang)}</span></>}
                     <span>·</span>
                     <span>{L(`${fmtNum(photos.length, lang)}টি ছবি`, `${photos.length} photos`)}</span>
                   </div>
