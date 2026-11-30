@@ -3467,6 +3467,200 @@ function AdmissionModal({ close, submit, showCost, costTypes, classList, classes
   );
 }
 
+function AdmissionEditModal({ admission, classes, availableYears, activeYear, onPhoto, photoErr, close, save }) {
+  const { lang, L } = useLang();
+  const yrList = sortYearList(availableYears);
+  const clsOpts = classOptionsOf({ classes });
+  const sectionsFor = clsName => {
+    const matched = (classes || []).find(c => c.name === clsName);
+    return matched ? normalizeClassSections(matched).map(s => s.name) : defaultSectionNamesForClass(clsName);
+  };
+  const initYr = normalizeYearId(admission?.year || (admission?.date && /^\d{4}/.test(String(admission.date)) ? String(admission.date).slice(0, 4) : activeYear) || DEFAULT_ACTIVE_YEAR);
+  const initCls = admission?.cls || clsOpts[0] || "প্লে";
+  const [f, setF] = useState({
+    ...admission,
+    year: initYr,
+    cls: initCls,
+    section: admission?.section || sectionsFor(initCls)[0] || "ক",
+    assignedRoll: admission?.assignedRoll || "",
+    name: admission?.name || "",
+    nameEn: admission?.nameEn || "",
+    dob: admission?.dob || "",
+    gender: admission?.gender || "",
+    motherName: admission?.motherName || "",
+    motherNameEn: admission?.motherNameEn || "",
+    nationality: admission?.nationality || admission?.fatherNationality || admission?.motherNationality || "",
+    fatherName: admission?.fatherName || "",
+    fatherNameEn: admission?.fatherNameEn || "",
+    birthPlace: admission?.birthPlace || "",
+    birthPlaceEn: admission?.birthPlaceEn || "",
+    presentAddress: admission?.presentAddress || admission?.permanentAddress || admission?.address || "",
+    permanentAddressEn: admission?.permanentAddressEn || admission?.permanentAddress || "",
+    guardian: admission?.guardian || "",
+    phone: admission?.phone || "",
+    address: admission?.address || admission?.presentAddress || "",
+    studentPhotoUrl: admission?.studentPhotoUrl || admission?.studentPhotoDataUrl || admission?.photo || "",
+  });
+  const set = k => e => setF(prev => ({ ...prev, [k]: e.target.value }));
+  const secOpts = Array.from(new Set([...sectionsFor(f.cls), f.section].filter(Boolean)));
+  const onClassChange = e => {
+    const nextCls = e.target.value;
+    const nextSecs = sectionsFor(nextCls);
+    setF(prev => ({ ...prev, cls: nextCls, section: nextSecs.includes(prev.section) ? prev.section : (nextSecs[0] || "ক") }));
+  };
+  const certImg = f.birthCertificateUrl || f.birthCertificateDataUrl || "";
+
+  const handleSubmit = e => {
+    e.preventDefault();
+    if (!f.name.trim()) return;
+    const cleanNat = f.nationality.trim();
+    const cleanPresent = f.presentAddress.trim();
+    const cleanPermEn = f.permanentAddressEn.trim();
+    save({
+      ...f,
+      year: normalizeYearId(f.year),
+      assignedRoll: +f.assignedRoll > 0 ? Math.round(+f.assignedRoll) : 0,
+      nationality: cleanNat,
+      fatherNationality: cleanNat,
+      presentAddress: cleanPresent,
+      permanentAddressEn: cleanPermEn,
+      permanentAddress: cleanPermEn || cleanPresent,
+      guardian: f.guardian.trim() || f.fatherName.trim() || f.motherName.trim(),
+      address: f.address.trim() || cleanPresent || cleanPermEn,
+      photo: f.studentPhotoUrl || "",
+      studentPhotoUrl: f.studentPhotoUrl || "",
+    });
+  };
+
+  return (
+    <div className="modal-bg" onClick={e => { if (e.target === e.currentTarget) close(); }}>
+      <form className="modal wide" onSubmit={handleSubmit}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
+          <h2 style={{ margin: 0 }}>{L("আবেদনকৃত শিক্ষার্থীর তথ্য সম্পাদনা", "Edit Student Application Details")}</h2>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={close}>{L("বন্ধ করুন", "Close")}</button>
+        </div>
+        <p className="sub">{L("সকল তথ্য যাচাই ও সংশোধন করে সংরক্ষণ করুন — অনুমোদিত শিক্ষার্থীর ক্ষেত্রে শিক্ষার্থী ব্যবস্থাপনা তালিকায়ও আপডেট হবে।", "Review and update any detail — approved students will also update in Student Management.")}</p>
+        <div className="form-grid">
+          <div>
+            <label>{L("সাল / শিক্ষাবর্ষ", "Academic Year")}</label>
+            <select value={f.year} onChange={set("year")}>
+              {yrList.map(y => <option key={y} value={y}>{fmtYear(y, lang)}</option>)}
+            </select>
+          </div>
+          <div>
+            <label>{L("শ্রেণি", "Class")}</label>
+            <select value={f.cls} onChange={onClassChange}>
+              {Array.from(new Set([...clsOpts, f.cls].filter(Boolean))).map(c => <option key={c} value={c}>{tClass(c, lang)}</option>)}
+            </select>
+          </div>
+          <div>
+            <label>{isGroupClass(f.cls) ? L("বিভাগ / শাখা", "Stream / Section") : L("শাখা", "Section")}</label>
+            <select value={f.section} onChange={set("section")}>
+              {secOpts.map(s => <option key={s} value={s}>{tSection(s, lang)}</option>)}
+            </select>
+          </div>
+          <div>
+            <label>{L("রোল নম্বর (ঐচ্ছিক / অটো)", "Roll No. (Optional / Auto)")}</label>
+            <input type="number" min="0" value={f.assignedRoll} onChange={set("assignedRoll")} placeholder={L("ফাঁকা রাখলে অটো রোল বসবে", "Leave blank for auto roll")} />
+          </div>
+
+          <div>
+            <label>{L("শিক্ষার্থীর নাম (বাংলা) *", "Student Name (Bangla) *")}</label>
+            <input value={f.name} onChange={set("name")} required />
+          </div>
+          <div>
+            <label>{L("শিক্ষার্থীর নাম (ইংরেজি)", "Name (English)")}</label>
+            <input value={f.nameEn} onChange={set("nameEn")} />
+          </div>
+          <div>
+            <label>{L("জন্ম তারিখ", "Date of Birth")}</label>
+            <input type="date" value={f.dob} onChange={set("dob")} />
+          </div>
+          <div>
+            <label>{L("লিঙ্গ (Sex)", "Sex")}</label>
+            <select value={f.gender} onChange={set("gender")}>
+              <option value="">{L("— নির্বাচন করুন —", "— Select —")}</option>
+              <option value="Male">{L("পুরুষ (Male)", "Male")}</option>
+              <option value="Female">{L("মহিলা (Female)", "Female")}</option>
+              <option value="Other">{L("অন্যান্য (Other)", "Other")}</option>
+            </select>
+          </div>
+
+          <div>
+            <label>{L("মাতার নাম (বাংলা)", "Mother's Name (Bangla)")}</label>
+            <input value={f.motherName} onChange={set("motherName")} />
+          </div>
+          <div>
+            <label>{L("মাতার নাম (ইংরেজি)", "Mother (English)")}</label>
+            <input value={f.motherNameEn} onChange={set("motherNameEn")} />
+          </div>
+          <div className="full">
+            <label>{L("জাতীয়তা (Nationality)", "Nationality")}</label>
+            <input value={f.nationality} onChange={set("nationality")} />
+          </div>
+          <div>
+            <label>{L("পিতার নাম (বাংলা)", "Father's Name (Bangla)")}</label>
+            <input value={f.fatherName} onChange={set("fatherName")} />
+          </div>
+          <div>
+            <label>{L("পিতার নাম (ইংরেজি)", "Father (English)")}</label>
+            <input value={f.fatherNameEn} onChange={set("fatherNameEn")} />
+          </div>
+          <div>
+            <label>{L("জন্মস্থান (বাংলা)", "Place of Birth (Bangla)")}</label>
+            <input value={f.birthPlace} onChange={set("birthPlace")} />
+          </div>
+          <div>
+            <label>{L("জন্মস্থান (ইংরেজি)", "Place of Birth (English)")}</label>
+            <input value={f.birthPlaceEn} onChange={set("birthPlaceEn")} />
+          </div>
+          <div className="full">
+            <label>{L("বর্তমান ঠিকানা", "Present Address")}</label>
+            <input value={f.presentAddress} onChange={set("presentAddress")} />
+          </div>
+          <div className="full">
+            <label>{L("স্থায়ী ঠিকানা (ইংরেজি)", "Permanent Address (English)")}</label>
+            <input value={f.permanentAddressEn} onChange={set("permanentAddressEn")} />
+          </div>
+          <div>
+            <label>{L("অভিভাবকের নাম", "Guardian Name")}</label>
+            <input value={f.guardian} onChange={set("guardian")} />
+          </div>
+          <div>
+            <label>{L("মোবাইল নম্বর", "Phone Number")}</label>
+            <input value={f.phone} onChange={set("phone")} />
+          </div>
+          <div className="full">
+            <label>{L("ঠিকানা", "Address")}</label>
+            <input value={f.address} onChange={set("address")} />
+          </div>
+
+          <div className="full">
+            <label>{L("শিক্ষার্থীর ছবি", "Student Photo")}</label>
+            <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+              <input type="file" accept="image/*" style={{ flex: 1 }} onChange={e => onPhoto && onPhoto(e, url => setF(prev => ({ ...prev, studentPhotoUrl: url })))} />
+              {f.studentPhotoUrl && <img src={f.studentPhotoUrl} alt={f.name} className="adm-photo-preview" />}
+              {f.studentPhotoUrl && <button type="button" className="mini-btn red" onClick={() => setF(prev => ({ ...prev, studentPhotoUrl: "" }))}>{L("ছবি সরান", "Remove Photo")}</button>}
+            </div>
+            {photoErr && <div style={{ color: "var(--danger)", fontSize: "13px", marginTop: 4 }}>{photoErr}</div>}
+          </div>
+
+          {certImg && (
+            <div className="full">
+              <label>{L("সংযুক্ত জন্ম নিবন্ধন সনদ", "Attached Birth Certificate")}</label>
+              <img src={certImg} alt={L("জন্ম নিবন্ধন সনদ", "Birth Certificate")} style={{ width: "100%", maxHeight: 220, objectFit: "contain", borderRadius: 8, border: "1px solid var(--line)", background: "#fff" }} />
+            </div>
+          )}
+        </div>
+        <div style={{ display: "flex", gap: 9, marginTop: 16, flexWrap: "wrap" }}>
+          <button type="submit" className="btn btn-brand" style={{ flex: 1 }}>{L("পরিবর্তন সংরক্ষণ করুন", "Save Changes")}</button>
+          <button type="button" className="btn btn-ghost" onClick={close}>{L("বাতিল", "Cancel")}</button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
 /* ================================================================
    অ্যাডমিন কনসোল — স্কুলের ১৩টি + অফিস ম্যানেজমেন্টের ৯টি মডিউল
 ================================================================ */
@@ -3577,14 +3771,23 @@ function Console({
     if (!allowedSet.has(mod)) setMod("dashboard");
   }, [allowedSet, mod]);
   const [search, setSearch] = useState("");
+  const [studentSheetTab, setStudentSheetTab] = useState("manage");
   const [studentClassFilter, setStudentClassFilter] = useState("সব");
   const [studentSectionFilter, setStudentSectionFilter] = useState("সব");
+  const [pendingClassFilter, setPendingClassFilter] = useState("সব");
+  const [pendingSectionFilter, setPendingSectionFilter] = useState("সব");
+  const [pendingSearch, setPendingSearch] = useState("");
+  const [fullInfoClassFilter, setFullInfoClassFilter] = useState("সব");
+  const [fullInfoSectionFilter, setFullInfoSectionFilter] = useState("সব");
+  const [fullInfoSearch, setFullInfoSearch] = useState("");
   const [classBookFilter, setClassBookFilter] = useState("সব");
   const [classBookSectionFilter, setClassBookSectionFilter] = useState("সব");
   const [classBookTypeFilter, setClassBookTypeFilter] = useState("সব");
   const [editStudent, setEditStudent] = useState(null);
   const [showStudentForm, setShowStudentForm] = useState(false);
   const [viewAdm, setViewAdm] = useState(null);
+  const [editAdm, setEditAdm] = useState(null);
+  const [confirmDelAdmId, setConfirmDelAdmId] = useState(null);
   const [teacherForm, setTeacherForm] = useState(false);
   const [editTeacher, setEditTeacher] = useState(null);
   const [bulkImportType, setBulkImportType] = useState(null);
@@ -3693,6 +3896,7 @@ function Console({
     setResStudent("");
     setMarks({});
     setCtMarks({});
+    setConfirmDelAdmId(null);
     const otherYears = yearList.filter(y => y !== curYr);
     setCopyFromYear(otherYears[otherYears.length - 1] || "");
   }, [curYr]);
@@ -3700,7 +3904,15 @@ function Console({
   const S = data.settings;
   const collected = data.students.reduce((a, x) => a + (+x.paid || 0), 0);
   const dues = data.students.reduce((a, x) => a + Math.max(0, (+x.payable || 0) - (+x.paid || 0)), 0);
-  const pendingAdm = data.admissions.filter(a => a.status === "pending");
+  const admYearOf = a => {
+    if (a && a.year) return normalizeYearId(a.year);
+    if (a && a.date && /^\d{4}/.test(String(a.date))) return normalizeYearId(String(a.date).slice(0, 4));
+    return curYr;
+  };
+  const pendingAdm = (data.admissions || []).filter(a => a.status === "pending");
+  const curYrPendingAdm = pendingAdm.filter(a => admYearOf(a) === curYr);
+  const curYrApprovedAdm = (data.admissions || []).filter(a => a.status === "approved" && admYearOf(a) === curYr);
+  const pendingOtherYears = Array.from(new Set(pendingAdm.map(admYearOf))).filter(y => y !== curYr);
   const issuedLoans = data.loans.filter(l => !l.returned);
   const pendingLeaves = data.leaves.filter(l => l.status === "pending");
   const empName = id => { const e = data.employees.find(x => x.id === id); return e ? e.name : "—"; };
@@ -3867,7 +4079,113 @@ function Console({
     toast(L("বার্ষিক খরচের তালিকা ডাউনলোড হচ্ছে", "Downloading annual cost sheet"));
   };
 
-  /* ----- শিক্ষার্থী ----- */
+  /* ----- শিক্ষার্থী ও অনলাইন ভর্তি পরিচালনা ----- */
+  const approveAdmission = a => {
+    if (!a || a.status === "approved") return;
+    const stuPhoto = a.studentPhotoUrl || a.studentPhotoDataUrl || a.photo || "";
+    const matchedCls = (data.classes || []).find(c => c.name === a.cls);
+    const validSecs = matchedCls ? normalizeClassSections(matchedCls).map(s => s.name) : defaultSectionNamesForClass(a.cls);
+    const assignedSec = a.section && validSecs.includes(a.section) ? a.section : (validSecs[0] || "ক");
+    const sameClsStudents = (data.students || []).filter(s2 => s2.cls === a.cls);
+    const maxRoll = sameClsStudents.reduce((mx, s2) => Math.max(mx, +s2.roll || 0), 0);
+    const nextRoll = +a.assignedRoll > 0 ? Math.round(+a.assignedRoll) : (Math.max(sameClsStudents.length, maxRoll) + 1);
+    const existingStudent = (data.students || []).find(
+      s => (a.linkedStudentId && s.id === a.linkedStudentId) || (s.admissionId && s.admissionId === a.id)
+    );
+    const nid = existingStudent ? existingStudent.id : uid();
+    const resolvedGuardian = a.guardian || a.fatherName || a.motherName || "";
+    const resolvedPhone = a.phone || "";
+    let nextStudents = data.students || [];
+    let nextCosts = data.studentCosts || [];
+    if (!existingStudent) {
+      const items = makeStudentCosts(nid, costTypes, 0);
+      const tot = costTotalsOf(items);
+      nextStudents = [
+        ...nextStudents,
+        {
+          id: nid,
+          name: a.name,
+          cls: a.cls,
+          roll: nextRoll,
+          section: assignedSec,
+          guardian: resolvedGuardian,
+          phone: resolvedPhone,
+          photo: stuPhoto,
+          payable: tot.total,
+          paid: 0,
+          admissionDate: todayStr(curYr),
+          admissionId: a.id,
+        },
+      ];
+      nextCosts = [...nextCosts, ...items];
+    }
+    const updatedAdmFields = {
+      status: "approved",
+      year: admYearOf(a),
+      section: assignedSec,
+      assignedRoll: existingStudent ? (+existingStudent.roll || nextRoll) : nextRoll,
+      linkedStudentId: nid,
+      approvedAt: todayStr(curYr),
+    };
+    patch({
+      admissions: (data.admissions || []).map(x => (x.id === a.id ? { ...x, ...updatedAdmFields } : x)),
+      students: nextStudents,
+      studentCosts: nextCosts,
+    });
+    if (viewAdm && viewAdm.id === a.id) {
+      setViewAdm(prev => (prev ? { ...prev, ...updatedAdmFields } : null));
+    }
+    setConfirmDelAdmId(null);
+    toast(
+      L(
+        `${a.name} অ্যাপ্রুভ হয়েছে — “শিক্ষার্থীর ফুল তথ্য” ও “শিক্ষার্থী ব্যবস্থাপনা”-তে রোল ${fmtNum(updatedAdmFields.assignedRoll, "bn")} সহ যুক্ত হয়েছে`,
+        `${a.name} approved — saved to Students Full Info & auto-filled in Student Management (Roll ${updatedAdmFields.assignedRoll})`
+      )
+    );
+  };
+
+  const saveEditedAdmission = updated => {
+    if (!updated || !updated.id) return;
+    const prevAdm = (data.admissions || []).find(x => x.id === updated.id);
+    const nextAdmissions = (data.admissions || []).map(x => (x.id === updated.id ? { ...x, ...updated } : x));
+    let nextStudents = data.students || [];
+    if (updated.status === "approved") {
+      const stuPhoto = updated.studentPhotoUrl || updated.studentPhotoDataUrl || updated.photo || "";
+      nextStudents = nextStudents.map(s => {
+        const isLinked =
+          (updated.linkedStudentId && s.id === updated.linkedStudentId) ||
+          (s.admissionId && s.admissionId === updated.id) ||
+          (prevAdm && s.name === prevAdm.name && s.cls === prevAdm.cls && (s.phone || "") === (prevAdm.phone || ""));
+        if (!isLinked) return s;
+        return {
+          ...s,
+          name: updated.name || s.name,
+          cls: updated.cls || s.cls,
+          section: updated.section || s.section,
+          roll: +updated.assignedRoll > 0 ? Math.round(+updated.assignedRoll) : s.roll,
+          guardian: updated.guardian || updated.fatherName || updated.motherName || s.guardian,
+          phone: updated.phone !== undefined ? updated.phone : s.phone,
+          photo: stuPhoto || s.photo || "",
+        };
+      });
+    }
+    patch({ admissions: nextAdmissions, students: nextStudents });
+    if (viewAdm && viewAdm.id === updated.id) {
+      setViewAdm(prev => (prev ? { ...prev, ...updated } : null));
+    }
+    setEditAdm(null);
+    toast(L("আবেদনকৃত শিক্ষার্থীর তথ্য আপডেট হয়েছে", "Student application details updated"));
+  };
+
+  const deleteAdmission = admId => {
+    if (!admId) return;
+    patch({ admissions: (data.admissions || []).filter(x => x.id !== admId) });
+    if (viewAdm && viewAdm.id === admId) setViewAdm(null);
+    if (editAdm && editAdm.id === admId) setEditAdm(null);
+    setConfirmDelAdmId(null);
+    toast(L("আবেদনটি মুছে ফেলা হয়েছে", "Application deleted"));
+  };
+
   const saveStudent = f => {
     if (f.id) { patch({ students: data.students.map(x => x.id === f.id ? f : x) }); toast(L("শিক্ষার্থীর তথ্য আপডেট হয়েছে", "Student record updated")); }
     else {
@@ -5422,46 +5740,333 @@ function Console({
           </div>}
         </div>}
 
-        {mod === "students" && <div>
-          <h1>{L("শিক্ষার্থী ব্যবস্থাপনা", "Student Management")} ({fmtYear(curYr, lang)})</h1>
-          <p className="lede">{L(`মোট ${fmtNum(data.students.length, "bn")} জন শিক্ষার্থী`, `Total ${data.students.length} students`)} · {studentClassFilter === "সব" && studentSectionFilter === "সব" && !search ? L("সকল শ্রেণির শিক্ষার্থী", "All classes") : L(`প্রদর্শিত ${fmtNum(studentList.length, "bn")} জন`, `Showing ${studentList.length}`)}</p>
-          <div className="toolbar">
-            <select style={{ maxWidth: 165 }} value={studentClassFilter} onChange={e => { setStudentClassFilter(e.target.value); setStudentSectionFilter("সব"); }}>
-              <option value="সব">{L("সকল শ্রেণি", "All Classes")}</option>
-              {classOptionsOf(data).map(c => <option key={c} value={c}>{tClass(c, lang)} {L("শ্রেণি", "")}</option>)}
-            </select>
-            <select style={{ maxWidth: 165 }} value={studentSectionFilter} onChange={e => setStudentSectionFilter(e.target.value)}>
-              <option value="সব">{L("সকল শাখা", "All Sections")}</option>
-              {studentSectionOptions.map(s => <option key={s} value={s}>{tSection(s, lang)}</option>)}
-            </select>
-            <input type="search" placeholder={L("নাম, রোল বা অভিভাবক খুঁজুন…", "Search name, roll or guardian…")} value={search} onChange={e => setSearch(e.target.value)} />
-            <span className="sp"></span>
-            {hasVacantSeats && <button className="btn btn-accent" onClick={fillVacantSeats}>{L("সব শ্রেণি ফুল করুন", "Fill Vacant Seats")}</button>}
-            <button type="button" className="btn btn-accent" onClick={() => setBulkImportType("students")}>📥 {L("Excel / CSV আপলোড", "Upload Excel / CSV")}</button>
-            <button className="btn btn-brand" onClick={() => { setEditStudent(null); setShowStudentForm(true); }}>+ {L("নতুন শিক্ষার্থী", "New Student")}</button>
-          </div>
-          {data.students.length === 0
-            ? <div className="card empty"><b>{L("কোনো শিক্ষার্থী নেই", "No Students Found")}</b>{L("“+ নতুন শিক্ষার্থী” বোতামে যোগ করুন অথবা “📥 Excel / CSV আপলোড” করে তালিকা বসান।", "Click '+ New Student' or 'Upload Excel / CSV' to add students.")}</div>
-            : studentList.length === 0
-              ? <div className="card empty"><b>{L("কোনো শিক্ষার্থী পাওয়া যায়নি", "No Matching Students")}</b>{L("নির্বাচিত শ্রেণি, শাখা বা অনুসন্ধান পরিবর্তন করে দেখুন।", "Try changing class, section or search query.")}</div>
-              : <div className="table-wrap"><table><thead><tr><th>{L("নাম", "Name")}</th><th>{L("শ্রেণি", "Class")}</th><th>{L("রোল", "Roll")}</th><th>{L("শাখা", "Section")}</th><th>{L("অভিভাবক", "Guardian")}</th><th>{L("মোবাইল", "Phone")}</th><th>{L("বকেয়া", "Due")}</th><th>{L("অ্যাকশন", "Actions")}</th></tr></thead>
-                <tbody>{studentList.map(x => { const due = (+x.payable || 0) - (+x.paid || 0); return (
-                  <tr key={x.id}>
-                  <td><div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                    {x.photo ? <img src={x.photo} alt={x.name} className="stu-ava-sm" /> : <span className="stu-ava-sm">{(x.name || "S").trim().charAt(0)}</span>}
-                    <b>{x.name}</b>
-                  </div></td>
-                  <td>{tClass(x.cls, lang)}</td><td>{fmtNum(x.roll, lang)}</td><td>{tSection(x.section, lang)}</td><td>{x.guardian}</td><td>{x.phone}</td>
-                  <td>{due > 0 ? <span className="pill pill-warn">{taka(due)}</span> : <span className="pill pill-ok">{L("পরিশোধিত", "Paid")}</span>}</td>
-                  <td><div className="row-actions">
-                    <button className="mini-btn" style={{ background: "var(--brand-soft)", color: "var(--brand-dark)", borderColor: "var(--brand)" }} onClick={() => setHistoryStudentId(x.id)}>{L("হিস্টোরি", "History")}</button>
-                    <button className="mini-btn" style={{ background: "var(--accent-soft)", color: "var(--ink)", borderColor: "var(--accent)" }} onClick={() => setIdCardStudentId(x.id)}>{L("আইডি কার্ড", "ID Card")}</button>
-                    <button className="mini-btn" onClick={() => { setCostStudentId(x.id); setMod("student-costs"); }}>{L("বার্ষিক খরচ", "Annual Costs")}</button>
-                    <button className="mini-btn" onClick={() => { setEditStudent(x); setShowStudentForm(true); }}>{L("সম্পাদনা", "Edit")}</button>
-                    <button className="mini-btn red" onClick={() => delStudent(x.id)}>{L("মুছুন", "Delete")}</button>
-                  </div></td></tr>); })}
-                </tbody></table></div>}
-        </div>}
+        {mod === "students" && (() => {
+          const allClassOpts = classOptionsOf(data);
+          const sectionsForCls = clsVal => {
+            if (!clsVal || clsVal === "সব") {
+              return Array.from(new Set([
+                ...SECTION_NAMES,
+                ...GROUP_SECTION_NAMES,
+                ...(data.admissions || []).map(x => x.section).filter(Boolean),
+                ...(data.students || []).map(x => x.section).filter(Boolean),
+              ]));
+            }
+            const matched = (data.classes || []).find(c => c.name === clsVal);
+            const secs = matched ? normalizeClassSections(matched).map(s => s.name) : defaultSectionNamesForClass(clsVal);
+            const fromAdm = (data.admissions || []).filter(x => x.cls === clsVal).map(x => x.section).filter(Boolean);
+            const fromStu = (data.students || []).filter(x => x.cls === clsVal).map(x => x.section).filter(Boolean);
+            return Array.from(new Set([...secs, ...fromAdm, ...fromStu]));
+          };
+
+          const pendingClsOpts = Array.from(new Set([...allClassOpts, ...curYrPendingAdm.map(a => a.cls).filter(Boolean)]));
+          const pendingSecOpts = sectionsForCls(pendingClassFilter);
+          const filteredPendingAdm = curYrPendingAdm.filter(a => {
+            if (pendingClassFilter !== "সব" && a.cls !== pendingClassFilter) return false;
+            if (pendingSectionFilter !== "সব" && (a.section || "ক") !== pendingSectionFilter) return false;
+            if (!pendingSearch.trim()) return true;
+            const q = pendingSearch.trim().toLowerCase();
+            return (a.name || "").toLowerCase().includes(q)
+              || (a.nameEn || "").toLowerCase().includes(q)
+              || (a.guardian || "").toLowerCase().includes(q)
+              || (a.fatherName || "").toLowerCase().includes(q)
+              || (a.phone || "").toLowerCase().includes(q);
+          });
+
+          const fullInfoClsOpts = Array.from(new Set([...allClassOpts, ...curYrApprovedAdm.map(a => a.cls).filter(Boolean)]));
+          const fullInfoSecOpts = sectionsForCls(fullInfoClassFilter);
+          const findLinkedStudent = a => (data.students || []).find(
+            s => (a.linkedStudentId && s.id === a.linkedStudentId) || (s.admissionId && s.admissionId === a.id) || (s.name === a.name && s.cls === a.cls && (s.phone || "") === (a.phone || ""))
+          );
+          const filteredFullInfoAdm = curYrApprovedAdm.filter(a => {
+            const linked = findLinkedStudent(a);
+            const effCls = (linked && linked.cls) || a.cls;
+            const effSec = (linked && linked.section) || a.section || "ক";
+            if (fullInfoClassFilter !== "সব" && effCls !== fullInfoClassFilter) return false;
+            if (fullInfoSectionFilter !== "সব" && effSec !== fullInfoSectionFilter) return false;
+            if (!fullInfoSearch.trim()) return true;
+            const q = fullInfoSearch.trim().toLowerCase();
+            const effRoll = (linked && linked.roll) || a.assignedRoll || "";
+            return (a.name || "").toLowerCase().includes(q)
+              || (a.nameEn || "").toLowerCase().includes(q)
+              || String(effRoll).includes(q)
+              || (a.guardian || "").toLowerCase().includes(q)
+              || (a.phone || "").toLowerCase().includes(q);
+          });
+
+          return <div>
+            <h1>{L("শিক্ষার্থী", "Students")} ({fmtYear(curYr, lang)})</h1>
+            <p className="lede">
+              {L(
+                `শিক্ষার্থী ব্যবস্থাপনা: ${fmtNum(data.students.length, "bn")} জন · অনলাইন পেন্ডিং আবেদন: ${fmtNum(curYrPendingAdm.length, "bn")}টি · ফুল তথ্য সংরক্ষিত: ${fmtNum(curYrApprovedAdm.length, "bn")} জন`,
+                `Student Management: ${data.students.length} · Pending Online: ${curYrPendingAdm.length} · Approved Full Info: ${curYrApprovedAdm.length}`
+              )}
+            </p>
+
+            {!isStudent && (
+              <div className="stu-sheet-tabs" role="tablist">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={studentSheetTab === "manage"}
+                  className={`stu-sheet-tab ${studentSheetTab === "manage" ? "on" : ""}`}
+                  onClick={() => setStudentSheetTab("manage")}
+                >
+                  <span>🎓 {L("শিক্ষার্থী ব্যবস্থাপনা", "Student Management")}</span>
+                  <span className="stu-tab-badge">{fmtNum(data.students.length, lang)}</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={studentSheetTab === "online-pending"}
+                  className={`stu-sheet-tab ${studentSheetTab === "online-pending" ? "on" : ""}`}
+                  onClick={() => setStudentSheetTab("online-pending")}
+                >
+                  <span>📝 {L("অনলাইনে আবেদনকৃত শিক্ষার্থী", "Online Applied Students")}</span>
+                  <span className="stu-tab-badge">{fmtNum(pendingAdm.length, lang)}</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={studentSheetTab === "full-info"}
+                  className={`stu-sheet-tab ${studentSheetTab === "full-info" ? "on" : ""}`}
+                  onClick={() => setStudentSheetTab("full-info")}
+                >
+                  <span>📋 {L("শিক্ষার্থীর ফুল তথ্য", "Students Full Info")}</span>
+                  <span className="stu-tab-badge">{fmtNum(curYrApprovedAdm.length, lang)}</span>
+                </button>
+              </div>
+            )}
+
+            {studentSheetTab === "manage" && <>
+              <div className="toolbar">
+                <select style={{ maxWidth: 130 }} aria-label={L("সাল", "Year")} value={curYr} onChange={e => onChangeYear && onChangeYear(e.target.value)}>
+                  {yearList.map(y => <option key={y} value={y}>{fmtYear(y, lang)}</option>)}
+                </select>
+                <select style={{ maxWidth: 165 }} value={studentClassFilter} onChange={e => { setStudentClassFilter(e.target.value); setStudentSectionFilter("সব"); }}>
+                  <option value="সব">{L("সকল শ্রেণি", "All Classes")}</option>
+                  {allClassOpts.map(c => <option key={c} value={c}>{tClass(c, lang)} {L("শ্রেণি", "")}</option>)}
+                </select>
+                <select style={{ maxWidth: 165 }} value={studentSectionFilter} onChange={e => setStudentSectionFilter(e.target.value)}>
+                  <option value="সব">{L("সকল শাখা", "All Sections")}</option>
+                  {studentSectionOptions.map(s => <option key={s} value={s}>{tSection(s, lang)}</option>)}
+                </select>
+                <input type="search" placeholder={L("নাম, রোল বা অভিভাবক খুঁজুন…", "Search name, roll or guardian…")} value={search} onChange={e => setSearch(e.target.value)} />
+                <span className="sp"></span>
+                {hasVacantSeats && <button className="btn btn-accent" onClick={fillVacantSeats}>{L("সব শ্রেণি ফুল করুন", "Fill Vacant Seats")}</button>}
+                <button type="button" className="btn btn-accent" onClick={() => setBulkImportType("students")}>📥 {L("Excel / CSV আপলোড", "Upload Excel / CSV")}</button>
+                <button className="btn btn-brand" onClick={() => { setEditStudent(null); setShowStudentForm(true); }}>+ {L("নতুন শিক্ষার্থী", "New Student")}</button>
+              </div>
+              {data.students.length === 0
+                ? <div className="card empty"><b>{L("কোনো শিক্ষার্থী নেই", "No Students Found")}</b>{L("“অনলাইনে আবেদনকৃত শিক্ষার্থী” থেকে আবেদন অ্যাপ্রুভ করুন অথবা “+ নতুন শিক্ষার্থী” বোতামে যোগ করুন।", "Approve applications from 'Online Applied Students' or click '+ New Student'.")}</div>
+                : studentList.length === 0
+                  ? <div className="card empty"><b>{L("কোনো শিক্ষার্থী পাওয়া যায়নি", "No Matching Students")}</b>{L("নির্বাচিত সাল, শ্রেণি, শাখা বা অনুসন্ধান পরিবর্তন করে দেখুন।", "Try changing year, class, section or search query.")}</div>
+                  : <div className="table-wrap"><table><thead><tr><th>{L("নাম", "Name")}</th><th>{L("শ্রেণি", "Class")}</th><th>{L("রোল", "Roll")}</th><th>{L("শাখা", "Section")}</th><th>{L("অভিভাবক", "Guardian")}</th><th>{L("মোবাইল", "Phone")}</th><th>{L("বকেয়া", "Due")}</th><th>{L("অ্যাকশন", "Actions")}</th></tr></thead>
+                    <tbody>{studentList.map(x => { const due = (+x.payable || 0) - (+x.paid || 0); return (
+                      <tr key={x.id}>
+                      <td><div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                        {x.photo ? <img src={x.photo} alt={x.name} className="stu-ava-sm" /> : <span className="stu-ava-sm">{(x.name || "S").trim().charAt(0)}</span>}
+                        <b>{x.name}</b>
+                      </div></td>
+                      <td>{tClass(x.cls, lang)}</td><td>{fmtNum(x.roll, lang)}</td><td>{tSection(x.section, lang)}</td><td>{x.guardian}</td><td>{x.phone}</td>
+                      <td>{due > 0 ? <span className="pill pill-warn">{taka(due)}</span> : <span className="pill pill-ok">{L("পরিশোধিত", "Paid")}</span>}</td>
+                      <td><div className="row-actions">
+                        <button className="mini-btn" style={{ background: "var(--brand-soft)", color: "var(--brand-dark)", borderColor: "var(--brand)" }} onClick={() => setHistoryStudentId(x.id)}>{L("হিস্টোরি", "History")}</button>
+                        <button className="mini-btn" style={{ background: "var(--accent-soft)", color: "var(--ink)", borderColor: "var(--accent)" }} onClick={() => setIdCardStudentId(x.id)}>{L("আইডি কার্ড", "ID Card")}</button>
+                        <button className="mini-btn" onClick={() => { setCostStudentId(x.id); setMod("student-costs"); }}>{L("বার্ষিক খরচ", "Annual Costs")}</button>
+                        <button className="mini-btn" onClick={() => { setEditStudent(x); setShowStudentForm(true); }}>{L("সম্পাদনা", "Edit")}</button>
+                        <button className="mini-btn red" onClick={() => delStudent(x.id)}>{L("মুছুন", "Delete")}</button>
+                      </div></td></tr>); })}
+                    </tbody></table></div>}
+            </>}
+
+            {!isStudent && studentSheetTab === "online-pending" && <>
+              <div className="stu-cascade-bar">
+                <div className="stu-cascade-field">
+                  <label>{L("১. প্রথমে সাল নির্বাচন করুন", "1. Select Year")}</label>
+                  <select value={curYr} onChange={e => { onChangeYear && onChangeYear(e.target.value); setPendingClassFilter("সব"); setPendingSectionFilter("সব"); }}>
+                    {yearList.map(y => <option key={y} value={y}>{fmtYear(y, lang)}</option>)}
+                  </select>
+                </div>
+                <div className="stu-cascade-field">
+                  <label>{L("২. তারপর শ্রেণি নির্বাচন করুন", "2. Select Class")}</label>
+                  <select value={pendingClassFilter} onChange={e => { setPendingClassFilter(e.target.value); setPendingSectionFilter("সব"); }}>
+                    <option value="সব">{L("সকল শ্রেণি", "All Classes")}</option>
+                    {pendingClsOpts.map(c => <option key={c} value={c}>{tClass(c, lang)}</option>)}
+                  </select>
+                </div>
+                <div className="stu-cascade-field">
+                  <label>{L("৩. তারপর শাখা নির্বাচন করুন", "3. Select Section")}</label>
+                  <select value={pendingSectionFilter} onChange={e => setPendingSectionFilter(e.target.value)}>
+                    <option value="সব">{L("সকল শাখা", "All Sections")}</option>
+                    {pendingSecOpts.map(s => <option key={s} value={s}>{tSection(s, lang)}</option>)}
+                  </select>
+                </div>
+                <div className="stu-cascade-field">
+                  <label>{L("খুঁজুন (নাম / মোবাইল)", "Search (Name / Phone)")}</label>
+                  <input type="search" placeholder={L("শিক্ষার্থী বা মোবাইল…", "Student or phone…")} value={pendingSearch} onChange={e => setPendingSearch(e.target.value)} />
+                </div>
+              </div>
+
+              {pendingOtherYears.length > 0 && (
+                <div className="note-box" style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginTop: 0 }}>
+                  <span>{L("অন্যান্য সালেও অপেক্ষমাণ আবেদন আছে:", "Pending applications in other years:")}</span>
+                  {pendingOtherYears.map(y => {
+                    const cnt = pendingAdm.filter(a => admYearOf(a) === y).length;
+                    return (
+                      <button key={y} type="button" className="mini-btn" onClick={() => { onChangeYear && onChangeYear(y); setPendingClassFilter("সব"); setPendingSectionFilter("সব"); }}>
+                        {fmtYear(y, lang)} ({fmtNum(cnt, lang)})
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {filteredPendingAdm.length === 0
+                ? <div className="card empty">
+                    <b>{L("কোনো পেন্ডিং আবেদন নেই", "No Pending Applications")}</b>
+                    {L(`${fmtYear(curYr, lang)} সালে নির্বাচিত শ্রেণি ও শাখায় কোনো অপেক্ষমাণ অনলাইন আবেদন পাওয়া যায়নি।`, `No pending online applications found for ${curYr} in the selected class & section.`)}
+                  </div>
+                : <div className="table-wrap"><table><thead><tr><th>{L("শিক্ষার্থীর নাম", "Student Name")}</th><th>{L("সাল, শ্রেণি ও শাখা", "Year, Class & Section")}</th><th>{L("জন্ম তারিখ ও পিতা/মাতা", "DOB & Parents")}</th><th>{L("অভিভাবক ও মোবাইল", "Guardian & Phone")}</th><th>{L("অবস্থা", "Status")}</th><th>{L("অ্যাকশন (দেখুন / এডিট / অ্যাপ্রুভ / ডিলিট)", "Actions")}</th></tr></thead><tbody>
+                  {filteredPendingAdm.map(a => {
+                    const stuPhoto = a.studentPhotoUrl || a.studentPhotoDataUrl || a.photo || "";
+                    const hasCert = Boolean(a.birthCertificateUrl || a.birthCertificateDataUrl);
+                    const isConfirmDel = confirmDelAdmId === a.id;
+                    return (
+                      <tr key={a.id}>
+                        <td>
+                          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                            {stuPhoto ? <img src={stuPhoto} alt={a.name} className="stu-ava-sm" /> : <span className="stu-ava-sm">{(a.name || "S").trim().charAt(0)}</span>}
+                            <div>
+                              <b>{a.name}</b>
+                              {a.nameEn && <div style={{ fontSize: "12px", color: "var(--muted)" }}>{a.nameEn}</div>}
+                              {hasCert && <div style={{ fontSize: "11.5px", color: "var(--brand-dark)", fontWeight: 600 }}>{L("জন্ম নিবন্ধন সংযুক্ত", "Birth Cert Attached")}</div>}
+                            </div>
+                          </div>
+                        </td>
+                        <td>
+                          <b>{tClass(a.cls, lang)}</b>{a.section ? ` (${tSection(a.section, lang)})` : ""}
+                          <div style={{ fontSize: "12px", color: "var(--muted)" }}>{fmtYear(admYearOf(a), lang)}</div>
+                        </td>
+                        <td>
+                          <div>{a.dob ? fmtDate(a.dob, lang) : "—"}</div>
+                          <div style={{ fontSize: "12px", color: "var(--ink2)" }}>{a.fatherName || a.motherName || "—"}</div>
+                        </td>
+                        <td>
+                          <div>{a.guardian || a.fatherName || "—"}</div>
+                          <div style={{ fontSize: "12.5px", fontWeight: 600 }}>{fmtNum(a.phone || "—", lang)}</div>
+                        </td>
+                        <td><span className="pill pill-warn">{L("পেন্ডিং", "Pending")}</span></td>
+                        <td>
+                          <div className="row-actions">
+                            <button type="button" className="mini-btn" onClick={() => setViewAdm(a)}>{L("সকল তথ্য", "View All")}</button>
+                            <button type="button" className="mini-btn" style={{ background: "var(--accent-soft)", color: "var(--ink)", borderColor: "var(--accent)" }} onClick={() => setEditAdm(a)}>{L("এডিট", "Edit")}</button>
+                            <button type="button" className="mini-btn" style={{ background: "var(--brand)", color: "#fff", borderColor: "var(--brand)" }} onClick={() => approveAdmission(a)}>{L("অ্যাপ্রুভ", "Approve")}</button>
+                            {isConfirmDel ? (
+                              <>
+                                <button type="button" className="mini-btn red" onClick={() => deleteAdmission(a.id)}>{L("হ্যাঁ, ডিলিট", "Confirm")}</button>
+                                <button type="button" className="mini-btn" onClick={() => setConfirmDelAdmId(null)}>{L("না", "No")}</button>
+                              </>
+                            ) : (
+                              <button type="button" className="mini-btn red" onClick={() => setConfirmDelAdmId(a.id)}>{L("ডিলিট", "Delete")}</button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                  </tbody></table></div>}
+            </>}
+
+            {!isStudent && studentSheetTab === "full-info" && <>
+              <div className="stu-cascade-bar">
+                <div className="stu-cascade-field">
+                  <label>{L("১. প্রথমে সাল নির্বাচন করুন", "1. Select Year")}</label>
+                  <select value={curYr} onChange={e => { onChangeYear && onChangeYear(e.target.value); setFullInfoClassFilter("সব"); setFullInfoSectionFilter("সব"); }}>
+                    {yearList.map(y => <option key={y} value={y}>{fmtYear(y, lang)}</option>)}
+                  </select>
+                </div>
+                <div className="stu-cascade-field">
+                  <label>{L("২. তারপর শ্রেণি নির্বাচন করুন", "2. Select Class")}</label>
+                  <select value={fullInfoClassFilter} onChange={e => { setFullInfoClassFilter(e.target.value); setFullInfoSectionFilter("সব"); }}>
+                    <option value="সব">{L("সকল শ্রেণি", "All Classes")}</option>
+                    {fullInfoClsOpts.map(c => <option key={c} value={c}>{tClass(c, lang)}</option>)}
+                  </select>
+                </div>
+                <div className="stu-cascade-field">
+                  <label>{L("৩. তারপর শাখা নির্বাচন করুন", "3. Select Section")}</label>
+                  <select value={fullInfoSectionFilter} onChange={e => setFullInfoSectionFilter(e.target.value)}>
+                    <option value="সব">{L("সকল শাখা", "All Sections")}</option>
+                    {fullInfoSecOpts.map(s => <option key={s} value={s}>{tSection(s, lang)}</option>)}
+                  </select>
+                </div>
+                <div className="stu-cascade-field">
+                  <label>{L("খুঁজুন (নাম / রোল / মোবাইল)", "Search (Name / Roll / Phone)")}</label>
+                  <input type="search" placeholder={L("নাম, রোল বা মোবাইল…", "Name, roll or phone…")} value={fullInfoSearch} onChange={e => setFullInfoSearch(e.target.value)} />
+                </div>
+              </div>
+
+              {filteredFullInfoAdm.length === 0
+                ? <div className="card empty">
+                    <b>{L("কোনো অনুমোদিত শিক্ষার্থীর ফুল তথ্য নেই", "No Approved Student Full Info")}</b>
+                    {L("“অনলাইনে আবেদনকৃত শিক্ষার্থী” থেকে কোনো আবেদন অ্যাপ্রুভ করলে এখানে তার সম্পূর্ণ তথ্য জমা হবে ও “শিক্ষার্থী ব্যবস্থাপনা”-য় নাম, শ্রেণি, রোল, শাখা, মোবাইল অটো পূরণ হবে।", "Approving an application from 'Online Applied Students' stores full details here and auto-fills Student Management.")}
+                  </div>
+                : <div className="table-wrap"><table><thead><tr><th>{L("নাম ও ছবি", "Name & Photo")}</th><th>{L("শ্রেণি, শাখা ও রোল", "Class, Section & Roll")}</th><th>{L("জন্ম তারিখ ও পিতা-মাতা", "DOB & Parents")}</th><th>{L("জাতীয়তা ও ঠিকানা", "Nationality & Address")}</th><th>{L("মোবাইল", "Phone")}</th><th>{L("অ্যাকশন", "Actions")}</th></tr></thead><tbody>
+                  {filteredFullInfoAdm.map(a => {
+                    const linked = findLinkedStudent(a);
+                    const stuPhoto = (linked && linked.photo) || a.studentPhotoUrl || a.studentPhotoDataUrl || a.photo || "";
+                    const effCls = (linked && linked.cls) || a.cls;
+                    const effSec = (linked && linked.section) || a.section || "ক";
+                    const effRoll = (linked && linked.roll) || a.assignedRoll || "";
+                    const isConfirmDel = confirmDelAdmId === a.id;
+                    return (
+                      <tr key={a.id}>
+                        <td>
+                          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                            {stuPhoto ? <img src={stuPhoto} alt={a.name} className="stu-ava-sm" /> : <span className="stu-ava-sm">{(a.name || "S").trim().charAt(0)}</span>}
+                            <div>
+                              <b>{a.name}</b>
+                              {a.nameEn && <div style={{ fontSize: "12px", color: "var(--muted)" }}>{a.nameEn}</div>}
+                            </div>
+                          </div>
+                        </td>
+                        <td>
+                          <div><b>{tClass(effCls, lang)}</b> · {tSection(effSec, lang)}</div>
+                          <div style={{ fontSize: "12px", color: "var(--brand-dark)", fontWeight: 700 }}>{L("রোল:", "Roll:")} {effRoll ? fmtNum(effRoll, lang) : "—"}</div>
+                        </td>
+                        <td>
+                          <div>{a.dob ? fmtDate(a.dob, lang) : "—"} {a.gender ? `· ${a.gender}` : ""}</div>
+                          <div style={{ fontSize: "12px", color: "var(--ink2)" }}>{L("পিতা:", "F:")} {a.fatherName || "—"}</div>
+                          <div style={{ fontSize: "12px", color: "var(--ink2)" }}>{L("মাতা:", "M:")} {a.motherName || "—"}</div>
+                        </td>
+                        <td style={{ maxWidth: 240 }}>
+                          <div style={{ fontSize: "12px", fontWeight: 600 }}>{a.nationality || a.fatherNationality || "—"}</div>
+                          <div style={{ fontSize: "12px", color: "var(--ink2)" }}>{a.presentAddress || a.permanentAddressEn || a.address || "—"}</div>
+                        </td>
+                        <td>
+                          <div>{fmtNum((linked && linked.phone) || a.phone || "—", lang)}</div>
+                          <div style={{ fontSize: "11.5px", color: "var(--muted)" }}>{a.guardian || a.fatherName || ""}</div>
+                        </td>
+                        <td>
+                          <div className="row-actions">
+                            <button type="button" className="mini-btn" onClick={() => setViewAdm({ ...a, assignedRoll: effRoll, cls: effCls, section: effSec })}>{L("ফুল তথ্য দেখুন", "Full View")}</button>
+                            <button type="button" className="mini-btn" style={{ background: "var(--accent-soft)", color: "var(--ink)", borderColor: "var(--accent)" }} onClick={() => setEditAdm({ ...a, assignedRoll: effRoll, cls: effCls, section: effSec })}>{L("এডিট", "Edit")}</button>
+                            {isConfirmDel ? (
+                              <>
+                                <button type="button" className="mini-btn red" onClick={() => deleteAdmission(a.id)}>{L("হ্যাঁ, ডিলিট", "Confirm")}</button>
+                                <button type="button" className="mini-btn" onClick={() => setConfirmDelAdmId(null)}>{L("না", "No")}</button>
+                              </>
+                            ) : (
+                              <button type="button" className="mini-btn red" onClick={() => setConfirmDelAdmId(a.id)}>{L("ডিলিট", "Delete")}</button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                  </tbody></table></div>}
+            </>}
+          </div>;
+        })()}
 
         {mod === "teachers" && (() => {
           const allTeachers = (data.teachers || []).map(t => normalizeTeacherRecord(t, true));
@@ -7307,19 +7912,12 @@ function Console({
                   <td>
                     <div className="row-actions">
                       <button className="mini-btn" onClick={() => setViewAdm(a)}>{L("বিস্তারিত", "Details")}</button>
+                      <button className="mini-btn" style={{ background: "var(--accent-soft)", color: "var(--ink)", borderColor: "var(--accent)" }} onClick={() => setEditAdm(a)}>{L("এডিট", "Edit")}</button>
                       {a.status === "pending" && <>
-                        <button className="mini-btn" onClick={() => {
-                          const nid = uid(); const items = makeStudentCosts(nid, costTypes, 0); const tot = costTotalsOf(items);
-                          const matchedCls = data.classes.find(c => c.name === a.cls);
-                          const validSecs = matchedCls ? normalizeClassSections(matchedCls).map(s => s.name) : defaultSectionNamesForClass(a.cls);
-                          const assignedSec = a.section && validSecs.includes(a.section) ? a.section : (validSecs[0] || "ক");
-                          patch({ admissions: data.admissions.map(x => x.id === a.id ? { ...x, status: "approved" } : x),
-                                  students: [...data.students, { id: nid, name: a.name, cls: a.cls, roll: data.students.filter(s2 => s2.cls === a.cls).length + 1, section: assignedSec, guardian: a.guardian || a.fatherName || a.motherName || "", phone: a.phone || "", photo: stuPhoto, payable: tot.total, paid: 0, admissionDate: todayStr(curYr) }],
-                                  studentCosts: [...(data.studentCosts || []), ...items] });
-                          toast(L(a.name + " ভর্তি অনুমোদিত — শিক্ষার্থী তালিকা ও বার্ষিক খরচের হিসাবে যোগ হয়েছে", a.name + " approved & added to Students and Annual Cost Ledger"));
-                        }}>{L("অনুমোদন", "Approve")}</button>
+                        <button className="mini-btn" style={{ background: "var(--brand)", color: "#fff", borderColor: "var(--brand)" }} onClick={() => approveAdmission(a)}>{L("অনুমোদন", "Approve")}</button>
                         <button className="mini-btn red" onClick={() => patch({ admissions: data.admissions.map(x => x.id === a.id ? { ...x, status: "rejected" } : x) })}>{L("বাতিল", "Reject")}</button>
                       </>}
+                      <button className="mini-btn red" onClick={() => deleteAdmission(a.id)}>{L("ডিলিট", "Delete")}</button>
                     </div>
                   </td>
                 </tr>);
@@ -7644,11 +8242,18 @@ function Console({
                     <h2 style={{ margin: 0 }}>{a.name}</h2>
                     {a.nameEn && <div style={{ color: "var(--muted)", fontSize: "14px", fontWeight: 600 }}>{a.nameEn}</div>}
                     <div style={{ fontSize: "13px", color: "var(--ink2)", marginTop: 3 }}>
-                      {tClass(a.cls, lang)}{a.section ? ` (${tSection(a.section, lang)})` : ""} · {a.date ? fmtDate(a.date, lang) : "—"}
+                      {fmtYear(admYearOf(a), lang)} · {tClass(a.cls, lang)}{a.section ? ` (${tSection(a.section, lang)})` : ""}{a.assignedRoll ? ` · ${L("রোল:", "Roll:")} ${fmtNum(a.assignedRoll, lang)}` : ""} · {a.date ? fmtDate(a.date, lang) : "—"}
                     </div>
                   </div>
                 </div>
-                <button type="button" className="btn btn-ghost btn-sm" onClick={() => setViewAdm(null)}>{L("বন্ধ করুন", "Close")}</button>
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => { setEditAdm(a); setViewAdm(null); }}>{L("এডিট করুন", "Edit")}</button>
+                  {a.status === "pending" && (
+                    <button type="button" className="btn btn-brand btn-sm" onClick={() => approveAdmission(a)}>{L("অ্যাপ্রুভ করুন", "Approve")}</button>
+                  )}
+                  <button type="button" className="btn btn-danger btn-sm" onClick={() => deleteAdmission(a.id)}>{L("ডিলিট", "Delete")}</button>
+                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => setViewAdm(null)}>{L("বন্ধ করুন", "Close")}</button>
+                </div>
               </div>
 
               <div className="adm-detail-grid">
@@ -7682,6 +8287,19 @@ function Console({
           </div>
         );
       })()}
+
+      {editAdm && (
+        <AdmissionEditModal
+          admission={editAdm}
+          classes={data.classes}
+          availableYears={yearList}
+          activeYear={curYr}
+          onPhoto={onPhoto}
+          photoErr={photoErr}
+          close={() => setEditAdm(null)}
+          save={saveEditedAdmission}
+        />
+      )}
 
       {showStudentForm && <StudentForm initial={editStudent} classes={data.classes} close={() => { setShowStudentForm(false); setEditStudent(null); }} save={saveStudent} costTypes={costTypes} showCost={showCostAtAdmission} existingCosts={editStudent ? costsOf(editStudent.id) : null} onPhoto={onPhoto} photoErr={photoErr} />}
       {historyStudentId && (() => {
@@ -11512,6 +12130,7 @@ function AppInner() {
       : buildYearData(targetYr, buildFreshYearSnapshot(targetYr, dataRef.current), curSnap.settings, nextAvail, nextSnaps);
     const targetData = {
       ...builtTarget,
+      admissions: Array.isArray(dataRef.current?.admissions) ? dataRef.current.admissions : (builtTarget.admissions || []),
       questionBank: Array.isArray(dataRef.current?.questionBank) ? dataRef.current.questionBank : [],
       circulars: Array.isArray(dataRef.current?.circulars) ? dataRef.current.circulars : [],
       homework: Array.isArray(dataRef.current?.homework) ? dataRef.current.homework : [],
@@ -11734,9 +12353,8 @@ function AppInner() {
       birthCertificateUrl: f.birthCertificateDataUrl || f.birthCertificateUrl || "",
       studentPhotoUrl: f.studentPhotoDataUrl || f.studentPhotoUrl || "",
     };
-    if (targetYr === activeYearRef.current) {
-      setData(prev => ({ ...prev, admissions: [...prev.admissions, localAdm] }));
-    } else {
+    setData(prev => ({ ...prev, admissions: [...prev.admissions, localAdm] }));
+    if (targetYr !== activeYearRef.current) {
       const baseSnap = yearSnapshotsRef.current[targetYr] || buildFreshYearSnapshot(targetYr, dataRef.current);
       const updatedSnap = {
         ...baseSnap,
@@ -11770,12 +12388,11 @@ function AppInner() {
           const savedAdm = { ...localAdm, ...json.admission };
           delete savedAdm.birthCertificateDataUrl;
           delete savedAdm.studentPhotoDataUrl;
-          if (targetYr === activeYearRef.current) {
-            setData(prev => ({
-              ...prev,
-              admissions: prev.admissions.map(x => x.id === localId ? savedAdm : x),
-            }));
-          } else {
+          setData(prev => ({
+            ...prev,
+            admissions: prev.admissions.map(x => x.id === localId ? savedAdm : x),
+          }));
+          if (targetYr !== activeYearRef.current) {
             const curSnaps = yearSnapshotsRef.current;
             const curYrSnap = curSnaps[targetYr];
             if (curYrSnap && Array.isArray(curYrSnap.admissions)) {
