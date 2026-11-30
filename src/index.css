@@ -188,9 +188,14 @@ img{max-width:100%;display:block}
 .notice-ext-link{color:var(--brand);font-weight:700;text-decoration:none;white-space:nowrap}
 .notice-ext-link:hover{text-decoration:underline}
 .notice-status{padding:12px 0;font-size:13.5px;color:var(--muted)}
+.circular-meta{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-top:5px;font-size:12.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+.circular-actions{display:flex;gap:6px;flex-wrap:wrap;flex-shrink:0;align-items:center}
+.circular-dl-btn{display:inline-flex;align-items:center;justify-content:center;text-decoration:none;color:var(--brand);border-color:var(--brand)}
+.circular-dl-btn:hover{background:var(--brand);color:#fff}
 @media (max-width:640px){
-  .notice-item{gap:10px}
+  .notice-item{gap:10px;flex-wrap:wrap}
   .notice-date{width:50px;font-size:14px}
+  .circular-actions{width:100%;justify-content:flex-start}
 }
 
 /* principal + footer */

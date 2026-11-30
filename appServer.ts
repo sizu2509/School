@@ -31,6 +31,7 @@ const ALL_MODULES = [
   "question-bank",
   "fees",
   "notices",
+  "circulars",
   "routine",
   "library",
   "transport",
@@ -58,6 +59,7 @@ const STAFF_MODULES = [
   "exam-seat-plan",
   "question-bank",
   "notices",
+  "circulars",
   "routine",
   "library",
   "transport",
@@ -67,6 +69,7 @@ const STAFF_MODULES = [
 const STUDENT_MODULES = [
   "dashboard",
   "notices",
+  "circulars",
   "routine",
   "results",
   "library",

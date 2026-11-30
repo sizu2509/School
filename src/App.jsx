@@ -4,6 +4,7 @@ import jsQR from "jsqr";
 import RoutineModule from "./RoutineModule.jsx";
 import ExamSeatPlanModule from "./ExamSeatPlanModule.jsx";
 import QuestionBankModule from "./QuestionBankModule.jsx";
+import CircularsModule, { CircularsPublicSection } from "./CircularsModule.jsx";
 import { createDefaultRoutineData, normalizeRoutineState } from "./routineUtils.js";
 import { parseSpreadsheetFile, parseStudentsFromRows, parseTeachersFromRows, downloadBulkTemplate } from "./bulkImportUtils.js";
 import {
@@ -1284,6 +1285,7 @@ function defaultStudentsData(costTypes, classes) {
 const YEAR_ARCHIVE_STORAGE_KEY = "school_year_archives_v1";
 const ROUTINE_SEATPLAN_BACKUP_KEY = "school_routine_seatplan_backup_v1";
 const QUESTION_BANK_BACKUP_KEY = "school_question_bank_backup_v1";
+const CIRCULARS_BACKUP_KEY = "school_circulars_backup_v1";
 const YEAR_SCOPED_KEYS = [
   "settings", "students", "teachers", "classes", "subjects", "routine",
   "notices", "admissions", "attendance", "attendanceTimes", "results",
@@ -1368,6 +1370,32 @@ function saveQuestionBankBackup(items) {
         : it
     );
     window.localStorage.setItem(QUESTION_BANK_BACKUP_KEY, JSON.stringify(compact));
+  } catch {
+    // Ignore storage quota errors (IndexedDB retains large binary blobs)
+  }
+}
+
+function loadCircularsBackup() {
+  try {
+    if (typeof window === "undefined" || !window.localStorage) return [];
+    const raw = window.localStorage.getItem(CIRCULARS_BACKUP_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveCircularsBackup(items) {
+  try {
+    if (typeof window === "undefined" || !window.localStorage || !Array.isArray(items)) return;
+    const compact = items.map(it =>
+      it && typeof it.fileDataUrl === "string" && it.fileDataUrl.length > 350000
+        ? { ...it, fileDataUrl: "" }
+        : it
+    );
+    window.localStorage.setItem(CIRCULARS_BACKUP_KEY, JSON.stringify(compact));
   } catch {
     // Ignore storage quota errors (IndexedDB retains large binary blobs)
   }
@@ -1520,7 +1548,7 @@ function emptyData(activeYear = DEFAULT_ACTIVE_YEAR) {
     notices: [], admissions: [], attendance: {}, attendanceTimes: {}, results: {},
     books: [], loans: [], routes: [],
     employees: [], departments: [], officeAttendance: {}, leaves: [], payroll: [], tasks: [], expenses: [], officeDocs: [],
-    costTypes, studentCosts, paymentHistory: [], media: []
+    costTypes, studentCosts, paymentHistory: [], media: [], questionBank: [], circulars: []
   };
 }
 
@@ -2133,6 +2161,7 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, toas
         <button className={page === "principal" ? "on" : ""} onClick={() => navTo("principal")}>{L("প্রধানের বার্তা", "Principal's Message")}</button>
         <button className={page === "teachers" ? "on" : ""} onClick={() => navTo("teachers")}>{L("শিক্ষকবৃন্দ", "Teachers")}</button>
         <button className={page === "notices" ? "on" : ""} onClick={() => navTo("notices")}>{L("নোটিশ বোর্ড", "Notice Board")}</button>
+        <button className={page === "circulars" ? "on" : ""} onClick={() => navTo("circulars")}>{L("সার্কুলার", "Circulars")}</button>
         <button className={page === "govt-links" ? "on" : ""} onClick={() => navTo("govt-links")}>{L("সরকারি লিংক", "Govt. Links")}</button>
         <button className={page === "contact" ? "on" : ""} onClick={() => navTo("contact")}>{L("যোগাযোগ", "Contact")}</button>
         <button onClick={openAdmission}>{L("অনলাইন ভর্তি", "Online Admission")}</button>
@@ -2559,6 +2588,17 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, toas
         <NoticesBlock full={true} />
       </section></div>}
 
+      {page === "circulars" && (
+        <div className="wrap">
+          <CircularsPublicSection
+            circulars={data.circulars || []}
+            onBackHome={() => navTo("home")}
+            canManage={Boolean(user && user.role !== "student")}
+            onOpenConsoleCirculars={() => goConsole("mod:circulars")}
+          />
+        </div>
+      )}
+
       {page === "teachers" && <div className="wrap"><section className="section">
         <div className="sec-head"><h2>{L("বিষয়ভিত্তিক শিক্ষকবৃন্দ", "Subject-wise Teachers")}</h2><p>{L("প্রোফাইল দেখতে যেকোনো শিক্ষকের কার্ডে ক্লিক করুন", "Click any teacher card to view full profile")}</p></div><TeachersBlock />
         <div className="grid3" style={{ marginTop: 16 }}>
@@ -2615,6 +2655,7 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, toas
             <ul className="foot-links">
               <li><button onClick={() => navTo("home")}>{L("হোম", "Home")}</button></li>
               <li><button onClick={() => navTo("notices")}>{L("নোটিশ বোর্ড", "Notice Board")}</button></li>
+              <li><button onClick={() => navTo("circulars")}>{L("সার্কুলার", "Circulars")}</button></li>
               <li><button onClick={() => navTo("govt-links")}>{L("সরকারি লিংক", "Govt. Links")}</button></li>
               <li><button onClick={() => navTo("teachers")}>{L("শিক্ষকবৃন্দ", "Teachers")}</button></li>
               <li><button onClick={() => navTo("principal")}>{L("প্রধানের বার্তা", "Principal's Message")}</button></li>
@@ -2905,6 +2946,7 @@ const MODULES = [
   { id: "question-bank", label: "প্রশ্ন ব্যাংক", labelEn: "Question Bank", icon: "📂" },
   { id: "fees", label: "ফি ও বকেয়া", labelEn: "Fees & Dues", icon: "💰" },
   { id: "notices", label: "নোটিশ", labelEn: "Notices", icon: "📢" },
+  { id: "circulars", label: "সার্কুলার", labelEn: "Circulars", icon: "📜" },
   { id: "routine", label: "ক্লাস রুটিন", labelEn: "Class Routine", icon: "🕐" },
   { id: "library", label: "লাইব্রেরি", labelEn: "Library", icon: "📚" },
   { id: "transport", label: "পরিবহন", labelEn: "Transport", icon: "🚌" },
@@ -2965,6 +3007,9 @@ function Console({
         s.add("exam-seat-plan");
         s.add("question-bank");
       }
+      if (s.has("notices")) {
+        s.add("circulars");
+      }
       return s;
     }
     return new Set(["dashboard"]);
@@ -2979,7 +3024,12 @@ function Console({
     return m ? m.id : null;
   }, [visibleModules]);
 
-  const [mod, setMod] = useState(initialSecKey ? "classes" : "dashboard");
+  const [mod, setMod] = useState(() => {
+    if (typeof initialSecKey === "string" && initialSecKey.startsWith("mod:")) {
+      return initialSecKey.slice(4) || "dashboard";
+    }
+    return initialSecKey ? "classes" : "dashboard";
+  });
   useEffect(() => {
     if (!allowedSet.has(mod)) setMod("dashboard");
   }, [allowedSet, mod]);
@@ -3003,11 +3053,18 @@ function Console({
   const [classForm, setClassForm] = useState(false);
   const [editClass, setEditClass] = useState(null);
   const [sectionModal, setSectionModal] = useState(null);
-  const [openSecKey, setOpenSecKey] = useState(initialSecKey || null);
+  const [openSecKey, setOpenSecKey] = useState(() =>
+    typeof initialSecKey === "string" && initialSecKey && !initialSecKey.startsWith("mod:") ? initialSecKey : null
+  );
   const [secSubFilter, setSecSubFilter] = useState("সব");
   const [secSubDraft, setSecSubDraft] = useState(null);
   useEffect(() => {
     if (initialSecKey) {
+      if (typeof initialSecKey === "string" && initialSecKey.startsWith("mod:")) {
+        setMod(initialSecKey.slice(4) || "dashboard");
+        if (clearInitialSecKey) clearInitialSecKey();
+        return;
+      }
       setMod("classes");
       setOpenSecKey(initialSecKey);
       setSecSubFilter("সব");
@@ -4790,6 +4847,7 @@ function Console({
                 {!isStudent && allowedSet.has("students") && <button className="btn btn-brand btn-sm" onClick={() => { setMod("students"); setEditStudent(null); setShowStudentForm(true); }}>+ {L("শিক্ষার্থী যোগ", "Add Student")}</button>}
                 {!isStudent && allowedSet.has("attendance") && <button className="btn btn-ghost btn-sm" onClick={() => setMod("attendance")}>{L("আজকের হাজিরা", "Today's Attendance")}</button>}
                 {!isStudent && allowedSet.has("notices") && <button className="btn btn-ghost btn-sm" onClick={() => { setMod("notices"); setNoticeForm(true); }}>+ {L("নোটিশ", "Notice")}</button>}
+                {!isStudent && allowedSet.has("circulars") && <button className="btn btn-ghost btn-sm" onClick={() => setMod("circulars")}>+ {L("সার্কুলার", "Circulars")}</button>}
                 {allowedSet.has("results") && <button className="btn btn-ghost btn-sm" onClick={() => setMod("results")}>{isStudent ? L("ফলাফল দেখুন", "View Results") : L("ফলাফল দিন", "Enter Results")}</button>}
                 {allowedSet.has("exam-seat-plan") && !isStudent && <button className="btn btn-ghost btn-sm" onClick={() => setMod("exam-seat-plan")}>{L("পরীক্ষার সীট প্লান", "Exam Seat Plan")}</button>}
                 {allowedSet.has("question-bank") && !isStudent && <button className="btn btn-ghost btn-sm" onClick={() => setMod("question-bank")}>{L("প্রশ্ন ব্যাংক", "Question Bank")}</button>}
@@ -6541,6 +6599,17 @@ function Console({
               {!isStudent && <span style={{ marginLeft: "auto" }}><button className="mini-btn red" onClick={() => patch({ notices: data.notices.filter(x => x.id !== n.id) })}>{L("মুছুন", "Delete")}</button></span>}</div>)}
           </div>
         </div>}
+
+        {mod === "circulars" && (
+          <CircularsModule
+            data={data}
+            setData={setData}
+            user={user}
+            authToken={authToken}
+            isStudent={isStudent}
+            toast={toast}
+          />
+        )}
 
         {mod === "routine" && (
           <RoutineModule
@@ -10056,6 +10125,11 @@ function computeSliceDiff(prevSnap, nextSnap) {
     hasAny = true;
   }
 
+  if (prevSnap.circulars !== nextSnap.circulars && Array.isArray(nextSnap.circulars)) {
+    changes.circulars = nextSnap.circulars;
+    hasAny = true;
+  }
+
   return { changes, removals, hasAny };
 }
 
@@ -10171,6 +10245,7 @@ function AppInner() {
   const [initialBoot] = useState(() => {
     const loc = loadLocalYearArchive();
     const qbLocal = loadQuestionBankBackup();
+    const circLocal = loadCircularsBackup();
     const yr = normalizeYearId(loc?.activeYear || DEFAULT_ACTIVE_YEAR);
     const av = sortYearList(loc?.availableYears);
     const snaps = loc?.yearSnapshots && typeof loc.yearSnapshots === "object" ? { ...loc.yearSnapshots } : {};
@@ -10181,7 +10256,7 @@ function AppInner() {
         yr,
         av,
         snaps,
-        initData: { ...built, questionBank: qbLocal },
+        initData: { ...built, questionBank: qbLocal, circulars: circLocal },
       };
     }
     const base = emptyData(yr);
@@ -10193,6 +10268,7 @@ function AppInner() {
       initData: {
         ...base,
         questionBank: qbLocal,
+        circulars: circLocal,
         settings: {
           ...base.settings,
           activeYear: yr,
@@ -10277,6 +10353,9 @@ function AppInner() {
       });
       if (Array.isArray(dataRef.current?.questionBank)) {
         saveQuestionBankBackup(dataRef.current.questionBank);
+      }
+      if (Array.isArray(dataRef.current?.circulars)) {
+        saveCircularsBackup(dataRef.current.circulars);
       }
     }, 150);
     return () => clearTimeout(timer);
@@ -10366,9 +10445,18 @@ function AppInner() {
         ? { ...snapshotOfData(prev), ...serverPublicSlice }
         : (nextSnaps[curYr] || snapshotOfData(prev));
       const built = buildYearData(curYr, activeSlice, mergedSettingsObj, nextAvail, nextSnaps);
+      const prevCirc = Array.isArray(prev.circulars) ? prev.circulars : loadCircularsBackup();
+      const serverCirc = Array.isArray(snapData.circulars) ? snapData.circulars : null;
+      const keepLocalCirc = Boolean(
+        recentLocalWrite &&
+        prevCirc.length > 0 &&
+        (!serverCirc || serverCirc.length === 0)
+      );
+      const nextCirc = keepLocalCirc ? prevCirc : (serverCirc || prevCirc);
       const next = {
         ...built,
         questionBank: Array.isArray(prev.questionBank) ? prev.questionBank : loadQuestionBankBackup(),
+        circulars: nextCirc,
       };
 
       if (!authTokenRef.current) {
@@ -10386,6 +10474,7 @@ function AppInner() {
           costTypes: next.costTypes,
           media: next.media,
           routine: next.routine,
+          circulars: keepLocalCirc ? (serverCirc || []) : nextCirc,
         };
       }
       return next;
@@ -10506,7 +10595,15 @@ function AppInner() {
         : keepLocalQb
         ? prevQb
         : (serverQb || prevQb);
-      const next = { ...built, questionBank: nextQb };
+      const prevCirc = Array.isArray(prev.circulars) ? prev.circulars : loadCircularsBackup();
+      const serverCirc = Array.isArray(snapData.circulars) ? snapData.circulars : null;
+      const keepLocalCirc = Boolean(
+        isAdminReader &&
+        prevCirc.length > 0 &&
+        (!serverCirc || (recentLocalWrite && serverCirc.length === 0))
+      );
+      const nextCirc = keepLocalCirc ? prevCirc : (serverCirc || prevCirc);
+      const next = { ...built, questionBank: nextQb, circulars: nextCirc };
 
       let syncBaseline = next;
       if (curYr === serverActive && shouldSeedTeachers && !teachersAutoSeededRef.current && isAdminReader) {
@@ -10529,6 +10626,12 @@ function AppInner() {
         syncBaseline = {
           ...syncBaseline,
           questionBank: serverQb || [],
+        };
+      }
+      if (keepLocalCirc) {
+        syncBaseline = {
+          ...syncBaseline,
+          circulars: serverCirc || [],
         };
       }
       lastSyncedRef.current = syncBaseline;
@@ -10690,6 +10793,7 @@ function AppInner() {
     const targetData = {
       ...builtTarget,
       questionBank: Array.isArray(dataRef.current?.questionBank) ? dataRef.current.questionBank : [],
+      circulars: Array.isArray(dataRef.current?.circulars) ? dataRef.current.circulars : [],
     };
     if (!existingTarget) {
       nextSnaps[targetYr] = snapshotOfData(targetData);
@@ -10837,6 +10941,9 @@ function AppInner() {
     }
     if (Array.isArray(cur.questionBank) && cur.questionBank.length > 0) {
       fullChanges.questionBank = cur.questionBank;
+    }
+    if (Array.isArray(cur.circulars) && cur.circulars.length > 0) {
+      fullChanges.circulars = cur.circulars;
     }
     const nextRef = { ...cur, settings: syncedSettings };
     const ok = await sendSyncPayload(fullChanges, {}, nextRef);
