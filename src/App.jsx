@@ -1649,6 +1649,11 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, toas
   const [openLandingSec, setOpenLandingSec] = useState(null);
   const [publicTeacherId, setPublicTeacherId] = useState(null);
   const tRef = useRef(null);
+  const clsTrackRef = useRef(null);
+  const clsManualScrollLockRef = useRef(0);
+  const [clsSlide, setClsSlide] = useState(0);
+  const [clsPaused, setClsPaused] = useState(false);
+  const [clsHover, setClsHover] = useState(false);
   const heroSlides = useMemo(() => {
     const uploaded = (data.media || [])
       .filter(m => m && m.mediaType === "photo" && m.category === "স্লাইডার" && m.fileUrl)
@@ -1662,6 +1667,67 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, toas
     const t = setInterval(() => setSlide(p => (p + 1) % Math.max(1, heroSlides.length)), 4500);
     return () => clearInterval(t);
   }, [heroSlides.length]);
+  useEffect(() => {
+    if (data.classes.length === 0) {
+      if (clsSlide !== 0) setClsSlide(0);
+    } else if (clsSlide >= data.classes.length) {
+      setClsSlide(0);
+    }
+  }, [data.classes.length, clsSlide]);
+  useEffect(() => {
+    if (page !== "home" || data.classes.length <= 1 || clsPaused || clsHover || openLandingSec) return;
+    if (typeof window !== "undefined" && window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const timer = setInterval(() => {
+      setClsSlide(prev => {
+        const total = data.classes.length;
+        if (total <= 1) return 0;
+        const next = (prev + 1) % total;
+        clsManualScrollLockRef.current = Date.now() + 550;
+        const el = clsTrackRef.current;
+        if (el && el.children[next]) {
+          const maxLeft = Math.max(0, el.scrollWidth - el.clientWidth);
+          const nextLeft = Math.min(maxLeft, Math.max(0, el.children[next].offsetLeft - 2));
+          el.scrollTo({ left: nextLeft, behavior: "smooth" });
+        }
+        return next;
+      });
+    }, 5000);
+    return () => clearInterval(timer);
+  }, [page, data.classes.length, clsPaused, clsHover, openLandingSec]);
+  const goToClassSlide = idx => {
+    const total = data.classes.length;
+    if (!total) return;
+    const target = ((idx % total) + total) % total;
+    setClsSlide(target);
+    clsManualScrollLockRef.current = Date.now() + 550;
+    const el = clsTrackRef.current;
+    if (el && el.children[target]) {
+      const maxLeft = Math.max(0, el.scrollWidth - el.clientWidth);
+      const nextLeft = Math.min(maxLeft, Math.max(0, el.children[target].offsetLeft - 2));
+      el.scrollTo({ left: nextLeft, behavior: "smooth" });
+    }
+  };
+  const stepClassSlide = dir => {
+    const total = data.classes.length;
+    if (total <= 1) return;
+    goToClassSlide(clsSlide + dir);
+  };
+  const handleClassTrackScroll = () => {
+    if (Date.now() < clsManualScrollLockRef.current) return;
+    const el = clsTrackRef.current;
+    if (!el || !el.children.length) return;
+    const curLeft = el.scrollLeft;
+    let bestIdx = 0;
+    let bestDist = Infinity;
+    for (let i = 0; i < el.children.length; i++) {
+      const dist = Math.abs(el.children[i].offsetLeft - 2 - curLeft);
+      if (dist < bestDist) {
+        bestDist = dist;
+        bestIdx = i;
+      }
+    }
+    if (bestIdx !== clsSlide) setClsSlide(bestIdx);
+  };
   const useServerCounts = Boolean(publicStats && publicStats.fromServer && (!user || user.role === "student"));
   const issued = useServerCounts && typeof publicStats.issuedLoansCount === "number"
     ? publicStats.issuedLoansCount
@@ -1895,171 +1961,255 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, toas
             <NoticesBlock full={false} />
           </section>
 
-          <section className="section">
-            <div className="sec-head">
-              <h2>{L("শ্রেণিসমূহ (প্লে – দ্বাদশ)", "Classes (Play – Class 12)")}</h2>
-              <p>{L("প্লে–অষ্টম: ক, খ, গ শাখা · নবম–দ্বাদশ: সাইন্স, ইকমার্স ও মানবিক শাখা · বোর্ড বই ও এক্সট্রা অ্যাকটিভিটিস", "Play–8: Sections A, B, C · 9–12: Science, Commerce & Humanities · Board Books & Extra Activities")}</p>
+          <section
+            className="section"
+            onMouseEnter={() => setClsHover(true)}
+            onMouseLeave={() => setClsHover(false)}
+          >
+            <div className="cls-sec-head">
+              <div className="sec-head">
+                <h2>{L("শ্রেণি ও বিষয়সমূহ (প্লে – দ্বাদশ)", "Classes & Subjects (Play – Class 12)")}</h2>
+                <p>{L("প্লে–অষ্টম: ক, খ, গ শাখা · নবম–দ্বাদশ: সাইন্স, ইকমার্স ও মানবিক শাখা · বোর্ড বই ও এক্সট্রা অ্যাকটিভিটিস", "Play–8: Sections A, B, C · 9–12: Science, Commerce & Humanities · Board Books & Extra Activities")}</p>
+              </div>
+              {data.classes.length > 0 && (
+                <div className="cls-head-controls">
+                  <span className="cls-counter">
+                    {fmtNum(Math.min(clsSlide + 1, data.classes.length), lang)} / {fmtNum(data.classes.length, lang)}
+                  </span>
+                  <button
+                    type="button"
+                    className="mini-btn"
+                    onClick={() => setClsPaused(p => !p)}
+                    aria-label={clsPaused ? L("স্লাইড চালু করুন", "Play slider") : L("স্লাইড থামান", "Pause slider")}
+                    style={{ whiteSpace: "nowrap" }}
+                  >
+                    {clsPaused ? L("▶ চালু", "▶ Play") : L("⏸ থামান", "⏸ Pause")}
+                  </button>
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    onClick={() => stepClassSlide(-1)}
+                    aria-label={L("আগের শ্রেণি", "Previous class")}
+                  >‹</button>
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    onClick={() => stepClassSlide(1)}
+                    aria-label={L("পরের শ্রেণি", "Next class")}
+                  >›</button>
+                </div>
+              )}
             </div>
             {data.classes.length === 0
               ? <div className="card empty"><b>{L("শ্রেণি তথ্য নেই", "No class records")}</b>{L("কনসোল থেকে শ্রেণি যোগ করলে এখানে দেখা যাবে।", "Add classes in console to show them here.")}</div>
-              : <div className="grid3">{data.classes.map(c => {
-                  const secs = normalizeClassSections(c);
-                  const books = normalizeBoardBooks(c);
-                  const activities = normalizeExtraActivities(c);
-                  const isStream = isGroupClass(c.name) || secs.some(s => GROUP_SECTION_NAMES.includes(s.name));
-                  const totalCap = secs.reduce((a, s) => a + (+s.capacity || 0), 0);
-                  const stuCount = useServerCounts && publicStats.classStudentCounts && publicStats.classStudentCounts[c.name] !== undefined
-                    ? publicStats.classStudentCounts[c.name]
-                    : data.students.filter(x => x.cls === c.name).length;
-                  const bookGroups = isStream ? ["আবশ্যিক", "সাইন্স", "ইকমার্স", "মানবিক"] : ["সাধারণ"];
-                  return (
-                    <div className="card" key={c.id} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                      <div>
-                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8 }}>
-                          <h3 style={{ margin: 0 }}>{tClass(c.name, lang)}{isStream || lang === "en" ? "" : " শ্রেণি"}</h3>
-                          <span style={{ fontSize: "13px", color: "var(--muted)" }}>
-                            {L("মোট আসন:", "Seats:")} {fmtNum(totalCap, lang)} · {L("শিক্ষার্থী:", "Students:")} {fmtNum(stuCount, lang)}{lang === "en" ? "" : " জন"}
-                          </span>
-                        </div>
-                        {isStream && (
-                          <div style={{ marginTop: 4, fontSize: "12.5px", fontWeight: 600, color: "var(--brand)" }}>
-                            {secs.length ? L("বিভাগভিত্তিক আলাদা শাখা: ", "Stream-wise Sections: ") + secs.map(s => tSection(s.name, lang)).join(" · ") : L("কোনো শাখা নেই", "No sections")}
-                          </div>
-                        )}
-                      </div>
-                      <div style={{ display: "grid", gap: 6 }}>
-                        {secs.map((sec, idx) => {
-                          const secKey = c.id + "::" + idx;
-                          const isOpen = openLandingSec === secKey;
-                          const secSubs = normalizeSectionSubjects(c, sec, data.subjects);
-                          const acadSubs = secSubs.filter(sub => sub.group !== "এক্সট্রা অ্যাকটিভিটিস");
-                          const actSubs = secSubs.filter(sub => sub.group === "এক্সট্রা অ্যাকটিভিটিস");
-                          return (
-                            <div key={idx} style={{
-                              borderRadius: 7,
-                              background: isStream ? "var(--brand-soft)" : "var(--surface2)",
-                              color: isStream ? "var(--brand-dark)" : "var(--ink2)",
-                              border: isOpen ? "2px solid var(--brand)" : "1px solid var(--line)"
-                            }}>
-                              <div
-                                role="button"
-                                tabIndex={0}
-                                onClick={() => setOpenLandingSec(prev => prev === secKey ? null : secKey)}
-                                onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setOpenLandingSec(prev => prev === secKey ? null : secKey); } }}
-                                style={{
-                                  display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, fontSize: "13.5px",
-                                  padding: "7px 9px", cursor: "pointer", flexWrap: "wrap"
-                                }}
-                                title={L("এই শাখার সকল বিষয় দেখতে ক্লিক করুন", "Click to view all subjects of this section")}
-                              >
-                                <span><b>{isOpen ? "▾ " : "▸ "}{isStream ? L("বিভাগ: ", "Stream: ") : L("শাখা ", "Sec ")}{tSection(sec.name, lang)}</b></span>
-                                <span>{L("রুম:", "Room:")} {fmtNum(sec.room, lang)}</span>
-                                <span>{L("আসন:", "Seats:")} {fmtNum(sec.capacity, lang)}</span>
-                                <span style={{
-                                  fontSize: "12px", fontWeight: 700, padding: "2px 8px", borderRadius: 5,
-                                  background: isOpen ? "var(--brand)" : "var(--surface)",
-                                  color: isOpen ? "#fff" : "var(--brand)",
-                                  border: "1px solid var(--brand)"
-                                }}>
-                                  {isOpen ? "▾ " : "▸ "}{L("যুক্ত বিষয়", "Subjects")} ({fmtNum(secSubs.length, lang)})
+              : (
+                <React.Fragment>
+                  <div className="cls-jump-bar" role="tablist" aria-label={L("শ্রেণি নির্বাচন", "Select class slide")}>
+                    {data.classes.map((c, idx) => (
+                      <button
+                        type="button"
+                        key={c.id || idx}
+                        role="tab"
+                        aria-selected={clsSlide === idx}
+                        className={`cls-jump-btn${clsSlide === idx ? " on" : ""}`}
+                        onClick={() => goToClassSlide(idx)}
+                      >
+                        {tClass(c.name, lang)}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="cls-slider">
+                    <button
+                      type="button"
+                      className="cls-edge-arrow prev"
+                      onClick={() => stepClassSlide(-1)}
+                      aria-label={L("আগের শ্রেণি স্লাইড", "Previous class slide")}
+                    >‹</button>
+                    <div
+                      className="cls-track"
+                      ref={clsTrackRef}
+                      onScroll={handleClassTrackScroll}
+                    >
+                      {data.classes.map((c, cIdx) => {
+                        const secs = normalizeClassSections(c);
+                        const books = normalizeBoardBooks(c);
+                        const activities = normalizeExtraActivities(c);
+                        const isStream = isGroupClass(c.name) || secs.some(s => GROUP_SECTION_NAMES.includes(s.name));
+                        const totalCap = secs.reduce((a, s) => a + (+s.capacity || 0), 0);
+                        const stuCount = useServerCounts && publicStats.classStudentCounts && publicStats.classStudentCounts[c.name] !== undefined
+                          ? publicStats.classStudentCounts[c.name]
+                          : data.students.filter(x => x.cls === c.name).length;
+                        const bookGroups = isStream ? ["আবশ্যিক", "সাইন্স", "ইকমার্স", "মানবিক"] : ["সাধারণ"];
+                        return (
+                          <div className={`card cls-card${clsSlide === cIdx ? " active" : ""}`} key={c.id || cIdx}>
+                            <div>
+                              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8 }}>
+                                <h3 style={{ margin: 0 }}>{tClass(c.name, lang)}{isStream || lang === "en" ? "" : " শ্রেণি"}</h3>
+                                <span className="tabular-nums" style={{ fontSize: "13px", color: "var(--muted)" }}>
+                                  {L("মোট আসন:", "Seats:")} {fmtNum(totalCap, lang)} · {L("শিক্ষার্থী:", "Students:")} {fmtNum(stuCount, lang)}{lang === "en" ? "" : " জন"}
                                 </span>
                               </div>
-                              {isOpen && (
-                                <div style={{ padding: "8px 10px 10px", borderTop: "1px dashed var(--line)", background: "var(--surface)", borderRadius: "0 0 7px 7px", display: "grid", gap: 6 }}>
-                                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                                    <div style={{ fontSize: "12.5px", fontWeight: 700, color: "var(--ink)" }}>
-                                      {tClass(c.name, lang)} · {tSection(sec.name, lang)} — {L(`যুক্ত বিষয়সমূহ (${fmtNum(secSubs.length, lang)}টি):`, `Assigned Subjects (${fmtNum(secSubs.length, lang)}):`)}
-                                    </div>
-                                    {user && (
-                                      <button type="button" className="mini-btn" onClick={() => goConsole(secKey)}>
-                                        {L("কনসোলে এডিট/যোগ/ডিলিট করুন →", "Edit/Add/Delete in Console →")}
-                                      </button>
-                                    )}
-                                  </div>
-                                  {secSubs.length === 0
-                                    ? <div style={{ fontSize: "12.5px", color: "var(--muted)" }}>{L("এই শাখায় কোনো বিষয় যোগ করা নেই।", "No subjects assigned to this section.")}</div>
-                                    : <React.Fragment>
-                                        {acadSubs.length > 0 && (
-                                          <div>
-                                            <div style={{ fontSize: "11.5px", fontWeight: 700, color: "var(--brand)", marginBottom: 3 }}>{L(`পাঠ্যবই ও বিষয় (${fmtNum(acadSubs.length, lang)}টি):`, `Textbooks & Subjects (${fmtNum(acadSubs.length, lang)}):`)}</div>
-                                            <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
-                                              {acadSubs.map((sub, sIdx) => (
-                                                <span key={sub.id || sIdx} style={{
-                                                  fontSize: "12px", padding: "2px 7px", borderRadius: 5,
-                                                  background: "var(--surface2)", color: "var(--ink)", border: "1px solid var(--line)"
-                                                }}>
-                                                  {tSubject(sub.name, lang)}{sub.group && sub.group !== "সাধারণ" ? " (" + tGroup(sub.group, lang) + ")" : ""}
-                                                </span>
-                                              ))}
-                                            </div>
-                                          </div>
-                                        )}
-                                        {actSubs.length > 0 && (
-                                          <div>
-                                            <div style={{ fontSize: "11.5px", fontWeight: 700, color: "var(--accent)", marginBottom: 3 }}>{L(`এক্সট্রা অ্যাকটিভিটিস (${fmtNum(actSubs.length, lang)}টি):`, `Extra Activities (${fmtNum(actSubs.length, lang)}):`)}</div>
-                                            <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
-                                              {actSubs.map((sub, sIdx) => (
-                                                <span key={sub.id || sIdx} style={{
-                                                  fontSize: "12px", padding: "2px 7px", borderRadius: 5,
-                                                  background: "var(--accent-soft)", color: "var(--ink)", border: "1px solid var(--line)"
-                                                }}>
-                                                  {tSubject(sub.name, lang)}
-                                                </span>
-                                              ))}
-                                            </div>
-                                          </div>
-                                        )}
-                                      </React.Fragment>}
+                              {isStream && (
+                                <div style={{ marginTop: 4, fontSize: "12.5px", fontWeight: 600, color: "var(--brand)" }}>
+                                  {secs.length ? L("বিভাগভিত্তিক আলাদা শাখা: ", "Stream-wise Sections: ") + secs.map(s => tSection(s.name, lang)).join(" · ") : L("কোনো শাখা নেই", "No sections")}
                                 </div>
                               )}
                             </div>
-                          );
-                        })}
-                      </div>
-                      {books.length > 0 && (
-                        <div style={{ borderTop: "1px solid var(--line)", paddingTop: 8 }}>
-                          <div style={{ fontSize: "13px", fontWeight: 700, color: "var(--ink)", marginBottom: 5 }}>
-                            {L(`বোর্ড বইসমূহ (${fmtNum(books.length, lang)}টি)`, `Board Books (${fmtNum(books.length, lang)})`)}
-                          </div>
-                          {bookGroups.map(grp => {
-                            const grpBooks = books.filter(b => b.group === grp);
-                            if (grpBooks.length === 0) return null;
-                            return (
-                              <div key={grp} style={{ marginBottom: 5, fontSize: "12.5px", lineHeight: 1.45, color: "var(--ink2)" }}>
-                                {isStream && <b style={{ color: "var(--brand)" }}>{tGroup(grp, lang)}: </b>}
-                                <span>{grpBooks.map(b => tSubject(b.title, lang)).join(", ")}</span>
-                              </div>
-                            );
-                          })}
-                          {books.filter(b => !bookGroups.includes(b.group)).length > 0 && (
-                            <div style={{ fontSize: "12.5px", lineHeight: 1.45, color: "var(--ink2)" }}>
-                              <span>{books.filter(b => !bookGroups.includes(b.group)).map(b => tSubject(b.title, lang)).join(", ")}</span>
+                            <div style={{ display: "grid", gap: 6 }}>
+                              {secs.map((sec, idx) => {
+                                const secKey = c.id + "::" + idx;
+                                const isOpen = openLandingSec === secKey;
+                                const secSubs = normalizeSectionSubjects(c, sec, data.subjects);
+                                const acadSubs = secSubs.filter(sub => sub.group !== "এক্সট্রা অ্যাকটিভিটিস");
+                                const actSubs = secSubs.filter(sub => sub.group === "এক্সট্রা অ্যাকটিভিটিস");
+                                return (
+                                  <div key={idx} style={{
+                                    borderRadius: 7,
+                                    background: isStream ? "var(--brand-soft)" : "var(--surface2)",
+                                    color: isStream ? "var(--brand-dark)" : "var(--ink2)",
+                                    border: isOpen ? "2px solid var(--brand)" : "1px solid var(--line)"
+                                  }}>
+                                    <div
+                                      role="button"
+                                      tabIndex={0}
+                                      onClick={() => setOpenLandingSec(prev => prev === secKey ? null : secKey)}
+                                      onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setOpenLandingSec(prev => prev === secKey ? null : secKey); } }}
+                                      style={{
+                                        display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, fontSize: "13.5px",
+                                        padding: "7px 9px", cursor: "pointer", flexWrap: "wrap"
+                                      }}
+                                      title={L("এই শাখার সকল বিষয় দেখতে ক্লিক করুন", "Click to view all subjects of this section")}
+                                    >
+                                      <span><b>{isOpen ? "▾ " : "▸ "}{isStream ? L("বিভাগ: ", "Stream: ") : L("শাখা ", "Sec ")}{tSection(sec.name, lang)}</b></span>
+                                      <span className="tabular-nums">{L("রুম:", "Room:")} {fmtNum(sec.room, lang)}</span>
+                                      <span className="tabular-nums">{L("আসন:", "Seats:")} {fmtNum(sec.capacity, lang)}</span>
+                                      <span style={{
+                                        fontSize: "12px", fontWeight: 700, padding: "2px 8px", borderRadius: 5,
+                                        background: isOpen ? "var(--brand)" : "var(--surface)",
+                                        color: isOpen ? "#fff" : "var(--brand)",
+                                        border: "1px solid var(--brand)",
+                                        whiteSpace: "nowrap"
+                                      }}>
+                                        {isOpen ? "▾ " : "▸ "}{L("যুক্ত বিষয়", "Subjects")} ({fmtNum(secSubs.length, lang)})
+                                      </span>
+                                    </div>
+                                    {isOpen && (
+                                      <div style={{ padding: "8px 10px 10px", borderTop: "1px dashed var(--line)", background: "var(--surface)", borderRadius: "0 0 7px 7px", display: "grid", gap: 6 }}>
+                                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                                          <div style={{ fontSize: "12.5px", fontWeight: 700, color: "var(--ink)" }}>
+                                            {tClass(c.name, lang)} · {tSection(sec.name, lang)} — {L(`যুক্ত বিষয়সমূহ (${fmtNum(secSubs.length, lang)}টি):`, `Assigned Subjects (${fmtNum(secSubs.length, lang)}):`)}
+                                          </div>
+                                          {user && (
+                                            <button type="button" className="mini-btn" onClick={() => goConsole(secKey)}>
+                                              {L("কনসোলে এডিট/যোগ/ডিলিট করুন →", "Edit/Add/Delete in Console →")}
+                                            </button>
+                                          )}
+                                        </div>
+                                        {secSubs.length === 0
+                                          ? <div style={{ fontSize: "12.5px", color: "var(--muted)" }}>{L("এই শাখায় কোনো বিষয় যোগ করা নেই।", "No subjects assigned to this section.")}</div>
+                                          : <React.Fragment>
+                                              {acadSubs.length > 0 && (
+                                                <div>
+                                                  <div style={{ fontSize: "11.5px", fontWeight: 700, color: "var(--brand)", marginBottom: 3 }}>{L(`পাঠ্যবই ও বিষয় (${fmtNum(acadSubs.length, lang)}টি):`, `Textbooks & Subjects (${fmtNum(acadSubs.length, lang)}):`)}</div>
+                                                  <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
+                                                    {acadSubs.map((sub, sIdx) => (
+                                                      <span key={sub.id || sIdx} style={{
+                                                        fontSize: "12px", padding: "2px 7px", borderRadius: 5,
+                                                        background: "var(--surface2)", color: "var(--ink)", border: "1px solid var(--line)"
+                                                      }}>
+                                                        {tSubject(sub.name, lang)}{sub.group && sub.group !== "সাধারণ" ? " (" + tGroup(sub.group, lang) + ")" : ""}
+                                                      </span>
+                                                    ))}
+                                                  </div>
+                                                </div>
+                                              )}
+                                              {actSubs.length > 0 && (
+                                                <div>
+                                                  <div style={{ fontSize: "11.5px", fontWeight: 700, color: "var(--accent)", marginBottom: 3 }}>{L(`এক্সট্রা অ্যাকটিভিটিস (${fmtNum(actSubs.length, lang)}টি):`, `Extra Activities (${fmtNum(actSubs.length, lang)}):`)}</div>
+                                                  <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
+                                                    {actSubs.map((sub, sIdx) => (
+                                                      <span key={sub.id || sIdx} style={{
+                                                        fontSize: "12px", padding: "2px 7px", borderRadius: 5,
+                                                        background: "var(--accent-soft)", color: "var(--ink)", border: "1px solid var(--line)"
+                                                      }}>
+                                                        {tSubject(sub.name, lang)}
+                                                      </span>
+                                                    ))}
+                                                  </div>
+                                                </div>
+                                              )}
+                                            </React.Fragment>}
+                                      </div>
+                                    )}
+                                  </div>
+                                );
+                              })}
                             </div>
-                          )}
-                        </div>
-                      )}
-                      {activities.length > 0 && (
-                        <div style={{ borderTop: "1px dashed var(--line)", paddingTop: 8 }}>
-                          <div style={{ fontSize: "13px", fontWeight: 700, color: "var(--accent)", marginBottom: 5 }}>
-                            {L(`এক্সট্রা অ্যাকটিভিটিস (${fmtNum(activities.length, lang)}টি বিষয়)`, `Extra Activities (${fmtNum(activities.length, lang)})`)}
+                            {books.length > 0 && (
+                              <div style={{ borderTop: "1px solid var(--line)", paddingTop: 8 }}>
+                                <div style={{ fontSize: "13px", fontWeight: 700, color: "var(--ink)", marginBottom: 5 }}>
+                                  {L(`বোর্ড বই ও বিষয়সমূহ (${fmtNum(books.length, lang)}টি)`, `Board Books & Subjects (${fmtNum(books.length, lang)})`)}
+                                </div>
+                                {bookGroups.map(grp => {
+                                  const grpBooks = books.filter(b => b.group === grp);
+                                  if (grpBooks.length === 0) return null;
+                                  return (
+                                    <div key={grp} style={{ marginBottom: 5, fontSize: "12.5px", lineHeight: 1.45, color: "var(--ink2)" }}>
+                                      {isStream && <b style={{ color: "var(--brand)" }}>{tGroup(grp, lang)}: </b>}
+                                      <span>{grpBooks.map(b => tSubject(b.title, lang)).join(", ")}</span>
+                                    </div>
+                                  );
+                                })}
+                                {books.filter(b => !bookGroups.includes(b.group)).length > 0 && (
+                                  <div style={{ fontSize: "12.5px", lineHeight: 1.45, color: "var(--ink2)" }}>
+                                    <span>{books.filter(b => !bookGroups.includes(b.group)).map(b => tSubject(b.title, lang)).join(", ")}</span>
+                                  </div>
+                                )}
+                              </div>
+                            )}
+                            {activities.length > 0 && (
+                              <div style={{ borderTop: "1px dashed var(--line)", paddingTop: 8 }}>
+                                <div style={{ fontSize: "13px", fontWeight: 700, color: "var(--accent)", marginBottom: 5 }}>
+                                  {L(`এক্সট্রা অ্যাকটিভিটিস (${fmtNum(activities.length, lang)}টি বিষয়)`, `Extra Activities (${fmtNum(activities.length, lang)})`)}
+                                </div>
+                                <div style={{ display: "flex", flexWrap: "wrap", gap: 5 }}>
+                                  {activities.map((act, aIdx) => (
+                                    <span key={aIdx} style={{
+                                      fontSize: "12px",
+                                      padding: "2px 8px",
+                                      borderRadius: 6,
+                                      background: "var(--accent-soft)",
+                                      color: "var(--ink)",
+                                      border: "1px solid var(--line)"
+                                    }}>{tSubject(act, lang)}</span>
+                                  ))}
+                                </div>
+                              </div>
+                            )}
                           </div>
-                          <div style={{ display: "flex", flexWrap: "wrap", gap: 5 }}>
-                            {activities.map((act, aIdx) => (
-                              <span key={aIdx} style={{
-                                fontSize: "12px",
-                                padding: "2px 8px",
-                                borderRadius: 6,
-                                background: "var(--accent-soft)",
-                                color: "var(--ink)",
-                                border: "1px solid var(--line)"
-                              }}>{tSubject(act, lang)}</span>
-                            ))}
-                          </div>
-                        </div>
-                      )}
+                        );
+                      })}
                     </div>
-                  );
-                })}</div>}
+                    <button
+                      type="button"
+                      className="cls-edge-arrow next"
+                      onClick={() => stepClassSlide(1)}
+                      aria-label={L("পরের শ্রেণি স্লাইড", "Next class slide")}
+                    >›</button>
+                    <div className="cls-slider-foot">
+                      {data.classes.map((c, idx) => (
+                        <button
+                          type="button"
+                          key={c.id || idx}
+                          className={`cls-dot${clsSlide === idx ? " on" : ""}`}
+                          onClick={() => goToClassSlide(idx)}
+                          aria-label={tClass(c.name, lang)}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                </React.Fragment>
+              )}
           </section>
 
           <div className="admit-banner">
