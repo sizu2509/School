@@ -3,6 +3,7 @@ import type { Request, Response, NextFunction } from "express";
 import crypto from "crypto";
 import fs from "fs";
 import path from "path";
+import { GoogleGenAI, Type, ThinkingLevel } from "@google/genai";
 
 import {
   loadDotEnvFile,
@@ -314,7 +315,12 @@ export function createApiApp(): express.Express {
     ) {
       reqWithFlag._body = true;
     }
-    if (req.path === "/api/school/sync" || req.path === "/api/media/upload") {
+    if (
+      req.path === "/api/school/sync" ||
+      req.path === "/api/media/upload" ||
+      req.path === "/api/school/scan-birth-certificate" ||
+      req.path === "/api/school/admissions"
+    ) {
       return next();
     }
     return smallJsonParser(req, res, next);
@@ -892,33 +898,271 @@ export function createApiApp(): express.Express {
     }
   });
 
-  app.post("/api/school/admissions", async (req: Request, res: Response) => {
-    const b = req.body || {};
-    const name = typeof b.name === "string" ? b.name.trim() : "";
-    const cls = typeof b.cls === "string" ? b.cls.trim() : "";
-    const guardian = typeof b.guardian === "string" ? b.guardian.trim() : "";
-    const phone = typeof b.phone === "string" ? b.phone.trim() : "";
-    if (!name || !cls || !guardian || !phone) {
-      return res.status(400).json({
-        ok: false,
-        message: "শিক্ষার্থীর নাম, শ্রেণি, অভিভাবকের নাম ও মোবাইল নম্বর আবশ্যক।",
+  app.post(
+    "/api/school/scan-birth-certificate",
+    express.json({ limit: "15mb" }),
+    async (req: Request, res: Response) => {
+      const apiKey = (process.env.GEMINI_API_KEY || "").trim();
+      if (!apiKey) {
+        return res.status(503).json({
+          ok: false,
+          error: "সার্ভারে GEMINI_API_KEY কনফিগার করা নেই — অনুগ্রহ করে তথ্য হাতে পূরণ করুন।",
+        });
+      }
+
+      const b = req.body || {};
+      const rawDataUrl = typeof b.imageDataUrl === "string" ? b.imageDataUrl.trim() : "";
+      let mime = typeof b.mimeType === "string" ? b.mimeType.trim().toLowerCase() : "";
+      let base64Payload = rawDataUrl;
+
+      if (rawDataUrl.startsWith("data:")) {
+        const commaIdx = rawDataUrl.indexOf(",");
+        if (commaIdx <= 0) {
+          return res.status(400).json({ ok: false, error: "অবৈধ ছবি ডেটা।" });
+        }
+        const header = rawDataUrl.slice(5, commaIdx);
+        const semiIdx = header.indexOf(";");
+        const detected = (semiIdx > 0 ? header.slice(0, semiIdx) : header).trim().toLowerCase();
+        if (!mime) mime = detected;
+        base64Payload = rawDataUrl.slice(commaIdx + 1).replace(/\s+/g, "");
+      }
+
+      if (mime === "image/jpg") mime = "image/jpeg";
+      const ALLOWED_SCAN_MIMES = new Set(["image/jpeg", "image/png", "image/webp"]);
+      if (!ALLOWED_SCAN_MIMES.has(mime) || !base64Payload) {
+        return res.status(400).json({
+          ok: false,
+          error: "অনুগ্রহ করে জন্ম নিবন্ধনের JPG, PNG অথবা WebP ছবি আপলোড করুন।",
+        });
+      }
+
+      const imgBuf = Buffer.from(base64Payload, "base64");
+      if (!imgBuf.length || imgBuf.length > 10 * 1024 * 1024) {
+        return res.status(400).json({
+          ok: false,
+          error: "ছবির আকার শূন্য অথবা ১০MB-এর বেশি হতে পারবে না।",
+        });
+      }
+
+      const ai = new GoogleGenAI({
+        apiKey,
+        httpOptions: {
+          headers: {
+            "User-Agent": "aistudio-build",
+          },
+        },
       });
+
+      const promptText = [
+        "You are reading an official Bangladesh Birth Registration Certificate (বাংলাদেশ জন্ম নিবন্ধন সনদ) image.",
+        "Ignore any circular background watermark seal text (such as 'রেজিস্ট্রার জেনারেলের কার্যালয়').",
+        "Extract ONLY the exact printed field values cleanly in both Bengali (Unicode Bengali) and English as shown on the certificate:",
+        "1. Date of Birth (both DD/MM/YYYY as printed in dateOfBirthRaw and normalized YYYY-MM-DD in dateOfBirthIso)",
+        "2. In Word (dateOfBirthInWords)",
+        "3. Sex (Male, Female, or Other)",
+        "4. নাম (nameBn) and Name (nameEn)",
+        "5. মাতা (motherNameBn) and Mother (motherNameEn)",
+        "6. মাতার জাতীয়তা (motherNationalityBn) and Mother's Nationality (motherNationalityEn)",
+        "7. পিতা (fatherNameBn) and Father (fatherNameEn)",
+        "8. পিতার জাতীয়তা (fatherNationalityBn) and Father's Nationality (fatherNationalityEn)",
+        "9. জন্মস্থান (placeOfBirthBn) and Place of Birth (placeOfBirthEn)",
+        "10. স্থায়ী ঠিকানা (permanentAddressBn, join wrapped lines cleanly with a single space) and Permanent Address (permanentAddressEn, join wrapped lines cleanly with a single space)",
+        "Do NOT invent or guess values. If any field is not present or unreadable, return an empty string.",
+      ].join("\n");
+
+      const callScan = async () => {
+        return ai.models.generateContent({
+          model: "gemini-4-hydrogen",
+          contents: {
+            parts: [
+              {
+                inlineData: {
+                  mimeType: mime,
+                  data: base64Payload,
+                },
+              },
+              { text: promptText },
+            ],
+          },
+          config: {
+            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+            responseMimeType: "application/json",
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                dateOfBirthIso: { type: Type.STRING, description: "Normalized YYYY-MM-DD date of birth." },
+                dateOfBirthRaw: { type: Type.STRING, description: "Exact Date of Birth text printed on the certificate." },
+                dateOfBirthInWords: { type: Type.STRING, description: "Exact Date of Birth In Word text." },
+                sex: { type: Type.STRING, description: "Sex / Gender: Male, Female, or Other." },
+                nameBn: { type: Type.STRING, description: "Child's name in Bengali after নাম." },
+                nameEn: { type: Type.STRING, description: "Child's name in English after Name." },
+                motherNameBn: { type: Type.STRING, description: "Mother's name in Bengali after মাতা." },
+                motherNameEn: { type: Type.STRING, description: "Mother's name in English after Mother." },
+                motherNationalityBn: { type: Type.STRING, description: "Mother's nationality in Bengali after মাতার জাতীয়তা." },
+                motherNationalityEn: { type: Type.STRING, description: "Mother's nationality in English." },
+                fatherNameBn: { type: Type.STRING, description: "Father's name in Bengali after পিতা." },
+                fatherNameEn: { type: Type.STRING, description: "Father's name in English after Father." },
+                fatherNationalityBn: { type: Type.STRING, description: "Father's nationality in Bengali after পিতার জাতীয়তা." },
+                fatherNationalityEn: { type: Type.STRING, description: "Father's nationality in English." },
+                placeOfBirthBn: { type: Type.STRING, description: "Place of birth in Bengali after জন্মস্থান." },
+                placeOfBirthEn: { type: Type.STRING, description: "Place of birth in English after Place of Birth." },
+                permanentAddressBn: { type: Type.STRING, description: "Permanent address in Bengali after স্থায়ী ঠিকানা." },
+                permanentAddressEn: { type: Type.STRING, description: "Permanent address in English after Permanent Address." },
+              },
+            },
+          },
+        });
+      };
+
+      try {
+        let response;
+        try {
+          response = await callScan();
+        } catch (firstErr) {
+          const status = Number((firstErr as { status?: number })?.status || 0);
+          if (status >= 500 || status === 429) {
+            await new Promise((r) => setTimeout(r, 700));
+            response = await callScan();
+          } else {
+            throw firstErr;
+          }
+        }
+
+        const rawJson = (response.text || "{}").trim();
+        const parsed = JSON.parse(rawJson) as Record<string, unknown>;
+        const cleanStr = (v: unknown) =>
+          typeof v === "string" ? v.replace(/\s+/g, " ").trim() : "";
+
+        const normalizeDobIso = (isoCand: string, rawCand: string): string => {
+          const c1 = isoCand.trim();
+          if (/^\d{4}-\d{2}-\d{2}$/.test(c1)) return c1;
+          const dmy = rawCand.trim().match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{4})$/);
+          if (dmy) {
+            const dd = dmy[1].padStart(2, "0");
+            const mm = dmy[2].padStart(2, "0");
+            const yyyy = dmy[3];
+            return `${yyyy}-${mm}-${dd}`;
+          }
+          const ymd = rawCand.trim().match(/^(\d{4})[\/\-.](\d{1,2})[\/\-.](\d{1,2})$/);
+          if (ymd) {
+            return `${ymd[1]}-${ymd[2].padStart(2, "0")}-${ymd[3].padStart(2, "0")}`;
+          }
+          return "";
+        };
+
+        const normalizeSex = (s: string): string => {
+          const low = s.trim().toLowerCase();
+          if (!low) return "";
+          if (low.includes("female") || low.includes("মহিলা") || low.includes("মেয়ে") || low.includes("নারী") || low === "f") {
+            return "Female";
+          }
+          if (low.includes("male") || low.includes("পুরুষ") || low.includes("ছেলে") || low === "m") {
+            return "Male";
+          }
+          return "Other";
+        };
+
+        const joinNat = (bn: string, en: string): string => {
+          if (bn && en && bn.toLowerCase() !== en.toLowerCase()) return `${bn} (${en})`;
+          return bn || en || "";
+        };
+
+        const dobRaw = cleanStr(parsed.dateOfBirthRaw);
+        const dobIso = normalizeDobIso(cleanStr(parsed.dateOfBirthIso), dobRaw);
+        const motherNatBn = cleanStr(parsed.motherNationalityBn);
+        const motherNatEn = cleanStr(parsed.motherNationalityEn);
+        const fatherNatBn = cleanStr(parsed.fatherNationalityBn);
+        const fatherNatEn = cleanStr(parsed.fatherNationalityEn);
+
+        return res.json({
+          ok: true,
+          fields: {
+            dob: dobIso || dobRaw,
+            dobRaw,
+            dobInWords: cleanStr(parsed.dateOfBirthInWords),
+            gender: normalizeSex(cleanStr(parsed.sex)),
+            nameBn: cleanStr(parsed.nameBn),
+            nameEn: cleanStr(parsed.nameEn),
+            motherNameBn: cleanStr(parsed.motherNameBn),
+            motherNameEn: cleanStr(parsed.motherNameEn),
+            motherNationality: joinNat(motherNatBn, motherNatEn),
+            fatherNameBn: cleanStr(parsed.fatherNameBn),
+            fatherNameEn: cleanStr(parsed.fatherNameEn),
+            fatherNationality: joinNat(fatherNatBn, fatherNatEn),
+            birthPlaceBn: cleanStr(parsed.placeOfBirthBn),
+            birthPlaceEn: cleanStr(parsed.placeOfBirthEn),
+            permanentAddressBn: cleanStr(parsed.permanentAddressBn),
+            permanentAddressEn: cleanStr(parsed.permanentAddressEn),
+          },
+        });
+      } catch (err) {
+        const errObj = err as { status?: number; message?: string };
+        const status = Number(errObj?.status || 0);
+        const msg = String(errObj?.message || "");
+        console.error("[scan-birth-certificate] status=", status, "msg=", msg.slice(0, 300));
+        const isKeyErr =
+          msg.includes("API_KEY") ||
+          msg.includes("API key") ||
+          msg.includes("PERMISSION_DENIED") ||
+          status === 400 ||
+          status === 403;
+        const isQuotaErr = msg.includes("RESOURCE_EXHAUSTED") || status === 429;
+        return res.status(422).json({
+          ok: false,
+          error: isKeyErr
+            ? "সার্ভারে বৈধ Gemini API Key সেট করা নেই — Settings > Secrets প্যানেলে GEMINI_API_KEY যোগ/যাচাই করুন অথবা নিচের ঘরগুলো হাতে পূরণ করুন।"
+            : isQuotaErr
+            ? "স্ক্যান কোটা সাময়িকভাবে পূর্ণ হয়েছে — কিছুক্ষণ পর পুনরায় স্ক্যান করুন অথবা নিচের ঘরগুলো হাতে পূরণ করুন।"
+            : "জন্ম নিবন্ধন সঠিকভাবে স্ক্যান করা যায়নি — পরিষ্কার ছবি দিন অথবা নিচের ঘরগুলো হাতে পূরণ করুন।",
+        });
+      }
     }
-    const result = await createPublicAdmissionInSupabase({
-      id: typeof b.id === "string" ? b.id : undefined,
-      name,
-      cls,
-      section: typeof b.section === "string" ? b.section : "ক",
-      guardian,
-      phone,
-      address: typeof b.address === "string" ? b.address : "",
-      date: typeof b.date === "string" ? b.date : undefined,
-    });
-    if (!result.ok) {
-      return res.status(result.schemaReady ? 500 : 503).json(result);
+  );
+
+  app.post(
+    "/api/school/admissions",
+    express.json({ limit: "15mb" }),
+    async (req: Request, res: Response) => {
+      const b = req.body || {};
+      const name = typeof b.name === "string" ? b.name.trim() : "";
+      const cls = typeof b.cls === "string" ? b.cls.trim() : "";
+      const guardian =
+        typeof b.guardian === "string" && b.guardian.trim()
+          ? b.guardian.trim()
+          : typeof b.fatherName === "string" && b.fatherName.trim()
+          ? b.fatherName.trim()
+          : typeof b.motherName === "string"
+          ? b.motherName.trim()
+          : "";
+      const phone = typeof b.phone === "string" ? b.phone.trim() : "";
+      if (!name || !cls) {
+        return res.status(400).json({
+          ok: false,
+          message: "শিক্ষার্থীর নাম ও শ্রেণি আবশ্যক।",
+        });
+      }
+      const result = await createPublicAdmissionInSupabase({
+        ...b,
+        id: typeof b.id === "string" ? b.id : undefined,
+        name,
+        cls,
+        section: typeof b.section === "string" ? b.section : "ক",
+        guardian,
+        phone,
+        address:
+          typeof b.address === "string" && b.address.trim()
+            ? b.address.trim()
+            : typeof b.permanentAddress === "string"
+            ? b.permanentAddress.trim()
+            : "",
+        date: typeof b.date === "string" ? b.date : undefined,
+      });
+      if (!result.ok) {
+        return res.status(result.schemaReady ? 500 : 503).json(result);
+      }
+      return res.json(result);
     }
-    return res.json(result);
-  });
+  );
 
   app.get(
     "/api/school/bootstrap",

@@ -3,6 +3,7 @@ import express from "express";
 import crypto2 from "crypto";
 import fs2 from "fs";
 import path from "path";
+import { GoogleGenAI, Type, ThinkingLevel } from "@google/genai";
 
 // supabaseSync.ts
 import { createClient } from "@supabase/supabase-js";
@@ -37,6 +38,7 @@ var ALLOWED_MEDIA_MIME = {
   "image/png": { ext: "png", type: "photo" },
   "image/webp": { ext: "webp", type: "photo" },
   "image/gif": { ext: "gif", type: "photo" },
+  "application/pdf": { ext: "pdf", type: "document" },
   "video/mp4": { ext: "mp4", type: "video" },
   "video/webm": { ext: "webm", type: "video" },
   "video/ogg": { ext: "ogv", type: "video" },
@@ -340,16 +342,26 @@ async function loadPublicSnapshot() {
       boardBooksRes.rows,
       extraActsRes.rows
     );
-    const [teacherMetaMap, savedRoutine] = await Promise.all([
+    const [teacherMetaMap, savedRoutine, savedYearState, savedExamSeatPlans, savedCirculars, savedHomework, savedAchievements] = await Promise.all([
       loadTeacherMetaMapFromSupabase(client),
-      loadRoutineFromSupabase(client)
+      loadRoutineFromSupabase(client),
+      loadYearStateFromSupabase(client),
+      loadExamSeatPlansFromSupabase(client),
+      loadCircularsFromSupabase(client),
+      loadHomeworkFromSupabase(client),
+      loadAchievementsFromSupabase(client)
     ]);
+    const mappedSettings = mapSettingsFromDb(settingsRes.data);
+    const mergedSettings = mappedSettings ? {
+      ...mappedSettings,
+      ...savedExamSeatPlans ? { examSeatPlans: savedExamSeatPlans } : {}
+    } : savedExamSeatPlans ? { examSeatPlans: savedExamSeatPlans } : null;
     return {
       ok: true,
       configured: true,
       schemaReady: true,
       data: {
-        settings: mapSettingsFromDb(settingsRes.data),
+        settings: mergedSettings,
         classes,
         subjects: subjectsRes.rows.map((r) => ({
           id: String(r.id || ""),
@@ -388,7 +400,12 @@ async function loadPublicSnapshot() {
           isCustom: Boolean(r.is_custom)
         })),
         media: (mediaRes.data || []).map(mapMediaFromDb),
+        circulars: savedCirculars,
+        homework: savedHomework,
+        achievements: savedAchievements,
         routine: savedRoutine,
+        examSeatPlans: savedExamSeatPlans,
+        yearState: sanitizePublicYearState(savedYearState),
         studentCount: stuClsRes.rows.length,
         classStudentCounts,
         issuedLoansCount: loansCountRes.count || 0
@@ -501,12 +518,52 @@ async function loadFullSnapshot(includeOfficeSensitive) {
       fullMetaMap = await loadTeacherMetaMapFromSupabase(client);
     }
     const teachersWithDetails = includeOfficeSensitive && rawTeacherRows.rows.length ? rawTeacherRows.rows.map((r) => mergeTeacherRow(r, fullMetaMap[String(r.id || "")], true)) : pub.data.teachers;
+    const yearStateDocRow = docsRes.rows.find((r) => String(r.id || "") === "__school_years_v1__");
+    let fullYearState = pub.data.yearState || null;
+    if (includeOfficeSensitive && yearStateDocRow && yearStateDocRow.note) {
+      try {
+        const parsed = JSON.parse(String(yearStateDocRow.note || "null"));
+        if (parsed && typeof parsed === "object") fullYearState = parsed;
+      } catch {
+      }
+    } else if (includeOfficeSensitive) {
+      const dbYearState = await loadYearStateFromSupabase(client);
+      if (dbYearState) fullYearState = dbYearState;
+    }
+    let questionBank = [];
+    if (includeOfficeSensitive) {
+      const qbDocRow = docsRes.rows.find((r) => String(r.id || "") === "__question_bank_v1__");
+      if (qbDocRow && qbDocRow.note) {
+        try {
+          const parsed = JSON.parse(String(qbDocRow.note || "[]"));
+          if (Array.isArray(parsed)) questionBank = parsed;
+        } catch {
+          questionBank = [];
+        }
+      } else {
+        questionBank = await loadQuestionBankFromSupabase(client);
+      }
+    }
+    const admDocRow = docsRes.rows.find((r) => String(r.id || "") === "__admission_details_v1__");
+    let admissionDetailsMap = {};
+    if (admDocRow && admDocRow.note) {
+      try {
+        const parsed = JSON.parse(String(admDocRow.note || "{}"));
+        if (parsed && typeof parsed === "object") admissionDetailsMap = parsed;
+      } catch {
+        admissionDetailsMap = {};
+      }
+    } else {
+      admissionDetailsMap = await loadAdmissionDetailsMapFromSupabase(client);
+    }
     return {
       ok: true,
       configured: true,
       schemaReady: true,
       data: {
         ...pub.data,
+        yearState: includeOfficeSensitive ? fullYearState : pub.data.yearState,
+        ...includeOfficeSensitive ? { questionBank } : {},
         teachers: teachersWithDetails,
         students: studentsRes.rows.map((r) => ({
           id: String(r.id || ""),
@@ -548,17 +605,22 @@ async function loadFullSnapshot(includeOfficeSensitive) {
           date: String(r.loan_date || ""),
           returned: Boolean(r.returned)
         })),
-        admissions: admissionsRes.rows.map((r) => ({
-          id: String(r.id || ""),
-          name: String(r.name || ""),
-          cls: String(r.cls || ""),
-          section: String(r.section || "\u0995"),
-          guardian: String(r.guardian || ""),
-          phone: String(r.phone || ""),
-          address: String(r.address || ""),
-          status: String(r.status || "pending"),
-          date: String(r.apply_date || "")
-        })),
+        admissions: admissionsRes.rows.map((r) => {
+          const id = String(r.id || "");
+          const extra = admissionDetailsMap[id] && typeof admissionDetailsMap[id] === "object" ? admissionDetailsMap[id] : {};
+          return {
+            ...extra,
+            id,
+            name: String(r.name || ""),
+            cls: String(r.cls || ""),
+            section: String(r.section || "\u0995"),
+            guardian: String(r.guardian || ""),
+            phone: String(r.phone || ""),
+            address: String(r.address || ""),
+            status: String(r.status || "pending"),
+            date: String(r.apply_date || "")
+          };
+        }),
         departments: deptsRes.rows.map((r) => ({
           id: String(r.id || ""),
           name: String(r.name || ""),
@@ -614,7 +676,7 @@ async function loadFullSnapshot(includeOfficeSensitive) {
           (r) => {
             const id = String(r.id || "");
             const cat = String(r.category || "");
-            return id !== "__master_auth_v1__" && cat !== "__system_auth__" && id !== "__teacher_profiles_v1__" && cat !== "__system_teacher_meta__" && id !== "__class_routine_v1__" && cat !== "__system_routine__";
+            return id !== "__master_auth_v1__" && cat !== "__system_auth__" && id !== "__teacher_profiles_v1__" && cat !== "__system_teacher_meta__" && id !== "__class_routine_v1__" && cat !== "__system_routine__" && id !== "__exam_seat_plans_v1__" && cat !== "__system_exam_seat_plans__" && id !== "__question_bank_v1__" && cat !== "__system_question_bank__" && id !== "__school_circulars_v1__" && cat !== "__system_circulars__" && id !== "__school_homework_v1__" && cat !== "__system_homework__" && id !== "__school_achievements_v1__" && cat !== "__system_achievements__" && id !== "__admission_details_v1__" && cat !== "__system_admission_details__" && id !== "__school_years_v1__" && cat !== "__system_years__";
           }
         ).map((r) => ({
           id: String(r.id || ""),
@@ -986,6 +1048,153 @@ async function syncSlicesToSupabase(changes, removals, options) {
       await saveRoutineToSupabase(client, changes.routine);
       touchedTables.push("office_docs");
     }
+    const incomingExamSeatPlans = (changes.examSeatPlans && typeof changes.examSeatPlans === "object" ? changes.examSeatPlans : null) || (changes.settings && typeof changes.settings === "object" && changes.settings.examSeatPlans && typeof changes.settings.examSeatPlans === "object" ? changes.settings.examSeatPlans : null);
+    if (incomingExamSeatPlans && typeof incomingExamSeatPlans === "object") {
+      await saveExamSeatPlansToSupabase(client, incomingExamSeatPlans);
+      touchedTables.push("office_docs");
+    }
+    if (changes.yearState && typeof changes.yearState === "object") {
+      await saveYearStateToSupabase(client, changes.yearState);
+      touchedTables.push("office_docs");
+    }
+    if (Array.isArray(changes.questionBank)) {
+      const prevItems = await loadQuestionBankFromSupabase(client);
+      const prevMap = /* @__PURE__ */ new Map();
+      for (const p of prevItems) {
+        if (p && p.id) prevMap.set(String(p.id), p);
+      }
+      const incoming = changes.questionBank;
+      let nextItems;
+      if (options.isMaster) {
+        nextItems = incoming.filter((x) => x && typeof x === "object" && x.id);
+        const nextIds = new Set(nextItems.map((x) => String(x.id)));
+        const deletedPaths = prevItems.filter((p) => p && p.id && !nextIds.has(String(p.id)) && typeof p.storagePath === "string" && p.storagePath).map((p) => String(p.storagePath));
+        if (deletedPaths.length > 0) {
+          await client.storage.from(STORAGE_BUCKET).remove(deletedPaths).catch(() => {
+          });
+        }
+      } else {
+        const nextIds = /* @__PURE__ */ new Set();
+        const sanitized = [];
+        for (const raw of incoming) {
+          if (!raw || typeof raw !== "object" || !raw.id) continue;
+          const id = String(raw.id);
+          nextIds.add(id);
+          const existing = prevMap.get(id);
+          if (existing && (existing.status === "approved" || existing.status === "disapproved")) {
+            const replacedFile = String(raw.uploadedAt || "") !== String(existing.uploadedAt || "") || String(raw.fileName || "") !== String(existing.fileName || "");
+            if (replacedFile && existing.status === "disapproved") {
+              sanitized.push({
+                ...raw,
+                status: "pending",
+                reviewedBy: "",
+                reviewedAt: "",
+                reviewNote: ""
+              });
+            } else {
+              sanitized.push(existing);
+            }
+          } else {
+            sanitized.push({
+              ...raw,
+              status: "pending",
+              reviewedBy: "",
+              reviewedAt: "",
+              reviewNote: ""
+            });
+          }
+        }
+        for (const prevItem of prevItems) {
+          const pid = String(prevItem?.id || "");
+          if (pid && !nextIds.has(pid) && prevItem.status === "approved") {
+            sanitized.push(prevItem);
+          }
+        }
+        nextItems = sanitized;
+      }
+      await saveQuestionBankToSupabase(client, nextItems);
+      touchedTables.push("office_docs");
+    }
+    if (Array.isArray(changes.circulars)) {
+      const prevCirculars = await loadCircularsFromSupabase(client);
+      const nextCirculars = changes.circulars.filter(
+        (x) => x && typeof x === "object" && x.id && x.title
+      );
+      const nextIds = new Set(nextCirculars.map((x) => String(x.id)));
+      const deletedPaths = prevCirculars.filter((p) => p && p.id && !nextIds.has(String(p.id)) && typeof p.storagePath === "string" && p.storagePath).map((p) => String(p.storagePath));
+      if (deletedPaths.length > 0) {
+        await client.storage.from(STORAGE_BUCKET).remove(deletedPaths).catch(() => {
+        });
+      }
+      await saveCircularsToSupabase(client, nextCirculars);
+      touchedTables.push("office_docs");
+    }
+    if (Array.isArray(changes.homework)) {
+      const prevHomework = await loadHomeworkFromSupabase(client);
+      const nextHomework = changes.homework.filter(
+        (x) => x && typeof x === "object" && x.id && x.cls && x.date && x.subject
+      );
+      const nextIds = new Set(nextHomework.map((x) => String(x.id)));
+      const deletedPaths = prevHomework.filter((p) => p && p.id && !nextIds.has(String(p.id)) && typeof p.storagePath === "string" && p.storagePath).map((p) => String(p.storagePath));
+      if (deletedPaths.length > 0) {
+        await client.storage.from(STORAGE_BUCKET).remove(deletedPaths).catch(() => {
+        });
+      }
+      await saveHomeworkToSupabase(client, nextHomework);
+      touchedTables.push("office_docs");
+    }
+    if (Array.isArray(changes.achievements)) {
+      const prevAch = await loadAchievementsFromSupabase(client);
+      const isSafeImgUrl = (val) => {
+        if (typeof val !== "string") return "";
+        const s = val.trim();
+        if (/^https?:\/\//i.test(s)) return s;
+        if (/^data:image\/(jpeg|jpg|png|webp|gif);/i.test(s)) return s;
+        return "";
+      };
+      const nextAch = changes.achievements.filter((x) => x && typeof x === "object" && x.id && x.title).map((x) => ({
+        ...x,
+        id: String(x.id),
+        year: String(x.year || ""),
+        category: String(x.category || "result"),
+        title: String(x.title || ""),
+        awardLevel: String(x.awardLevel || ""),
+        date: String(x.date || ""),
+        description: String(x.description || ""),
+        photos: Array.isArray(x.photos) ? x.photos.filter((ph) => ph && typeof ph === "object").map((ph) => ({
+          id: String(ph.id || ""),
+          fileName: String(ph.fileName || ""),
+          mimeType: String(ph.mimeType || "image/jpeg"),
+          fileSize: Number(ph.fileSize || 0),
+          caption: String(ph.caption || ""),
+          fileUrl: isSafeImgUrl(ph.fileUrl),
+          storagePath: String(ph.storagePath || ""),
+          fileDataUrl: isSafeImgUrl(ph.fileDataUrl),
+          hasAttachment: Boolean(isSafeImgUrl(ph.fileUrl) || isSafeImgUrl(ph.fileDataUrl))
+        })) : []
+      }));
+      const keptPaths = /* @__PURE__ */ new Set();
+      for (const item of nextAch) {
+        for (const ph of item.photos) {
+          if (ph.storagePath) keptPaths.add(ph.storagePath);
+        }
+      }
+      const deletedPaths = [];
+      for (const prevItem of prevAch) {
+        if (Array.isArray(prevItem.photos)) {
+          for (const ph of prevItem.photos) {
+            const sp = typeof ph?.storagePath === "string" ? ph.storagePath : "";
+            if (sp && !keptPaths.has(sp)) deletedPaths.push(sp);
+          }
+        }
+      }
+      if (deletedPaths.length > 0) {
+        await client.storage.from(STORAGE_BUCKET).remove(deletedPaths).catch(() => {
+        });
+      }
+      await saveAchievementsToSupabase(client, nextAch);
+      touchedTables.push("office_docs");
+    }
     if (changes.attendance && typeof changes.attendance === "object") {
       const attObj = changes.attendance;
       const timesObj = changes.attendanceTimes && typeof changes.attendanceTimes === "object" ? changes.attendanceTimes : {};
@@ -1024,13 +1233,38 @@ async function syncSlicesToSupabase(changes, removals, options) {
     if (options.isMaster) {
       if (Array.isArray(removals.admissions) && removals.admissions.length) {
         await deleteIdsInChunks(client, "admissions", removals.admissions);
-        touchedTables.push("admissions");
+        const curAdmMap = await loadAdmissionDetailsMapFromSupabase(client);
+        const pathsToDelete = [];
+        let changedMap = false;
+        for (const rid of removals.admissions) {
+          const key = String(rid || "").trim();
+          const prevMeta = key ? curAdmMap[key] : void 0;
+          if (prevMeta) {
+            if (typeof prevMeta.birthCertificateStoragePath === "string" && prevMeta.birthCertificateStoragePath) {
+              pathsToDelete.push(prevMeta.birthCertificateStoragePath);
+            }
+            if (typeof prevMeta.studentPhotoStoragePath === "string" && prevMeta.studentPhotoStoragePath) {
+              pathsToDelete.push(prevMeta.studentPhotoStoragePath);
+            }
+            delete curAdmMap[key];
+            changedMap = true;
+          }
+        }
+        if (pathsToDelete.length > 0) {
+          await client.storage.from(STORAGE_BUCKET).remove(pathsToDelete).catch(() => {
+          });
+        }
+        if (changedMap) {
+          await saveAdmissionDetailsMapToSupabase(client, curAdmMap);
+        }
+        touchedTables.push("admissions", "office_docs");
       }
       if (Array.isArray(changes.admissions)) {
+        const admRows = changes.admissions;
         await upsertInChunks(
           client,
           "admissions",
-          changes.admissions.map((r) => ({
+          admRows.map((r) => ({
             id: String(r.id || ""),
             name: String(r.name || ""),
             cls: String(r.cls || ""),
@@ -1043,7 +1277,21 @@ async function syncSlicesToSupabase(changes, removals, options) {
             updated_at: now
           }))
         );
-        touchedTables.push("admissions");
+        const curAdmMap = await loadAdmissionDetailsMapFromSupabase(client);
+        let mapDirty = false;
+        for (const r of admRows) {
+          const id = String(r.id || "").trim();
+          if (!id) continue;
+          const meta = extractAdmissionMeta(r);
+          if (Object.values(meta).some((v) => Boolean(v))) {
+            curAdmMap[id] = { ...curAdmMap[id] || {}, ...meta };
+            mapDirty = true;
+          }
+        }
+        if (mapDirty) {
+          await saveAdmissionDetailsMapToSupabase(client, curAdmMap);
+        }
+        touchedTables.push("admissions", "office_docs");
       }
       if (Array.isArray(removals.departments) && removals.departments.length) {
         await deleteIdsInChunks(client, "departments", removals.departments);
@@ -1188,7 +1436,7 @@ async function syncSlicesToSupabase(changes, removals, options) {
       if (Array.isArray(removals.officeDocs) && removals.officeDocs.length) {
         const safeIds = removals.officeDocs.filter((id) => {
           const s = String(id || "");
-          return s !== "__master_auth_v1__" && s !== "__teacher_profiles_v1__" && s !== "__class_routine_v1__";
+          return s !== "__master_auth_v1__" && s !== "__teacher_profiles_v1__" && s !== "__class_routine_v1__" && s !== "__exam_seat_plans_v1__" && s !== "__question_bank_v1__" && s !== "__school_circulars_v1__" && s !== "__school_homework_v1__" && s !== "__school_achievements_v1__" && s !== "__school_years_v1__";
         });
         if (safeIds.length) {
           await deleteIdsInChunks(client, "office_docs", safeIds);
@@ -1200,7 +1448,7 @@ async function syncSlicesToSupabase(changes, removals, options) {
           (r) => {
             const id = String(r.id || "");
             const cat = String(r.category || "");
-            return id !== "__master_auth_v1__" && cat !== "__system_auth__" && id !== "__teacher_profiles_v1__" && cat !== "__system_teacher_meta__" && id !== "__class_routine_v1__" && cat !== "__system_routine__";
+            return id !== "__master_auth_v1__" && cat !== "__system_auth__" && id !== "__teacher_profiles_v1__" && cat !== "__system_teacher_meta__" && id !== "__class_routine_v1__" && cat !== "__system_routine__" && id !== "__exam_seat_plans_v1__" && cat !== "__system_exam_seat_plans__" && id !== "__question_bank_v1__" && cat !== "__system_question_bank__" && id !== "__school_circulars_v1__" && cat !== "__system_circulars__" && id !== "__school_homework_v1__" && cat !== "__system_homework__" && id !== "__school_achievements_v1__" && cat !== "__system_achievements__" && id !== "__school_years_v1__" && cat !== "__system_years__";
           }
         );
         await upsertInChunks(
@@ -1243,9 +1491,9 @@ async function createPublicAdmissionInSupabase(record) {
     name: String(record.name || "").trim().slice(0, 120),
     cls: String(record.cls || "").trim().slice(0, 40),
     section: String(record.section || "\u0995").trim().slice(0, 40),
-    guardian: String(record.guardian || "").trim().slice(0, 120),
+    guardian: String(record.guardian || record.fatherName || record.motherName || "").trim().slice(0, 120),
     phone: String(record.phone || "").trim().slice(0, 30),
-    address: String(record.address || "").trim().slice(0, 260),
+    address: String(record.address || record.permanentAddress || "").trim().slice(0, 260),
     status: "pending",
     apply_date: String(record.date || now.slice(0, 10)),
     updated_at: now
@@ -1259,10 +1507,30 @@ async function createPublicAdmissionInSupabase(record) {
         error: String(error.message || "\u09AD\u09B0\u09CD\u09A4\u09BF \u0986\u09AC\u09C7\u09A6\u09A8 \u09B8\u0982\u09B0\u0995\u09CD\u09B7\u09A3 \u09AC\u09CD\u09AF\u09B0\u09CD\u09A5 \u09B9\u09AF\u09BC\u09C7\u099B\u09C7\u0964")
       };
     }
-    broadcastSchoolUpdate("admission", ["admissions"]);
+    const birthCertSource = typeof record.birthCertificateDataUrl === "string" && record.birthCertificateDataUrl ? record.birthCertificateDataUrl : typeof record.birthCertificateUrl === "string" ? record.birthCertificateUrl : "";
+    const studentPhotoSource = typeof record.studentPhotoDataUrl === "string" && record.studentPhotoDataUrl ? record.studentPhotoDataUrl : typeof record.studentPhotoUrl === "string" ? record.studentPhotoUrl : typeof record.photo === "string" ? record.photo : "";
+    const uploadedCert = await uploadPublicAdmissionImage(client, birthCertSource, "birth-certificates");
+    const uploadedPhoto = await uploadPublicAdmissionImage(client, studentPhotoSource, "student-photos");
+    const meta = extractAdmissionMeta({
+      ...record,
+      birthCertificateUrl: uploadedCert.url || safeAdmissionImgRef(record.birthCertificateUrl),
+      birthCertificateStoragePath: uploadedCert.storagePath || String(record.birthCertificateStoragePath || ""),
+      studentPhotoUrl: uploadedPhoto.url || safeAdmissionImgRef(record.studentPhotoUrl || record.photo),
+      studentPhotoStoragePath: uploadedPhoto.storagePath || String(record.studentPhotoStoragePath || "")
+    });
+    if (Object.values(meta).some((v) => Boolean(v))) {
+      try {
+        const curMap = await loadAdmissionDetailsMapFromSupabase(client);
+        curMap[row.id] = meta;
+        await saveAdmissionDetailsMapToSupabase(client, curMap);
+      } catch {
+      }
+    }
+    broadcastSchoolUpdate("admission", ["admissions", "office_docs"]);
     return {
       ok: true,
       admission: {
+        ...meta,
         id: row.id,
         name: row.name,
         cls: row.cls,
@@ -1305,7 +1573,7 @@ async function uploadMediaToSupabase(params) {
     return {
       ok: false,
       status: 400,
-      error: "\u0985\u09A8\u09C1\u09AE\u09CB\u09A6\u09BF\u09A4 \u09AB\u09BE\u0987\u09B2 \u09AB\u09B0\u09AE\u09CD\u09AF\u09BE\u099F: JPG, PNG, WebP, GIF, MP4, WebM, OGG, MOV\u0964"
+      error: "\u0985\u09A8\u09C1\u09AE\u09CB\u09A6\u09BF\u09A4 \u09AB\u09BE\u0987\u09B2 \u09AB\u09B0\u09AE\u09CD\u09AF\u09BE\u099F: PDF, JPG, PNG, WebP, GIF, MP4, WebM, OGG, MOV\u0964"
     };
   }
   const buffer = Buffer.from(rawBase64, "base64");
@@ -1316,7 +1584,7 @@ async function uploadMediaToSupabase(params) {
       error: "\u09AB\u09BE\u0987\u09B2\u09C7\u09B0 \u0986\u0995\u09BE\u09B0 \u09B6\u09C2\u09A8\u09CD\u09AF \u09AC\u09BE \u09EB\u09E6MB \u09B8\u09C0\u09AE\u09BE\u09B0 \u099A\u09C7\u09AF\u09BC\u09C7 \u09AC\u09C7\u09B6\u09BF\u0964"
     };
   }
-  const folder = info.type === "video" ? "videos" : "photos";
+  const folder = info.type === "document" ? "documents" : info.type === "video" ? "videos" : "photos";
   const storagePath = `${folder}/${Date.now()}-${crypto.randomUUID().slice(0, 8)}.${info.ext}`;
   const { error: uploadErr } = await client.storage.from(STORAGE_BUCKET).upload(storagePath, buffer, {
     contentType: mime,
@@ -1535,7 +1803,7 @@ async function loadRoutineFromSupabase(client) {
 }
 async function saveRoutineToSupabase(client, routineObj) {
   const now = (/* @__PURE__ */ new Date()).toISOString();
-  await client.from("office_docs").upsert(
+  const { error } = await client.from("office_docs").upsert(
     {
       id: "__class_routine_v1__",
       title: "Class Routine Master Data",
@@ -1546,6 +1814,187 @@ async function saveRoutineToSupabase(client, routineObj) {
     },
     { onConflict: "id" }
   );
+  if (error) throw error;
+}
+async function loadExamSeatPlansFromSupabase(client) {
+  try {
+    const { data, error } = await client.from("office_docs").select("id, category, note").eq("id", "__exam_seat_plans_v1__").maybeSingle();
+    if (error || !data) return null;
+    if (String(data.category || "") !== "__system_exam_seat_plans__") return null;
+    const parsed = JSON.parse(String(data.note || "null"));
+    return parsed && typeof parsed === "object" ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+async function saveExamSeatPlansToSupabase(client, seatPlansObj) {
+  const now = (/* @__PURE__ */ new Date()).toISOString();
+  const { error } = await client.from("office_docs").upsert(
+    {
+      id: "__exam_seat_plans_v1__",
+      title: "Exam Routine & Seat Plan Data",
+      category: "__system_exam_seat_plans__",
+      doc_date: now.slice(0, 10),
+      note: JSON.stringify(seatPlansObj),
+      updated_at: now
+    },
+    { onConflict: "id" }
+  );
+  if (error) throw error;
+}
+async function loadQuestionBankFromSupabase(client) {
+  try {
+    const { data, error } = await client.from("office_docs").select("id, category, note").eq("id", "__question_bank_v1__").maybeSingle();
+    if (error || !data) return [];
+    if (String(data.category || "") !== "__system_question_bank__") return [];
+    const parsed = JSON.parse(String(data.note || "[]"));
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+async function saveQuestionBankToSupabase(client, items) {
+  const now = (/* @__PURE__ */ new Date()).toISOString();
+  const { error } = await client.from("office_docs").upsert(
+    {
+      id: "__question_bank_v1__",
+      title: "Question Bank Archive",
+      category: "__system_question_bank__",
+      doc_date: now.slice(0, 10),
+      note: JSON.stringify(items),
+      updated_at: now
+    },
+    { onConflict: "id" }
+  );
+  if (error) throw error;
+}
+async function loadCircularsFromSupabase(client) {
+  try {
+    const { data, error } = await client.from("office_docs").select("id, category, note").eq("id", "__school_circulars_v1__").maybeSingle();
+    if (error || !data) return [];
+    if (String(data.category || "") !== "__system_circulars__") return [];
+    const parsed = JSON.parse(String(data.note || "[]"));
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+async function saveCircularsToSupabase(client, items) {
+  const now = (/* @__PURE__ */ new Date()).toISOString();
+  const { error } = await client.from("office_docs").upsert(
+    {
+      id: "__school_circulars_v1__",
+      title: "Institution Circulars Archive",
+      category: "__system_circulars__",
+      doc_date: now.slice(0, 10),
+      note: JSON.stringify(items),
+      updated_at: now
+    },
+    { onConflict: "id" }
+  );
+  if (error) throw error;
+}
+async function loadHomeworkFromSupabase(client) {
+  try {
+    const { data, error } = await client.from("office_docs").select("id, category, note").eq("id", "__school_homework_v1__").maybeSingle();
+    if (error || !data) return [];
+    if (String(data.category || "") !== "__system_homework__") return [];
+    const parsed = JSON.parse(String(data.note || "[]"));
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+async function saveHomeworkToSupabase(client, items) {
+  const now = (/* @__PURE__ */ new Date()).toISOString();
+  const { error } = await client.from("office_docs").upsert(
+    {
+      id: "__school_homework_v1__",
+      title: "School Homework Archive",
+      category: "__system_homework__",
+      doc_date: now.slice(0, 10),
+      note: JSON.stringify(items),
+      updated_at: now
+    },
+    { onConflict: "id" }
+  );
+  if (error) throw error;
+}
+async function loadAchievementsFromSupabase(client) {
+  try {
+    const { data, error } = await client.from("office_docs").select("id, category, note").eq("id", "__school_achievements_v1__").maybeSingle();
+    if (error || !data) return [];
+    if (String(data.category || "") !== "__system_achievements__") return [];
+    const parsed = JSON.parse(String(data.note || "[]"));
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+async function saveAchievementsToSupabase(client, items) {
+  const now = (/* @__PURE__ */ new Date()).toISOString();
+  const { error } = await client.from("office_docs").upsert(
+    {
+      id: "__school_achievements_v1__",
+      title: "School Achievements & Gallery Archive",
+      category: "__system_achievements__",
+      doc_date: now.slice(0, 10),
+      note: JSON.stringify(items),
+      updated_at: now
+    },
+    { onConflict: "id" }
+  );
+  if (error) throw error;
+}
+async function loadYearStateFromSupabase(client) {
+  try {
+    const { data, error } = await client.from("office_docs").select("id, category, note").eq("id", "__school_years_v1__").maybeSingle();
+    if (error || !data) return null;
+    if (String(data.category || "") !== "__system_years__") return null;
+    const parsed = JSON.parse(String(data.note || "null"));
+    return parsed && typeof parsed === "object" ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+function sanitizePublicYearState(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const rawSnaps = raw.yearSnapshots && typeof raw.yearSnapshots === "object" ? raw.yearSnapshots : {};
+  const publicSnaps = {};
+  for (const [yr, snap] of Object.entries(rawSnaps)) {
+    if (!snap || typeof snap !== "object") continue;
+    publicSnaps[yr] = {
+      settings: snap.settings || null,
+      classes: Array.isArray(snap.classes) ? snap.classes : [],
+      subjects: Array.isArray(snap.subjects) ? snap.subjects : [],
+      teachers: Array.isArray(snap.teachers) ? snap.teachers : [],
+      notices: Array.isArray(snap.notices) ? snap.notices : [],
+      books: Array.isArray(snap.books) ? snap.books : [],
+      routes: Array.isArray(snap.routes) ? snap.routes : [],
+      costTypes: Array.isArray(snap.costTypes) ? snap.costTypes : [],
+      routine: snap.routine || null
+    };
+  }
+  return {
+    activeYear: String(raw.activeYear || "2026"),
+    availableYears: Array.isArray(raw.availableYears) ? raw.availableYears : [],
+    yearSnapshots: publicSnaps
+  };
+}
+async function saveYearStateToSupabase(client, yearStateObj) {
+  const now = (/* @__PURE__ */ new Date()).toISOString();
+  const { error } = await client.from("office_docs").upsert(
+    {
+      id: "__school_years_v1__",
+      title: "School Multi-Year State & Archives",
+      category: "__system_years__",
+      doc_date: now.slice(0, 10),
+      note: JSON.stringify(yearStateObj),
+      updated_at: now
+    },
+    { onConflict: "id" }
+  );
+  if (error) throw error;
 }
 async function saveTeacherMetaToSupabase(client, recs, removedIds) {
   try {
@@ -1623,6 +2072,90 @@ function mergeTeacherRow(r, meta, includeSalary) {
   }
   return base;
 }
+function safeAdmissionImgRef(val) {
+  if (typeof val !== "string") return "";
+  const s = val.trim();
+  if (/^https?:\/\//i.test(s)) return s;
+  if (/^data:image\/(jpeg|jpg|png|webp|gif);base64,/i.test(s) && s.length <= 75e4) return s;
+  return "";
+}
+function extractAdmissionMeta(r) {
+  return {
+    year: String(r.year || "").trim().slice(0, 16),
+    nameEn: String(r.nameEn || "").trim().slice(0, 140),
+    dob: String(r.dob || "").trim().slice(0, 40),
+    dobInWords: String(r.dobInWords || "").trim().slice(0, 220),
+    gender: String(r.gender || "").trim().slice(0, 32),
+    fatherName: String(r.fatherName || "").trim().slice(0, 140),
+    fatherNameEn: String(r.fatherNameEn || "").trim().slice(0, 140),
+    fatherNationality: String(r.fatherNationality || "").trim().slice(0, 100),
+    motherName: String(r.motherName || "").trim().slice(0, 140),
+    motherNameEn: String(r.motherNameEn || "").trim().slice(0, 140),
+    motherNationality: String(r.motherNationality || "").trim().slice(0, 100),
+    birthPlace: String(r.birthPlace || "").trim().slice(0, 160),
+    birthPlaceEn: String(r.birthPlaceEn || "").trim().slice(0, 160),
+    permanentAddress: String(r.permanentAddress || "").trim().slice(0, 320),
+    permanentAddressEn: String(r.permanentAddressEn || "").trim().slice(0, 320),
+    birthCertificateUrl: safeAdmissionImgRef(r.birthCertificateUrl),
+    birthCertificateStoragePath: String(r.birthCertificateStoragePath || "").trim().slice(0, 260),
+    studentPhotoUrl: safeAdmissionImgRef(r.studentPhotoUrl || r.photo),
+    studentPhotoStoragePath: String(r.studentPhotoStoragePath || "").trim().slice(0, 260)
+  };
+}
+async function uploadPublicAdmissionImage(client, source, subFolder) {
+  const s = String(source || "").trim();
+  if (!s) return { url: "", storagePath: "" };
+  if (/^https?:\/\//i.test(s)) return { url: s, storagePath: "" };
+  const match = s.match(/^data:(image\/(?:jpeg|jpg|png|webp));base64,([A-Za-z0-9+/=\r\n]+)$/i);
+  if (!match) return { url: "", storagePath: "" };
+  const mime = match[1].toLowerCase() === "image/jpg" ? "image/jpeg" : match[1].toLowerCase();
+  const ext = mime === "image/png" ? "png" : mime === "image/webp" ? "webp" : "jpg";
+  const buffer = Buffer.from(match[2].replace(/\s+/g, ""), "base64");
+  if (!buffer.length || buffer.length > 6 * 1024 * 1024) {
+    return { url: "", storagePath: "" };
+  }
+  const storagePath = `admissions/${subFolder}/${Date.now()}-${crypto.randomUUID().slice(0, 8)}.${ext}`;
+  try {
+    const { error: uploadErr } = await client.storage.from(STORAGE_BUCKET).upload(storagePath, buffer, {
+      contentType: mime,
+      upsert: false
+    });
+    if (!uploadErr) {
+      const { data: urlData } = client.storage.from(STORAGE_BUCKET).getPublicUrl(storagePath);
+      if (urlData?.publicUrl) {
+        return { url: urlData.publicUrl, storagePath };
+      }
+    }
+  } catch {
+  }
+  return { url: s.length <= 75e4 ? s : "", storagePath: "" };
+}
+async function loadAdmissionDetailsMapFromSupabase(client) {
+  try {
+    const { data, error } = await client.from("office_docs").select("id, category, note").eq("id", "__admission_details_v1__").maybeSingle();
+    if (error || !data) return {};
+    if (String(data.category || "") !== "__system_admission_details__") return {};
+    const parsed = JSON.parse(String(data.note || "{}"));
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+async function saveAdmissionDetailsMapToSupabase(client, detailsMap) {
+  const now = (/* @__PURE__ */ new Date()).toISOString();
+  const { error } = await client.from("office_docs").upsert(
+    {
+      id: "__admission_details_v1__",
+      title: "Online Admission Extended Details & Documents",
+      category: "__system_admission_details__",
+      doc_date: now.slice(0, 10),
+      note: JSON.stringify(detailsMap),
+      updated_at: now
+    },
+    { onConflict: "id" }
+  );
+  if (error) throw error;
+}
 
 // appServer.ts
 loadDotEnvFile(path.resolve(process.cwd(), ".env"));
@@ -1633,13 +2166,18 @@ var ALL_MODULES = [
   "classes",
   "attendance",
   "results",
+  "exam-seat-plan",
+  "question-bank",
   "fees",
   "notices",
+  "circulars",
+  "homework",
   "routine",
   "library",
   "transport",
   "admissions",
   "media",
+  "achievements",
   "employees",
   "departments",
   "office-attendance",
@@ -1658,19 +2196,27 @@ var STAFF_MODULES = [
   "classes",
   "attendance",
   "results",
+  "exam-seat-plan",
+  "question-bank",
   "notices",
+  "circulars",
+  "homework",
   "routine",
   "library",
   "transport",
-  "media"
+  "media",
+  "achievements"
 ];
 var STUDENT_MODULES = [
   "dashboard",
   "notices",
+  "circulars",
+  "homework",
   "routine",
   "results",
   "library",
-  "transport"
+  "transport",
+  "achievements"
 ];
 var MASTER_ADMIN_EMAIL = (process.env.MASTER_ADMIN_EMAIL || "sizu111@gmail.com").trim().toLowerCase();
 var AUTH_DATA_DIR = path.resolve(process.cwd(), ".data");
@@ -1811,7 +2357,7 @@ function createApiApp() {
     if (req.body && typeof req.body === "object" && Object.keys(req.body).length > 0) {
       reqWithFlag._body = true;
     }
-    if (req.path === "/api/school/sync" || req.path === "/api/media/upload") {
+    if (req.path === "/api/school/sync" || req.path === "/api/media/upload" || req.path === "/api/school/scan-birth-certificate" || req.path === "/api/school/admissions") {
       return next();
     }
     return smallJsonParser(req, res, next);
@@ -1939,6 +2485,7 @@ function createApiApp() {
       const user = {
         id: MASTER_ADMIN_EMAIL,
         role: "master",
+        year,
         isSuper: true,
         isMasterAdmin: true,
         allowedModules: ALL_MODULES,
@@ -1951,6 +2498,7 @@ function createApiApp() {
       const user = {
         id: rawId,
         role: "admin",
+        year,
         isSuper: false,
         isMasterAdmin: false,
         allowedModules: STAFF_MODULES,
@@ -2014,33 +2562,464 @@ function createApiApp() {
     const snap = await loadPublicSnapshot();
     res.json(snap);
   });
-  app2.post("/api/school/admissions", async (req, res) => {
-    const b = req.body || {};
-    const name = typeof b.name === "string" ? b.name.trim() : "";
-    const cls = typeof b.cls === "string" ? b.cls.trim() : "";
-    const guardian = typeof b.guardian === "string" ? b.guardian.trim() : "";
-    const phone = typeof b.phone === "string" ? b.phone.trim() : "";
-    if (!name || !cls || !guardian || !phone) {
-      return res.status(400).json({
+  const OFFICIAL_NOTICE_SOURCES = [
+    {
+      id: "rajshahi",
+      nameBn: "\u09B0\u09BE\u099C\u09B6\u09BE\u09B9\u09C0 \u09B6\u09BF\u0995\u09CD\u09B7\u09BE \u09AC\u09CB\u09B0\u09CD\u09A1",
+      nameEn: "Rajshahi Education Board",
+      domain: "rajshahieducationboard.gov.bd",
+      noticesUrl: "https://rajshahieducationboard.gov.bd/site/view/notices",
+      baseUrl: "https://rajshahieducationboard.gov.bd"
+    },
+    {
+      id: "dme",
+      nameBn: "\u09AE\u09BE\u09A6\u09B0\u09BE\u09B8\u09BE \u09B6\u09BF\u0995\u09CD\u09B7\u09BE \u0985\u09A7\u09BF\u09A6\u09AA\u09CD\u09A4\u09B0",
+      nameEn: "Directorate of Madrasah Education",
+      domain: "dme.gov.bd",
+      noticesUrl: "https://dme.gov.bd/site/view/notices",
+      baseUrl: "https://dme.gov.bd"
+    },
+    {
+      id: "dshe",
+      nameBn: "\u09AE\u09BE\u0989\u09B6\u09BF (\u09AE\u09BE\u09A7\u09CD\u09AF\u09AE\u09BF\u0995 \u0993 \u0989\u099A\u09CD\u099A\u09B6\u09BF\u0995\u09CD\u09B7\u09BE \u0985\u09A7\u09BF\u09A6\u09AA\u09CD\u09A4\u09B0)",
+      nameEn: "DSHE (Secondary & Higher Education)",
+      domain: "dshe.gov.bd",
+      noticesUrl: "https://dshe.gov.bd/site/view/notices",
+      baseUrl: "https://dshe.gov.bd"
+    }
+  ];
+  const BN_DIGIT_TO_EN = {
+    "\u09E6": "0",
+    "\u09E7": "1",
+    "\u09E8": "2",
+    "\u09E9": "3",
+    "\u09EA": "4",
+    "\u09EB": "5",
+    "\u09EC": "6",
+    "\u09ED": "7",
+    "\u09EE": "8",
+    "\u09EF": "9"
+  };
+  function toAsciiDigits(input) {
+    return input.replace(/[০-৯]/g, (ch) => BN_DIGIT_TO_EN[ch] ?? ch);
+  }
+  function decodeHtmlEntities(input) {
+    return input.replace(/&#(\d+);/g, (_m, dec) => {
+      const code = Number(dec);
+      return Number.isFinite(code) && code > 0 && code < 1114111 ? String.fromCodePoint(code) : "";
+    }).replace(/&#x([0-9a-fA-F]+);/g, (_m, hex) => {
+      const code = parseInt(hex, 16);
+      return Number.isFinite(code) && code > 0 && code < 1114111 ? String.fromCodePoint(code) : "";
+    }).replace(/&nbsp;/gi, " ").replace(/&amp;/gi, "&").replace(/&lt;/gi, "<").replace(/&gt;/gi, ">").replace(/&quot;/gi, '"').replace(/&#39;|&apos;/gi, "'");
+  }
+  function stripHtmlToText(html) {
+    return decodeHtmlEntities(html.replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim();
+  }
+  function sanitizeExternalUrl(rawHref, baseUrl) {
+    if (!rawHref) return "";
+    const trimmed = decodeHtmlEntities(rawHref).trim();
+    if (!trimmed || trimmed.startsWith("#")) return "";
+    try {
+      const parsed = new URL(trimmed, baseUrl);
+      if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+        return "";
+      }
+      return parsed.toString();
+    } catch {
+      return "";
+    }
+  }
+  function parsePortalDateToIso(rawText) {
+    const normalized = toAsciiDigits(rawText).trim();
+    const dmy = normalized.match(/\b(\d{1,2})[-/](\d{1,2})[-/](\d{4})\b/);
+    if (dmy) {
+      const a = Number(dmy[1]);
+      const b = Number(dmy[2]);
+      const y = Number(dmy[3]);
+      const isSlash = normalized.includes("/");
+      const day = isSlash && b > 12 ? b : isSlash && a <= 12 && !normalized.includes("-") ? b : a;
+      const month = isSlash && b > 12 ? a : isSlash && a <= 12 && !normalized.includes("-") ? a : b;
+      if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+        return `${String(y).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+      }
+    }
+    const ymd = normalized.match(/\b(\d{4})[-/](\d{1,2})[-/](\d{1,2})\b/);
+    if (ymd) {
+      return `${ymd[1]}-${String(Number(ymd[2])).padStart(2, "0")}-${String(Number(ymd[3])).padStart(2, "0")}`;
+    }
+    return (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
+  }
+  function parseNationalPortalNotices(html, src) {
+    const items = [];
+    const seen = /* @__PURE__ */ new Set();
+    const trMatches = html.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi);
+    for (const trMatch of trMatches) {
+      const rowHtml = trMatch[1];
+      if (!/data-column=["']title["']/i.test(rowHtml)) continue;
+      const titleCell = rowHtml.match(
+        /<td\b[^>]*data-column=["']title["'][^>]*>([\s\S]*?)<\/td>/i
+      );
+      if (!titleCell) continue;
+      const title = stripHtmlToText(titleCell[1]);
+      if (!title || title.length < 4) continue;
+      const dateCell = rowHtml.match(
+        /<td\b[^>]*data-column=["']publish_date["'][^>]*>([\s\S]*?)<\/td>/i
+      );
+      const commentDate = rowHtml.match(
+        /<!--\s*<td[^>]*>\s*([0-9০-৯]{1,2}\/[0-9০-৯]{1,2}\/[0-9০-৯]{4})\s*<\/td>\s*-->/i
+      );
+      const rawDateText = dateCell ? stripHtmlToText(dateCell[1]) : commentDate ? commentDate[1] : "";
+      const dateIso = parsePortalDateToIso(rawDateText);
+      const filesCell = rowHtml.match(
+        /<td\b[^>]*data-column=["']files["'][^>]*>([\s\S]*?)<\/td>/i
+      );
+      const fileHrefMatch = filesCell?.[1].match(/href=["']([^"']+)["']/i);
+      const fileUrl = fileHrefMatch ? sanitizeExternalUrl(fileHrefMatch[1], src.baseUrl) : "";
+      const pageHrefMatch = rowHtml.match(
+        /href=["']([^"']*\/pages\/notices\/[^"']+)["']/i
+      );
+      const detailUrl = pageHrefMatch ? sanitizeExternalUrl(pageHrefMatch[1], src.baseUrl) : "";
+      const resolvedUrl = fileUrl || detailUrl || src.noticesUrl;
+      const dedupeKey = `${src.id}::${title}`;
+      if (seen.has(dedupeKey)) continue;
+      seen.add(dedupeKey);
+      items.push({
+        id: `${src.id}-${items.length + 1}-${crypto2.createHash("sha1").update(dedupeKey).digest("hex").slice(0, 8)}`,
+        sourceId: src.id,
+        sourceNameBn: src.nameBn,
+        sourceNameEn: src.nameEn,
+        sourceDomain: src.domain,
+        title,
+        dateIso,
+        url: resolvedUrl,
+        fileUrl
+      });
+      if (items.length >= 10) break;
+    }
+    return items;
+  }
+  let officialNoticesCache = null;
+  const OFFICIAL_CACHE_TTL_MS = 15 * 60 * 1e3;
+  const OFFICIAL_REFRESH_COOLDOWN_MS = 60 * 1e3;
+  async function fetchOfficialNoticesFromPortals(forceRefresh) {
+    const now = Date.now();
+    if (officialNoticesCache && (!forceRefresh || now - officialNoticesCache.fetchedAt < OFFICIAL_REFRESH_COOLDOWN_MS) && now - officialNoticesCache.fetchedAt < OFFICIAL_CACHE_TTL_MS) {
+      return officialNoticesCache;
+    }
+    const prevItemsBySource = /* @__PURE__ */ new Map();
+    if (officialNoticesCache) {
+      for (const item of officialNoticesCache.items) {
+        const list = prevItemsBySource.get(item.sourceId) || [];
+        list.push(item);
+        prevItemsBySource.set(item.sourceId, list);
+      }
+    }
+    const settled = await Promise.allSettled(
+      OFFICIAL_NOTICE_SOURCES.map(async (src) => {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 8e3);
+        try {
+          const resp = await fetch(src.noticesUrl, {
+            signal: controller.signal,
+            headers: {
+              "User-Agent": "Mozilla/5.0 (compatible; SchoolNoticeAggregator/1.0)",
+              Accept: "text/html,application/xhtml+xml"
+            }
+          });
+          if (!resp.ok) {
+            throw new Error(`HTTP ${resp.status}`);
+          }
+          const html = await resp.text();
+          const parsed = parseNationalPortalNotices(html, src);
+          return { src, items: parsed, ok: parsed.length > 0 };
+        } finally {
+          clearTimeout(timer);
+        }
+      })
+    );
+    const allItems = [];
+    const sourceMeta = [];
+    settled.forEach((res, idx) => {
+      const src = OFFICIAL_NOTICE_SOURCES[idx];
+      if (res.status === "fulfilled" && res.value.items.length > 0) {
+        allItems.push(...res.value.items);
+        sourceMeta.push({
+          id: src.id,
+          nameBn: src.nameBn,
+          nameEn: src.nameEn,
+          domain: src.domain,
+          noticesUrl: src.noticesUrl,
+          ok: true,
+          count: res.value.items.length
+        });
+      } else {
+        const cachedFallback = prevItemsBySource.get(src.id) || [];
+        allItems.push(...cachedFallback);
+        sourceMeta.push({
+          id: src.id,
+          nameBn: src.nameBn,
+          nameEn: src.nameEn,
+          domain: src.domain,
+          noticesUrl: src.noticesUrl,
+          ok: cachedFallback.length > 0,
+          count: cachedFallback.length
+        });
+      }
+    });
+    allItems.sort((a, b) => b.dateIso.localeCompare(a.dateIso));
+    officialNoticesCache = {
+      fetchedAt: now,
+      items: allItems,
+      sources: sourceMeta
+    };
+    return officialNoticesCache;
+  }
+  app2.get("/api/school/official-notices", async (req, res) => {
+    try {
+      const force = req.query.refresh === "1" || req.query.refresh === "true";
+      const result = await fetchOfficialNoticesFromPortals(force);
+      res.json({
+        ok: true,
+        fetchedAt: result.fetchedAt,
+        items: result.items,
+        sources: result.sources
+      });
+    } catch {
+      res.status(502).json({
         ok: false,
-        message: "\u09B6\u09BF\u0995\u09CD\u09B7\u09BE\u09B0\u09CD\u09A5\u09C0\u09B0 \u09A8\u09BE\u09AE, \u09B6\u09CD\u09B0\u09C7\u09A3\u09BF, \u0985\u09AD\u09BF\u09AD\u09BE\u09AC\u0995\u09C7\u09B0 \u09A8\u09BE\u09AE \u0993 \u09AE\u09CB\u09AC\u09BE\u0987\u09B2 \u09A8\u09AE\u09CD\u09AC\u09B0 \u0986\u09AC\u09B6\u09CD\u09AF\u0995\u0964"
+        items: officialNoticesCache?.items || [],
+        sources: officialNoticesCache?.sources || []
       });
     }
-    const result = await createPublicAdmissionInSupabase({
-      id: typeof b.id === "string" ? b.id : void 0,
-      name,
-      cls,
-      section: typeof b.section === "string" ? b.section : "\u0995",
-      guardian,
-      phone,
-      address: typeof b.address === "string" ? b.address : "",
-      date: typeof b.date === "string" ? b.date : void 0
-    });
-    if (!result.ok) {
-      return res.status(result.schemaReady ? 500 : 503).json(result);
-    }
-    return res.json(result);
   });
+  app2.post(
+    "/api/school/scan-birth-certificate",
+    express.json({ limit: "15mb" }),
+    async (req, res) => {
+      const apiKey = (process.env.GEMINI_API_KEY || "").trim();
+      if (!apiKey) {
+        return res.status(503).json({
+          ok: false,
+          error: "\u09B8\u09BE\u09B0\u09CD\u09AD\u09BE\u09B0\u09C7 GEMINI_API_KEY \u0995\u09A8\u09AB\u09BF\u0997\u09BE\u09B0 \u0995\u09B0\u09BE \u09A8\u09C7\u0987 \u2014 \u0985\u09A8\u09C1\u0997\u09CD\u09B0\u09B9 \u0995\u09B0\u09C7 \u09A4\u09A5\u09CD\u09AF \u09B9\u09BE\u09A4\u09C7 \u09AA\u09C2\u09B0\u09A3 \u0995\u09B0\u09C1\u09A8\u0964"
+        });
+      }
+      const b = req.body || {};
+      const rawDataUrl = typeof b.imageDataUrl === "string" ? b.imageDataUrl.trim() : "";
+      let mime = typeof b.mimeType === "string" ? b.mimeType.trim().toLowerCase() : "";
+      let base64Payload = rawDataUrl;
+      if (rawDataUrl.startsWith("data:")) {
+        const commaIdx = rawDataUrl.indexOf(",");
+        if (commaIdx <= 0) {
+          return res.status(400).json({ ok: false, error: "\u0985\u09AC\u09C8\u09A7 \u099B\u09AC\u09BF \u09A1\u09C7\u099F\u09BE\u0964" });
+        }
+        const header = rawDataUrl.slice(5, commaIdx);
+        const semiIdx = header.indexOf(";");
+        const detected = (semiIdx > 0 ? header.slice(0, semiIdx) : header).trim().toLowerCase();
+        if (!mime) mime = detected;
+        base64Payload = rawDataUrl.slice(commaIdx + 1).replace(/\s+/g, "");
+      }
+      if (mime === "image/jpg") mime = "image/jpeg";
+      const ALLOWED_SCAN_MIMES = /* @__PURE__ */ new Set(["image/jpeg", "image/png", "image/webp"]);
+      if (!ALLOWED_SCAN_MIMES.has(mime) || !base64Payload) {
+        return res.status(400).json({
+          ok: false,
+          error: "\u0985\u09A8\u09C1\u0997\u09CD\u09B0\u09B9 \u0995\u09B0\u09C7 \u099C\u09A8\u09CD\u09AE \u09A8\u09BF\u09AC\u09A8\u09CD\u09A7\u09A8\u09C7\u09B0 JPG, PNG \u0985\u09A5\u09AC\u09BE WebP \u099B\u09AC\u09BF \u0986\u09AA\u09B2\u09CB\u09A1 \u0995\u09B0\u09C1\u09A8\u0964"
+        });
+      }
+      const imgBuf = Buffer.from(base64Payload, "base64");
+      if (!imgBuf.length || imgBuf.length > 10 * 1024 * 1024) {
+        return res.status(400).json({
+          ok: false,
+          error: "\u099B\u09AC\u09BF\u09B0 \u0986\u0995\u09BE\u09B0 \u09B6\u09C2\u09A8\u09CD\u09AF \u0985\u09A5\u09AC\u09BE \u09E7\u09E6MB-\u098F\u09B0 \u09AC\u09C7\u09B6\u09BF \u09B9\u09A4\u09C7 \u09AA\u09BE\u09B0\u09AC\u09C7 \u09A8\u09BE\u0964"
+        });
+      }
+      const ai = new GoogleGenAI({
+        apiKey,
+        httpOptions: {
+          headers: {
+            "User-Agent": "aistudio-build"
+          }
+        }
+      });
+      const promptText = [
+        "You are reading an official Bangladesh Birth Registration Certificate (\u09AC\u09BE\u0982\u09B2\u09BE\u09A6\u09C7\u09B6 \u099C\u09A8\u09CD\u09AE \u09A8\u09BF\u09AC\u09A8\u09CD\u09A7\u09A8 \u09B8\u09A8\u09A6) image.",
+        "Ignore any circular background watermark seal text (such as '\u09B0\u09C7\u099C\u09BF\u09B8\u09CD\u099F\u09CD\u09B0\u09BE\u09B0 \u099C\u09C7\u09A8\u09BE\u09B0\u09C7\u09B2\u09C7\u09B0 \u0995\u09BE\u09B0\u09CD\u09AF\u09BE\u09B2\u09AF\u09BC').",
+        "Extract ONLY the exact printed field values cleanly in both Bengali (Unicode Bengali) and English as shown on the certificate:",
+        "1. Date of Birth (both DD/MM/YYYY as printed in dateOfBirthRaw and normalized YYYY-MM-DD in dateOfBirthIso)",
+        "2. In Word (dateOfBirthInWords)",
+        "3. Sex (Male, Female, or Other)",
+        "4. \u09A8\u09BE\u09AE (nameBn) and Name (nameEn)",
+        "5. \u09AE\u09BE\u09A4\u09BE (motherNameBn) and Mother (motherNameEn)",
+        "6. \u09AE\u09BE\u09A4\u09BE\u09B0 \u099C\u09BE\u09A4\u09C0\u09AF\u09BC\u09A4\u09BE (motherNationalityBn) and Mother's Nationality (motherNationalityEn)",
+        "7. \u09AA\u09BF\u09A4\u09BE (fatherNameBn) and Father (fatherNameEn)",
+        "8. \u09AA\u09BF\u09A4\u09BE\u09B0 \u099C\u09BE\u09A4\u09C0\u09AF\u09BC\u09A4\u09BE (fatherNationalityBn) and Father's Nationality (fatherNationalityEn)",
+        "9. \u099C\u09A8\u09CD\u09AE\u09B8\u09CD\u09A5\u09BE\u09A8 (placeOfBirthBn) and Place of Birth (placeOfBirthEn)",
+        "10. \u09B8\u09CD\u09A5\u09BE\u09AF\u09BC\u09C0 \u09A0\u09BF\u0995\u09BE\u09A8\u09BE (permanentAddressBn, join wrapped lines cleanly with a single space) and Permanent Address (permanentAddressEn, join wrapped lines cleanly with a single space)",
+        "Do NOT invent or guess values. If any field is not present or unreadable, return an empty string."
+      ].join("\n");
+      const callScan = async () => {
+        return ai.models.generateContent({
+          model: "gemini-4-hydrogen",
+          contents: {
+            parts: [
+              {
+                inlineData: {
+                  mimeType: mime,
+                  data: base64Payload
+                }
+              },
+              { text: promptText }
+            ]
+          },
+          config: {
+            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+            responseMimeType: "application/json",
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                dateOfBirthIso: { type: Type.STRING, description: "Normalized YYYY-MM-DD date of birth." },
+                dateOfBirthRaw: { type: Type.STRING, description: "Exact Date of Birth text printed on the certificate." },
+                dateOfBirthInWords: { type: Type.STRING, description: "Exact Date of Birth In Word text." },
+                sex: { type: Type.STRING, description: "Sex / Gender: Male, Female, or Other." },
+                nameBn: { type: Type.STRING, description: "Child's name in Bengali after \u09A8\u09BE\u09AE." },
+                nameEn: { type: Type.STRING, description: "Child's name in English after Name." },
+                motherNameBn: { type: Type.STRING, description: "Mother's name in Bengali after \u09AE\u09BE\u09A4\u09BE." },
+                motherNameEn: { type: Type.STRING, description: "Mother's name in English after Mother." },
+                motherNationalityBn: { type: Type.STRING, description: "Mother's nationality in Bengali after \u09AE\u09BE\u09A4\u09BE\u09B0 \u099C\u09BE\u09A4\u09C0\u09AF\u09BC\u09A4\u09BE." },
+                motherNationalityEn: { type: Type.STRING, description: "Mother's nationality in English." },
+                fatherNameBn: { type: Type.STRING, description: "Father's name in Bengali after \u09AA\u09BF\u09A4\u09BE." },
+                fatherNameEn: { type: Type.STRING, description: "Father's name in English after Father." },
+                fatherNationalityBn: { type: Type.STRING, description: "Father's nationality in Bengali after \u09AA\u09BF\u09A4\u09BE\u09B0 \u099C\u09BE\u09A4\u09C0\u09AF\u09BC\u09A4\u09BE." },
+                fatherNationalityEn: { type: Type.STRING, description: "Father's nationality in English." },
+                placeOfBirthBn: { type: Type.STRING, description: "Place of birth in Bengali after \u099C\u09A8\u09CD\u09AE\u09B8\u09CD\u09A5\u09BE\u09A8." },
+                placeOfBirthEn: { type: Type.STRING, description: "Place of birth in English after Place of Birth." },
+                permanentAddressBn: { type: Type.STRING, description: "Permanent address in Bengali after \u09B8\u09CD\u09A5\u09BE\u09AF\u09BC\u09C0 \u09A0\u09BF\u0995\u09BE\u09A8\u09BE." },
+                permanentAddressEn: { type: Type.STRING, description: "Permanent address in English after Permanent Address." }
+              }
+            }
+          }
+        });
+      };
+      try {
+        let response;
+        try {
+          response = await callScan();
+        } catch (firstErr) {
+          const status = Number(firstErr?.status || 0);
+          if (status >= 500 || status === 429) {
+            await new Promise((r) => setTimeout(r, 700));
+            response = await callScan();
+          } else {
+            throw firstErr;
+          }
+        }
+        const rawJson = (response.text || "{}").trim();
+        const parsed = JSON.parse(rawJson);
+        const cleanStr = (v) => typeof v === "string" ? v.replace(/\s+/g, " ").trim() : "";
+        const normalizeDobIso = (isoCand, rawCand) => {
+          const c1 = isoCand.trim();
+          if (/^\d{4}-\d{2}-\d{2}$/.test(c1)) return c1;
+          const dmy = rawCand.trim().match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{4})$/);
+          if (dmy) {
+            const dd = dmy[1].padStart(2, "0");
+            const mm = dmy[2].padStart(2, "0");
+            const yyyy = dmy[3];
+            return `${yyyy}-${mm}-${dd}`;
+          }
+          const ymd = rawCand.trim().match(/^(\d{4})[\/\-.](\d{1,2})[\/\-.](\d{1,2})$/);
+          if (ymd) {
+            return `${ymd[1]}-${ymd[2].padStart(2, "0")}-${ymd[3].padStart(2, "0")}`;
+          }
+          return "";
+        };
+        const normalizeSex = (s) => {
+          const low = s.trim().toLowerCase();
+          if (!low) return "";
+          if (low.includes("female") || low.includes("\u09AE\u09B9\u09BF\u09B2\u09BE") || low.includes("\u09AE\u09C7\u09AF\u09BC\u09C7") || low.includes("\u09A8\u09BE\u09B0\u09C0") || low === "f") {
+            return "Female";
+          }
+          if (low.includes("male") || low.includes("\u09AA\u09C1\u09B0\u09C1\u09B7") || low.includes("\u099B\u09C7\u09B2\u09C7") || low === "m") {
+            return "Male";
+          }
+          return "Other";
+        };
+        const joinNat = (bn, en) => {
+          if (bn && en && bn.toLowerCase() !== en.toLowerCase()) return `${bn} (${en})`;
+          return bn || en || "";
+        };
+        const dobRaw = cleanStr(parsed.dateOfBirthRaw);
+        const dobIso = normalizeDobIso(cleanStr(parsed.dateOfBirthIso), dobRaw);
+        const motherNatBn = cleanStr(parsed.motherNationalityBn);
+        const motherNatEn = cleanStr(parsed.motherNationalityEn);
+        const fatherNatBn = cleanStr(parsed.fatherNationalityBn);
+        const fatherNatEn = cleanStr(parsed.fatherNationalityEn);
+        return res.json({
+          ok: true,
+          fields: {
+            dob: dobIso || dobRaw,
+            dobRaw,
+            dobInWords: cleanStr(parsed.dateOfBirthInWords),
+            gender: normalizeSex(cleanStr(parsed.sex)),
+            nameBn: cleanStr(parsed.nameBn),
+            nameEn: cleanStr(parsed.nameEn),
+            motherNameBn: cleanStr(parsed.motherNameBn),
+            motherNameEn: cleanStr(parsed.motherNameEn),
+            motherNationality: joinNat(motherNatBn, motherNatEn),
+            fatherNameBn: cleanStr(parsed.fatherNameBn),
+            fatherNameEn: cleanStr(parsed.fatherNameEn),
+            fatherNationality: joinNat(fatherNatBn, fatherNatEn),
+            birthPlaceBn: cleanStr(parsed.placeOfBirthBn),
+            birthPlaceEn: cleanStr(parsed.placeOfBirthEn),
+            permanentAddressBn: cleanStr(parsed.permanentAddressBn),
+            permanentAddressEn: cleanStr(parsed.permanentAddressEn)
+          }
+        });
+      } catch (err) {
+        const errObj = err;
+        const status = Number(errObj?.status || 0);
+        const msg = String(errObj?.message || "");
+        console.error("[scan-birth-certificate] status=", status, "msg=", msg.slice(0, 300));
+        const isKeyErr = msg.includes("API_KEY") || msg.includes("API key") || msg.includes("PERMISSION_DENIED") || status === 400 || status === 403;
+        const isQuotaErr = msg.includes("RESOURCE_EXHAUSTED") || status === 429;
+        return res.status(422).json({
+          ok: false,
+          error: isKeyErr ? "\u09B8\u09BE\u09B0\u09CD\u09AD\u09BE\u09B0\u09C7 \u09AC\u09C8\u09A7 Gemini API Key \u09B8\u09C7\u099F \u0995\u09B0\u09BE \u09A8\u09C7\u0987 \u2014 Settings > Secrets \u09AA\u09CD\u09AF\u09BE\u09A8\u09C7\u09B2\u09C7 GEMINI_API_KEY \u09AF\u09CB\u0997/\u09AF\u09BE\u099A\u09BE\u0987 \u0995\u09B0\u09C1\u09A8 \u0985\u09A5\u09AC\u09BE \u09A8\u09BF\u099A\u09C7\u09B0 \u0998\u09B0\u0997\u09C1\u09B2\u09CB \u09B9\u09BE\u09A4\u09C7 \u09AA\u09C2\u09B0\u09A3 \u0995\u09B0\u09C1\u09A8\u0964" : isQuotaErr ? "\u09B8\u09CD\u0995\u09CD\u09AF\u09BE\u09A8 \u0995\u09CB\u099F\u09BE \u09B8\u09BE\u09AE\u09AF\u09BC\u09BF\u0995\u09AD\u09BE\u09AC\u09C7 \u09AA\u09C2\u09B0\u09CD\u09A3 \u09B9\u09AF\u09BC\u09C7\u099B\u09C7 \u2014 \u0995\u09BF\u099B\u09C1\u0995\u09CD\u09B7\u09A3 \u09AA\u09B0 \u09AA\u09C1\u09A8\u09B0\u09BE\u09AF\u09BC \u09B8\u09CD\u0995\u09CD\u09AF\u09BE\u09A8 \u0995\u09B0\u09C1\u09A8 \u0985\u09A5\u09AC\u09BE \u09A8\u09BF\u099A\u09C7\u09B0 \u0998\u09B0\u0997\u09C1\u09B2\u09CB \u09B9\u09BE\u09A4\u09C7 \u09AA\u09C2\u09B0\u09A3 \u0995\u09B0\u09C1\u09A8\u0964" : "\u099C\u09A8\u09CD\u09AE \u09A8\u09BF\u09AC\u09A8\u09CD\u09A7\u09A8 \u09B8\u09A0\u09BF\u0995\u09AD\u09BE\u09AC\u09C7 \u09B8\u09CD\u0995\u09CD\u09AF\u09BE\u09A8 \u0995\u09B0\u09BE \u09AF\u09BE\u09AF\u09BC\u09A8\u09BF \u2014 \u09AA\u09B0\u09BF\u09B7\u09CD\u0995\u09BE\u09B0 \u099B\u09AC\u09BF \u09A6\u09BF\u09A8 \u0985\u09A5\u09AC\u09BE \u09A8\u09BF\u099A\u09C7\u09B0 \u0998\u09B0\u0997\u09C1\u09B2\u09CB \u09B9\u09BE\u09A4\u09C7 \u09AA\u09C2\u09B0\u09A3 \u0995\u09B0\u09C1\u09A8\u0964"
+        });
+      }
+    }
+  );
+  app2.post(
+    "/api/school/admissions",
+    express.json({ limit: "15mb" }),
+    async (req, res) => {
+      const b = req.body || {};
+      const name = typeof b.name === "string" ? b.name.trim() : "";
+      const cls = typeof b.cls === "string" ? b.cls.trim() : "";
+      const guardian = typeof b.guardian === "string" && b.guardian.trim() ? b.guardian.trim() : typeof b.fatherName === "string" && b.fatherName.trim() ? b.fatherName.trim() : typeof b.motherName === "string" ? b.motherName.trim() : "";
+      const phone = typeof b.phone === "string" ? b.phone.trim() : "";
+      if (!name || !cls) {
+        return res.status(400).json({
+          ok: false,
+          message: "\u09B6\u09BF\u0995\u09CD\u09B7\u09BE\u09B0\u09CD\u09A5\u09C0\u09B0 \u09A8\u09BE\u09AE \u0993 \u09B6\u09CD\u09B0\u09C7\u09A3\u09BF \u0986\u09AC\u09B6\u09CD\u09AF\u0995\u0964"
+        });
+      }
+      const result = await createPublicAdmissionInSupabase({
+        ...b,
+        id: typeof b.id === "string" ? b.id : void 0,
+        name,
+        cls,
+        section: typeof b.section === "string" ? b.section : "\u0995",
+        guardian,
+        phone,
+        address: typeof b.address === "string" && b.address.trim() ? b.address.trim() : typeof b.permanentAddress === "string" ? b.permanentAddress.trim() : "",
+        date: typeof b.date === "string" ? b.date : void 0
+      });
+      if (!result.ok) {
+        return res.status(result.schemaReady ? 500 : 503).json(result);
+      }
+      return res.json(result);
+    }
+  );
   app2.get(
     "/api/school/bootstrap",
     requireAuth,

@@ -2973,6 +2973,45 @@ function LoginModal({ close, onLogin, activeYear, availableYears }) {
 }
 
 /* ---------- অনলাইন ভর্তির আবেদন ---------- */
+function readAndCompressImage(file, maxSide, quality) {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onerror = () => reject(new Error("Could not read file"));
+    r.onload = () => {
+      const rawUrl = typeof r.result === "string" ? r.result : "";
+      if (!rawUrl) {
+        reject(new Error("Empty file"));
+        return;
+      }
+      if (typeof Image === "undefined") {
+        resolve(rawUrl);
+        return;
+      }
+      const img = new Image();
+      img.onload = () => {
+        const w0 = img.naturalWidth || img.width || 1;
+        const h0 = img.naturalHeight || img.height || 1;
+        const scale = Math.min(1, maxSide / Math.max(w0, h0));
+        if (scale >= 1 && file.size <= 380 * 1024) {
+          resolve(rawUrl);
+          return;
+        }
+        const w = Math.max(1, Math.round(w0 * scale));
+        const h = Math.max(1, Math.round(h0 * scale));
+        const cv = document.createElement("canvas");
+        cv.width = w;
+        cv.height = h;
+        const ctx = cv.getContext("2d");
+        ctx.drawImage(img, 0, 0, w, h);
+        resolve(cv.toDataURL("image/jpeg", quality));
+      };
+      img.onerror = () => resolve(rawUrl);
+      img.src = rawUrl;
+    };
+    r.readAsDataURL(file);
+  });
+}
+
 function AdmissionModal({ close, submit, showCost, costTypes, classList, classes, activeYear, availableYears }) {
   const { lang, L } = useLang();
   const yrList = sortYearList(availableYears);
@@ -2982,22 +3021,177 @@ function AdmissionModal({ close, submit, showCost, costTypes, classList, classes
     const matched = (classes || []).find(c => c.name === clsName);
     return matched ? normalizeClassSections(matched).map(s => s.name) : defaultSectionNamesForClass(clsName);
   };
-  const [f, setF] = useState({ year: normalizeYearId(activeYear || DEFAULT_ACTIVE_YEAR), name: "", cls: initCls, section: sectionsFor(initCls)[0] || "", guardian: "", phone: "", address: "" });
-  const set = k => e => setF({ ...f, [k]: e.target.value });
+  const [f, setF] = useState({
+    year: normalizeYearId(activeYear || DEFAULT_ACTIVE_YEAR),
+    name: "",
+    nameEn: "",
+    cls: initCls,
+    section: sectionsFor(initCls)[0] || "",
+    dob: "",
+    dobInWords: "",
+    gender: "",
+    fatherName: "",
+    fatherNameEn: "",
+    fatherNationality: "",
+    motherName: "",
+    motherNameEn: "",
+    motherNationality: "",
+    birthPlace: "",
+    birthPlaceEn: "",
+    permanentAddress: "",
+    permanentAddressEn: "",
+    guardian: "",
+    phone: "",
+    address: "",
+    birthCertificateDataUrl: "",
+    studentPhotoDataUrl: "",
+  });
+  const [scanImagePayload, setScanImagePayload] = useState("");
+  const [scanState, setScanState] = useState({ status: "idle", message: "" });
+  const [photoStatus, setPhotoStatus] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+
+  const set = k => e => setF(prev => ({ ...prev, [k]: e.target.value }));
   const secOpts = sectionsFor(f.cls);
   const onClassChange = e => {
     const nextCls = e.target.value;
     const nextSecs = sectionsFor(nextCls);
     setF(prev => ({ ...prev, cls: nextCls, section: nextSecs.includes(prev.section) ? prev.section : (nextSecs[0] || "") }));
   };
+
+  const runBirthCertScan = async (imageDataUrl, mimeType = "image/jpeg") => {
+    if (!imageDataUrl) return;
+    setScanState({
+      status: "loading",
+      message: L("জন্ম নিবন্ধন সনদ স্ক্যান করা হচ্ছে… অনুগ্রহ করে অপেক্ষা করুন।", "Scanning birth certificate… please wait."),
+    });
+    try {
+      const res = await fetch("/api/school/scan-birth-certificate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ imageDataUrl, mimeType }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.ok || !json.fields) {
+        setScanState({
+          status: "err",
+          message: json.error || L("জন্ম নিবন্ধন স্ক্যান করা যায়নি — পরিষ্কার ছবি আপলোড করুন অথবা নিচের ঘরগুলো হাতে পূরণ করুন।", "Could not scan birth certificate — please upload a clearer image or fill fields manually."),
+        });
+        return;
+      }
+      const x = json.fields;
+      const isoDob = /^\d{4}-\d{2}-\d{2}$/.test(String(x.dob || "")) ? x.dob : "";
+      setF(prev => ({
+        ...prev,
+        name: x.nameBn || x.nameEn || prev.name,
+        nameEn: x.nameEn || prev.nameEn,
+        dob: isoDob || prev.dob,
+        dobInWords: x.dobInWords || prev.dobInWords,
+        gender: x.gender || prev.gender,
+        motherName: x.motherNameBn || x.motherNameEn || prev.motherName,
+        motherNameEn: x.motherNameEn || prev.motherNameEn,
+        motherNationality: x.motherNationality || prev.motherNationality,
+        fatherName: x.fatherNameBn || x.fatherNameEn || prev.fatherName,
+        fatherNameEn: x.fatherNameEn || prev.fatherNameEn,
+        fatherNationality: x.fatherNationality || prev.fatherNationality,
+        birthPlace: x.birthPlaceBn || x.birthPlaceEn || prev.birthPlace,
+        birthPlaceEn: x.birthPlaceEn || prev.birthPlaceEn,
+        permanentAddress: x.permanentAddressBn || x.permanentAddressEn || prev.permanentAddress,
+        permanentAddressEn: x.permanentAddressEn || prev.permanentAddressEn,
+        guardian: prev.guardian || x.fatherNameBn || x.fatherNameEn || x.motherNameBn || x.motherNameEn || "",
+        address: prev.address || x.permanentAddressBn || x.permanentAddressEn || "",
+      }));
+      setScanState({
+        status: "ok",
+        message: L("জন্ম নিবন্ধনের লাল দাগকৃত সকল তথ্য স্বয়ংক্রিয়ভাবে পূরণ হয়েছে — প্রয়োজনে যেকোনো ঘর সংশোধন করতে পারবেন।", "Birth certificate fields scanned and auto-filled below — you can review or edit any field."),
+      });
+    } catch {
+      setScanState({
+        status: "err",
+        message: L("সার্ভারের সাথে সংযোগ ব্যর্থ হয়েছে — অনুগ্রহ করে পুনরায় চেষ্টা করুন অথবা হাতে তথ্য পূরণ করুন।", "Failed to reach scan service — please retry or enter details manually."),
+      });
+    }
+  };
+
+  const onBirthCertChange = async e => {
+    const file = e.target.files && e.target.files[0];
+    e.target.value = "";
+    if (!file) return;
+    if (!/^image\/(jpeg|jpg|png|webp)$/i.test(file.type || "")) {
+      setScanState({
+        status: "err",
+        message: L("অনুগ্রহ করে জন্ম নিবন্ধনের JPG, PNG অথবা WebP ছবি নির্বাচন করুন।", "Please choose a JPG, PNG, or WebP image of the birth certificate."),
+      });
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      setScanState({
+        status: "err",
+        message: L("ছবির আকার ১০MB-এর বেশি হতে পারবে না।", "Image file cannot exceed 10MB."),
+      });
+      return;
+    }
+    try {
+      const [highResUrl, storeUrl] = await Promise.all([
+        readAndCompressImage(file, 1600, 0.9),
+        readAndCompressImage(file, 1050, 0.8),
+      ]);
+      setF(prev => ({ ...prev, birthCertificateDataUrl: storeUrl }));
+      setScanImagePayload(highResUrl);
+      await runBirthCertScan(highResUrl, "image/jpeg");
+    } catch {
+      setScanState({
+        status: "err",
+        message: L("ছবিটি পড়া যায়নি — অন্য একটি JPG/PNG ছবি চেষ্টা করুন।", "Could not read the selected image — please try another JPG/PNG file."),
+      });
+    }
+  };
+
+  const onStudentPhotoChange = async e => {
+    const file = e.target.files && e.target.files[0];
+    e.target.value = "";
+    if (!file) return;
+    if (!/^image\//i.test(file.type || "")) {
+      setPhotoStatus(L("অনুগ্রহ করে শিক্ষার্থীর ছবি (JPG/PNG) নির্বাচন করুন।", "Please choose a valid image file (JPG/PNG)."));
+      return;
+    }
+    if (file.size > 8 * 1024 * 1024) {
+      setPhotoStatus(L("ছবির আকার ৮MB-এর বেশি হতে পারবে না।", "Photo cannot exceed 8MB."));
+      return;
+    }
+    try {
+      const photoUrl = await readAndCompressImage(file, 520, 0.85);
+      setF(prev => ({ ...prev, studentPhotoDataUrl: photoUrl }));
+      setPhotoStatus("");
+    } catch {
+      setPhotoStatus(L("শিক্ষার্থীর ছবি প্রক্রিয়া করা যায়নি।", "Could not process student photo."));
+    }
+  };
+
+  const onSubmit = async e => {
+    e.preventDefault();
+    if (!f.name.trim() || submitting) return;
+    setSubmitting(true);
+    try {
+      await submit({
+        ...f,
+        year: normalizeYearId(f.year),
+        guardian: f.guardian.trim() || f.fatherName.trim() || f.motherName.trim(),
+        address: f.address.trim() || f.permanentAddress.trim(),
+      });
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   return (
     <div className="modal-bg" onClick={e => { if (e.target === e.currentTarget) close(); }}>
-      <form className="modal" onSubmit={e => { e.preventDefault(); if (f.name.trim()) submit({ ...f, year: normalizeYearId(f.year) }); }}>
+      <form className="modal wide" onSubmit={onSubmit}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
           <h2 style={{ margin: 0 }}>{L("অনলাইন ভর্তির আবেদন", "Online Admission Application")}</h2>
           <LangSwitch compact />
         </div>
-        <p className="sub">{L("প্রথমে সাল নির্বাচন করে তথ্য পূরণ করুন। স্কুল কর্তৃপক্ষ যাচাই করে সিদ্ধান্ত জানাবে।", "Select the Academic Year first and fill out the details. School authority will review your application.")}</p>
+        <p className="sub">{L("সাল নির্বাচন করে জন্ম নিবন্ধনের ছবি আপলোড করলে তথ্য স্বয়ংক্রিয়ভাবে পূরণ হবে; এরপর শিক্ষার্থীর ছবি ও প্রয়োজনীয় তথ্য দিয়ে জমা দিন।", "Select the Academic Year, upload the Birth Certificate JPG/image to auto-fill details, attach student photo, and submit.")}</p>
         {showCost && costTypes && costTypes.length > 0 && (
           <div className="note-box" style={{ marginTop: 0 }}>
             <b>{L("ভর্তি থেকে পুরো বছরের খরচের তালিকা", "Full-Year Fee & Cost Breakdown")}</b>
@@ -3007,12 +3201,145 @@ function AdmissionModal({ close, submit, showCost, costTypes, classList, classes
         )}
         <div className="form-grid">
           <div className="full" style={{ padding: "8px 10px", borderRadius: 8, background: "var(--brand-soft)", border: "1px solid var(--line)" }}>
-            <label style={{ color: "var(--brand-dark)", fontWeight: 700 }}>📅 {L("ধাপ ১: ভর্তির সাল / শিক্ষাবর্ষ *", "Step 1: Admission Year *")}</label>
+            <label style={{ color: "var(--brand-dark)", fontWeight: 700, display: "flex", alignItems: "center", gap: 6 }}>
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2" /><line x1="16" y1="2" x2="16" y2="6" /><line x1="8" y1="2" x2="8" y2="6" /><line x1="3" y1="10" x2="21" y2="10" /></svg>
+              <span>{L("ধাপ ১: ভর্তির সাল / শিক্ষাবর্ষ *", "Step 1: Admission Year *")}</span>
+            </label>
             <select value={f.year} onChange={set("year")}>
               {yrList.map(y => <option key={y} value={y}>{L(`শিক্ষাবর্ষ ${fmtYear(y, lang)}`, `Academic Year ${fmtYear(y, lang)}`)}</option>)}
             </select>
           </div>
-          <div className="full"><label>{L("শিক্ষার্থীর নাম *", "Student Name *")}</label><input value={f.name} onChange={set("name")} required /></div>
+
+          <div className="full adm-upload-card">
+            <div className="adm-upload-head">
+              <div>
+                <h3>
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2" /><circle cx="8" cy="12" r="2.2" /><line x1="13" y1="10" x2="19" y2="10" /><line x1="13" y1="14" x2="18" y2="14" /></svg>
+                  <span>{L("ধাপ ২: জন্ম নিবন্ধন সনদ (JPG / ছবি) আপলোড ও অটো-স্ক্যান", "Step 2: Upload Birth Certificate (JPG / Image) for Auto-Fill")}</span>
+                </h3>
+                <p>{L("জন্ম নিবন্ধনের স্পষ্ট ছবি আপলোড করলে জন্ম তারিখ, কথায়, লিঙ্গ, নাম, মাতা ও পিতার নাম, জাতীয়তা, জন্মস্থান ও স্থায়ী ঠিকানা স্বয়ংক্রিয়ভাবে পূরণ হবে।", "Upload a clear Birth Certificate photo to auto-fill Date of Birth, In Word, Sex, Name, Mother & Father Names, Nationality, Place of Birth, and Permanent Address.")}</p>
+              </div>
+            </div>
+            <div className="adm-upload-row">
+              <input
+                type="file"
+                accept="image/jpeg,image/jpg,image/png,image/webp"
+                onChange={onBirthCertChange}
+                style={{ flex: "1 1 210px", minWidth: 0, maxWidth: "100%" }}
+              />
+              {f.birthCertificateDataUrl && (
+                <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                  <img
+                    src={f.birthCertificateDataUrl}
+                    alt={L("জন্ম নিবন্ধন প্রিভিউ", "Birth Certificate Preview")}
+                    className="adm-cert-preview"
+                  />
+                  {scanImagePayload && (
+                    <button
+                      type="button"
+                      className="mini-btn"
+                      disabled={scanState.status === "loading"}
+                      onClick={() => runBirthCertScan(scanImagePayload, "image/jpeg")}
+                    >
+                      {L("পুনরায় স্ক্যান", "Re-scan")}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="mini-btn red"
+                    onClick={() => {
+                      setF(prev => ({ ...prev, birthCertificateDataUrl: "" }));
+                      setScanImagePayload("");
+                      setScanState({ status: "idle", message: "" });
+                    }}
+                  >
+                    {L("সরান", "Remove")}
+                  </button>
+                </div>
+              )}
+            </div>
+            {scanState.status !== "idle" && (
+              <div className={`adm-scan-msg ${scanState.status}`}>{scanState.message}</div>
+            )}
+          </div>
+
+          <div className="adm-sec-title">{L("জন্ম নিবন্ধন অনুযায়ী শিক্ষার্থীর তথ্য", "Student Details (from Birth Certificate)")}</div>
+
+          <div>
+            <label>{L("শিক্ষার্থীর নাম (বাংলা) *", "Student Name (Bangla / Full) *")}</label>
+            <input value={f.name} onChange={set("name")} required placeholder={L("যেমন: মো: সিরাজুল ইসলাম", "e.g. মো: সিরাজুল ইসলাম")} />
+          </div>
+          <div>
+            <label>{L("শিক্ষার্থীর নাম (ইংরেজি)", "Name (English)")}</label>
+            <input value={f.nameEn} onChange={set("nameEn")} placeholder="e.g. MD SIRAJUL ISLAM" />
+          </div>
+
+          <div>
+            <label>{L("জন্ম তারিখ (Date of Birth)", "Date of Birth")}</label>
+            <input type="date" value={f.dob} onChange={set("dob")} />
+          </div>
+          <div>
+            <label>{L("লিঙ্গ (Sex)", "Sex")}</label>
+            <select value={f.gender} onChange={set("gender")}>
+              <option value="">{L("— নির্বাচন করুন —", "— Select —")}</option>
+              <option value="Male">{L("পুরুষ (Male)", "Male")}</option>
+              <option value="Female">{L("মহিলা (Female)", "Female")}</option>
+              <option value="Other">{L("অন্যান্য (Other)", "Other")}</option>
+            </select>
+          </div>
+
+          <div className="full">
+            <label>{L("জন্ম তারিখ কথায় (In Word)", "Date of Birth (In Word)")}</label>
+            <input value={f.dobInWords} onChange={set("dobInWords")} placeholder="e.g. Twenty fifth Of September Nineteen Ninety" />
+          </div>
+
+          <div>
+            <label>{L("মাতার নাম (বাংলা)", "Mother's Name (Bangla)")}</label>
+            <input value={f.motherName} onChange={set("motherName")} placeholder={L("যেমন: রেজেদা বেগম", "e.g. রেজেদা বেগম")} />
+          </div>
+          <div>
+            <label>{L("মাতার নাম (ইংরেজি)", "Mother (English)")}</label>
+            <input value={f.motherNameEn} onChange={set("motherNameEn")} placeholder="e.g. RAZEDA BEGUM" />
+          </div>
+
+          <div>
+            <label>{L("মাতার জাতীয়তা (Nationality)", "Mother's Nationality")}</label>
+            <input value={f.motherNationality} onChange={set("motherNationality")} placeholder={L("যেমন: বাংলাদেশী (Bangladeshi)", "e.g. Bangladeshi")} />
+          </div>
+          <div>
+            <label>{L("পিতার জাতীয়তা (Nationality)", "Father's Nationality")}</label>
+            <input value={f.fatherNationality} onChange={set("fatherNationality")} placeholder={L("যেমন: বাংলাদেশী (Bangladeshi)", "e.g. Bangladeshi")} />
+          </div>
+
+          <div>
+            <label>{L("পিতার নাম (বাংলা)", "Father's Name (Bangla)")}</label>
+            <input value={f.fatherName} onChange={set("fatherName")} placeholder={L("যেমন: মো: সোলায়মান আলী", "e.g. মো: সোলায়মান আলী")} />
+          </div>
+          <div>
+            <label>{L("পিতার নাম (ইংরেজি)", "Father (English)")}</label>
+            <input value={f.fatherNameEn} onChange={set("fatherNameEn")} placeholder="e.g. MD SOLAIMAN ALI" />
+          </div>
+
+          <div>
+            <label>{L("জন্মস্থান (বাংলা)", "Place of Birth (Bangla)")}</label>
+            <input value={f.birthPlace} onChange={set("birthPlace")} placeholder={L("যেমন: নওগাঁ, বাংলাদেশ", "e.g. নওগাঁ, বাংলাদেশ")} />
+          </div>
+          <div>
+            <label>{L("জন্মস্থান (ইংরেজি)", "Place of Birth (English)")}</label>
+            <input value={f.birthPlaceEn} onChange={set("birthPlaceEn")} placeholder="e.g. Naogaon, Bangladesh" />
+          </div>
+
+          <div className="full">
+            <label>{L("স্থায়ী ঠিকানা (বাংলা)", "Permanent Address (Bangla)")}</label>
+            <input value={f.permanentAddress} onChange={set("permanentAddress")} placeholder={L("গ্রাম, ডাক, উপজেলা, জেলা", "Village, Post, Upazila, District")} />
+          </div>
+          <div className="full">
+            <label>{L("স্থায়ী ঠিকানা (ইংরেজি)", "Permanent Address (English)")}</label>
+            <input value={f.permanentAddressEn} onChange={set("permanentAddressEn")} placeholder="Village, Post, Upazila, District" />
+          </div>
+
+          <div className="adm-sec-title">{L("ভর্তি ও যোগাযোগের তথ্য (পূর্বের সকল অপশন)", "Admission & Contact Information")}</div>
+
           <div><label>{L("ভর্তিচ্ছু শ্রেণি", "Target Class")}</label>
             <select value={f.cls} onChange={onClassChange}>{opts.map(c => <option key={c} value={c}>{tClass(c, lang)}</option>)}</select></div>
           <div><label>{isGroupClass(f.cls) ? L("বিভাগ / শাখা", "Stream / Section") : L("শাখা", "Section")}</label>
@@ -3020,9 +3347,48 @@ function AdmissionModal({ close, submit, showCost, costTypes, classList, classes
           <div><label>{L("অভিভাবকের নাম", "Guardian Name")}</label><input value={f.guardian} onChange={set("guardian")} /></div>
           <div><label>{L("মোবাইল নম্বর", "Phone Number")}</label><input value={f.phone} onChange={set("phone")} /></div>
           <div className="full"><label>{L("ঠিকানা", "Address")}</label><input value={f.address} onChange={set("address")} /></div>
+
+          <div className="full adm-upload-card" style={{ background: "var(--surface2)" }}>
+            <div className="adm-upload-head">
+              <div>
+                <h3>
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" /><circle cx="12" cy="13" r="4" /></svg>
+                  <span>{L("শিক্ষার্থীর ছবি আপলোড (পাসপোর্ট সাইজ ছবি)", "Upload Student Photo (Passport Size)")}</span>
+                </h3>
+                <p>{L("শিক্ষার্থীর স্পষ্ট রঙিন ছবি (JPG / PNG) আপলোড করুন — ভর্তি অনুমোদনের পর শিক্ষার্থীর প্রোফাইল ও আইডি কার্ডে যুক্ত হবে।", "Upload a clear student photo (JPG / PNG) — automatically saved to the student's profile and ID card upon approval.")}</p>
+              </div>
+            </div>
+            <div className="adm-upload-row">
+              <input
+                type="file"
+                accept="image/*"
+                onChange={onStudentPhotoChange}
+                style={{ flex: "1 1 210px", minWidth: 0, maxWidth: "100%" }}
+              />
+              {f.studentPhotoDataUrl && (
+                <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                  <img
+                    src={f.studentPhotoDataUrl}
+                    alt={L("শিক্ষার্থীর ছবি", "Student Photo")}
+                    className="adm-photo-preview"
+                  />
+                  <button
+                    type="button"
+                    className="mini-btn red"
+                    onClick={() => setF(prev => ({ ...prev, studentPhotoDataUrl: "" }))}
+                  >
+                    {L("ছবি সরান", "Remove Photo")}
+                  </button>
+                </div>
+              )}
+            </div>
+            {photoStatus && <div className="adm-scan-msg err">{photoStatus}</div>}
+          </div>
         </div>
         <div style={{ display: "flex", gap: 9, marginTop: 16, flexWrap: "wrap" }}>
-          <button type="submit" className="btn btn-brand" style={{ flex: 1 }}>{L("আবেদন জমা দিন", "Submit Application")}</button>
+          <button type="submit" className="btn btn-brand" style={{ flex: 1 }} disabled={submitting || scanState.status === "loading"}>
+            {submitting ? L("জমা হচ্ছে…", "Submitting…") : L("আবেদন জমা দিন", "Submit Application")}
+          </button>
           <button type="button" className="btn btn-ghost" onClick={close}>{L("বন্ধ করুন", "Close")}</button>
         </div>
       </form>
@@ -3147,6 +3513,7 @@ function Console({
   const [classBookTypeFilter, setClassBookTypeFilter] = useState("সব");
   const [editStudent, setEditStudent] = useState(null);
   const [showStudentForm, setShowStudentForm] = useState(false);
+  const [viewAdm, setViewAdm] = useState(null);
   const [teacherForm, setTeacherForm] = useState(false);
   const [editTeacher, setEditTeacher] = useState(null);
   const [bulkImportType, setBulkImportType] = useState(null);
@@ -6847,22 +7214,45 @@ function Console({
           {data.admissions.length === 0
             ? <div className="card empty"><b>{L("কোনো আবেদন নেই", "No Applications")}</b>{L("ল্যান্ডিং পেজের “অনলাইন ভর্তি” থেকে আবেদন এলে এখানে দেখা যাবে।", "Online admission requests from the landing page will appear here.")}</div>
             : <div className="table-wrap"><table><thead><tr><th>{L("নাম", "Name")}</th><th>{L("শ্রেণি ও শাখা", "Class & Section")}</th><th>{L("অভিভাবক", "Guardian")}</th><th>{L("মোবাইল", "Phone")}</th><th>{L("অবস্থা", "Status")}</th><th>{L("অ্যাকশন", "Action")}</th></tr></thead><tbody>
-              {data.admissions.map(a => (
-                <tr key={a.id}><td><b>{a.name}</b></td><td>{tClass(a.cls, lang)}{a.section ? " (" + tSection(a.section, lang) + ")" : ""}</td><td>{a.guardian || "—"}</td><td>{fmtNum(a.phone || "—", lang)}</td>
-                <td>{a.status === "pending" ? <span className="pill pill-warn">{L("অপেক্ষমাণ", "Pending")}</span> : a.status === "approved" ? <span className="pill pill-ok">{L("অনুমোদিত", "Approved")}</span> : <span className="pill pill-bad">{L("বাতিল", "Rejected")}</span>}</td>
-                <td>{a.status === "pending" && <div className="row-actions">
-                  <button className="mini-btn" onClick={() => {
-                    const nid = uid(); const items = makeStudentCosts(nid, costTypes, 0); const tot = costTotalsOf(items);
-                    const matchedCls = data.classes.find(c => c.name === a.cls);
-                    const validSecs = matchedCls ? normalizeClassSections(matchedCls).map(s => s.name) : defaultSectionNamesForClass(a.cls);
-                    const assignedSec = a.section && validSecs.includes(a.section) ? a.section : (validSecs[0] || "ক");
-                    patch({ admissions: data.admissions.map(x => x.id === a.id ? { ...x, status: "approved" } : x),
-                            students: [...data.students, { id: nid, name: a.name, cls: a.cls, roll: data.students.filter(s2 => s2.cls === a.cls).length + 1, section: assignedSec, guardian: a.guardian || "", phone: a.phone || "", payable: tot.total, paid: 0, admissionDate: todayStr(curYr) }],
-                            studentCosts: [...(data.studentCosts || []), ...items] });
-                    toast(L(a.name + " ভর্তি অনুমোদিত — শিক্ষার্থী তালিকা ও বার্ষিক খরচের হিসাবে যোগ হয়েছে", a.name + " approved & added to Students and Annual Cost Ledger"));
-                  }}>{L("অনুমোদন", "Approve")}</button>
-                  <button className="mini-btn red" onClick={() => patch({ admissions: data.admissions.map(x => x.id === a.id ? { ...x, status: "rejected" } : x) })}>{L("বাতিল", "Reject")}</button>
-                </div>}</td></tr>))}
+              {data.admissions.map(a => {
+                const stuPhoto = a.studentPhotoUrl || a.studentPhotoDataUrl || a.photo || "";
+                const hasCert = Boolean(a.birthCertificateUrl || a.birthCertificateDataUrl);
+                return (
+                <tr key={a.id}>
+                  <td>
+                    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                      {stuPhoto && <img src={stuPhoto} alt={a.name} style={{ width: 34, height: 38, borderRadius: 6, objectFit: "cover", border: "1px solid var(--line)", flex: "none" }} />}
+                      <div>
+                        <b>{a.name}</b>
+                        {a.nameEn && <div style={{ fontSize: "12px", color: "var(--muted)" }}>{a.nameEn}</div>}
+                        {(a.dob || hasCert) && <div style={{ fontSize: "11.5px", color: "var(--brand-dark)" }}>{a.dob ? `${L("জন্ম:", "DOB:")} ${fmtDate(a.dob, lang)}` : ""}{a.dob && hasCert ? " · " : ""}{hasCert ? L("জন্ম নিবন্ধন সংযুক্ত", "Birth Cert Attached") : ""}</div>}
+                      </div>
+                    </div>
+                  </td>
+                  <td>{tClass(a.cls, lang)}{a.section ? " (" + tSection(a.section, lang) + ")" : ""}</td>
+                  <td>{a.guardian || a.fatherName || "—"}</td>
+                  <td>{fmtNum(a.phone || "—", lang)}</td>
+                  <td>{a.status === "pending" ? <span className="pill pill-warn">{L("অপেক্ষমাণ", "Pending")}</span> : a.status === "approved" ? <span className="pill pill-ok">{L("অনুমোদিত", "Approved")}</span> : <span className="pill pill-bad">{L("বাতিল", "Rejected")}</span>}</td>
+                  <td>
+                    <div className="row-actions">
+                      <button className="mini-btn" onClick={() => setViewAdm(a)}>{L("বিস্তারিত", "Details")}</button>
+                      {a.status === "pending" && <>
+                        <button className="mini-btn" onClick={() => {
+                          const nid = uid(); const items = makeStudentCosts(nid, costTypes, 0); const tot = costTotalsOf(items);
+                          const matchedCls = data.classes.find(c => c.name === a.cls);
+                          const validSecs = matchedCls ? normalizeClassSections(matchedCls).map(s => s.name) : defaultSectionNamesForClass(a.cls);
+                          const assignedSec = a.section && validSecs.includes(a.section) ? a.section : (validSecs[0] || "ক");
+                          patch({ admissions: data.admissions.map(x => x.id === a.id ? { ...x, status: "approved" } : x),
+                                  students: [...data.students, { id: nid, name: a.name, cls: a.cls, roll: data.students.filter(s2 => s2.cls === a.cls).length + 1, section: assignedSec, guardian: a.guardian || a.fatherName || a.motherName || "", phone: a.phone || "", photo: stuPhoto, payable: tot.total, paid: 0, admissionDate: todayStr(curYr) }],
+                                  studentCosts: [...(data.studentCosts || []), ...items] });
+                          toast(L(a.name + " ভর্তি অনুমোদিত — শিক্ষার্থী তালিকা ও বার্ষিক খরচের হিসাবে যোগ হয়েছে", a.name + " approved & added to Students and Annual Cost Ledger"));
+                        }}>{L("অনুমোদন", "Approve")}</button>
+                        <button className="mini-btn red" onClick={() => patch({ admissions: data.admissions.map(x => x.id === a.id ? { ...x, status: "rejected" } : x) })}>{L("বাতিল", "Reject")}</button>
+                      </>}
+                    </div>
+                  </td>
+                </tr>);
+              })}
               </tbody></table></div>}
         </div>}
 
@@ -7168,6 +7558,61 @@ function Console({
         </div>}
 
       </main>
+
+      {viewAdm && (() => {
+        const a = viewAdm;
+        const stuPhoto = a.studentPhotoUrl || a.studentPhotoDataUrl || a.photo || "";
+        const certImg = a.birthCertificateUrl || a.birthCertificateDataUrl || "";
+        return (
+          <div className="modal-bg" onClick={e => { if (e.target === e.currentTarget) setViewAdm(null); }}>
+            <div className="modal wide">
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, flexWrap: "wrap" }}>
+                <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
+                  {stuPhoto && <img src={stuPhoto} alt={a.name} className="adm-photo-preview" />}
+                  <div>
+                    <h2 style={{ margin: 0 }}>{a.name}</h2>
+                    {a.nameEn && <div style={{ color: "var(--muted)", fontSize: "14px", fontWeight: 600 }}>{a.nameEn}</div>}
+                    <div style={{ fontSize: "13px", color: "var(--ink2)", marginTop: 3 }}>
+                      {tClass(a.cls, lang)}{a.section ? ` (${tSection(a.section, lang)})` : ""} · {a.date ? fmtDate(a.date, lang) : "—"}
+                    </div>
+                  </div>
+                </div>
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => setViewAdm(null)}>{L("বন্ধ করুন", "Close")}</button>
+              </div>
+
+              <div className="adm-detail-grid">
+                <div className="adm-detail-item"><small>{L("জন্ম তারিখ", "Date of Birth")}</small><b>{a.dob ? fmtDate(a.dob, lang) : "—"}</b></div>
+                <div className="adm-detail-item"><small>{L("লিঙ্গ", "Sex")}</small><b>{a.gender || "—"}</b></div>
+                <div className="adm-detail-item" style={{ gridColumn: "1 / -1" }}><small>{L("জন্ম তারিখ কথায়", "Date of Birth (In Word)")}</small><b>{a.dobInWords || "—"}</b></div>
+                <div className="adm-detail-item"><small>{L("মাতার নাম (বাংলা)", "Mother's Name (Bangla)")}</small><b>{a.motherName || "—"}</b></div>
+                <div className="adm-detail-item"><small>{L("মাতার নাম (ইংরেজি)", "Mother (English)")}</small><b>{a.motherNameEn || "—"}</b></div>
+                <div className="adm-detail-item"><small>{L("মাতার জাতীয়তা", "Mother's Nationality")}</small><b>{a.motherNationality || "—"}</b></div>
+                <div className="adm-detail-item"><small>{L("পিতার জাতীয়তা", "Father's Nationality")}</small><b>{a.fatherNationality || "—"}</b></div>
+                <div className="adm-detail-item"><small>{L("পিতার নাম (বাংলা)", "Father's Name (Bangla)")}</small><b>{a.fatherName || "—"}</b></div>
+                <div className="adm-detail-item"><small>{L("পিতার নাম (ইংরেজি)", "Father (English)")}</small><b>{a.fatherNameEn || "—"}</b></div>
+                <div className="adm-detail-item"><small>{L("জন্মস্থান (বাংলা)", "Place of Birth (Bangla)")}</small><b>{a.birthPlace || "—"}</b></div>
+                <div className="adm-detail-item"><small>{L("জন্মস্থান (ইংরেজি)", "Place of Birth (English)")}</small><b>{a.birthPlaceEn || "—"}</b></div>
+                <div className="adm-detail-item" style={{ gridColumn: "1 / -1" }}><small>{L("স্থায়ী ঠিকানা (বাংলা)", "Permanent Address (Bangla)")}</small><b>{a.permanentAddress || a.address || "—"}</b></div>
+                <div className="adm-detail-item" style={{ gridColumn: "1 / -1" }}><small>{L("স্থায়ী ঠিকানা (ইংরেজি)", "Permanent Address (English)")}</small><b>{a.permanentAddressEn || "—"}</b></div>
+                <div className="adm-detail-item"><small>{L("অভিভাবকের নাম", "Guardian Name")}</small><b>{a.guardian || a.fatherName || "—"}</b></div>
+                <div className="adm-detail-item"><small>{L("মোবাইল নম্বর", "Phone Number")}</small><b>{fmtNum(a.phone || "—", lang)}</b></div>
+              </div>
+
+              {certImg && (
+                <div style={{ marginTop: 14 }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
+                    <b style={{ fontSize: "13.5px" }}>{L("সংযুক্ত জন্ম নিবন্ধন সনদ", "Attached Birth Certificate")}</b>
+                    <a href={certImg} download={`birth-certificate-${a.id}.jpg`} className="mini-btn" style={{ textDecoration: "none" }}>
+                      ↓ {L("ডাউনলোড", "Download")}
+                    </a>
+                  </div>
+                  <img src={certImg} alt={L("জন্ম নিবন্ধন সনদ", "Birth Certificate")} style={{ width: "100%", maxHeight: 360, objectFit: "contain", borderRadius: 10, border: "1px solid var(--line)", background: "#fff" }} />
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      })()}
 
       {showStudentForm && <StudentForm initial={editStudent} classes={data.classes} close={() => { setShowStudentForm(false); setEditStudent(null); }} save={saveStudent} costTypes={costTypes} showCost={showCostAtAdmission} existingCosts={editStudent ? costsOf(editStudent.id) : null} onPhoto={onPhoto} photoErr={photoErr} />}
       {historyStudentId && (() => {
@@ -11210,14 +11655,23 @@ function AppInner() {
 
   const submitAdmission = async f => {
     const targetYr = normalizeYearId(f?.year || activeYearRef.current);
-    const newAdm = { ...f, year: targetYr, id: uid(), status: "pending", date: todayStr(targetYr) };
+    const localId = uid();
+    const localAdm = {
+      ...f,
+      year: targetYr,
+      id: localId,
+      status: "pending",
+      date: todayStr(targetYr),
+      birthCertificateUrl: f.birthCertificateDataUrl || f.birthCertificateUrl || "",
+      studentPhotoUrl: f.studentPhotoDataUrl || f.studentPhotoUrl || "",
+    };
     if (targetYr === activeYearRef.current) {
-      setData(prev => ({ ...prev, admissions: [...prev.admissions, newAdm] }));
+      setData(prev => ({ ...prev, admissions: [...prev.admissions, localAdm] }));
     } else {
       const baseSnap = yearSnapshotsRef.current[targetYr] || buildFreshYearSnapshot(targetYr, dataRef.current);
       const updatedSnap = {
         ...baseSnap,
-        admissions: [...(Array.isArray(baseSnap.admissions) ? baseSnap.admissions : []), newAdm],
+        admissions: [...(Array.isArray(baseSnap.admissions) ? baseSnap.admissions : []), localAdm],
       };
       const nextAvail = sortYearList([...availableYearsRef.current, targetYr]);
       const nextSnaps = {
@@ -11239,10 +11693,35 @@ function AppInner() {
       const res = await fetch("/api/school/admissions", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(newAdm),
+        body: JSON.stringify(localAdm),
       });
       const json = await res.json().catch(() => ({}));
       if (res.ok && json.ok) {
+        if (json.admission && json.admission.id) {
+          const savedAdm = { ...localAdm, ...json.admission };
+          delete savedAdm.birthCertificateDataUrl;
+          delete savedAdm.studentPhotoDataUrl;
+          if (targetYr === activeYearRef.current) {
+            setData(prev => ({
+              ...prev,
+              admissions: prev.admissions.map(x => x.id === localId ? savedAdm : x),
+            }));
+          } else {
+            const curSnaps = yearSnapshotsRef.current;
+            const curYrSnap = curSnaps[targetYr];
+            if (curYrSnap && Array.isArray(curYrSnap.admissions)) {
+              const nextSnaps = {
+                ...curSnaps,
+                [targetYr]: {
+                  ...curYrSnap,
+                  admissions: curYrSnap.admissions.map(x => x.id === localId ? savedAdm : x),
+                },
+              };
+              yearSnapshotsRef.current = nextSnaps;
+              setYearSnapshots(nextSnaps);
+            }
+          }
+        }
         toast(L(
           `${fmtYear(targetYr, "bn")} শিক্ষাবর্ষের আবেদন Supabase-এ জমা হয়েছে — স্কুল কর্তৃপক্ষ যাচাই করবে`,
           `Admission application for ${targetYr} submitted to Supabase — awaiting review`

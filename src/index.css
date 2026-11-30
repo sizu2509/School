@@ -733,3 +733,24 @@ code.inline{font-family:var(--mono);background:var(--surface2);padding:1px 6px;b
   body.printing-seatplan .esp-seat-tag{-webkit-print-color-adjust:exact;print-color-adjust:exact;box-shadow:none}
   body.printing-seatplan .esp-tag-top{-webkit-print-color-adjust:exact;print-color-adjust:exact}
 }
+
+/* ---------- অনলাইন ভর্তি — জন্ম নিবন্ধন স্ক্যান ও শিক্ষার্থীর ছবি ---------- */
+.adm-upload-card{border:1.5px dashed var(--brand);border-radius:12px;padding:12px 14px;background:var(--brand-soft);display:grid;gap:10px}
+.adm-upload-head{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap}
+.adm-upload-head h3{margin:0;font-size:15px;color:var(--brand-dark);display:flex;align-items:center;gap:6px}
+.adm-upload-head p{margin:3px 0 0;font-size:12.5px;color:var(--ink2);line-height:1.45}
+.adm-upload-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.adm-cert-preview{width:108px;height:74px;object-fit:cover;border-radius:8px;border:1.5px solid var(--brand);background:#fff;flex:none}
+.adm-photo-preview{width:76px;height:88px;object-fit:cover;border-radius:10px;border:2px solid var(--brand);background:#fff;flex:none}
+.adm-scan-msg{font-size:13px;padding:8px 11px;border-radius:8px;line-height:1.45;font-weight:600}
+.adm-scan-msg.loading{background:#eff6ff;color:#1d4ed8;border:1px solid #bfdbfe}
+.adm-scan-msg.ok{background:#ecfdf5;color:#166534;border:1px solid #86efac}
+.adm-scan-msg.err{background:#fef2f2;color:#b91c1c;border:1px solid #fecaca}
+.adm-sec-title{grid-column:1 / -1;font-size:13.5px;font-weight:700;color:var(--brand-dark);border-bottom:1px solid var(--line);padding-bottom:4px;margin-top:4px}
+.adm-detail-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
+.adm-detail-item{padding:8px 10px;border-radius:8px;border:1px solid var(--line);background:var(--surface2)}
+.adm-detail-item small{display:block;font-size:11.5px;color:var(--muted);margin-bottom:2px}
+.adm-detail-item b{font-size:13.5px;color:var(--ink);word-break:break-word}
+@media (max-width:600px){
+  .adm-detail-grid{grid-template-columns:1fr}
+}
