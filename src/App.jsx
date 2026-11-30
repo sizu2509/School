@@ -5,6 +5,7 @@ import RoutineModule from "./RoutineModule.jsx";
 import ExamSeatPlanModule from "./ExamSeatPlanModule.jsx";
 import QuestionBankModule from "./QuestionBankModule.jsx";
 import CircularsModule, { CircularsPublicSection } from "./CircularsModule.jsx";
+import HomeworkModule, { HomeworkPublicSection } from "./HomeworkModule.jsx";
 import { createDefaultRoutineData, normalizeRoutineState } from "./routineUtils.js";
 import { parseSpreadsheetFile, parseStudentsFromRows, parseTeachersFromRows, downloadBulkTemplate } from "./bulkImportUtils.js";
 import {
@@ -1286,6 +1287,7 @@ const YEAR_ARCHIVE_STORAGE_KEY = "school_year_archives_v1";
 const ROUTINE_SEATPLAN_BACKUP_KEY = "school_routine_seatplan_backup_v1";
 const QUESTION_BANK_BACKUP_KEY = "school_question_bank_backup_v1";
 const CIRCULARS_BACKUP_KEY = "school_circulars_backup_v1";
+const HOMEWORK_BACKUP_KEY = "school_homework_backup_v1";
 const YEAR_SCOPED_KEYS = [
   "settings", "students", "teachers", "classes", "subjects", "routine",
   "notices", "admissions", "attendance", "attendanceTimes", "results",
@@ -1396,6 +1398,32 @@ function saveCircularsBackup(items) {
         : it
     );
     window.localStorage.setItem(CIRCULARS_BACKUP_KEY, JSON.stringify(compact));
+  } catch {
+    // Ignore storage quota errors (IndexedDB retains large binary blobs)
+  }
+}
+
+function loadHomeworkBackup() {
+  try {
+    if (typeof window === "undefined" || !window.localStorage) return [];
+    const raw = window.localStorage.getItem(HOMEWORK_BACKUP_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveHomeworkBackup(items) {
+  try {
+    if (typeof window === "undefined" || !window.localStorage || !Array.isArray(items)) return;
+    const compact = items.map(it =>
+      it && typeof it.fileDataUrl === "string" && it.fileDataUrl.length > 350000
+        ? { ...it, fileDataUrl: "" }
+        : it
+    );
+    window.localStorage.setItem(HOMEWORK_BACKUP_KEY, JSON.stringify(compact));
   } catch {
     // Ignore storage quota errors (IndexedDB retains large binary blobs)
   }
@@ -1548,7 +1576,7 @@ function emptyData(activeYear = DEFAULT_ACTIVE_YEAR) {
     notices: [], admissions: [], attendance: {}, attendanceTimes: {}, results: {},
     books: [], loans: [], routes: [],
     employees: [], departments: [], officeAttendance: {}, leaves: [], payroll: [], tasks: [], expenses: [], officeDocs: [],
-    costTypes, studentCosts, paymentHistory: [], media: [], questionBank: [], circulars: []
+    costTypes, studentCosts, paymentHistory: [], media: [], questionBank: [], circulars: [], homework: []
   };
 }
 
@@ -2162,6 +2190,7 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, toas
         <button className={page === "teachers" ? "on" : ""} onClick={() => navTo("teachers")}>{L("শিক্ষকবৃন্দ", "Teachers")}</button>
         <button className={page === "notices" ? "on" : ""} onClick={() => navTo("notices")}>{L("নোটিশ বোর্ড", "Notice Board")}</button>
         <button className={page === "circulars" ? "on" : ""} onClick={() => navTo("circulars")}>{L("সার্কুলার", "Circulars")}</button>
+        <button className={page === "homework" ? "on" : ""} onClick={() => navTo("homework")}>{L("বাড়ির কাজ", "Homework")}</button>
         <button className={page === "govt-links" ? "on" : ""} onClick={() => navTo("govt-links")}>{L("সরকারি লিংক", "Govt. Links")}</button>
         <button className={page === "contact" ? "on" : ""} onClick={() => navTo("contact")}>{L("যোগাযোগ", "Contact")}</button>
         <button onClick={openAdmission}>{L("অনলাইন ভর্তি", "Online Admission")}</button>
@@ -2599,6 +2628,25 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, toas
         </div>
       )}
 
+      {page === "homework" && (
+        <div className="wrap">
+          <HomeworkPublicSection
+            homework={data.homework || []}
+            classes={data.classes || []}
+            subjects={data.subjects || []}
+            availableYears={yrList}
+            activeYear={curYr}
+            schoolName={s.name}
+            allSchoolSubjectNames={collectSchoolCoreSubjects(data)}
+            normalizeClassSections={normalizeClassSections}
+            normalizeSectionSubjects={normalizeSectionSubjects}
+            onBackHome={() => navTo("home")}
+            canManage={Boolean(user && user.role !== "student")}
+            onOpenConsoleHomework={() => goConsole("mod:homework")}
+          />
+        </div>
+      )}
+
       {page === "teachers" && <div className="wrap"><section className="section">
         <div className="sec-head"><h2>{L("বিষয়ভিত্তিক শিক্ষকবৃন্দ", "Subject-wise Teachers")}</h2><p>{L("প্রোফাইল দেখতে যেকোনো শিক্ষকের কার্ডে ক্লিক করুন", "Click any teacher card to view full profile")}</p></div><TeachersBlock />
         <div className="grid3" style={{ marginTop: 16 }}>
@@ -2656,6 +2704,7 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, toas
               <li><button onClick={() => navTo("home")}>{L("হোম", "Home")}</button></li>
               <li><button onClick={() => navTo("notices")}>{L("নোটিশ বোর্ড", "Notice Board")}</button></li>
               <li><button onClick={() => navTo("circulars")}>{L("সার্কুলার", "Circulars")}</button></li>
+              <li><button onClick={() => navTo("homework")}>{L("বাড়ির কাজ", "Homework")}</button></li>
               <li><button onClick={() => navTo("govt-links")}>{L("সরকারি লিংক", "Govt. Links")}</button></li>
               <li><button onClick={() => navTo("teachers")}>{L("শিক্ষকবৃন্দ", "Teachers")}</button></li>
               <li><button onClick={() => navTo("principal")}>{L("প্রধানের বার্তা", "Principal's Message")}</button></li>
@@ -2947,6 +2996,7 @@ const MODULES = [
   { id: "fees", label: "ফি ও বকেয়া", labelEn: "Fees & Dues", icon: "💰" },
   { id: "notices", label: "নোটিশ", labelEn: "Notices", icon: "📢" },
   { id: "circulars", label: "সার্কুলার", labelEn: "Circulars", icon: "📜" },
+  { id: "homework", label: "বাড়ির কাজ", labelEn: "Homework", icon: "📖" },
   { id: "routine", label: "ক্লাস রুটিন", labelEn: "Class Routine", icon: "🕐" },
   { id: "library", label: "লাইব্রেরি", labelEn: "Library", icon: "📚" },
   { id: "transport", label: "পরিবহন", labelEn: "Transport", icon: "🚌" },
@@ -3009,6 +3059,9 @@ function Console({
       }
       if (s.has("notices")) {
         s.add("circulars");
+      }
+      if (s.has("notices") || s.has("classes") || s.has("routine")) {
+        s.add("homework");
       }
       return s;
     }
@@ -4848,6 +4901,7 @@ function Console({
                 {!isStudent && allowedSet.has("attendance") && <button className="btn btn-ghost btn-sm" onClick={() => setMod("attendance")}>{L("আজকের হাজিরা", "Today's Attendance")}</button>}
                 {!isStudent && allowedSet.has("notices") && <button className="btn btn-ghost btn-sm" onClick={() => { setMod("notices"); setNoticeForm(true); }}>+ {L("নোটিশ", "Notice")}</button>}
                 {!isStudent && allowedSet.has("circulars") && <button className="btn btn-ghost btn-sm" onClick={() => setMod("circulars")}>+ {L("সার্কুলার", "Circulars")}</button>}
+                {!isStudent && allowedSet.has("homework") && <button className="btn btn-ghost btn-sm" onClick={() => setMod("homework")}>+ {L("বাড়ির কাজ", "Homework")}</button>}
                 {allowedSet.has("results") && <button className="btn btn-ghost btn-sm" onClick={() => setMod("results")}>{isStudent ? L("ফলাফল দেখুন", "View Results") : L("ফলাফল দিন", "Enter Results")}</button>}
                 {allowedSet.has("exam-seat-plan") && !isStudent && <button className="btn btn-ghost btn-sm" onClick={() => setMod("exam-seat-plan")}>{L("পরীক্ষার সীট প্লান", "Exam Seat Plan")}</button>}
                 {allowedSet.has("question-bank") && !isStudent && <button className="btn btn-ghost btn-sm" onClick={() => setMod("question-bank")}>{L("প্রশ্ন ব্যাংক", "Question Bank")}</button>}
@@ -6607,6 +6661,23 @@ function Console({
             user={user}
             authToken={authToken}
             isStudent={isStudent}
+            toast={toast}
+          />
+        )}
+
+        {mod === "homework" && (
+          <HomeworkModule
+            data={data}
+            setData={setData}
+            user={user}
+            authToken={authToken}
+            isStudent={isStudent}
+            activeYear={curYr}
+            availableYears={yearList}
+            classOptions={classOptionsOf(data)}
+            allSchoolSubjectNames={allSchoolSubjectNames}
+            normalizeClassSections={normalizeClassSections}
+            normalizeSectionSubjects={normalizeSectionSubjects}
             toast={toast}
           />
         )}
@@ -10130,6 +10201,11 @@ function computeSliceDiff(prevSnap, nextSnap) {
     hasAny = true;
   }
 
+  if (prevSnap.homework !== nextSnap.homework && Array.isArray(nextSnap.homework)) {
+    changes.homework = nextSnap.homework;
+    hasAny = true;
+  }
+
   return { changes, removals, hasAny };
 }
 
@@ -10246,6 +10322,7 @@ function AppInner() {
     const loc = loadLocalYearArchive();
     const qbLocal = loadQuestionBankBackup();
     const circLocal = loadCircularsBackup();
+    const hwLocal = loadHomeworkBackup();
     const yr = normalizeYearId(loc?.activeYear || DEFAULT_ACTIVE_YEAR);
     const av = sortYearList(loc?.availableYears);
     const snaps = loc?.yearSnapshots && typeof loc.yearSnapshots === "object" ? { ...loc.yearSnapshots } : {};
@@ -10256,7 +10333,7 @@ function AppInner() {
         yr,
         av,
         snaps,
-        initData: { ...built, questionBank: qbLocal, circulars: circLocal },
+        initData: { ...built, questionBank: qbLocal, circulars: circLocal, homework: hwLocal },
       };
     }
     const base = emptyData(yr);
@@ -10269,6 +10346,7 @@ function AppInner() {
         ...base,
         questionBank: qbLocal,
         circulars: circLocal,
+        homework: hwLocal,
         settings: {
           ...base.settings,
           activeYear: yr,
@@ -10356,6 +10434,9 @@ function AppInner() {
       }
       if (Array.isArray(dataRef.current?.circulars)) {
         saveCircularsBackup(dataRef.current.circulars);
+      }
+      if (Array.isArray(dataRef.current?.homework)) {
+        saveHomeworkBackup(dataRef.current.homework);
       }
     }, 150);
     return () => clearTimeout(timer);
@@ -10453,10 +10534,19 @@ function AppInner() {
         (!serverCirc || serverCirc.length === 0)
       );
       const nextCirc = keepLocalCirc ? prevCirc : (serverCirc || prevCirc);
+      const prevHw = Array.isArray(prev.homework) ? prev.homework : loadHomeworkBackup();
+      const serverHw = Array.isArray(snapData.homework) ? snapData.homework : null;
+      const keepLocalHw = Boolean(
+        recentLocalWrite &&
+        prevHw.length > 0 &&
+        (!serverHw || serverHw.length === 0)
+      );
+      const nextHw = keepLocalHw ? prevHw : (serverHw || prevHw);
       const next = {
         ...built,
         questionBank: Array.isArray(prev.questionBank) ? prev.questionBank : loadQuestionBankBackup(),
         circulars: nextCirc,
+        homework: nextHw,
       };
 
       if (!authTokenRef.current) {
@@ -10475,6 +10565,7 @@ function AppInner() {
           media: next.media,
           routine: next.routine,
           circulars: keepLocalCirc ? (serverCirc || []) : nextCirc,
+          homework: keepLocalHw ? (serverHw || []) : nextHw,
         };
       }
       return next;
@@ -10603,7 +10694,15 @@ function AppInner() {
         (!serverCirc || (recentLocalWrite && serverCirc.length === 0))
       );
       const nextCirc = keepLocalCirc ? prevCirc : (serverCirc || prevCirc);
-      const next = { ...built, questionBank: nextQb, circulars: nextCirc };
+      const prevHw = Array.isArray(prev.homework) ? prev.homework : loadHomeworkBackup();
+      const serverHw = Array.isArray(snapData.homework) ? snapData.homework : null;
+      const keepLocalHw = Boolean(
+        isAdminReader &&
+        prevHw.length > 0 &&
+        (!serverHw || (recentLocalWrite && serverHw.length === 0))
+      );
+      const nextHw = keepLocalHw ? prevHw : (serverHw || prevHw);
+      const next = { ...built, questionBank: nextQb, circulars: nextCirc, homework: nextHw };
 
       let syncBaseline = next;
       if (curYr === serverActive && shouldSeedTeachers && !teachersAutoSeededRef.current && isAdminReader) {
@@ -10632,6 +10731,12 @@ function AppInner() {
         syncBaseline = {
           ...syncBaseline,
           circulars: serverCirc || [],
+        };
+      }
+      if (keepLocalHw) {
+        syncBaseline = {
+          ...syncBaseline,
+          homework: serverHw || [],
         };
       }
       lastSyncedRef.current = syncBaseline;
@@ -10794,6 +10899,7 @@ function AppInner() {
       ...builtTarget,
       questionBank: Array.isArray(dataRef.current?.questionBank) ? dataRef.current.questionBank : [],
       circulars: Array.isArray(dataRef.current?.circulars) ? dataRef.current.circulars : [],
+      homework: Array.isArray(dataRef.current?.homework) ? dataRef.current.homework : [],
     };
     if (!existingTarget) {
       nextSnaps[targetYr] = snapshotOfData(targetData);
@@ -10944,6 +11050,9 @@ function AppInner() {
     }
     if (Array.isArray(cur.circulars) && cur.circulars.length > 0) {
       fullChanges.circulars = cur.circulars;
+    }
+    if (Array.isArray(cur.homework) && cur.homework.length > 0) {
+      fullChanges.homework = cur.homework;
     }
     const nextRef = { ...cur, settings: syncedSettings };
     const ok = await sendSyncPayload(fullChanges, {}, nextRef);

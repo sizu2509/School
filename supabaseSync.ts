@@ -433,12 +433,13 @@ export async function loadPublicSnapshot() {
       extraActsRes.rows
     );
 
-    const [teacherMetaMap, savedRoutine, savedYearState, savedExamSeatPlans, savedCirculars] = await Promise.all([
+    const [teacherMetaMap, savedRoutine, savedYearState, savedExamSeatPlans, savedCirculars, savedHomework] = await Promise.all([
       loadTeacherMetaMapFromSupabase(client),
       loadRoutineFromSupabase(client),
       loadYearStateFromSupabase(client),
       loadExamSeatPlansFromSupabase(client),
       loadCircularsFromSupabase(client),
+      loadHomeworkFromSupabase(client),
     ]);
 
     const mappedSettings = mapSettingsFromDb(settingsRes.data as Record<string, unknown> | null);
@@ -498,6 +499,7 @@ export async function loadPublicSnapshot() {
         })),
         media: ((mediaRes.data || []) as Record<string, unknown>[]).map(mapMediaFromDb),
         circulars: savedCirculars,
+        homework: savedHomework,
         routine: savedRoutine,
         examSeatPlans: savedExamSeatPlans,
         yearState: sanitizePublicYearState(savedYearState),
@@ -814,6 +816,8 @@ export async function loadFullSnapshot(includeOfficeSensitive: boolean) {
                 cat !== "__system_question_bank__" &&
                 id !== "__school_circulars_v1__" &&
                 cat !== "__system_circulars__" &&
+                id !== "__school_homework_v1__" &&
+                cat !== "__system_homework__" &&
                 id !== "__school_years_v1__" &&
                 cat !== "__system_years__"
               );
@@ -1336,6 +1340,29 @@ export async function syncSlicesToSupabase(
       touchedTables.push("office_docs");
     }
 
+    // ৯.৯ দৈনিক বাড়ির কাজ (শিক্ষক/অ্যাডমিন আপলোড -> হেডারের "বাড়ির কাজ" বাটনে শিক্ষার্থী দেখতে ও ডাউনলোড করতে পারবে)
+    if (Array.isArray(changes.homework)) {
+      const prevHomework = await loadHomeworkFromSupabase(client);
+      const nextHomework = (changes.homework as Record<string, unknown>[]).filter(
+        (x) =>
+          x &&
+          typeof x === "object" &&
+          x.id &&
+          x.cls &&
+          x.date &&
+          x.subject
+      );
+      const nextIds = new Set(nextHomework.map((x) => String(x.id)));
+      const deletedPaths = prevHomework
+        .filter((p) => p && p.id && !nextIds.has(String(p.id)) && typeof p.storagePath === "string" && p.storagePath)
+        .map((p) => String(p.storagePath));
+      if (deletedPaths.length > 0) {
+        await client.storage.from(STORAGE_BUCKET).remove(deletedPaths).catch(() => {});
+      }
+      await saveHomeworkToSupabase(client, nextHomework);
+      touchedTables.push("office_docs");
+    }
+
     // ১০. হাজিরা ও ফলাফল
     if (changes.attendance && typeof changes.attendance === "object") {
       const attObj = changes.attendance as Record<string, Record<string, string>>;
@@ -1559,6 +1586,7 @@ export async function syncSlicesToSupabase(
             s !== "__exam_seat_plans_v1__" &&
             s !== "__question_bank_v1__" &&
             s !== "__school_circulars_v1__" &&
+            s !== "__school_homework_v1__" &&
             s !== "__school_years_v1__"
           );
         });
@@ -1585,6 +1613,8 @@ export async function syncSlicesToSupabase(
               cat !== "__system_question_bank__" &&
               id !== "__school_circulars_v1__" &&
               cat !== "__system_circulars__" &&
+              id !== "__school_homework_v1__" &&
+              cat !== "__system_homework__" &&
               id !== "__school_years_v1__" &&
               cat !== "__system_years__"
             );
@@ -2147,6 +2177,43 @@ async function saveCircularsToSupabase(
       id: "__school_circulars_v1__",
       title: "Institution Circulars Archive",
       category: "__system_circulars__",
+      doc_date: now.slice(0, 10),
+      note: JSON.stringify(items),
+      updated_at: now,
+    },
+    { onConflict: "id" }
+  );
+  if (error) throw error;
+}
+
+async function loadHomeworkFromSupabase(
+  client: SupabaseClient
+): Promise<Record<string, unknown>[]> {
+  try {
+    const { data, error } = await client
+      .from("office_docs")
+      .select("id, category, note")
+      .eq("id", "__school_homework_v1__")
+      .maybeSingle();
+    if (error || !data) return [];
+    if (String(data.category || "") !== "__system_homework__") return [];
+    const parsed = JSON.parse(String(data.note || "[]"));
+    return Array.isArray(parsed) ? (parsed as Record<string, unknown>[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+async function saveHomeworkToSupabase(
+  client: SupabaseClient,
+  items: Record<string, unknown>[]
+): Promise<void> {
+  const now = new Date().toISOString();
+  const { error } = await client.from("office_docs").upsert(
+    {
+      id: "__school_homework_v1__",
+      title: "School Homework Archive",
+      category: "__system_homework__",
       doc_date: now.slice(0, 10),
       note: JSON.stringify(items),
       updated_at: now,
