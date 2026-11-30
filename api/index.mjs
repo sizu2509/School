@@ -2854,7 +2854,7 @@ function createApiApp() {
         "7. \u09AA\u09BF\u09A4\u09BE (fatherNameBn) and Father (fatherNameEn)",
         "8. \u09AA\u09BF\u09A4\u09BE\u09B0 \u099C\u09BE\u09A4\u09C0\u09AF\u09BC\u09A4\u09BE (fatherNationalityBn) and Father's Nationality (fatherNationalityEn)",
         "9. \u099C\u09A8\u09CD\u09AE\u09B8\u09CD\u09A5\u09BE\u09A8 (placeOfBirthBn) and Place of Birth (placeOfBirthEn)",
-        "10. \u09B8\u09CD\u09A5\u09BE\u09AF\u09BC\u09C0 \u09A0\u09BF\u0995\u09BE\u09A8\u09BE (permanentAddressBn, join wrapped lines cleanly with a single space) and Permanent Address (permanentAddressEn, join wrapped lines cleanly with a single space)",
+        "10. \u09B8\u09CD\u09A5\u09BE\u09AF\u09BC\u09C0 \u09A0\u09BF\u0995\u09BE\u09A8\u09BE (permanentAddressBn, join wrapped lines cleanly with a single space) and Permanent Address (permanentAddressEn, join wrapped lines cleanly with a single space). Exclude any bottom signature/seal/QR footer text such as 'Seal & Signature', 'Assistant to Registrar', 'Registrar', or 'please scan'.",
         "Do NOT invent or guess values. If any field is not present or unreadable, return an empty string."
       ].join("\n");
       const callScan = async () => {

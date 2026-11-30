@@ -9,6 +9,7 @@ import HomeworkModule, { HomeworkPublicSection } from "./HomeworkModule.jsx";
 import AchievementsModule, { AchievementsPublicSection } from "./AchievementsModule.jsx";
 import { createDefaultRoutineData, normalizeRoutineState } from "./routineUtils.js";
 import { parseSpreadsheetFile, parseStudentsFromRows, parseTeachersFromRows, downloadBulkTemplate } from "./bulkImportUtils.js";
+import { scanBirthCertificateLocally } from "./birthCertOcr.js";
 import {
   LangProvider, useLang, getAppLang, setAppLang, applyDocumentLang, L,
   fmtNum, fmtMoney, fmtDate, fmtShortDate, fmtTime, fmtOrdinal, fmtYear,
@@ -3059,29 +3060,14 @@ function AdmissionModal({ close, submit, showCost, costTypes, classList, classes
     setF(prev => ({ ...prev, cls: nextCls, section: nextSecs.includes(prev.section) ? prev.section : (nextSecs[0] || "") }));
   };
 
-  const runBirthCertScan = async (imageDataUrl, mimeType = "image/jpeg") => {
-    if (!imageDataUrl) return;
-    setScanState({
-      status: "loading",
-      message: L("জন্ম নিবন্ধন সনদ স্ক্যান করা হচ্ছে… অনুগ্রহ করে অপেক্ষা করুন।", "Scanning birth certificate… please wait."),
-    });
-    try {
-      const res = await fetch("/api/school/scan-birth-certificate", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ imageDataUrl, mimeType }),
-      });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok || !json.ok || !json.fields) {
-        setScanState({
-          status: "err",
-          message: json.error || L("জন্ম নিবন্ধন স্ক্যান করা যায়নি — পরিষ্কার ছবি আপলোড করুন অথবা নিচের ঘরগুলো হাতে পূরণ করুন।", "Could not scan birth certificate — please upload a clearer image or fill fields manually."),
-        });
-        return;
-      }
-      const x = json.fields;
-      const isoDob = /^\d{4}-\d{2}-\d{2}$/.test(String(x.dob || "")) ? x.dob : "";
-      setF(prev => ({
+  const applyScannedFields = x => {
+    const isoDob = /^\d{4}-\d{2}-\d{2}$/.test(String(x.dob || "")) ? x.dob : "";
+    setF(prev => {
+      const nextGuardianAuto = x.fatherNameBn || x.fatherNameEn || x.motherNameBn || x.motherNameEn || "";
+      const prevGuardianWasAuto = !prev.guardian || prev.guardian === prev.fatherName || prev.guardian === prev.fatherNameEn || prev.guardian === prev.motherName || prev.guardian === prev.motherNameEn;
+      const nextAddrAuto = x.permanentAddressBn || x.permanentAddressEn || "";
+      const prevAddrWasAuto = !prev.address || prev.address === prev.permanentAddress || prev.address === prev.permanentAddressEn;
+      return {
         ...prev,
         name: x.nameBn || x.nameEn || prev.name,
         nameEn: x.nameEn || prev.nameEn,
@@ -3098,19 +3084,61 @@ function AdmissionModal({ close, submit, showCost, costTypes, classList, classes
         birthPlaceEn: x.birthPlaceEn || prev.birthPlaceEn,
         permanentAddress: x.permanentAddressBn || x.permanentAddressEn || prev.permanentAddress,
         permanentAddressEn: x.permanentAddressEn || prev.permanentAddressEn,
-        guardian: prev.guardian || x.fatherNameBn || x.fatherNameEn || x.motherNameBn || x.motherNameEn || "",
-        address: prev.address || x.permanentAddressBn || x.permanentAddressEn || "",
-      }));
-      setScanState({
-        status: "ok",
-        message: L("জন্ম নিবন্ধনের লাল দাগকৃত সকল তথ্য স্বয়ংক্রিয়ভাবে পূরণ হয়েছে — প্রয়োজনে যেকোনো ঘর সংশোধন করতে পারবেন।", "Birth certificate fields scanned and auto-filled below — you can review or edit any field."),
+        guardian: prevGuardianWasAuto ? (nextGuardianAuto || prev.guardian) : prev.guardian,
+        address: prevAddrWasAuto ? (nextAddrAuto || prev.address) : prev.address,
+      };
+    });
+  };
+
+  const runBirthCertScan = async (imageDataUrl, mimeType = "image/jpeg") => {
+    if (!imageDataUrl) return;
+    setScanState({
+      status: "loading",
+      message: L("জন্ম নিবন্ধন সনদ স্ক্যান করা হচ্ছে… অনুগ্রহ করে অপেক্ষা করুন।", "Scanning birth certificate… please wait."),
+    });
+    let serverErrMsg = "";
+    try {
+      const res = await fetch("/api/school/scan-birth-certificate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ imageDataUrl, mimeType }),
       });
+      const json = await res.json().catch(() => ({}));
+      if (res.ok && json.ok && json.fields) {
+        applyScannedFields(json.fields);
+        setScanState({
+          status: "ok",
+          message: L("জন্ম নিবন্ধনের লাল দাগকৃত সকল তথ্য স্বয়ংক্রিয়ভাবে পূরণ হয়েছে — প্রয়োজনে যেকোনো ঘর সংশোধন করতে পারবেন।", "Birth certificate fields scanned and auto-filled below — you can review or edit any field."),
+        });
+        return;
+      }
+      serverErrMsg = json.error || "";
     } catch {
-      setScanState({
-        status: "err",
-        message: L("সার্ভারের সাথে সংযোগ ব্যর্থ হয়েছে — অনুগ্রহ করে পুনরায় চেষ্টা করুন অথবা হাতে তথ্য পূরণ করুন।", "Failed to reach scan service — please retry or enter details manually."),
-      });
+      serverErrMsg = "";
     }
+
+    try {
+      setScanState({
+        status: "loading",
+        message: L("জন্ম নিবন্ধন সনদ পড়া হচ্ছে… কয়েক সেকেন্ড অপেক্ষা করুন।", "Reading birth certificate via OCR… please wait a few seconds."),
+      });
+      const localRes = await scanBirthCertificateLocally(imageDataUrl);
+      if (localRes && localRes.ok && localRes.fields) {
+        applyScannedFields(localRes.fields);
+        setScanState({
+          status: "ok",
+          message: L("জন্ম নিবন্ধনের তথ্য স্বয়ংক্রিয়ভাবে স্ক্যান করে ফর্মে বসানো হয়েছে — অনুগ্রহ করে যাচাই ও প্রয়োজনে সংশোধন করুন।", "Birth certificate scanned and auto-filled below — please review or edit any field if needed."),
+        });
+        return;
+      }
+    } catch {
+      // Fall through to error message
+    }
+
+    setScanState({
+      status: "err",
+      message: serverErrMsg || L("জন্ম নিবন্ধন সঠিকভাবে স্ক্যান করা যায়নি — পরিষ্কার ছবি আপলোড করুন অথবা নিচের ঘরগুলো হাতে পূরণ করুন।", "Could not scan birth certificate clearly — please upload a clearer image or fill fields manually."),
+    });
   };
 
   const onBirthCertChange = async e => {

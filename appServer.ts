@@ -966,7 +966,7 @@ export function createApiApp(): express.Express {
         "7. পিতা (fatherNameBn) and Father (fatherNameEn)",
         "8. পিতার জাতীয়তা (fatherNationalityBn) and Father's Nationality (fatherNationalityEn)",
         "9. জন্মস্থান (placeOfBirthBn) and Place of Birth (placeOfBirthEn)",
-        "10. স্থায়ী ঠিকানা (permanentAddressBn, join wrapped lines cleanly with a single space) and Permanent Address (permanentAddressEn, join wrapped lines cleanly with a single space)",
+        "10. স্থায়ী ঠিকানা (permanentAddressBn, join wrapped lines cleanly with a single space) and Permanent Address (permanentAddressEn, join wrapped lines cleanly with a single space). Exclude any bottom signature/seal/QR footer text such as 'Seal & Signature', 'Assistant to Registrar', 'Registrar', or 'please scan'.",
         "Do NOT invent or guess values. If any field is not present or unreadable, return an empty string.",
       ].join("\n");
 
