@@ -553,8 +553,22 @@ async function loadFullSnapshot(includeOfficeSensitive) {
       } catch {
         admissionDetailsMap = {};
       }
-    } else {
+    } else if (includeOfficeSensitive) {
       admissionDetailsMap = await loadAdmissionDetailsMapFromSupabase(client);
+    }
+    let studentFeePayments = [];
+    if (includeOfficeSensitive) {
+      const fpDocRow = docsRes.rows.find((r) => String(r.id || "") === "__student_fee_payments_v1__");
+      if (fpDocRow && fpDocRow.note) {
+        try {
+          const parsed = JSON.parse(String(fpDocRow.note || "[]"));
+          if (Array.isArray(parsed)) studentFeePayments = parsed;
+        } catch {
+          studentFeePayments = [];
+        }
+      } else {
+        studentFeePayments = await loadStudentFeePaymentsFromSupabase();
+      }
     }
     return {
       ok: true,
@@ -563,7 +577,7 @@ async function loadFullSnapshot(includeOfficeSensitive) {
       data: {
         ...pub.data,
         yearState: includeOfficeSensitive ? fullYearState : pub.data.yearState,
-        ...includeOfficeSensitive ? { questionBank } : {},
+        ...includeOfficeSensitive ? { questionBank, studentFeePayments } : {},
         teachers: teachersWithDetails,
         students: studentsRes.rows.map((r) => ({
           id: String(r.id || ""),
@@ -676,7 +690,7 @@ async function loadFullSnapshot(includeOfficeSensitive) {
           (r) => {
             const id = String(r.id || "");
             const cat = String(r.category || "");
-            return id !== "__master_auth_v1__" && cat !== "__system_auth__" && id !== "__teacher_profiles_v1__" && cat !== "__system_teacher_meta__" && id !== "__class_routine_v1__" && cat !== "__system_routine__" && id !== "__exam_seat_plans_v1__" && cat !== "__system_exam_seat_plans__" && id !== "__question_bank_v1__" && cat !== "__system_question_bank__" && id !== "__school_circulars_v1__" && cat !== "__system_circulars__" && id !== "__school_homework_v1__" && cat !== "__system_homework__" && id !== "__school_achievements_v1__" && cat !== "__system_achievements__" && id !== "__admission_details_v1__" && cat !== "__system_admission_details__" && id !== "__school_years_v1__" && cat !== "__system_years__";
+            return id !== "__master_auth_v1__" && cat !== "__system_auth__" && id !== "__teacher_profiles_v1__" && cat !== "__system_teacher_meta__" && id !== "__class_routine_v1__" && cat !== "__system_routine__" && id !== "__exam_seat_plans_v1__" && cat !== "__system_exam_seat_plans__" && id !== "__question_bank_v1__" && cat !== "__system_question_bank__" && id !== "__school_circulars_v1__" && cat !== "__system_circulars__" && id !== "__school_homework_v1__" && cat !== "__system_homework__" && id !== "__school_achievements_v1__" && cat !== "__system_achievements__" && id !== "__admission_details_v1__" && cat !== "__system_admission_details__" && id !== "__student_auth_v1__" && cat !== "__system_student_auth__" && id !== "__student_fee_payments_v1__" && cat !== "__system_student_fee_payments__" && id !== "__school_years_v1__" && cat !== "__system_years__";
           }
         ).map((r) => ({
           id: String(r.id || ""),
@@ -1234,8 +1248,10 @@ async function syncSlicesToSupabase(changes, removals, options) {
       if (Array.isArray(removals.admissions) && removals.admissions.length) {
         await deleteIdsInChunks(client, "admissions", removals.admissions);
         const curAdmMap = await loadAdmissionDetailsMapFromSupabase(client);
+        const curAuthMap = await loadStudentAuthMapFromSupabase();
         const pathsToDelete = [];
         let changedMap = false;
+        let changedAuth = false;
         for (const rid of removals.admissions) {
           const key = String(rid || "").trim();
           const prevMeta = key ? curAdmMap[key] : void 0;
@@ -1246,8 +1262,17 @@ async function syncSlicesToSupabase(changes, removals, options) {
             if (typeof prevMeta.studentPhotoStoragePath === "string" && prevMeta.studentPhotoStoragePath) {
               pathsToDelete.push(prevMeta.studentPhotoStoragePath);
             }
+            if (typeof prevMeta.paymentReceiptStoragePath === "string" && prevMeta.paymentReceiptStoragePath) {
+              pathsToDelete.push(prevMeta.paymentReceiptStoragePath);
+            }
             delete curAdmMap[key];
             changedMap = true;
+          }
+          for (const [uidKey, cred] of Object.entries(curAuthMap)) {
+            if (cred && cred.admissionId === key) {
+              delete curAuthMap[uidKey];
+              changedAuth = true;
+            }
           }
         }
         if (pathsToDelete.length > 0) {
@@ -1256,6 +1281,9 @@ async function syncSlicesToSupabase(changes, removals, options) {
         }
         if (changedMap) {
           await saveAdmissionDetailsMapToSupabase(client, curAdmMap);
+        }
+        if (changedAuth) {
+          await saveStudentAuthMapToSupabase(curAuthMap);
         }
         touchedTables.push("admissions", "office_docs");
       }
@@ -1278,7 +1306,9 @@ async function syncSlicesToSupabase(changes, removals, options) {
           }))
         );
         const curAdmMap = await loadAdmissionDetailsMapFromSupabase(client);
+        const curAuthMap = await loadStudentAuthMapFromSupabase();
         let mapDirty = false;
+        let authDirty = false;
         for (const r of admRows) {
           const id = String(r.id || "").trim();
           if (!id) continue;
@@ -1287,9 +1317,25 @@ async function syncSlicesToSupabase(changes, removals, options) {
             curAdmMap[id] = { ...curAdmMap[id] || {}, ...meta };
             mapDirty = true;
           }
+          const stuUid = String(meta.studentUserId || "").trim().toUpperCase();
+          if (stuUid && curAuthMap[stuUid]) {
+            curAuthMap[stuUid] = {
+              ...curAuthMap[stuUid],
+              admissionId: id,
+              linkedStudentId: String(meta.linkedStudentId || curAuthMap[stuUid].linkedStudentId || ""),
+              name: String(r.name || curAuthMap[stuUid].name || ""),
+              cls: String(r.cls || curAuthMap[stuUid].cls || ""),
+              section: String(r.section || curAuthMap[stuUid].section || ""),
+              year: String(meta.year || curAuthMap[stuUid].year || "")
+            };
+            authDirty = true;
+          }
         }
         if (mapDirty) {
           await saveAdmissionDetailsMapToSupabase(client, curAdmMap);
+        }
+        if (authDirty) {
+          await saveStudentAuthMapToSupabase(curAuthMap);
         }
         touchedTables.push("admissions", "office_docs");
       }
@@ -1448,7 +1494,7 @@ async function syncSlicesToSupabase(changes, removals, options) {
           (r) => {
             const id = String(r.id || "");
             const cat = String(r.category || "");
-            return id !== "__master_auth_v1__" && cat !== "__system_auth__" && id !== "__teacher_profiles_v1__" && cat !== "__system_teacher_meta__" && id !== "__class_routine_v1__" && cat !== "__system_routine__" && id !== "__exam_seat_plans_v1__" && cat !== "__system_exam_seat_plans__" && id !== "__question_bank_v1__" && cat !== "__system_question_bank__" && id !== "__school_circulars_v1__" && cat !== "__system_circulars__" && id !== "__school_homework_v1__" && cat !== "__system_homework__" && id !== "__school_achievements_v1__" && cat !== "__system_achievements__" && id !== "__school_years_v1__" && cat !== "__system_years__";
+            return id !== "__master_auth_v1__" && cat !== "__system_auth__" && id !== "__teacher_profiles_v1__" && cat !== "__system_teacher_meta__" && id !== "__class_routine_v1__" && cat !== "__system_routine__" && id !== "__exam_seat_plans_v1__" && cat !== "__system_exam_seat_plans__" && id !== "__question_bank_v1__" && cat !== "__system_question_bank__" && id !== "__school_circulars_v1__" && cat !== "__system_circulars__" && id !== "__school_homework_v1__" && cat !== "__system_homework__" && id !== "__school_achievements_v1__" && cat !== "__system_achievements__" && id !== "__admission_details_v1__" && cat !== "__system_admission_details__" && id !== "__student_auth_v1__" && cat !== "__system_student_auth__" && id !== "__student_fee_payments_v1__" && cat !== "__system_student_fee_payments__" && id !== "__school_years_v1__" && cat !== "__system_years__";
           }
         );
         await upsertInChunks(
@@ -1509,14 +1555,20 @@ async function createPublicAdmissionInSupabase(record) {
     }
     const birthCertSource = typeof record.birthCertificateDataUrl === "string" && record.birthCertificateDataUrl ? record.birthCertificateDataUrl : typeof record.birthCertificateUrl === "string" ? record.birthCertificateUrl : "";
     const studentPhotoSource = typeof record.studentPhotoDataUrl === "string" && record.studentPhotoDataUrl ? record.studentPhotoDataUrl : typeof record.studentPhotoUrl === "string" ? record.studentPhotoUrl : typeof record.photo === "string" ? record.photo : "";
-    const uploadedCert = await uploadPublicAdmissionImage(client, birthCertSource, "birth-certificates");
-    const uploadedPhoto = await uploadPublicAdmissionImage(client, studentPhotoSource, "student-photos");
+    const paymentReceiptSource = typeof record.paymentReceiptDataUrl === "string" && record.paymentReceiptDataUrl ? record.paymentReceiptDataUrl : typeof record.paymentReceiptUrl === "string" ? record.paymentReceiptUrl : "";
+    const [uploadedCert, uploadedPhoto, uploadedReceipt] = await Promise.all([
+      uploadPublicAdmissionImage(client, birthCertSource, "birth-certificates"),
+      uploadPublicAdmissionImage(client, studentPhotoSource, "student-photos"),
+      uploadPublicAdmissionImage(client, paymentReceiptSource, "payment-receipts")
+    ]);
     const meta = extractAdmissionMeta({
       ...record,
       birthCertificateUrl: uploadedCert.url || safeAdmissionImgRef(record.birthCertificateUrl),
       birthCertificateStoragePath: uploadedCert.storagePath || String(record.birthCertificateStoragePath || ""),
       studentPhotoUrl: uploadedPhoto.url || safeAdmissionImgRef(record.studentPhotoUrl || record.photo),
-      studentPhotoStoragePath: uploadedPhoto.storagePath || String(record.studentPhotoStoragePath || "")
+      studentPhotoStoragePath: uploadedPhoto.storagePath || String(record.studentPhotoStoragePath || ""),
+      paymentReceiptUrl: uploadedReceipt.url || safeAdmissionImgRef(record.paymentReceiptUrl),
+      paymentReceiptStoragePath: uploadedReceipt.storagePath || String(record.paymentReceiptStoragePath || "")
     });
     if (Object.values(meta).some((v) => Boolean(v))) {
       try {
@@ -2082,6 +2134,7 @@ function safeAdmissionImgRef(val) {
 function extractAdmissionMeta(r) {
   return {
     year: String(r.year || "").trim().slice(0, 16),
+    studentUserId: String(r.studentUserId || "").trim().toUpperCase().slice(0, 48),
     nameEn: String(r.nameEn || "").trim().slice(0, 140),
     dob: String(r.dob || "").trim().slice(0, 40),
     dobInWords: String(r.dobInWords || "").trim().slice(0, 220),
@@ -2101,6 +2154,12 @@ function extractAdmissionMeta(r) {
     linkedStudentId: String(r.linkedStudentId || "").trim().slice(0, 80),
     assignedRoll: Number(r.assignedRoll) > 0 ? Math.round(Number(r.assignedRoll)) : 0,
     approvedAt: String(r.approvedAt || "").trim().slice(0, 40),
+    paymentMethod: String(r.paymentMethod || "").trim().slice(0, 64),
+    paymentAccount: String(r.paymentAccount || "").trim().slice(0, 140),
+    paymentTxId: String(r.paymentTxId || "").trim().slice(0, 100),
+    paymentAmount: Number(r.paymentAmount) > 0 ? Math.round(Number(r.paymentAmount)) : 0,
+    paymentReceiptUrl: safeAdmissionImgRef(r.paymentReceiptUrl),
+    paymentReceiptStoragePath: String(r.paymentReceiptStoragePath || "").trim().slice(0, 260),
     photo: safeAdmissionImgRef(r.photo || r.studentPhotoUrl),
     birthCertificateUrl: safeAdmissionImgRef(r.birthCertificateUrl),
     birthCertificateStoragePath: String(r.birthCertificateStoragePath || "").trim().slice(0, 260),
@@ -2161,6 +2220,181 @@ async function saveAdmissionDetailsMapToSupabase(client, detailsMap) {
     { onConflict: "id" }
   );
   if (error) throw error;
+}
+async function loadStudentAuthMapFromSupabase() {
+  const client = getSupabaseClient();
+  if (!client) return {};
+  try {
+    const { data, error } = await client.from("office_docs").select("id, category, note").eq("id", "__student_auth_v1__").maybeSingle();
+    if (error || !data || String(data.category || "") !== "__system_student_auth__") return {};
+    const parsed = JSON.parse(String(data.note || "{}"));
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+async function saveStudentAuthMapToSupabase(authMap) {
+  const client = getSupabaseClient();
+  if (!client) return false;
+  try {
+    const now = (/* @__PURE__ */ new Date()).toISOString();
+    const { error } = await client.from("office_docs").upsert(
+      {
+        id: "__student_auth_v1__",
+        title: "Student Portal Credentials",
+        category: "__system_student_auth__",
+        doc_date: now.slice(0, 10),
+        note: JSON.stringify(authMap),
+        updated_at: now
+      },
+      { onConflict: "id" }
+    );
+    return !error;
+  } catch {
+    return false;
+  }
+}
+async function loadAdmissionByIdFromSupabase(admissionId) {
+  const client = getSupabaseClient();
+  if (!client || !admissionId) return null;
+  try {
+    const { data: row, error } = await client.from("admissions").select("*").eq("id", admissionId).maybeSingle();
+    if (error || !row) return null;
+    const detailsMap = await loadAdmissionDetailsMapFromSupabase(client);
+    const extra = detailsMap[admissionId] && typeof detailsMap[admissionId] === "object" ? detailsMap[admissionId] : {};
+    return {
+      ...extra,
+      id: String(row.id || ""),
+      name: String(row.name || ""),
+      cls: String(row.cls || ""),
+      section: String(row.section || "\u0995"),
+      guardian: String(row.guardian || ""),
+      phone: String(row.phone || ""),
+      address: String(row.address || ""),
+      status: String(row.status || "pending"),
+      date: String(row.apply_date || "")
+    };
+  } catch {
+    return null;
+  }
+}
+async function loadStudentFeePaymentsFromSupabase() {
+  const client = getSupabaseClient();
+  if (!client) return [];
+  try {
+    const { data, error } = await client.from("office_docs").select("id, category, note").eq("id", "__student_fee_payments_v1__").maybeSingle();
+    if (error || !data || String(data.category || "") !== "__system_student_fee_payments__") return [];
+    const parsed = JSON.parse(String(data.note || "[]"));
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+async function saveStudentFeePaymentsToSupabase(list) {
+  const client = getSupabaseClient();
+  if (!client) return false;
+  try {
+    const now = (/* @__PURE__ */ new Date()).toISOString();
+    const { error } = await client.from("office_docs").upsert(
+      {
+        id: "__student_fee_payments_v1__",
+        title: "Student Fee Payment Submissions",
+        category: "__system_student_fee_payments__",
+        doc_date: now.slice(0, 10),
+        note: JSON.stringify(list),
+        updated_at: now
+      },
+      { onConflict: "id" }
+    );
+    return !error;
+  } catch {
+    return false;
+  }
+}
+async function uploadFeeReceiptImageToSupabase(receiptDataUrl) {
+  const client = getSupabaseClient();
+  const s = String(receiptDataUrl || "").trim();
+  if (!s) return { url: "", storagePath: "" };
+  if (/^https?:\/\//i.test(s)) return { url: s, storagePath: "" };
+  if (!client) return { url: s.length <= 75e4 ? s : "", storagePath: "" };
+  return uploadPublicAdmissionImage(client, s, "fee-receipts");
+}
+async function loadStudentScopedBundleFromSupabase(params) {
+  const client = getSupabaseClient();
+  if (!client) return null;
+  try {
+    const admissionId = String(params.admissionId || "").trim();
+    const linkedStudentId = String(params.linkedStudentId || "").trim();
+    const studentUserId = String(params.studentUserId || "").trim().toUpperCase();
+    const [admObj, allStudentsRes, costsRes, payHistRes, resultsRes, feeSubs] = await Promise.all([
+      admissionId ? loadAdmissionByIdFromSupabase(admissionId) : Promise.resolve(null),
+      fetchAllRows(client, "students", "*", "id"),
+      fetchAllRows(client, "student_costs", "*", "id"),
+      fetchAllRows(client, "student_payment_history", "*", "id"),
+      fetchAllRows(client, "results", "*", "id"),
+      loadStudentFeePaymentsFromSupabase()
+    ]);
+    let matchedStudentRow;
+    if (linkedStudentId) {
+      matchedStudentRow = allStudentsRes.rows.find((r) => String(r.id || "") === linkedStudentId);
+    }
+    if (!matchedStudentRow && admObj) {
+      const admLinkedId = String(admObj.linkedStudentId || "");
+      if (admLinkedId) {
+        matchedStudentRow = allStudentsRes.rows.find((r) => String(r.id || "") === admLinkedId);
+      }
+      if (!matchedStudentRow) {
+        matchedStudentRow = allStudentsRes.rows.find(
+          (r) => String(r.name || "") === String(admObj.name || "") && String(r.cls || "") === String(admObj.cls || "") && String(r.phone || "") === String(admObj.phone || "")
+        );
+      }
+    }
+    const sid = matchedStudentRow ? String(matchedStudentRow.id || "") : linkedStudentId;
+    const student = matchedStudentRow ? {
+      id: sid,
+      name: String(matchedStudentRow.name || ""),
+      cls: String(matchedStudentRow.cls || ""),
+      roll: Number(matchedStudentRow.roll || 0),
+      section: String(matchedStudentRow.section || "\u0995"),
+      guardian: String(matchedStudentRow.guardian || ""),
+      phone: String(matchedStudentRow.phone || ""),
+      payable: Number(matchedStudentRow.payable || 0),
+      paid: Number(matchedStudentRow.paid || 0),
+      photo: String(matchedStudentRow.photo || ""),
+      admissionDate: String(matchedStudentRow.admission_date || "")
+    } : null;
+    const costs = sid ? costsRes.rows.filter((r) => String(r.student_id || "") === sid).map((r) => ({
+      id: String(r.id || ""),
+      studentId: sid,
+      costTypeId: String(r.cost_type_id || ""),
+      name: String(r.name || ""),
+      amount: Number(r.amount || 0),
+      paid: Number(r.paid || 0)
+    })) : [];
+    const paymentHistory = sid ? payHistRes.rows.filter((r) => String(r.student_id || "") === sid).map((r) => ({
+      id: String(r.id || ""),
+      studentId: sid,
+      date: String(r.pay_date || ""),
+      time: String(r.pay_time || ""),
+      head: String(r.head || ""),
+      amount: Number(r.amount || 0),
+      note: String(r.note || "")
+    })).reverse() : [];
+    const resultRow = sid ? resultsRes.rows.find((r) => String(r.student_id || "") === sid) : void 0;
+    const ownSubmissions = feeSubs.filter(
+      (f) => admissionId && f.admissionId === admissionId || studentUserId && f.studentUserId.toUpperCase() === studentUserId || sid && f.studentId === sid
+    );
+    return {
+      admission: admObj,
+      student,
+      costs,
+      paymentHistory,
+      feeSubmissions: ownSubmissions,
+      results: resultRow && typeof resultRow.marks === "object" ? resultRow.marks : null
+    };
+  } catch {
+    return null;
+  }
 }
 
 // appServer.ts
@@ -2227,6 +2461,9 @@ var STUDENT_MODULES = [
 var MASTER_ADMIN_EMAIL = (process.env.MASTER_ADMIN_EMAIL || "sizu111@gmail.com").trim().toLowerCase();
 var AUTH_DATA_DIR = path.resolve(process.cwd(), ".data");
 var AUTH_STORE_FILE = path.join(AUTH_DATA_DIR, "master-auth.json");
+var STUDENT_AUTH_FILE = path.join(AUTH_DATA_DIR, "student-auth.json");
+var STUDENT_FEE_PAYMENTS_FILE = path.join(AUTH_DATA_DIR, "student-fee-payments.json");
+var LOCAL_ADMISSIONS_FILE = path.join(AUTH_DATA_DIR, "local-admissions.json");
 function readAuthStore() {
   try {
     if (!fs2.existsSync(AUTH_STORE_FILE)) return {};
@@ -2243,6 +2480,26 @@ function writeAuthStore(store) {
     encoding: "utf8",
     mode: 384
   });
+}
+function readJsonFile(filePath, fallback) {
+  try {
+    if (!fs2.existsSync(filePath)) return fallback;
+    const raw = fs2.readFileSync(filePath, "utf8");
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" ? parsed : fallback;
+  } catch {
+    return fallback;
+  }
+}
+function writeJsonFile(filePath, data) {
+  try {
+    fs2.mkdirSync(AUTH_DATA_DIR, { recursive: true });
+    fs2.writeFileSync(filePath, JSON.stringify(data, null, 2), {
+      encoding: "utf8",
+      mode: 384
+    });
+  } catch {
+  }
 }
 var initialStore = readAuthStore();
 var SESSION_SECRET = process.env.SESSION_SECRET || (typeof initialStore.sessionSecret === "string" && initialStore.sessionSecret.length >= 32 ? initialStore.sessionSecret : crypto2.randomBytes(32).toString("hex"));
@@ -2299,6 +2556,90 @@ function verifyConstantTimeString(candidate, expected) {
   const a = crypto2.createHash("sha256").update(candidate, "utf8").digest();
   const b = crypto2.createHash("sha256").update(expected, "utf8").digest();
   return crypto2.timingSafeEqual(a, b);
+}
+var CLS_CODE_MAP = {
+  "\u09AA\u09CD\u09B2\u09C7": "PL",
+  "\u09A8\u09BE\u09B0\u09CD\u09B8\u09BE\u09B0\u09BF": "NR",
+  "\u0995\u09C7\u099C\u09BF": "KG",
+  "\u09AA\u09CD\u09B0\u09A5\u09AE": "01",
+  "\u09A6\u09CD\u09AC\u09BF\u09A4\u09C0\u09AF\u09BC": "02",
+  "\u09A4\u09C3\u09A4\u09C0\u09AF\u09BC": "03",
+  "\u099A\u09A4\u09C1\u09B0\u09CD\u09A5": "04",
+  "\u09AA\u099E\u09CD\u099A\u09AE": "05",
+  "\u09B7\u09B7\u09CD\u09A0": "06",
+  "\u09B8\u09AA\u09CD\u09A4\u09AE": "07",
+  "\u0985\u09B7\u09CD\u099F\u09AE": "08",
+  "\u09A8\u09AC\u09AE": "09",
+  "\u09A6\u09B6\u09AE": "10"
+};
+var SEC_CODE_MAP = {
+  "\u0995": "A",
+  "\u0996": "B",
+  "\u0997": "C",
+  "\u0998": "D",
+  "\u0999": "E",
+  "\u09AC\u09BF\u099C\u09CD\u099E\u09BE\u09A8": "SCI",
+  "\u09AE\u09BE\u09A8\u09AC\u09BF\u0995": "HUM",
+  "\u09AC\u09CD\u09AF\u09AC\u09B8\u09BE\u09AF\u09BC \u09B6\u09BF\u0995\u09CD\u09B7\u09BE": "BUS"
+};
+function normalizeAsciiYearServer(y) {
+  const bnDigits = "\u09E6\u09E7\u09E8\u09E9\u09EA\u09EB\u09EC\u09ED\u09EE\u09EF";
+  return String(y || "2026").replace(/[০-৯]/g, (ch) => String(bnDigits.indexOf(ch))).replace(/\D/g, "").slice(0, 4) || "2026";
+}
+function generateUniqueStudentUserId(requestedId, year, cls, section, existingMap) {
+  const cleanReq = requestedId.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, "");
+  if (cleanReq && !existingMap[cleanReq]) {
+    return cleanReq;
+  }
+  const yrShort = normalizeAsciiYearServer(year).slice(-2);
+  const clsCode = CLS_CODE_MAP[cls.trim()] || cls.trim().replace(/[^A-Za-z0-9]/g, "").toUpperCase().slice(0, 3) || "ST";
+  const secCode = SEC_CODE_MAP[section.trim()] || section.trim().replace(/[^A-Za-z0-9]/g, "").toUpperCase().slice(0, 3) || "A";
+  for (let i = 0; i < 30; i++) {
+    const rnd = String(1e3 + crypto2.randomInt(0, 9e3));
+    const candidate = `${yrShort}-${clsCode}${secCode}-${rnd}`;
+    if (!existingMap[candidate]) return candidate;
+  }
+  return `${yrShort}-${clsCode}${secCode}-${crypto2.randomUUID().slice(0, 5).toUpperCase()}`;
+}
+async function resolveStudentAuthMap() {
+  const localMap = readJsonFile(STUDENT_AUTH_FILE, {});
+  if (getSupabaseConfig().configured) {
+    const dbMap = await loadStudentAuthMapFromSupabase();
+    return { ...localMap, ...dbMap };
+  }
+  return localMap;
+}
+async function persistStudentAuthMap(authMap) {
+  writeJsonFile(STUDENT_AUTH_FILE, authMap);
+  if (getSupabaseConfig().configured) {
+    await saveStudentAuthMapToSupabase(authMap);
+  }
+}
+function readLocalSchoolStore() {
+  return readJsonFile(LOCAL_ADMISSIONS_FILE, {
+    admissions: [],
+    students: [],
+    studentCosts: [],
+    paymentHistory: [],
+    results: {}
+  });
+}
+function writeLocalSchoolStore(store) {
+  writeJsonFile(LOCAL_ADMISSIONS_FILE, store);
+}
+async function resolveStudentFeePayments() {
+  const localList = readJsonFile(STUDENT_FEE_PAYMENTS_FILE, []);
+  if (getSupabaseConfig().configured) {
+    const dbList = await loadStudentFeePaymentsFromSupabase();
+    if (dbList.length > 0) return dbList;
+  }
+  return Array.isArray(localList) ? localList : [];
+}
+async function persistStudentFeePayments(list) {
+  writeJsonFile(STUDENT_FEE_PAYMENTS_FILE, list);
+  if (getSupabaseConfig().configured) {
+    await saveStudentFeePaymentsToSupabase(list);
+  }
 }
 function signToken(user) {
   const payload = {
@@ -2363,7 +2704,7 @@ function createApiApp() {
     if (req.body && typeof req.body === "object" && Object.keys(req.body).length > 0) {
       reqWithFlag._body = true;
     }
-    if (req.path === "/api/school/sync" || req.path === "/api/media/upload" || req.path === "/api/school/scan-birth-certificate" || req.path === "/api/school/admissions") {
+    if (req.path === "/api/school/sync" || req.path === "/api/media/upload" || req.path === "/api/school/scan-birth-certificate" || req.path === "/api/school/admissions" || req.path === "/api/student/payments") {
       return next();
     }
     return smallJsonParser(req, res, next);
@@ -2384,6 +2725,10 @@ function createApiApp() {
         id: user.id,
         role: user.role,
         year: user.year,
+        admissionId: user.admissionId,
+        linkedStudentId: user.linkedStudentId,
+        cls: user.cls,
+        section: user.section,
         isSuper: user.isSuper,
         isMasterAdmin: user.isMasterAdmin,
         allowedModules: user.allowedModules,
@@ -2514,14 +2859,57 @@ function createApiApp() {
       return res.json({ token, user });
     }
     if (rawRole === "student") {
+      const studentUid = rawId.trim().toUpperCase();
+      const authMap = await resolveStudentAuthMap();
+      const cred = authMap[studentUid];
+      if (!cred || !verifyScryptPassword(password, cred.salt, cred.hash)) {
+        return res.status(401).json({
+          error: "INVALID_CREDENTIALS",
+          message: "\u09B6\u09BF\u0995\u09CD\u09B7\u09BE\u09B0\u09CD\u09A5\u09C0 \u0987\u0989\u099C\u09BE\u09B0 \u0986\u0987\u09A1\u09BF \u09AC\u09BE \u09AA\u09BE\u09B8\u0993\u09AF\u09BC\u09BE\u09B0\u09CD\u09A1 \u09B8\u09A0\u09BF\u0995 \u09A8\u09AF\u09BC\u0964"
+        });
+      }
+      let admRecord = null;
+      if (getSupabaseConfig().configured && cred.admissionId) {
+        admRecord = await loadAdmissionByIdFromSupabase(cred.admissionId);
+      }
+      if (!admRecord) {
+        const localStore = readLocalSchoolStore();
+        admRecord = localStore.admissions.find(
+          (x) => cred.admissionId && String(x.id || "") === cred.admissionId || String(x.studentUserId || "").trim().toUpperCase() === studentUid
+        ) || null;
+      }
+      if (!admRecord) {
+        return res.status(403).json({
+          error: "ADMISSION_NOT_FOUND",
+          message: "\u098F\u0987 \u09B6\u09BF\u0995\u09CD\u09B7\u09BE\u09B0\u09CD\u09A5\u09C0 \u0986\u0987\u09A1\u09BF\u09B0 \u0995\u09CB\u09A8\u09CB \u09AD\u09B0\u09CD\u09A4\u09BF \u0986\u09AC\u09C7\u09A6\u09A8 \u0996\u09C1\u0981\u099C\u09C7 \u09AA\u09BE\u0993\u09AF\u09BC\u09BE \u09AF\u09BE\u09AF\u09BC\u09A8\u09BF \u09AC\u09BE \u09A4\u09BE \u098F\u0996\u09A8\u09CB \u09B8\u09BF\u0999\u09CD\u0995 \u09B9\u09AF\u09BC\u09A8\u09BF\u0964"
+        });
+      }
+      const admStatus = String(admRecord.status || "pending");
+      if (admStatus === "pending") {
+        return res.status(403).json({
+          error: "ADMISSION_PENDING",
+          message: "\u0986\u09AA\u09A8\u09BE\u09B0 \u09AD\u09B0\u09CD\u09A4\u09BF \u0986\u09AC\u09C7\u09A6\u09A8\u099F\u09BF \u098F\u0996\u09A8\u09CB \u0985\u09CD\u09AF\u09BE\u09A1\u09AE\u09BF\u09A8 \u0985\u09A8\u09C1\u09AE\u09CB\u09A6\u09A8\u09C7\u09B0 \u0985\u09AA\u09C7\u0995\u09CD\u09B7\u09BE\u09AF\u09BC \u0986\u099B\u09C7\u0964 \u0985\u09CD\u09AF\u09BE\u09A1\u09AE\u09BF\u09A8 \u0985\u09CD\u09AF\u09BE\u09AA\u09CD\u09B0\u09C1\u09AD \u0995\u09B0\u09BE\u09B0 \u09AA\u09B0 \u09B2\u0997\u0987\u09A8 \u0995\u09B0\u09A4\u09C7 \u09AA\u09BE\u09B0\u09AC\u09C7\u09A8\u0964"
+        });
+      }
+      if (admStatus !== "approved") {
+        return res.status(403).json({
+          error: "ADMISSION_NOT_APPROVED",
+          message: "\u0986\u09AA\u09A8\u09BE\u09B0 \u09AD\u09B0\u09CD\u09A4\u09BF \u0986\u09AC\u09C7\u09A6\u09A8\u099F\u09BF \u0985\u09A8\u09C1\u09AE\u09CB\u09A6\u09BF\u09A4 \u09B9\u09AF\u09BC\u09A8\u09BF\u0964 \u0985\u09A8\u09C1\u0997\u09CD\u09B0\u09B9 \u0995\u09B0\u09C7 \u09B8\u09CD\u0995\u09C1\u09B2 \u0985\u09AB\u09BF\u09B8\u09C7 \u09AF\u09CB\u0997\u09BE\u09AF\u09CB\u0997 \u0995\u09B0\u09C1\u09A8\u0964"
+        });
+      }
+      const admYear = String(admRecord.year || cred.year || year || "2026");
       const user = {
-        id: rawId,
+        id: cred.userId,
         role: "student",
-        year,
+        year: admYear,
+        admissionId: String(admRecord.id || cred.admissionId || ""),
+        linkedStudentId: String(admRecord.linkedStudentId || cred.linkedStudentId || ""),
+        cls: String(admRecord.cls || cred.cls || ""),
+        section: String(admRecord.section || cred.section || "\u0995"),
         isSuper: false,
         isMasterAdmin: false,
         allowedModules: STUDENT_MODULES,
-        via: "demo"
+        via: "student"
       };
       const token = signToken(user);
       return res.json({ token, user });
@@ -2538,6 +2926,10 @@ function createApiApp() {
         id: u.id,
         role: u.role,
         year: u.year,
+        admissionId: u.admissionId,
+        linkedStudentId: u.linkedStudentId,
+        cls: u.cls,
+        section: u.section,
         isSuper: u.isSuper,
         isMasterAdmin: u.isMasterAdmin,
         allowedModules: u.allowedModules,
@@ -3001,6 +3393,10 @@ function createApiApp() {
       const b = req.body || {};
       const name = typeof b.name === "string" ? b.name.trim() : "";
       const cls = typeof b.cls === "string" ? b.cls.trim() : "";
+      const section = typeof b.section === "string" && b.section.trim() ? b.section.trim() : "\u0995";
+      const admYear = typeof b.year === "string" && b.year.trim() ? b.year.trim() : "2026";
+      const studentPassword = typeof b.studentPassword === "string" ? b.studentPassword : "";
+      const requestedUserId = typeof b.studentUserId === "string" ? b.studentUserId : "";
       const guardian = typeof b.guardian === "string" && b.guardian.trim() ? b.guardian.trim() : typeof b.fatherName === "string" && b.fatherName.trim() ? b.fatherName.trim() : typeof b.motherName === "string" ? b.motherName.trim() : "";
       const phone = typeof b.phone === "string" ? b.phone.trim() : "";
       if (!name || !cls) {
@@ -3009,21 +3405,92 @@ function createApiApp() {
           message: "\u09B6\u09BF\u0995\u09CD\u09B7\u09BE\u09B0\u09CD\u09A5\u09C0\u09B0 \u09A8\u09BE\u09AE \u0993 \u09B6\u09CD\u09B0\u09C7\u09A3\u09BF \u0986\u09AC\u09B6\u09CD\u09AF\u0995\u0964"
         });
       }
-      const result = await createPublicAdmissionInSupabase({
-        ...b,
-        id: typeof b.id === "string" ? b.id : void 0,
+      if (!studentPassword || studentPassword.length < 4) {
+        return res.status(400).json({
+          ok: false,
+          message: "\u09B6\u09BF\u0995\u09CD\u09B7\u09BE\u09B0\u09CD\u09A5\u09C0 \u09AA\u09CB\u09B0\u09CD\u099F\u09BE\u09B2\u09C7\u09B0 \u099C\u09A8\u09CD\u09AF \u0995\u09AE\u09AA\u0995\u09CD\u09B7\u09C7 \u09EA \u0985\u0995\u09CD\u09B7\u09B0\u09C7\u09B0 \u09AA\u09BE\u09B8\u0993\u09AF\u09BC\u09BE\u09B0\u09CD\u09A1 \u09A6\u09BF\u09A8\u0964"
+        });
+      }
+      const existingAuthMap = await resolveStudentAuthMap();
+      const finalStudentUserId = generateUniqueStudentUserId(
+        requestedUserId,
+        admYear,
+        cls,
+        section,
+        existingAuthMap
+      );
+      const { salt, hash } = hashPassword(studentPassword);
+      const {
+        studentPassword: _sp,
+        confirmStudentPassword: _csp,
+        password: _pw,
+        salt: _s,
+        hash: _h,
+        ...sanitizedBody
+      } = b;
+      const preparedRecord = {
+        ...sanitizedBody,
+        id: typeof b.id === "string" ? b.id : `adm-${Date.now()}-${crypto2.randomUUID().slice(0, 6)}`,
+        year: admYear,
+        studentUserId: finalStudentUserId,
         name,
         cls,
-        section: typeof b.section === "string" ? b.section : "\u0995",
+        section,
         guardian,
         phone,
         address: typeof b.address === "string" && b.address.trim() ? b.address.trim() : typeof b.permanentAddress === "string" ? b.permanentAddress.trim() : "",
-        date: typeof b.date === "string" ? b.date : void 0
-      });
-      if (!result.ok) {
-        return res.status(result.schemaReady ? 500 : 503).json(result);
+        date: typeof b.date === "string" ? b.date : (/* @__PURE__ */ new Date()).toISOString().slice(0, 10),
+        status: "pending"
+      };
+      const sbCfg = getSupabaseConfig();
+      let savedAdmission = null;
+      if (sbCfg.configured) {
+        const result = await createPublicAdmissionInSupabase(preparedRecord);
+        if (result.ok && result.admission) {
+          savedAdmission = result.admission;
+        } else if (!result.schemaReady) {
+          savedAdmission = null;
+        } else {
+          return res.status(500).json(result);
+        }
       }
-      return res.json(result);
+      if (!savedAdmission) {
+        const {
+          birthCertificateDataUrl,
+          studentPhotoDataUrl,
+          paymentReceiptDataUrl,
+          ...restMeta
+        } = preparedRecord;
+        savedAdmission = {
+          ...restMeta,
+          birthCertificateUrl: typeof birthCertificateDataUrl === "string" && birthCertificateDataUrl ? birthCertificateDataUrl : String(preparedRecord.birthCertificateUrl || ""),
+          studentPhotoUrl: typeof studentPhotoDataUrl === "string" && studentPhotoDataUrl ? studentPhotoDataUrl : String(preparedRecord.studentPhotoUrl || ""),
+          paymentReceiptUrl: typeof paymentReceiptDataUrl === "string" && paymentReceiptDataUrl ? paymentReceiptDataUrl : String(preparedRecord.paymentReceiptUrl || "")
+        };
+      }
+      const localStore = readLocalSchoolStore();
+      localStore.admissions = [
+        ...localStore.admissions.filter((x) => x.id !== savedAdmission.id),
+        savedAdmission
+      ];
+      writeLocalSchoolStore(localStore);
+      existingAuthMap[finalStudentUserId] = {
+        userId: finalStudentUserId,
+        salt,
+        hash,
+        admissionId: String(savedAdmission.id || ""),
+        linkedStudentId: "",
+        name,
+        cls,
+        section,
+        year: admYear,
+        createdAt: (/* @__PURE__ */ new Date()).toISOString()
+      };
+      await persistStudentAuthMap(existingAuthMap);
+      return res.json({
+        ok: true,
+        admission: savedAdmission
+      });
     }
   );
   app2.get(
@@ -3031,11 +3498,76 @@ function createApiApp() {
     requireAuth,
     async (req, res) => {
       const u = req.authUser;
+      const isStudentUser = u.role === "student";
       const includeOfficeSensitive = Boolean(
-        u.isMasterAdmin || u.role === "master" || u.role === "admin"
+        !isStudentUser && (u.isMasterAdmin || u.role === "master" || u.role === "admin")
       );
       const snap = await loadFullSnapshot(includeOfficeSensitive);
-      res.json(snap);
+      if (snap.ok && snap.data) {
+        if (isStudentUser) {
+          const d = snap.data;
+          const sid = String(u.linkedStudentId || "").trim();
+          const rawStudents = Array.isArray(d.students) ? d.students : [];
+          const ownStudents = sid ? rawStudents.filter((s) => String(s.id || "") === sid) : [];
+          const rawCosts = Array.isArray(d.studentCosts) ? d.studentCosts : [];
+          const ownCosts = sid ? rawCosts.filter((c) => String(c.studentId || "") === sid) : [];
+          const rawPayHist = Array.isArray(d.paymentHistory) ? d.paymentHistory : [];
+          const ownPayHist = sid ? rawPayHist.filter((p) => String(p.studentId || "") === sid) : [];
+          const rawLoans = Array.isArray(d.loans) ? d.loans : [];
+          const ownLoans = sid ? rawLoans.filter((l) => String(l.studentId || "") === sid) : [];
+          const rawResults = d.results && typeof d.results === "object" ? d.results : {};
+          const ownResults = sid && rawResults[sid] ? { [sid]: rawResults[sid] } : {};
+          return res.json({
+            ...snap,
+            data: {
+              ...d,
+              students: ownStudents,
+              studentCosts: ownCosts,
+              paymentHistory: ownPayHist,
+              loans: ownLoans,
+              results: ownResults,
+              attendance: {},
+              attendanceTimes: {},
+              admissions: [],
+              studentFeePayments: []
+            }
+          });
+        }
+        return res.json(snap);
+      }
+      const localStore = readLocalSchoolStore();
+      if (isStudentUser) {
+        const sid = String(u.linkedStudentId || "").trim();
+        return res.json({
+          ok: true,
+          configured: snap.configured,
+          schemaReady: snap.schemaReady,
+          data: {
+            students: sid ? localStore.students.filter((s) => String(s.id || "") === sid) : [],
+            studentCosts: sid ? localStore.studentCosts.filter((c) => String(c.studentId || "") === sid) : [],
+            paymentHistory: sid ? localStore.paymentHistory.filter((p) => String(p.studentId || "") === sid) : [],
+            loans: [],
+            results: {},
+            attendance: {},
+            attendanceTimes: {},
+            admissions: [],
+            studentFeePayments: []
+          }
+        });
+      }
+      const feePayments = includeOfficeSensitive ? await resolveStudentFeePayments() : [];
+      return res.json({
+        ok: true,
+        configured: snap.configured,
+        schemaReady: snap.schemaReady,
+        data: {
+          admissions: localStore.admissions,
+          students: localStore.students,
+          studentCosts: localStore.studentCosts,
+          paymentHistory: localStore.paymentHistory,
+          studentFeePayments: feePayments
+        }
+      });
     }
   );
   app2.post(
@@ -3052,6 +3584,91 @@ function createApiApp() {
       }
       const changes = req.body?.changes && typeof req.body.changes === "object" ? req.body.changes : {};
       const removals = req.body?.removals && typeof req.body.removals === "object" ? req.body.removals : {};
+      const localStore = readLocalSchoolStore();
+      if (Array.isArray(removals.admissions) && removals.admissions.length) {
+        const remSet = new Set(removals.admissions.map((x) => String(x || "")));
+        localStore.admissions = localStore.admissions.filter((a) => !remSet.has(String(a.id || "")));
+        const authMap = await resolveStudentAuthMap();
+        let authChanged = false;
+        for (const [k, v] of Object.entries(authMap)) {
+          if (v && remSet.has(v.admissionId)) {
+            delete authMap[k];
+            authChanged = true;
+          }
+        }
+        if (authChanged) {
+          writeJsonFile(STUDENT_AUTH_FILE, authMap);
+        }
+      }
+      if (Array.isArray(changes.admissions)) {
+        const incoming = changes.admissions;
+        const byId = /* @__PURE__ */ new Map();
+        for (const a of localStore.admissions) {
+          if (a && a.id) byId.set(String(a.id), a);
+        }
+        const authMap = readJsonFile(STUDENT_AUTH_FILE, {});
+        let authDirty = false;
+        for (const r of incoming) {
+          const id = String(r.id || "").trim();
+          if (!id) continue;
+          const prev = byId.get(id) || {};
+          byId.set(id, { ...prev, ...r });
+          const suid = String(r.studentUserId || prev.studentUserId || "").trim().toUpperCase();
+          if (suid && authMap[suid]) {
+            authMap[suid] = {
+              ...authMap[suid],
+              linkedStudentId: String(r.linkedStudentId || authMap[suid].linkedStudentId || ""),
+              name: String(r.name || authMap[suid].name || ""),
+              cls: String(r.cls || authMap[suid].cls || ""),
+              section: String(r.section || authMap[suid].section || ""),
+              year: String(r.year || authMap[suid].year || "")
+            };
+            authDirty = true;
+          }
+        }
+        localStore.admissions = Array.from(byId.values());
+        if (authDirty) writeJsonFile(STUDENT_AUTH_FILE, authMap);
+      }
+      if (Array.isArray(changes.students)) {
+        const byId = /* @__PURE__ */ new Map();
+        for (const s of localStore.students) {
+          if (s && s.id) byId.set(String(s.id), s);
+        }
+        for (const s of changes.students) {
+          if (s && s.id) byId.set(String(s.id), { ...byId.get(String(s.id)) || {}, ...s });
+        }
+        localStore.students = Array.from(byId.values());
+      }
+      if (Array.isArray(removals.students) && removals.students.length) {
+        const remSet = new Set(removals.students.map(String));
+        localStore.students = localStore.students.filter((s) => !remSet.has(String(s.id || "")));
+      }
+      if (Array.isArray(changes.studentCosts)) {
+        const byId = /* @__PURE__ */ new Map();
+        for (const c of localStore.studentCosts) {
+          if (c && c.id) byId.set(String(c.id), c);
+        }
+        for (const c of changes.studentCosts) {
+          if (c && c.id) byId.set(String(c.id), { ...byId.get(String(c.id)) || {}, ...c });
+        }
+        localStore.studentCosts = Array.from(byId.values());
+      }
+      if (Array.isArray(changes.paymentHistory)) {
+        const byId = /* @__PURE__ */ new Map();
+        for (const p of localStore.paymentHistory) {
+          if (p && p.id) byId.set(String(p.id), p);
+        }
+        for (const p of changes.paymentHistory) {
+          if (p && p.id) byId.set(String(p.id), p);
+        }
+        localStore.paymentHistory = Array.from(byId.values());
+      }
+      writeLocalSchoolStore(localStore);
+      const sbCfg = getSupabaseConfig();
+      if (!sbCfg.configured) {
+        broadcastSchoolUpdate("sync", Object.keys(changes));
+        return res.json({ ok: true, schemaReady: false, offlineLocal: true, touchedTables: Object.keys(changes) });
+      }
       const result = await syncSlicesToSupabase(changes, removals, {
         isMaster: Boolean(u.isMasterAdmin || u.role === "master")
       });
@@ -3059,6 +3676,233 @@ function createApiApp() {
         return res.status(result.schemaReady ? 500 : 503).json(result);
       }
       return res.json(result);
+    }
+  );
+  app2.get(
+    "/api/student/profile",
+    requireAuth,
+    async (req, res) => {
+      const u = req.authUser;
+      if (u.role !== "student") {
+        return res.status(403).json({
+          ok: false,
+          message: "\u098F\u0987 \u09A4\u09A5\u09CD\u09AF \u09B6\u09C1\u09A7\u09C1 \u09B2\u0997\u0987\u09A8\u0995\u09C3\u09A4 \u09B6\u09BF\u0995\u09CD\u09B7\u09BE\u09B0\u09CD\u09A5\u09C0\u09B0 \u099C\u09A8\u09CD\u09AF\u0964"
+        });
+      }
+      const authMap = await resolveStudentAuthMap();
+      const cred = authMap[u.id.trim().toUpperCase()];
+      const admissionId = u.admissionId || cred?.admissionId || "";
+      const linkedStudentId = u.linkedStudentId || cred?.linkedStudentId || "";
+      if (getSupabaseConfig().configured) {
+        const bundle = await loadStudentScopedBundleFromSupabase({
+          admissionId,
+          linkedStudentId,
+          studentUserId: u.id
+        });
+        if (bundle && bundle.admission) {
+          if (String(bundle.admission.status || "") !== "approved") {
+            return res.status(403).json({
+              ok: false,
+              message: "\u0986\u09AA\u09A8\u09BE\u09B0 \u09AD\u09B0\u09CD\u09A4\u09BF \u0986\u09AC\u09C7\u09A6\u09A8 \u098F\u0996\u09A8\u09CB \u0985\u09A8\u09C1\u09AE\u09CB\u09A6\u09BF\u09A4 \u09A8\u09AF\u09BC\u0964"
+            });
+          }
+          return res.json({ ok: true, profile: bundle });
+        }
+      }
+      const localStore = readLocalSchoolStore();
+      const adm = localStore.admissions.find(
+        (a) => admissionId && String(a.id || "") === admissionId || String(a.studentUserId || "").trim().toUpperCase() === u.id.trim().toUpperCase()
+      ) || null;
+      if (!adm || String(adm.status || "") !== "approved") {
+        return res.status(403).json({
+          ok: false,
+          message: "\u0986\u09AA\u09A8\u09BE\u09B0 \u0985\u09A8\u09C1\u09AE\u09CB\u09A6\u09BF\u09A4 \u09B6\u09BF\u0995\u09CD\u09B7\u09BE\u09B0\u09CD\u09A5\u09C0 \u09AA\u09CD\u09B0\u09CB\u09AB\u09BE\u0987\u09B2 \u09AA\u09BE\u0993\u09AF\u09BC\u09BE \u09AF\u09BE\u09AF\u09BC\u09A8\u09BF\u0964"
+        });
+      }
+      const sid = String(adm.linkedStudentId || linkedStudentId || "");
+      const student = localStore.students.find(
+        (s) => sid && String(s.id || "") === sid || String(s.admissionId || "") === String(adm.id || "")
+      ) || null;
+      const effSid = student ? String(student.id || "") : sid;
+      const costs = effSid ? localStore.studentCosts.filter((c) => String(c.studentId || "") === effSid) : [];
+      const paymentHistory = effSid ? localStore.paymentHistory.filter((p) => String(p.studentId || "") === effSid) : [];
+      const allSubs = await resolveStudentFeePayments();
+      const feeSubmissions = allSubs.filter(
+        (f) => admissionId && f.admissionId === admissionId || f.studentUserId.toUpperCase() === u.id.trim().toUpperCase() || effSid && f.studentId === effSid
+      );
+      return res.json({
+        ok: true,
+        profile: {
+          admission: adm,
+          student,
+          costs,
+          paymentHistory,
+          feeSubmissions,
+          results: null
+        }
+      });
+    }
+  );
+  app2.post(
+    "/api/student/payments",
+    requireAuth,
+    express.json({ limit: "15mb" }),
+    async (req, res) => {
+      const u = req.authUser;
+      if (u.role !== "student") {
+        return res.status(403).json({
+          ok: false,
+          message: "\u09B6\u09C1\u09A7\u09C1 \u09B6\u09BF\u0995\u09CD\u09B7\u09BE\u09B0\u09CD\u09A5\u09C0 \u0985\u09CD\u09AF\u09BE\u0995\u09BE\u0989\u09A8\u09CD\u099F \u09A5\u09C7\u0995\u09C7 \u09AB\u09BF \u09B0\u09BF\u09B8\u09BF\u099F \u099C\u09AE\u09BE \u09A6\u09C7\u0993\u09AF\u09BC\u09BE \u09AF\u09BE\u09AC\u09C7\u0964"
+        });
+      }
+      const b = req.body || {};
+      const amount = Math.round(Number(b.amount || 0));
+      const paymentMethod = typeof b.paymentMethod === "string" ? b.paymentMethod.trim().slice(0, 64) : "";
+      const paymentAccount = typeof b.paymentAccount === "string" ? b.paymentAccount.trim().slice(0, 140) : "";
+      const paymentTxId = typeof b.paymentTxId === "string" ? b.paymentTxId.trim().slice(0, 100) : "";
+      const feeHead = typeof b.feeHead === "string" && b.feeHead.trim() ? b.feeHead.trim().slice(0, 140) : "\u09AE\u09BE\u09B8\u09BF\u0995 \u09AC\u09C7\u09A4\u09A8";
+      const costItemId = typeof b.costItemId === "string" ? b.costItemId.trim().slice(0, 100) : "";
+      const month = typeof b.month === "string" ? b.month.trim().slice(0, 48) : "";
+      const note = typeof b.note === "string" ? b.note.trim().slice(0, 260) : "";
+      const receiptDataUrl = typeof b.receiptDataUrl === "string" ? b.receiptDataUrl.trim() : "";
+      if (!amount || amount <= 0 || amount > 1e6) {
+        return res.status(400).json({
+          ok: false,
+          message: "\u09B8\u09A0\u09BF\u0995 \u099F\u09BE\u0995\u09BE\u09B0 \u09AA\u09B0\u09BF\u09AE\u09BE\u09A3 \u09B2\u09BF\u0996\u09C1\u09A8\u0964"
+        });
+      }
+      if (!paymentMethod) {
+        return res.status(400).json({
+          ok: false,
+          message: "\u09AA\u09C7\u09AE\u09C7\u09A8\u09CD\u099F\u09C7\u09B0 \u09AE\u09BE\u09A7\u09CD\u09AF\u09AE (\u09AC\u09BF\u0995\u09BE\u09B6 / \u09A8\u0997\u09A6 / \u09AC\u09CD\u09AF\u09BE\u0982\u0995 \u0985\u09CD\u09AF\u09BE\u0995\u09BE\u0989\u09A8\u09CD\u099F) \u09A8\u09BF\u09B0\u09CD\u09AC\u09BE\u099A\u09A8 \u0995\u09B0\u09C1\u09A8\u0964"
+        });
+      }
+      if (!/^data:image\/(jpeg|jpg|png|webp);base64,/i.test(receiptDataUrl)) {
+        return res.status(400).json({
+          ok: false,
+          message: "\u09AA\u09C7\u09AE\u09C7\u09A8\u09CD\u099F \u09AE\u09BE\u09A8\u09BF \u09B0\u09BF\u09B8\u09BF\u099F\u09C7\u09B0 \u09B8\u09CD\u09AA\u09B7\u09CD\u099F \u099B\u09AC\u09BF (JPG / PNG / WebP) \u0986\u09AA\u09B2\u09CB\u09A1 \u0995\u09B0\u09C1\u09A8\u0964"
+        });
+      }
+      const authMap = await resolveStudentAuthMap();
+      const cred = authMap[u.id.trim().toUpperCase()];
+      const admissionId = u.admissionId || cred?.admissionId || "";
+      let admRecord = null;
+      let studentRecord = null;
+      if (getSupabaseConfig().configured) {
+        const bundle = await loadStudentScopedBundleFromSupabase({
+          admissionId,
+          linkedStudentId: u.linkedStudentId || cred?.linkedStudentId || "",
+          studentUserId: u.id
+        });
+        admRecord = bundle?.admission || null;
+        studentRecord = bundle?.student || null;
+      }
+      if (!admRecord) {
+        const localStore = readLocalSchoolStore();
+        admRecord = localStore.admissions.find(
+          (a) => admissionId && String(a.id || "") === admissionId || String(a.studentUserId || "").trim().toUpperCase() === u.id.trim().toUpperCase()
+        ) || null;
+        if (admRecord && !studentRecord) {
+          const sid = String(admRecord.linkedStudentId || u.linkedStudentId || "");
+          studentRecord = localStore.students.find(
+            (s) => sid && String(s.id || "") === sid || String(s.admissionId || "") === String(admRecord.id || "")
+          ) || null;
+        }
+      }
+      if (!admRecord || String(admRecord.status || "") !== "approved") {
+        return res.status(403).json({
+          ok: false,
+          message: "\u09B6\u09C1\u09A7\u09C1 \u0985\u09A8\u09C1\u09AE\u09CB\u09A6\u09BF\u09A4 \u09B6\u09BF\u0995\u09CD\u09B7\u09BE\u09B0\u09CD\u09A5\u09C0\u09B0\u09BE\u0987 \u09AC\u0995\u09C7\u09AF\u09BC\u09BE \u09AA\u09C7\u09AE\u09C7\u09A8\u09CD\u099F \u09B0\u09BF\u09B8\u09BF\u099F \u099C\u09AE\u09BE \u09A6\u09BF\u09A4\u09C7 \u09AA\u09BE\u09B0\u09AC\u09C7\u09A8\u0964"
+        });
+      }
+      const uploaded = await uploadFeeReceiptImageToSupabase(receiptDataUrl);
+      if (!uploaded.url) {
+        return res.status(400).json({
+          ok: false,
+          message: "\u09AE\u09BE\u09A8\u09BF \u09B0\u09BF\u09B8\u09BF\u099F \u099B\u09AC\u09BF \u09B8\u0982\u09B0\u0995\u09CD\u09B7\u09A3 \u0995\u09B0\u09BE \u09AF\u09BE\u09AF\u09BC\u09A8\u09BF \u2014 \u0985\u09AA\u09C7\u0995\u09CD\u09B7\u09BE\u0995\u09C3\u09A4 \u099B\u09CB\u099F \u09B8\u09CD\u09AA\u09B7\u09CD\u099F \u099B\u09AC\u09BF \u09A6\u09BF\u09A8\u0964"
+        });
+      }
+      const newEntry = {
+        id: `fp-${Date.now()}-${crypto2.randomUUID().slice(0, 6)}`,
+        studentId: String(studentRecord?.id || admRecord.linkedStudentId || u.linkedStudentId || ""),
+        admissionId: String(admRecord.id || admissionId || ""),
+        studentUserId: u.id.trim().toUpperCase(),
+        studentName: String(studentRecord?.name || admRecord.name || cred?.name || u.id),
+        year: String(admRecord.year || u.year || "2026"),
+        cls: String(studentRecord?.cls || admRecord.cls || u.cls || ""),
+        section: String(studentRecord?.section || admRecord.section || u.section || "\u0995"),
+        roll: Number(studentRecord?.roll || admRecord.assignedRoll || 0),
+        feeHead,
+        costItemId,
+        month,
+        amount,
+        paymentMethod,
+        paymentAccount,
+        paymentTxId,
+        note,
+        receiptUrl: uploaded.url,
+        receiptStoragePath: uploaded.storagePath,
+        status: "pending",
+        submittedAt: (/* @__PURE__ */ new Date()).toISOString()
+      };
+      const curList = await resolveStudentFeePayments();
+      const nextList = [newEntry, ...curList];
+      await persistStudentFeePayments(nextList);
+      broadcastSchoolUpdate("student-payment", ["office_docs"]);
+      return res.json({
+        ok: true,
+        payment: newEntry
+      });
+    }
+  );
+  app2.post(
+    "/api/school/student-payments/decision",
+    requireAuth,
+    async (req, res) => {
+      const u = req.authUser;
+      if (u.role === "student") {
+        return res.status(403).json({
+          ok: false,
+          message: "\u09B6\u09BF\u0995\u09CD\u09B7\u09BE\u09B0\u09CD\u09A5\u09C0 \u0985\u09CD\u09AF\u09BE\u0995\u09BE\u0989\u09A8\u09CD\u099F \u09A5\u09C7\u0995\u09C7 \u09AA\u09C7\u09AE\u09C7\u09A8\u09CD\u099F \u0985\u09A8\u09C1\u09AE\u09CB\u09A6\u09A8 \u0995\u09B0\u09BE \u09AF\u09BE\u09AC\u09C7 \u09A8\u09BE\u0964"
+        });
+      }
+      const paymentId = typeof req.body?.paymentId === "string" ? req.body.paymentId.trim() : "";
+      const decision = typeof req.body?.decision === "string" ? req.body.decision.trim() : "";
+      if (!paymentId || decision !== "approved" && decision !== "rejected") {
+        return res.status(400).json({
+          ok: false,
+          message: "\u09B8\u09A0\u09BF\u0995 \u09AA\u09C7\u09AE\u09C7\u09A8\u09CD\u099F \u0986\u0987\u09A1\u09BF \u0993 \u09B8\u09BF\u09A6\u09CD\u09A7\u09BE\u09A8\u09CD\u09A4 (approved/rejected) \u09A6\u09BF\u09A8\u0964"
+        });
+      }
+      const curList = await resolveStudentFeePayments();
+      const target = curList.find((p) => p.id === paymentId);
+      if (!target) {
+        return res.status(404).json({
+          ok: false,
+          message: "\u09AA\u09C7\u09AE\u09C7\u09A8\u09CD\u099F \u09B0\u09BF\u09B8\u09BF\u099F\u099F\u09BF \u09AA\u09BE\u0993\u09AF\u09BC\u09BE \u09AF\u09BE\u09AF\u09BC\u09A8\u09BF\u0964"
+        });
+      }
+      if (target.status !== "pending") {
+        return res.json({
+          ok: true,
+          alreadyProcessed: true,
+          payment: target
+        });
+      }
+      const updated = {
+        ...target,
+        status: decision,
+        reviewedAt: (/* @__PURE__ */ new Date()).toISOString(),
+        reviewedBy: u.id
+      };
+      const nextList = curList.map((p) => p.id === paymentId ? updated : p);
+      await persistStudentFeePayments(nextList);
+      broadcastSchoolUpdate("student-payment-decision", ["office_docs"]);
+      return res.json({
+        ok: true,
+        alreadyProcessed: false,
+        payment: updated
+      });
     }
   );
   app2.post(

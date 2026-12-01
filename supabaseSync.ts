@@ -694,8 +694,23 @@ export async function loadFullSnapshot(includeOfficeSensitive: boolean) {
       } catch {
         admissionDetailsMap = {};
       }
-    } else {
+    } else if (includeOfficeSensitive) {
       admissionDetailsMap = await loadAdmissionDetailsMapFromSupabase(client);
+    }
+
+    let studentFeePayments: Record<string, unknown>[] = [];
+    if (includeOfficeSensitive) {
+      const fpDocRow = docsRes.rows.find((r) => String(r.id || "") === "__student_fee_payments_v1__");
+      if (fpDocRow && fpDocRow.note) {
+        try {
+          const parsed = JSON.parse(String(fpDocRow.note || "[]"));
+          if (Array.isArray(parsed)) studentFeePayments = parsed as Record<string, unknown>[];
+        } catch {
+          studentFeePayments = [];
+        }
+      } else {
+        studentFeePayments = await loadStudentFeePaymentsFromSupabase();
+      }
     }
 
     return {
@@ -705,7 +720,7 @@ export async function loadFullSnapshot(includeOfficeSensitive: boolean) {
       data: {
         ...pub.data,
         yearState: includeOfficeSensitive ? fullYearState : pub.data.yearState,
-        ...(includeOfficeSensitive ? { questionBank } : {}),
+        ...(includeOfficeSensitive ? { questionBank, studentFeePayments } : {}),
         teachers: teachersWithDetails,
         students: studentsRes.rows
           .map((r) => ({
@@ -842,6 +857,10 @@ export async function loadFullSnapshot(includeOfficeSensitive: boolean) {
                 cat !== "__system_achievements__" &&
                 id !== "__admission_details_v1__" &&
                 cat !== "__system_admission_details__" &&
+                id !== "__student_auth_v1__" &&
+                cat !== "__system_student_auth__" &&
+                id !== "__student_fee_payments_v1__" &&
+                cat !== "__system_student_fee_payments__" &&
                 id !== "__school_years_v1__" &&
                 cat !== "__system_years__"
               );
@@ -1491,8 +1510,10 @@ export async function syncSlicesToSupabase(
       if (Array.isArray(removals.admissions) && removals.admissions.length) {
         await deleteIdsInChunks(client, "admissions", removals.admissions);
         const curAdmMap = await loadAdmissionDetailsMapFromSupabase(client);
+        const curAuthMap = await loadStudentAuthMapFromSupabase();
         const pathsToDelete: string[] = [];
         let changedMap = false;
+        let changedAuth = false;
         for (const rid of removals.admissions) {
           const key = String(rid || "").trim();
           const prevMeta = key ? curAdmMap[key] : undefined;
@@ -1503,8 +1524,17 @@ export async function syncSlicesToSupabase(
             if (typeof prevMeta.studentPhotoStoragePath === "string" && prevMeta.studentPhotoStoragePath) {
               pathsToDelete.push(prevMeta.studentPhotoStoragePath);
             }
+            if (typeof prevMeta.paymentReceiptStoragePath === "string" && prevMeta.paymentReceiptStoragePath) {
+              pathsToDelete.push(prevMeta.paymentReceiptStoragePath);
+            }
             delete curAdmMap[key];
             changedMap = true;
+          }
+          for (const [uidKey, cred] of Object.entries(curAuthMap)) {
+            if (cred && cred.admissionId === key) {
+              delete curAuthMap[uidKey];
+              changedAuth = true;
+            }
           }
         }
         if (pathsToDelete.length > 0) {
@@ -1512,6 +1542,9 @@ export async function syncSlicesToSupabase(
         }
         if (changedMap) {
           await saveAdmissionDetailsMapToSupabase(client, curAdmMap);
+        }
+        if (changedAuth) {
+          await saveStudentAuthMapToSupabase(curAuthMap);
         }
         touchedTables.push("admissions", "office_docs");
       }
@@ -1534,7 +1567,9 @@ export async function syncSlicesToSupabase(
           }))
         );
         const curAdmMap = await loadAdmissionDetailsMapFromSupabase(client);
+        const curAuthMap = await loadStudentAuthMapFromSupabase();
         let mapDirty = false;
+        let authDirty = false;
         for (const r of admRows) {
           const id = String(r.id || "").trim();
           if (!id) continue;
@@ -1543,9 +1578,25 @@ export async function syncSlicesToSupabase(
             curAdmMap[id] = { ...(curAdmMap[id] || {}), ...meta };
             mapDirty = true;
           }
+          const stuUid = String(meta.studentUserId || "").trim().toUpperCase();
+          if (stuUid && curAuthMap[stuUid]) {
+            curAuthMap[stuUid] = {
+              ...curAuthMap[stuUid],
+              admissionId: id,
+              linkedStudentId: String(meta.linkedStudentId || curAuthMap[stuUid].linkedStudentId || ""),
+              name: String(r.name || curAuthMap[stuUid].name || ""),
+              cls: String(r.cls || curAuthMap[stuUid].cls || ""),
+              section: String(r.section || curAuthMap[stuUid].section || ""),
+              year: String(meta.year || curAuthMap[stuUid].year || ""),
+            };
+            authDirty = true;
+          }
         }
         if (mapDirty) {
           await saveAdmissionDetailsMapToSupabase(client, curAdmMap);
+        }
+        if (authDirty) {
+          await saveStudentAuthMapToSupabase(curAuthMap);
         }
         touchedTables.push("admissions", "office_docs");
       }
@@ -1739,6 +1790,12 @@ export async function syncSlicesToSupabase(
               cat !== "__system_homework__" &&
               id !== "__school_achievements_v1__" &&
               cat !== "__system_achievements__" &&
+              id !== "__admission_details_v1__" &&
+              cat !== "__system_admission_details__" &&
+              id !== "__student_auth_v1__" &&
+              cat !== "__system_student_auth__" &&
+              id !== "__student_fee_payments_v1__" &&
+              cat !== "__system_student_fee_payments__" &&
               id !== "__school_years_v1__" &&
               cat !== "__system_years__"
             );
@@ -1821,9 +1878,18 @@ export async function createPublicAdmissionInSupabase(record: Record<string, unk
         : typeof record.photo === "string"
         ? record.photo
         : "";
+    const paymentReceiptSource =
+      typeof record.paymentReceiptDataUrl === "string" && record.paymentReceiptDataUrl
+        ? record.paymentReceiptDataUrl
+        : typeof record.paymentReceiptUrl === "string"
+        ? record.paymentReceiptUrl
+        : "";
 
-    const uploadedCert = await uploadPublicAdmissionImage(client, birthCertSource, "birth-certificates");
-    const uploadedPhoto = await uploadPublicAdmissionImage(client, studentPhotoSource, "student-photos");
+    const [uploadedCert, uploadedPhoto, uploadedReceipt] = await Promise.all([
+      uploadPublicAdmissionImage(client, birthCertSource, "birth-certificates"),
+      uploadPublicAdmissionImage(client, studentPhotoSource, "student-photos"),
+      uploadPublicAdmissionImage(client, paymentReceiptSource, "payment-receipts"),
+    ]);
 
     const meta = extractAdmissionMeta({
       ...record,
@@ -1831,6 +1897,8 @@ export async function createPublicAdmissionInSupabase(record: Record<string, unk
       birthCertificateStoragePath: uploadedCert.storagePath || String(record.birthCertificateStoragePath || ""),
       studentPhotoUrl: uploadedPhoto.url || safeAdmissionImgRef(record.studentPhotoUrl || record.photo),
       studentPhotoStoragePath: uploadedPhoto.storagePath || String(record.studentPhotoStoragePath || ""),
+      paymentReceiptUrl: uploadedReceipt.url || safeAdmissionImgRef(record.paymentReceiptUrl),
+      paymentReceiptStoragePath: uploadedReceipt.storagePath || String(record.paymentReceiptStoragePath || ""),
     });
 
     if (Object.values(meta).some((v) => Boolean(v))) {
@@ -2608,6 +2676,7 @@ function safeAdmissionImgRef(val: unknown): string {
 function extractAdmissionMeta(r: Record<string, unknown>): Record<string, unknown> {
   return {
     year: String(r.year || "").trim().slice(0, 16),
+    studentUserId: String(r.studentUserId || "").trim().toUpperCase().slice(0, 48),
     nameEn: String(r.nameEn || "").trim().slice(0, 140),
     dob: String(r.dob || "").trim().slice(0, 40),
     dobInWords: String(r.dobInWords || "").trim().slice(0, 220),
@@ -2627,6 +2696,12 @@ function extractAdmissionMeta(r: Record<string, unknown>): Record<string, unknow
     linkedStudentId: String(r.linkedStudentId || "").trim().slice(0, 80),
     assignedRoll: Number(r.assignedRoll) > 0 ? Math.round(Number(r.assignedRoll)) : 0,
     approvedAt: String(r.approvedAt || "").trim().slice(0, 40),
+    paymentMethod: String(r.paymentMethod || "").trim().slice(0, 64),
+    paymentAccount: String(r.paymentAccount || "").trim().slice(0, 140),
+    paymentTxId: String(r.paymentTxId || "").trim().slice(0, 100),
+    paymentAmount: Number(r.paymentAmount) > 0 ? Math.round(Number(r.paymentAmount)) : 0,
+    paymentReceiptUrl: safeAdmissionImgRef(r.paymentReceiptUrl),
+    paymentReceiptStoragePath: String(r.paymentReceiptStoragePath || "").trim().slice(0, 260),
     photo: safeAdmissionImgRef(r.photo || r.studentPhotoUrl),
     birthCertificateUrl: safeAdmissionImgRef(r.birthCertificateUrl),
     birthCertificateStoragePath: String(r.birthCertificateStoragePath || "").trim().slice(0, 260),
@@ -2710,6 +2785,275 @@ async function saveAdmissionDetailsMapToSupabase(
     { onConflict: "id" }
   );
   if (error) throw error;
+}
+
+export interface StudentAuthEntry {
+  userId: string;
+  salt: string;
+  hash: string;
+  admissionId: string;
+  linkedStudentId?: string;
+  name?: string;
+  cls?: string;
+  section?: string;
+  year?: string;
+  createdAt?: string;
+}
+
+export interface StudentFeePaymentEntry {
+  id: string;
+  studentId: string;
+  admissionId: string;
+  studentUserId: string;
+  studentName: string;
+  year: string;
+  cls: string;
+  section: string;
+  roll: number;
+  feeHead: string;
+  costItemId?: string;
+  month: string;
+  amount: number;
+  paymentMethod: string;
+  paymentAccount: string;
+  paymentTxId: string;
+  note?: string;
+  receiptUrl: string;
+  receiptStoragePath?: string;
+  status: "pending" | "approved" | "rejected";
+  submittedAt: string;
+  reviewedAt?: string;
+  reviewedBy?: string;
+}
+
+export async function loadStudentAuthMapFromSupabase(): Promise<Record<string, StudentAuthEntry>> {
+  const client = getSupabaseClient();
+  if (!client) return {};
+  try {
+    const { data, error } = await client
+      .from("office_docs")
+      .select("id, category, note")
+      .eq("id", "__student_auth_v1__")
+      .maybeSingle();
+    if (error || !data || String(data.category || "") !== "__system_student_auth__") return {};
+    const parsed = JSON.parse(String(data.note || "{}"));
+    return parsed && typeof parsed === "object" ? (parsed as Record<string, StudentAuthEntry>) : {};
+  } catch {
+    return {};
+  }
+}
+
+export async function saveStudentAuthMapToSupabase(
+  authMap: Record<string, StudentAuthEntry>
+): Promise<boolean> {
+  const client = getSupabaseClient();
+  if (!client) return false;
+  try {
+    const now = new Date().toISOString();
+    const { error } = await client.from("office_docs").upsert(
+      {
+        id: "__student_auth_v1__",
+        title: "Student Portal Credentials",
+        category: "__system_student_auth__",
+        doc_date: now.slice(0, 10),
+        note: JSON.stringify(authMap),
+        updated_at: now,
+      },
+      { onConflict: "id" }
+    );
+    return !error;
+  } catch {
+    return false;
+  }
+}
+
+export async function loadAdmissionByIdFromSupabase(
+  admissionId: string
+): Promise<Record<string, unknown> | null> {
+  const client = getSupabaseClient();
+  if (!client || !admissionId) return null;
+  try {
+    const { data: row, error } = await client
+      .from("admissions")
+      .select("*")
+      .eq("id", admissionId)
+      .maybeSingle();
+    if (error || !row) return null;
+    const detailsMap = await loadAdmissionDetailsMapFromSupabase(client);
+    const extra = detailsMap[admissionId] && typeof detailsMap[admissionId] === "object" ? detailsMap[admissionId] : {};
+    return {
+      ...extra,
+      id: String(row.id || ""),
+      name: String(row.name || ""),
+      cls: String(row.cls || ""),
+      section: String(row.section || "ক"),
+      guardian: String(row.guardian || ""),
+      phone: String(row.phone || ""),
+      address: String(row.address || ""),
+      status: String(row.status || "pending"),
+      date: String(row.apply_date || ""),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function loadStudentFeePaymentsFromSupabase(): Promise<StudentFeePaymentEntry[]> {
+  const client = getSupabaseClient();
+  if (!client) return [];
+  try {
+    const { data, error } = await client
+      .from("office_docs")
+      .select("id, category, note")
+      .eq("id", "__student_fee_payments_v1__")
+      .maybeSingle();
+    if (error || !data || String(data.category || "") !== "__system_student_fee_payments__") return [];
+    const parsed = JSON.parse(String(data.note || "[]"));
+    return Array.isArray(parsed) ? (parsed as StudentFeePaymentEntry[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function saveStudentFeePaymentsToSupabase(
+  list: StudentFeePaymentEntry[]
+): Promise<boolean> {
+  const client = getSupabaseClient();
+  if (!client) return false;
+  try {
+    const now = new Date().toISOString();
+    const { error } = await client.from("office_docs").upsert(
+      {
+        id: "__student_fee_payments_v1__",
+        title: "Student Fee Payment Submissions",
+        category: "__system_student_fee_payments__",
+        doc_date: now.slice(0, 10),
+        note: JSON.stringify(list),
+        updated_at: now,
+      },
+      { onConflict: "id" }
+    );
+    return !error;
+  } catch {
+    return false;
+  }
+}
+
+export async function uploadFeeReceiptImageToSupabase(
+  receiptDataUrl: string
+): Promise<{ url: string; storagePath: string }> {
+  const client = getSupabaseClient();
+  const s = String(receiptDataUrl || "").trim();
+  if (!s) return { url: "", storagePath: "" };
+  if (/^https?:\/\//i.test(s)) return { url: s, storagePath: "" };
+  if (!client) return { url: s.length <= 750000 ? s : "", storagePath: "" };
+  return uploadPublicAdmissionImage(client, s, "fee-receipts");
+}
+
+export async function loadStudentScopedBundleFromSupabase(params: {
+  admissionId?: string;
+  linkedStudentId?: string;
+  studentUserId?: string;
+}) {
+  const client = getSupabaseClient();
+  if (!client) return null;
+  try {
+    const admissionId = String(params.admissionId || "").trim();
+    const linkedStudentId = String(params.linkedStudentId || "").trim();
+    const studentUserId = String(params.studentUserId || "").trim().toUpperCase();
+
+    const [admObj, allStudentsRes, costsRes, payHistRes, resultsRes, feeSubs] = await Promise.all([
+      admissionId ? loadAdmissionByIdFromSupabase(admissionId) : Promise.resolve(null),
+      fetchAllRows(client, "students", "*", "id"),
+      fetchAllRows(client, "student_costs", "*", "id"),
+      fetchAllRows(client, "student_payment_history", "*", "id"),
+      fetchAllRows(client, "results", "*", "id"),
+      loadStudentFeePaymentsFromSupabase(),
+    ]);
+
+    let matchedStudentRow: Record<string, unknown> | undefined;
+    if (linkedStudentId) {
+      matchedStudentRow = allStudentsRes.rows.find((r) => String(r.id || "") === linkedStudentId);
+    }
+    if (!matchedStudentRow && admObj) {
+      const admLinkedId = String(admObj.linkedStudentId || "");
+      if (admLinkedId) {
+        matchedStudentRow = allStudentsRes.rows.find((r) => String(r.id || "") === admLinkedId);
+      }
+      if (!matchedStudentRow) {
+        matchedStudentRow = allStudentsRes.rows.find(
+          (r) =>
+            String(r.name || "") === String(admObj.name || "") &&
+            String(r.cls || "") === String(admObj.cls || "") &&
+            String(r.phone || "") === String(admObj.phone || "")
+        );
+      }
+    }
+
+    const sid = matchedStudentRow ? String(matchedStudentRow.id || "") : linkedStudentId;
+    const student = matchedStudentRow
+      ? {
+          id: sid,
+          name: String(matchedStudentRow.name || ""),
+          cls: String(matchedStudentRow.cls || ""),
+          roll: Number(matchedStudentRow.roll || 0),
+          section: String(matchedStudentRow.section || "ক"),
+          guardian: String(matchedStudentRow.guardian || ""),
+          phone: String(matchedStudentRow.phone || ""),
+          payable: Number(matchedStudentRow.payable || 0),
+          paid: Number(matchedStudentRow.paid || 0),
+          photo: String(matchedStudentRow.photo || ""),
+          admissionDate: String(matchedStudentRow.admission_date || ""),
+        }
+      : null;
+
+    const costs = sid
+      ? costsRes.rows
+          .filter((r) => String(r.student_id || "") === sid)
+          .map((r) => ({
+            id: String(r.id || ""),
+            studentId: sid,
+            costTypeId: String(r.cost_type_id || ""),
+            name: String(r.name || ""),
+            amount: Number(r.amount || 0),
+            paid: Number(r.paid || 0),
+          }))
+      : [];
+
+    const paymentHistory = sid
+      ? payHistRes.rows
+          .filter((r) => String(r.student_id || "") === sid)
+          .map((r) => ({
+            id: String(r.id || ""),
+            studentId: sid,
+            date: String(r.pay_date || ""),
+            time: String(r.pay_time || ""),
+            head: String(r.head || ""),
+            amount: Number(r.amount || 0),
+            note: String(r.note || ""),
+          }))
+          .reverse()
+      : [];
+
+    const resultRow = sid ? resultsRes.rows.find((r) => String(r.student_id || "") === sid) : undefined;
+    const ownSubmissions = feeSubs.filter(
+      (f) =>
+        (admissionId && f.admissionId === admissionId) ||
+        (studentUserId && f.studentUserId.toUpperCase() === studentUserId) ||
+        (sid && f.studentId === sid)
+    );
+
+    return {
+      admission: admObj,
+      student,
+      costs,
+      paymentHistory,
+      feeSubmissions: ownSubmissions,
+      results: resultRow && typeof resultRow.marks === "object" ? resultRow.marks : null,
+    };
+  } catch {
+    return null;
+  }
 }
 
 

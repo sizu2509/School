@@ -7,6 +7,7 @@ import { GoogleGenAI, Type, ThinkingLevel } from "@google/genai";
 
 import {
   loadDotEnvFile,
+  getSupabaseConfig,
   getSupabaseStatus,
   loadPublicSnapshot,
   loadFullSnapshot,
@@ -17,6 +18,16 @@ import {
   registerSseClient,
   loadMasterAuthFromSupabase,
   saveMasterAuthToSupabase,
+  loadStudentAuthMapFromSupabase,
+  saveStudentAuthMapToSupabase,
+  loadAdmissionByIdFromSupabase,
+  loadStudentFeePaymentsFromSupabase,
+  saveStudentFeePaymentsToSupabase,
+  uploadFeeReceiptImageToSupabase,
+  loadStudentScopedBundleFromSupabase,
+  broadcastSchoolUpdate,
+  type StudentAuthEntry,
+  type StudentFeePaymentEntry,
 } from "./supabaseSync.ts";
 
 loadDotEnvFile(path.resolve(process.cwd(), ".env"));
@@ -91,6 +102,9 @@ const MASTER_ADMIN_EMAIL = (
 
 const AUTH_DATA_DIR = path.resolve(process.cwd(), ".data");
 const AUTH_STORE_FILE = path.join(AUTH_DATA_DIR, "master-auth.json");
+const STUDENT_AUTH_FILE = path.join(AUTH_DATA_DIR, "student-auth.json");
+const STUDENT_FEE_PAYMENTS_FILE = path.join(AUTH_DATA_DIR, "student-fee-payments.json");
+const LOCAL_ADMISSIONS_FILE = path.join(AUTH_DATA_DIR, "local-admissions.json");
 
 interface ClaimedMaster {
   email: string;
@@ -125,6 +139,29 @@ function writeAuthStore(store: PersistedAuthStore): void {
   });
 }
 
+function readJsonFile<T>(filePath: string, fallback: T): T {
+  try {
+    if (!fs.existsSync(filePath)) return fallback;
+    const raw = fs.readFileSync(filePath, "utf8");
+    const parsed = JSON.parse(raw) as T;
+    return parsed && typeof parsed === "object" ? parsed : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function writeJsonFile(filePath: string, data: unknown): void {
+  try {
+    fs.mkdirSync(AUTH_DATA_DIR, { recursive: true });
+    fs.writeFileSync(filePath, JSON.stringify(data, null, 2), {
+      encoding: "utf8",
+      mode: 0o600,
+    });
+  } catch {
+    // Ignore read-only filesystem errors on serverless platforms
+  }
+}
+
 const initialStore = readAuthStore();
 const SESSION_SECRET =
   process.env.SESSION_SECRET ||
@@ -137,6 +174,10 @@ interface AuthUser {
   id: string;
   role: "master" | "admin" | "student";
   year?: string;
+  admissionId?: string;
+  linkedStudentId?: string;
+  cls?: string;
+  section?: string;
   isSuper: boolean;
   isMasterAdmin: boolean;
   allowedModules: string[];
@@ -234,6 +275,120 @@ function verifyConstantTimeString(candidate: string, expected: string): boolean 
   return crypto.timingSafeEqual(a, b);
 }
 
+const CLS_CODE_MAP: Record<string, string> = {
+  "প্লে": "PL",
+  "নার্সারি": "NR",
+  "কেজি": "KG",
+  "প্রথম": "01",
+  "দ্বিতীয়": "02",
+  "তৃতীয়": "03",
+  "চতুর্থ": "04",
+  "পঞ্চম": "05",
+  "ষষ্ঠ": "06",
+  "সপ্তম": "07",
+  "অষ্টম": "08",
+  "নবম": "09",
+  "দশম": "10",
+};
+
+const SEC_CODE_MAP: Record<string, string> = {
+  "ক": "A",
+  "খ": "B",
+  "গ": "C",
+  "ঘ": "D",
+  "ঙ": "E",
+  "বিজ্ঞান": "SCI",
+  "মানবিক": "HUM",
+  "ব্যবসায় শিক্ষা": "BUS",
+};
+
+function normalizeAsciiYearServer(y: string): string {
+  const bnDigits = "০১২৩৪৫৬৭৮৯";
+  return String(y || "2026")
+    .replace(/[০-৯]/g, (ch) => String(bnDigits.indexOf(ch)))
+    .replace(/\D/g, "")
+    .slice(0, 4) || "2026";
+}
+
+function generateUniqueStudentUserId(
+  requestedId: string,
+  year: string,
+  cls: string,
+  section: string,
+  existingMap: Record<string, StudentAuthEntry>
+): string {
+  const cleanReq = requestedId
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9_-]/g, "");
+  if (cleanReq && !existingMap[cleanReq]) {
+    return cleanReq;
+  }
+  const yrShort = normalizeAsciiYearServer(year).slice(-2);
+  const clsCode = CLS_CODE_MAP[cls.trim()] || cls.trim().replace(/[^A-Za-z0-9]/g, "").toUpperCase().slice(0, 3) || "ST";
+  const secCode = SEC_CODE_MAP[section.trim()] || section.trim().replace(/[^A-Za-z0-9]/g, "").toUpperCase().slice(0, 3) || "A";
+  for (let i = 0; i < 30; i++) {
+    const rnd = String(1000 + crypto.randomInt(0, 9000));
+    const candidate = `${yrShort}-${clsCode}${secCode}-${rnd}`;
+    if (!existingMap[candidate]) return candidate;
+  }
+  return `${yrShort}-${clsCode}${secCode}-${crypto.randomUUID().slice(0, 5).toUpperCase()}`;
+}
+
+async function resolveStudentAuthMap(): Promise<Record<string, StudentAuthEntry>> {
+  const localMap = readJsonFile<Record<string, StudentAuthEntry>>(STUDENT_AUTH_FILE, {});
+  if (getSupabaseConfig().configured) {
+    const dbMap = await loadStudentAuthMapFromSupabase();
+    return { ...localMap, ...dbMap };
+  }
+  return localMap;
+}
+
+async function persistStudentAuthMap(authMap: Record<string, StudentAuthEntry>): Promise<void> {
+  writeJsonFile(STUDENT_AUTH_FILE, authMap);
+  if (getSupabaseConfig().configured) {
+    await saveStudentAuthMapToSupabase(authMap);
+  }
+}
+
+interface LocalSchoolStore {
+  admissions: Record<string, unknown>[];
+  students: Record<string, unknown>[];
+  studentCosts: Record<string, unknown>[];
+  paymentHistory: Record<string, unknown>[];
+  results: Record<string, unknown>;
+}
+
+function readLocalSchoolStore(): LocalSchoolStore {
+  return readJsonFile<LocalSchoolStore>(LOCAL_ADMISSIONS_FILE, {
+    admissions: [],
+    students: [],
+    studentCosts: [],
+    paymentHistory: [],
+    results: {},
+  });
+}
+
+function writeLocalSchoolStore(store: LocalSchoolStore): void {
+  writeJsonFile(LOCAL_ADMISSIONS_FILE, store);
+}
+
+async function resolveStudentFeePayments(): Promise<StudentFeePaymentEntry[]> {
+  const localList = readJsonFile<StudentFeePaymentEntry[]>(STUDENT_FEE_PAYMENTS_FILE, []);
+  if (getSupabaseConfig().configured) {
+    const dbList = await loadStudentFeePaymentsFromSupabase();
+    if (dbList.length > 0) return dbList;
+  }
+  return Array.isArray(localList) ? localList : [];
+}
+
+async function persistStudentFeePayments(list: StudentFeePaymentEntry[]): Promise<void> {
+  writeJsonFile(STUDENT_FEE_PAYMENTS_FILE, list);
+  if (getSupabaseConfig().configured) {
+    await saveStudentFeePaymentsToSupabase(list);
+  }
+}
+
 function signToken(user: AuthUser): string {
   const payload: TokenPayload = {
     ...user,
@@ -319,7 +474,8 @@ export function createApiApp(): express.Express {
       req.path === "/api/school/sync" ||
       req.path === "/api/media/upload" ||
       req.path === "/api/school/scan-birth-certificate" ||
-      req.path === "/api/school/admissions"
+      req.path === "/api/school/admissions" ||
+      req.path === "/api/student/payments"
     ) {
       return next();
     }
@@ -344,6 +500,10 @@ export function createApiApp(): express.Express {
             id: user.id,
             role: user.role,
             year: user.year,
+            admissionId: user.admissionId,
+            linkedStudentId: user.linkedStudentId,
+            cls: user.cls,
+            section: user.section,
             isSuper: user.isSuper,
             isMasterAdmin: user.isMasterAdmin,
             allowedModules: user.allowedModules,
@@ -499,14 +659,64 @@ export function createApiApp(): express.Express {
     }
 
     if (rawRole === "student") {
+      const studentUid = rawId.trim().toUpperCase();
+      const authMap = await resolveStudentAuthMap();
+      const cred = authMap[studentUid];
+      if (!cred || !verifyScryptPassword(password, cred.salt, cred.hash)) {
+        return res.status(401).json({
+          error: "INVALID_CREDENTIALS",
+          message: "শিক্ষার্থী ইউজার আইডি বা পাসওয়ার্ড সঠিক নয়।",
+        });
+      }
+
+      let admRecord: Record<string, unknown> | null = null;
+      if (getSupabaseConfig().configured && cred.admissionId) {
+        admRecord = await loadAdmissionByIdFromSupabase(cred.admissionId);
+      }
+      if (!admRecord) {
+        const localStore = readLocalSchoolStore();
+        admRecord =
+          localStore.admissions.find(
+            (x) =>
+              (cred.admissionId && String(x.id || "") === cred.admissionId) ||
+              String(x.studentUserId || "").trim().toUpperCase() === studentUid
+          ) || null;
+      }
+
+      if (!admRecord) {
+        return res.status(403).json({
+          error: "ADMISSION_NOT_FOUND",
+          message: "এই শিক্ষার্থী আইডির কোনো ভর্তি আবেদন খুঁজে পাওয়া যায়নি বা তা এখনো সিঙ্ক হয়নি।",
+        });
+      }
+
+      const admStatus = String(admRecord.status || "pending");
+      if (admStatus === "pending") {
+        return res.status(403).json({
+          error: "ADMISSION_PENDING",
+          message: "আপনার ভর্তি আবেদনটি এখনো অ্যাডমিন অনুমোদনের অপেক্ষায় আছে। অ্যাডমিন অ্যাপ্রুভ করার পর লগইন করতে পারবেন।",
+        });
+      }
+      if (admStatus !== "approved") {
+        return res.status(403).json({
+          error: "ADMISSION_NOT_APPROVED",
+          message: "আপনার ভর্তি আবেদনটি অনুমোদিত হয়নি। অনুগ্রহ করে স্কুল অফিসে যোগাযোগ করুন।",
+        });
+      }
+
+      const admYear = String(admRecord.year || cred.year || year || "2026");
       const user: AuthUser = {
-        id: rawId,
+        id: cred.userId,
         role: "student",
-        year,
+        year: admYear,
+        admissionId: String(admRecord.id || cred.admissionId || ""),
+        linkedStudentId: String(admRecord.linkedStudentId || cred.linkedStudentId || ""),
+        cls: String(admRecord.cls || cred.cls || ""),
+        section: String(admRecord.section || cred.section || "ক"),
         isSuper: false,
         isMasterAdmin: false,
         allowedModules: STUDENT_MODULES,
-        via: "demo",
+        via: "student",
       };
       const token = signToken(user);
       return res.json({ token, user });
@@ -525,6 +735,10 @@ export function createApiApp(): express.Express {
         id: u.id,
         role: u.role,
         year: u.year,
+        admissionId: u.admissionId,
+        linkedStudentId: u.linkedStudentId,
+        cls: u.cls,
+        section: u.section,
         isSuper: u.isSuper,
         isMasterAdmin: u.isMasterAdmin,
         allowedModules: u.allowedModules,
@@ -1126,6 +1340,11 @@ export function createApiApp(): express.Express {
       const b = req.body || {};
       const name = typeof b.name === "string" ? b.name.trim() : "";
       const cls = typeof b.cls === "string" ? b.cls.trim() : "";
+      const section = typeof b.section === "string" && b.section.trim() ? b.section.trim() : "ক";
+      const admYear = typeof b.year === "string" && b.year.trim() ? b.year.trim() : "2026";
+      const studentPassword = typeof b.studentPassword === "string" ? b.studentPassword : "";
+      const requestedUserId = typeof b.studentUserId === "string" ? b.studentUserId : "";
+
       const guardian =
         typeof b.guardian === "string" && b.guardian.trim()
           ? b.guardian.trim()
@@ -1141,12 +1360,41 @@ export function createApiApp(): express.Express {
           message: "শিক্ষার্থীর নাম ও শ্রেণি আবশ্যক।",
         });
       }
-      const result = await createPublicAdmissionInSupabase({
-        ...b,
-        id: typeof b.id === "string" ? b.id : undefined,
+      if (!studentPassword || studentPassword.length < 4) {
+        return res.status(400).json({
+          ok: false,
+          message: "শিক্ষার্থী পোর্টালের জন্য কমপক্ষে ৪ অক্ষরের পাসওয়ার্ড দিন।",
+        });
+      }
+
+      const existingAuthMap = await resolveStudentAuthMap();
+      const finalStudentUserId = generateUniqueStudentUserId(
+        requestedUserId,
+        admYear,
+        cls,
+        section,
+        existingAuthMap
+      );
+      const { salt, hash } = hashPassword(studentPassword);
+
+      // Strip plaintext password/secrets before storing or returning admission object
+      const {
+        studentPassword: _sp,
+        confirmStudentPassword: _csp,
+        password: _pw,
+        salt: _s,
+        hash: _h,
+        ...sanitizedBody
+      } = b as Record<string, unknown>;
+
+      const preparedRecord: Record<string, unknown> = {
+        ...sanitizedBody,
+        id: typeof b.id === "string" ? b.id : `adm-${Date.now()}-${crypto.randomUUID().slice(0, 6)}`,
+        year: admYear,
+        studentUserId: finalStudentUserId,
         name,
         cls,
-        section: typeof b.section === "string" ? b.section : "ক",
+        section,
         guardian,
         phone,
         address:
@@ -1155,12 +1403,74 @@ export function createApiApp(): express.Express {
             : typeof b.permanentAddress === "string"
             ? b.permanentAddress.trim()
             : "",
-        date: typeof b.date === "string" ? b.date : undefined,
-      });
-      if (!result.ok) {
-        return res.status(result.schemaReady ? 500 : 503).json(result);
+        date: typeof b.date === "string" ? b.date : new Date().toISOString().slice(0, 10),
+        status: "pending",
+      };
+
+      const sbCfg = getSupabaseConfig();
+      let savedAdmission: Record<string, unknown> | null = null;
+      if (sbCfg.configured) {
+        const result = await createPublicAdmissionInSupabase(preparedRecord);
+        if (result.ok && result.admission) {
+          savedAdmission = result.admission as Record<string, unknown>;
+        } else if (!result.schemaReady) {
+          // Allow local fallback below if Supabase schema isn't ready
+          savedAdmission = null;
+        } else {
+          return res.status(500).json(result);
+        }
       }
-      return res.json(result);
+
+      if (!savedAdmission) {
+        const {
+          birthCertificateDataUrl,
+          studentPhotoDataUrl,
+          paymentReceiptDataUrl,
+          ...restMeta
+        } = preparedRecord;
+        savedAdmission = {
+          ...restMeta,
+          birthCertificateUrl:
+            typeof birthCertificateDataUrl === "string" && birthCertificateDataUrl
+              ? birthCertificateDataUrl
+              : String(preparedRecord.birthCertificateUrl || ""),
+          studentPhotoUrl:
+            typeof studentPhotoDataUrl === "string" && studentPhotoDataUrl
+              ? studentPhotoDataUrl
+              : String(preparedRecord.studentPhotoUrl || ""),
+          paymentReceiptUrl:
+            typeof paymentReceiptDataUrl === "string" && paymentReceiptDataUrl
+              ? paymentReceiptDataUrl
+              : String(preparedRecord.paymentReceiptUrl || ""),
+        };
+      }
+
+      // Always keep local store synced as fallback
+      const localStore = readLocalSchoolStore();
+      localStore.admissions = [
+        ...localStore.admissions.filter((x) => x.id !== savedAdmission!.id),
+        savedAdmission,
+      ];
+      writeLocalSchoolStore(localStore);
+
+      existingAuthMap[finalStudentUserId] = {
+        userId: finalStudentUserId,
+        salt,
+        hash,
+        admissionId: String(savedAdmission.id || ""),
+        linkedStudentId: "",
+        name,
+        cls,
+        section,
+        year: admYear,
+        createdAt: new Date().toISOString(),
+      };
+      await persistStudentAuthMap(existingAuthMap);
+
+      return res.json({
+        ok: true,
+        admission: savedAdmission,
+      });
     }
   );
 
@@ -1169,11 +1479,79 @@ export function createApiApp(): express.Express {
     requireAuth,
     async (req: AuthedRequest, res: Response) => {
       const u = req.authUser!;
+      const isStudentUser = u.role === "student";
       const includeOfficeSensitive = Boolean(
-        u.isMasterAdmin || u.role === "master" || u.role === "admin"
+        !isStudentUser && (u.isMasterAdmin || u.role === "master" || u.role === "admin")
       );
       const snap = await loadFullSnapshot(includeOfficeSensitive);
-      res.json(snap);
+      if (snap.ok && snap.data) {
+        if (isStudentUser) {
+          const d = snap.data as Record<string, unknown>;
+          const sid = String(u.linkedStudentId || "").trim();
+          const rawStudents = Array.isArray(d.students) ? (d.students as Record<string, unknown>[]) : [];
+          const ownStudents = sid ? rawStudents.filter((s) => String(s.id || "") === sid) : [];
+          const rawCosts = Array.isArray(d.studentCosts) ? (d.studentCosts as Record<string, unknown>[]) : [];
+          const ownCosts = sid ? rawCosts.filter((c) => String(c.studentId || "") === sid) : [];
+          const rawPayHist = Array.isArray(d.paymentHistory) ? (d.paymentHistory as Record<string, unknown>[]) : [];
+          const ownPayHist = sid ? rawPayHist.filter((p) => String(p.studentId || "") === sid) : [];
+          const rawLoans = Array.isArray(d.loans) ? (d.loans as Record<string, unknown>[]) : [];
+          const ownLoans = sid ? rawLoans.filter((l) => String(l.studentId || "") === sid) : [];
+          const rawResults = (d.results && typeof d.results === "object" ? d.results : {}) as Record<string, unknown>;
+          const ownResults = sid && rawResults[sid] ? { [sid]: rawResults[sid] } : {};
+          return res.json({
+            ...snap,
+            data: {
+              ...d,
+              students: ownStudents,
+              studentCosts: ownCosts,
+              paymentHistory: ownPayHist,
+              loans: ownLoans,
+              results: ownResults,
+              attendance: {},
+              attendanceTimes: {},
+              admissions: [],
+              studentFeePayments: [],
+            },
+          });
+        }
+        return res.json(snap);
+      }
+
+      // Offline / local fallback store when Supabase snapshot isn't available
+      const localStore = readLocalSchoolStore();
+      if (isStudentUser) {
+        const sid = String(u.linkedStudentId || "").trim();
+        return res.json({
+          ok: true,
+          configured: snap.configured,
+          schemaReady: snap.schemaReady,
+          data: {
+            students: sid ? localStore.students.filter((s) => String(s.id || "") === sid) : [],
+            studentCosts: sid ? localStore.studentCosts.filter((c) => String(c.studentId || "") === sid) : [],
+            paymentHistory: sid ? localStore.paymentHistory.filter((p) => String(p.studentId || "") === sid) : [],
+            loans: [],
+            results: {},
+            attendance: {},
+            attendanceTimes: {},
+            admissions: [],
+            studentFeePayments: [],
+          },
+        });
+      }
+
+      const feePayments = includeOfficeSensitive ? await resolveStudentFeePayments() : [];
+      return res.json({
+        ok: true,
+        configured: snap.configured,
+        schemaReady: snap.schemaReady,
+        data: {
+          admissions: localStore.admissions,
+          students: localStore.students,
+          studentCosts: localStore.studentCosts,
+          paymentHistory: localStore.paymentHistory,
+          studentFeePayments: feePayments,
+        },
+      });
     }
   );
 
@@ -1191,12 +1569,101 @@ export function createApiApp(): express.Express {
       }
       const changes =
         req.body?.changes && typeof req.body.changes === "object"
-          ? req.body.changes
+          ? (req.body.changes as Record<string, unknown>)
           : {};
       const removals =
         req.body?.removals && typeof req.body.removals === "object"
-          ? req.body.removals
+          ? (req.body.removals as Record<string, string[]>)
           : {};
+
+      // Mirror key student/admission slices into local fallback store so auth/profile works offline too
+      const localStore = readLocalSchoolStore();
+      if (Array.isArray(removals.admissions) && removals.admissions.length) {
+        const remSet = new Set(removals.admissions.map((x) => String(x || "")));
+        localStore.admissions = localStore.admissions.filter((a) => !remSet.has(String(a.id || "")));
+        const authMap = await resolveStudentAuthMap();
+        let authChanged = false;
+        for (const [k, v] of Object.entries(authMap)) {
+          if (v && remSet.has(v.admissionId)) {
+            delete authMap[k];
+            authChanged = true;
+          }
+        }
+        if (authChanged) {
+          writeJsonFile(STUDENT_AUTH_FILE, authMap);
+        }
+      }
+      if (Array.isArray(changes.admissions)) {
+        const incoming = changes.admissions as Record<string, unknown>[];
+        const byId = new Map<string, Record<string, unknown>>();
+        for (const a of localStore.admissions) {
+          if (a && a.id) byId.set(String(a.id), a);
+        }
+        const authMap = readJsonFile<Record<string, StudentAuthEntry>>(STUDENT_AUTH_FILE, {});
+        let authDirty = false;
+        for (const r of incoming) {
+          const id = String(r.id || "").trim();
+          if (!id) continue;
+          const prev = byId.get(id) || {};
+          byId.set(id, { ...prev, ...r });
+          const suid = String(r.studentUserId || prev.studentUserId || "").trim().toUpperCase();
+          if (suid && authMap[suid]) {
+            authMap[suid] = {
+              ...authMap[suid],
+              linkedStudentId: String(r.linkedStudentId || authMap[suid].linkedStudentId || ""),
+              name: String(r.name || authMap[suid].name || ""),
+              cls: String(r.cls || authMap[suid].cls || ""),
+              section: String(r.section || authMap[suid].section || ""),
+              year: String(r.year || authMap[suid].year || ""),
+            };
+            authDirty = true;
+          }
+        }
+        localStore.admissions = Array.from(byId.values());
+        if (authDirty) writeJsonFile(STUDENT_AUTH_FILE, authMap);
+      }
+      if (Array.isArray(changes.students)) {
+        const byId = new Map<string, Record<string, unknown>>();
+        for (const s of localStore.students) {
+          if (s && s.id) byId.set(String(s.id), s);
+        }
+        for (const s of changes.students as Record<string, unknown>[]) {
+          if (s && s.id) byId.set(String(s.id), { ...(byId.get(String(s.id)) || {}), ...s });
+        }
+        localStore.students = Array.from(byId.values());
+      }
+      if (Array.isArray(removals.students) && removals.students.length) {
+        const remSet = new Set(removals.students.map(String));
+        localStore.students = localStore.students.filter((s) => !remSet.has(String(s.id || "")));
+      }
+      if (Array.isArray(changes.studentCosts)) {
+        const byId = new Map<string, Record<string, unknown>>();
+        for (const c of localStore.studentCosts) {
+          if (c && c.id) byId.set(String(c.id), c);
+        }
+        for (const c of changes.studentCosts as Record<string, unknown>[]) {
+          if (c && c.id) byId.set(String(c.id), { ...(byId.get(String(c.id)) || {}), ...c });
+        }
+        localStore.studentCosts = Array.from(byId.values());
+      }
+      if (Array.isArray(changes.paymentHistory)) {
+        const byId = new Map<string, Record<string, unknown>>();
+        for (const p of localStore.paymentHistory) {
+          if (p && p.id) byId.set(String(p.id), p);
+        }
+        for (const p of changes.paymentHistory as Record<string, unknown>[]) {
+          if (p && p.id) byId.set(String(p.id), p);
+        }
+        localStore.paymentHistory = Array.from(byId.values());
+      }
+      writeLocalSchoolStore(localStore);
+
+      const sbCfg = getSupabaseConfig();
+      if (!sbCfg.configured) {
+        broadcastSchoolUpdate("sync", Object.keys(changes));
+        return res.json({ ok: true, schemaReady: false, offlineLocal: true, touchedTables: Object.keys(changes) });
+      }
+
       const result = await syncSlicesToSupabase(changes, removals, {
         isMaster: Boolean(u.isMasterAdmin || u.role === "master"),
       });
@@ -1204,6 +1671,277 @@ export function createApiApp(): express.Express {
         return res.status(result.schemaReady ? 500 : 503).json(result);
       }
       return res.json(result);
+    }
+  );
+
+  // ============================================================
+  // শিক্ষার্থী পোর্টাল — প্রোফাইল, বকেয়া, মানি রিসিট আপলোড ও অ্যাডমিন অনুমোদন
+  // ============================================================
+
+  app.get(
+    "/api/student/profile",
+    requireAuth,
+    async (req: AuthedRequest, res: Response) => {
+      const u = req.authUser!;
+      if (u.role !== "student") {
+        return res.status(403).json({
+          ok: false,
+          message: "এই তথ্য শুধু লগইনকৃত শিক্ষার্থীর জন্য।",
+        });
+      }
+
+      const authMap = await resolveStudentAuthMap();
+      const cred = authMap[u.id.trim().toUpperCase()];
+      const admissionId = u.admissionId || cred?.admissionId || "";
+      const linkedStudentId = u.linkedStudentId || cred?.linkedStudentId || "";
+
+      if (getSupabaseConfig().configured) {
+        const bundle = await loadStudentScopedBundleFromSupabase({
+          admissionId,
+          linkedStudentId,
+          studentUserId: u.id,
+        });
+        if (bundle && bundle.admission) {
+          if (String(bundle.admission.status || "") !== "approved") {
+            return res.status(403).json({
+              ok: false,
+              message: "আপনার ভর্তি আবেদন এখনো অনুমোদিত নয়।",
+            });
+          }
+          return res.json({ ok: true, profile: bundle });
+        }
+      }
+
+      // Offline / local fallback
+      const localStore = readLocalSchoolStore();
+      const adm =
+        localStore.admissions.find(
+          (a) =>
+            (admissionId && String(a.id || "") === admissionId) ||
+            String(a.studentUserId || "").trim().toUpperCase() === u.id.trim().toUpperCase()
+        ) || null;
+      if (!adm || String(adm.status || "") !== "approved") {
+        return res.status(403).json({
+          ok: false,
+          message: "আপনার অনুমোদিত শিক্ষার্থী প্রোফাইল পাওয়া যায়নি।",
+        });
+      }
+      const sid = String(adm.linkedStudentId || linkedStudentId || "");
+      const student =
+        localStore.students.find(
+          (s) =>
+            (sid && String(s.id || "") === sid) ||
+            String(s.admissionId || "") === String(adm.id || "")
+        ) || null;
+      const effSid = student ? String(student.id || "") : sid;
+      const costs = effSid
+        ? localStore.studentCosts.filter((c) => String(c.studentId || "") === effSid)
+        : [];
+      const paymentHistory = effSid
+        ? localStore.paymentHistory.filter((p) => String(p.studentId || "") === effSid)
+        : [];
+      const allSubs = await resolveStudentFeePayments();
+      const feeSubmissions = allSubs.filter(
+        (f) =>
+          (admissionId && f.admissionId === admissionId) ||
+          f.studentUserId.toUpperCase() === u.id.trim().toUpperCase() ||
+          (effSid && f.studentId === effSid)
+      );
+      return res.json({
+        ok: true,
+        profile: {
+          admission: adm,
+          student,
+          costs,
+          paymentHistory,
+          feeSubmissions,
+          results: null,
+        },
+      });
+    }
+  );
+
+  app.post(
+    "/api/student/payments",
+    requireAuth,
+    express.json({ limit: "15mb" }),
+    async (req: AuthedRequest, res: Response) => {
+      const u = req.authUser!;
+      if (u.role !== "student") {
+        return res.status(403).json({
+          ok: false,
+          message: "শুধু শিক্ষার্থী অ্যাকাউন্ট থেকে ফি রিসিট জমা দেওয়া যাবে।",
+        });
+      }
+
+      const b = req.body || {};
+      const amount = Math.round(Number(b.amount || 0));
+      const paymentMethod = typeof b.paymentMethod === "string" ? b.paymentMethod.trim().slice(0, 64) : "";
+      const paymentAccount = typeof b.paymentAccount === "string" ? b.paymentAccount.trim().slice(0, 140) : "";
+      const paymentTxId = typeof b.paymentTxId === "string" ? b.paymentTxId.trim().slice(0, 100) : "";
+      const feeHead = typeof b.feeHead === "string" && b.feeHead.trim() ? b.feeHead.trim().slice(0, 140) : "মাসিক বেতন";
+      const costItemId = typeof b.costItemId === "string" ? b.costItemId.trim().slice(0, 100) : "";
+      const month = typeof b.month === "string" ? b.month.trim().slice(0, 48) : "";
+      const note = typeof b.note === "string" ? b.note.trim().slice(0, 260) : "";
+      const receiptDataUrl = typeof b.receiptDataUrl === "string" ? b.receiptDataUrl.trim() : "";
+
+      if (!amount || amount <= 0 || amount > 1000000) {
+        return res.status(400).json({
+          ok: false,
+          message: "সঠিক টাকার পরিমাণ লিখুন।",
+        });
+      }
+      if (!paymentMethod) {
+        return res.status(400).json({
+          ok: false,
+          message: "পেমেন্টের মাধ্যম (বিকাশ / নগদ / ব্যাংক অ্যাকাউন্ট) নির্বাচন করুন।",
+        });
+      }
+      if (!/^data:image\/(jpeg|jpg|png|webp);base64,/i.test(receiptDataUrl)) {
+        return res.status(400).json({
+          ok: false,
+          message: "পেমেন্ট মানি রিসিটের স্পষ্ট ছবি (JPG / PNG / WebP) আপলোড করুন।",
+        });
+      }
+
+      // Derive verified student identity strictly on the server from auth token + admission record
+      const authMap = await resolveStudentAuthMap();
+      const cred = authMap[u.id.trim().toUpperCase()];
+      const admissionId = u.admissionId || cred?.admissionId || "";
+      let admRecord: Record<string, unknown> | null = null;
+      let studentRecord: Record<string, unknown> | null = null;
+
+      if (getSupabaseConfig().configured) {
+        const bundle = await loadStudentScopedBundleFromSupabase({
+          admissionId,
+          linkedStudentId: u.linkedStudentId || cred?.linkedStudentId || "",
+          studentUserId: u.id,
+        });
+        admRecord = (bundle?.admission as Record<string, unknown>) || null;
+        studentRecord = (bundle?.student as Record<string, unknown>) || null;
+      }
+      if (!admRecord) {
+        const localStore = readLocalSchoolStore();
+        admRecord =
+          localStore.admissions.find(
+            (a) =>
+              (admissionId && String(a.id || "") === admissionId) ||
+              String(a.studentUserId || "").trim().toUpperCase() === u.id.trim().toUpperCase()
+          ) || null;
+        if (admRecord && !studentRecord) {
+          const sid = String(admRecord.linkedStudentId || u.linkedStudentId || "");
+          studentRecord =
+            localStore.students.find(
+              (s) =>
+                (sid && String(s.id || "") === sid) ||
+                String(s.admissionId || "") === String(admRecord!.id || "")
+            ) || null;
+        }
+      }
+
+      if (!admRecord || String(admRecord.status || "") !== "approved") {
+        return res.status(403).json({
+          ok: false,
+          message: "শুধু অনুমোদিত শিক্ষার্থীরাই বকেয়া পেমেন্ট রিসিট জমা দিতে পারবেন।",
+        });
+      }
+
+      const uploaded = await uploadFeeReceiptImageToSupabase(receiptDataUrl);
+      if (!uploaded.url) {
+        return res.status(400).json({
+          ok: false,
+          message: "মানি রিসিট ছবি সংরক্ষণ করা যায়নি — অপেক্ষাকৃত ছোট স্পষ্ট ছবি দিন।",
+        });
+      }
+
+      const newEntry: StudentFeePaymentEntry = {
+        id: `fp-${Date.now()}-${crypto.randomUUID().slice(0, 6)}`,
+        studentId: String(studentRecord?.id || admRecord.linkedStudentId || u.linkedStudentId || ""),
+        admissionId: String(admRecord.id || admissionId || ""),
+        studentUserId: u.id.trim().toUpperCase(),
+        studentName: String(studentRecord?.name || admRecord.name || cred?.name || u.id),
+        year: String(admRecord.year || u.year || "2026"),
+        cls: String(studentRecord?.cls || admRecord.cls || u.cls || ""),
+        section: String(studentRecord?.section || admRecord.section || u.section || "ক"),
+        roll: Number(studentRecord?.roll || admRecord.assignedRoll || 0),
+        feeHead,
+        costItemId,
+        month,
+        amount,
+        paymentMethod,
+        paymentAccount,
+        paymentTxId,
+        note,
+        receiptUrl: uploaded.url,
+        receiptStoragePath: uploaded.storagePath,
+        status: "pending",
+        submittedAt: new Date().toISOString(),
+      };
+
+      const curList = await resolveStudentFeePayments();
+      const nextList = [newEntry, ...curList];
+      await persistStudentFeePayments(nextList);
+      broadcastSchoolUpdate("student-payment", ["office_docs"]);
+
+      return res.json({
+        ok: true,
+        payment: newEntry,
+      });
+    }
+  );
+
+  app.post(
+    "/api/school/student-payments/decision",
+    requireAuth,
+    async (req: AuthedRequest, res: Response) => {
+      const u = req.authUser!;
+      if (u.role === "student") {
+        return res.status(403).json({
+          ok: false,
+          message: "শিক্ষার্থী অ্যাকাউন্ট থেকে পেমেন্ট অনুমোদন করা যাবে না।",
+        });
+      }
+
+      const paymentId = typeof req.body?.paymentId === "string" ? req.body.paymentId.trim() : "";
+      const decision = typeof req.body?.decision === "string" ? req.body.decision.trim() : "";
+      if (!paymentId || (decision !== "approved" && decision !== "rejected")) {
+        return res.status(400).json({
+          ok: false,
+          message: "সঠিক পেমেন্ট আইডি ও সিদ্ধান্ত (approved/rejected) দিন।",
+        });
+      }
+
+      const curList = await resolveStudentFeePayments();
+      const target = curList.find((p) => p.id === paymentId);
+      if (!target) {
+        return res.status(404).json({
+          ok: false,
+          message: "পেমেন্ট রিসিটটি পাওয়া যায়নি।",
+        });
+      }
+      if (target.status !== "pending") {
+        return res.json({
+          ok: true,
+          alreadyProcessed: true,
+          payment: target,
+        });
+      }
+
+      const updated: StudentFeePaymentEntry = {
+        ...target,
+        status: decision,
+        reviewedAt: new Date().toISOString(),
+        reviewedBy: u.id,
+      };
+      const nextList = curList.map((p) => (p.id === paymentId ? updated : p));
+      await persistStudentFeePayments(nextList);
+      broadcastSchoolUpdate("student-payment-decision", ["office_docs"]);
+
+      return res.json({
+        ok: true,
+        alreadyProcessed: false,
+        payment: updated,
+      });
     }
   );
 
