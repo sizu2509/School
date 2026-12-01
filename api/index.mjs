@@ -3565,7 +3565,8 @@ function createApiApp() {
           students: localStore.students,
           studentCosts: localStore.studentCosts,
           paymentHistory: localStore.paymentHistory,
-          studentFeePayments: feePayments
+          studentFeePayments: feePayments,
+          ...localStore.yearState ? { yearState: localStore.yearState } : {}
         }
       });
     }
@@ -3662,6 +3663,9 @@ function createApiApp() {
           if (p && p.id) byId.set(String(p.id), p);
         }
         localStore.paymentHistory = Array.from(byId.values());
+      }
+      if (changes.yearState && typeof changes.yearState === "object") {
+        localStore.yearState = changes.yearState;
       }
       writeLocalSchoolStore(localStore);
       const sbCfg = getSupabaseConfig();

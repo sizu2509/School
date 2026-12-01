@@ -11,6 +11,15 @@ import { createDefaultRoutineData, normalizeRoutineState } from "./routineUtils.
 import { parseSpreadsheetFile, parseStudentsFromRows, parseTeachersFromRows, downloadBulkTemplate } from "./bulkImportUtils.js";
 import { scanBirthCertificateLocally } from "./birthCertOcr.js";
 import {
+  normalizeAsciiYear,
+  resolveTargetYearInput,
+  suggestNextClass,
+  suggestNextYear,
+  promoteStudentsToSnapshot,
+  copyTeachersToSnapshot,
+  copySubjectsToSnapshot
+} from "./yearPromotionUtils.js";
+import {
   LangProvider, useLang, getAppLang, setAppLang, applyDocumentLang, L,
   fmtNum, fmtMoney, fmtDate, fmtShortDate, fmtTime, fmtOrdinal, fmtYear,
   normalizeYearId, BUILTIN_YEARS, DEFAULT_ACTIVE_YEAR,
@@ -1314,8 +1323,10 @@ function sortYearList(list) {
 
 function buildFreshYearSnapshot(targetYear, baseData) {
   const yr = normalizeYearId(targetYear);
-  const classes = Array.isArray(baseData?.classes) && baseData.classes.length ? baseData.classes : defaultClasses();
-  const subjects = Array.isArray(baseData?.subjects) && baseData.subjects.length ? baseData.subjects : defaultBoardSubjects();
+  const classes = Array.isArray(baseData?.classes) && baseData.classes.length
+    ? JSON.parse(JSON.stringify(baseData.classes))
+    : defaultClasses();
+  const subjects = [];
   const costTypes = Array.isArray(baseData?.costTypes) && baseData.costTypes.length ? baseData.costTypes : defaultCostTypes();
   return {
     settings: baseData?.settings ? { ...baseData.settings } : {
@@ -3974,7 +3985,8 @@ function ModalForm({ title, sub, close, onSubmit, children, submitLabel }) {
 function Console({
   data, setData, user, authToken, logout, goLanding, toast, initialSecKey, clearInitialSecKey,
   syncStatus, onForceSync, onFlushSyncNow, onRefreshFromDb, onTeachersCleared,
-  activeYear, availableYears, yearSnapshots, onChangeYear, onAddYear, onCarryForwardYear
+  activeYear, availableYears, yearSnapshots, onChangeYear, onAddYear, onCarryForwardYear,
+  onPromoteStudents, onCopyTeachersToYear, onCopySubjectsToYear
 }) {
   const { lang, L } = useLang();
   const curYr = normalizeYearId(activeYear || data.activeYear || DEFAULT_ACTIVE_YEAR);
@@ -4054,6 +4066,30 @@ function Console({
   const [teacherSearch, setTeacherSearch] = useState("");
   const [teacherSubFilter, setTeacherSubFilter] = useState("সব");
   const [teacherClassFilter, setTeacherClassFilter] = useState("সব");
+  const [promoFromClass, setPromoFromClass] = useState(() => {
+    const firstStuCls = data.students && data.students[0] && data.students[0].cls;
+    return firstStuCls || CLASS_NAMES[0] || "প্লে";
+  });
+  const [promoFromSection, setPromoFromSection] = useState("সব");
+  const [promoSearch, setPromoSearch] = useState("");
+  const [promoSelectedIds, setPromoSelectedIds] = useState([]);
+  const [promoToYear, setPromoToYear] = useState(() => suggestNextYear(curYr, yearList));
+  const [promoToCustomYear, setPromoToCustomYear] = useState("");
+  const [promoToClass, setPromoToClass] = useState(() => {
+    const firstStuCls = (data.students && data.students[0] && data.students[0].cls) || CLASS_NAMES[0] || "প্লে";
+    return suggestNextClass(firstStuCls, classOptionsOf(data));
+  });
+  const [promoToSection, setPromoToSection] = useState("ক");
+  const [promoRollMode, setPromoRollMode] = useState("auto");
+  const [promoBanner, setPromoBanner] = useState(null);
+  const [selectedTeacherIds, setSelectedTeacherIds] = useState([]);
+  const [teacherCopyYear, setTeacherCopyYear] = useState(() => suggestNextYear(curYr, yearList));
+  const [teacherCopyCustomYear, setTeacherCopyCustomYear] = useState("");
+  const [teacherCopyBanner, setTeacherCopyBanner] = useState(null);
+  const [selectedSubjectIds, setSelectedSubjectIds] = useState([]);
+  const [subjectCopyYear, setSubjectCopyYear] = useState(() => suggestNextYear(curYr, yearList));
+  const [subjectCopyCustomYear, setSubjectCopyCustomYear] = useState("");
+  const [subjectCopyBanner, setSubjectCopyBanner] = useState(null);
   const [classForm, setClassForm] = useState(false);
   const [editClass, setEditClass] = useState(null);
   const [sectionModal, setSectionModal] = useState(null);
@@ -4218,6 +4254,12 @@ function Console({
     setMarks({});
     setCtMarks({});
     setConfirmDelAdmId(null);
+    setPromoSelectedIds([]);
+    setSelectedTeacherIds([]);
+    setSelectedSubjectIds([]);
+    setPromoToYear(suggestNextYear(curYr, yearList));
+    setTeacherCopyYear(suggestNextYear(curYr, yearList));
+    setSubjectCopyYear(suggestNextYear(curYr, yearList));
     const otherYears = yearList.filter(y => y !== curYr);
     setCopyFromYear(otherYears[otherYears.length - 1] || "");
   }, [curYr]);
@@ -6713,6 +6755,15 @@ function Console({
                     <span className="pill pill-warn" style={{ fontSize: 11 }}>{L("বকেয়া রিসিট:", "Receipts:")} {fmtNum(curYrPendingFeePayments.length, lang)}</span>
                   )}
                 </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={studentSheetTab === "promote"}
+                  className={`stu-sheet-tab ${studentSheetTab === "promote" ? "on" : ""}`}
+                  onClick={() => setStudentSheetTab("promote")}
+                >
+                  <span>🎓 {L("শ্রেণি প্রোমোশন", "Class Promotion")}</span>
+                </button>
               </div>
             )}
 
@@ -6731,6 +6782,23 @@ function Console({
                 </select>
                 <input type="search" placeholder={L("নাম, রোল বা অভিভাবক খুঁজুন…", "Search name, roll or guardian…")} value={search} onChange={e => setSearch(e.target.value)} />
                 <span className="sp"></span>
+                <button
+                  type="button"
+                  className="btn btn-brand"
+                  style={{ background: "var(--brand-dark)" }}
+                  onClick={() => {
+                    const srcCls = studentClassFilter !== "সব" ? studentClassFilter : promoFromClass;
+                    const srcSec = studentClassFilter !== "সব" ? studentSectionFilter : "সব";
+                    const nextCls = suggestNextClass(srcCls, allClassOpts);
+                    setPromoFromClass(srcCls);
+                    setPromoFromSection(srcSec);
+                    setPromoToClass(nextCls);
+                    setPromoSelectedIds([]);
+                    setStudentSheetTab("promote");
+                  }}
+                >
+                  🎓 {L("শ্রেণি প্রোমোশন", "Promote Class")}
+                </button>
                 {hasVacantSeats && <button className="btn btn-accent" onClick={fillVacantSeats}>{L("সব শ্রেণি ফুল করুন", "Fill Vacant Seats")}</button>}
                 <button type="button" className="btn btn-accent" onClick={() => setBulkImportType("students")}>📥 {L("Excel / CSV আপলোড", "Upload Excel / CSV")}</button>
                 <button className="btn btn-brand" onClick={() => { setEditStudent(null); setShowStudentForm(true); }}>+ {L("নতুন শিক্ষার্থী", "New Student")}</button>
@@ -6757,6 +6825,347 @@ function Console({
                       </div></td></tr>); })}
                     </tbody></table></div>}
             </>}
+
+            {!isStudent && studentSheetTab === "promote" && (() => {
+              const promoSourceSecs = sectionsForCls(promoFromClass);
+              const promoQ = promoSearch.trim().toLowerCase();
+              const promoCandidates = (data.students || [])
+                .filter(s => {
+                  if (promoFromClass !== "সব" && s.cls !== promoFromClass) return false;
+                  if (promoFromSection !== "সব" && (s.section || "ক") !== promoFromSection) return false;
+                  if (promoQ) {
+                    return (s.name || "").toLowerCase().includes(promoQ)
+                      || String(s.roll || "").includes(promoQ)
+                      || toBnNum(s.roll).includes(promoQ)
+                      || (s.guardian || "").toLowerCase().includes(promoQ)
+                      || (s.phone || "").toLowerCase().includes(promoQ)
+                      || (s.studentUserId || "").toLowerCase().includes(promoQ);
+                  }
+                  return true;
+                })
+                .slice()
+                .sort((a, b) => (Number(a.roll) || 0) - (Number(b.roll) || 0));
+
+              const selectedSet = new Set(promoSelectedIds);
+              const candidateSelectedCount = promoCandidates.filter(s => selectedSet.has(s.id)).length;
+              const allVisibleSelected = promoCandidates.length > 0 && candidateSelectedCount === promoCandidates.length;
+
+              const resolvedPromoTargetYr = resolveTargetYearInput(promoToYear, promoToCustomYear);
+              const targetSnap = resolvedPromoTargetYr && yearSnapshots && yearSnapshots[resolvedPromoTargetYr]
+                ? yearSnapshots[resolvedPromoTargetYr]
+                : null;
+              const targetClsSource = (targetSnap && Array.isArray(targetSnap.classes) && targetSnap.classes.length)
+                ? targetSnap.classes
+                : (data.classes || []);
+              const targetClassOpts = Array.from(new Set([...allClassOpts, ...targetClsSource.map(c => c.name).filter(Boolean)]));
+              const matchedTargetCls = targetClsSource.find(c => c.name === promoToClass);
+              const targetSectionOpts = Array.from(new Set([
+                ...(matchedTargetCls ? normalizeClassSections(matchedTargetCls).map(s => s.name) : defaultSectionNamesForClass(promoToClass)),
+                ...((targetSnap && Array.isArray(targetSnap.students)) ? targetSnap.students.filter(s => s.cls === promoToClass).map(s => s.section).filter(Boolean) : []),
+              ]));
+              const effectiveTargetSection = targetSectionOpts.includes(promoToSection)
+                ? promoToSection
+                : (targetSectionOpts[0] || "ক");
+
+              const existingTargetStudents = resolvedPromoTargetYr === curYr
+                ? (data.students || [])
+                : ((targetSnap && Array.isArray(targetSnap.students)) ? targetSnap.students : []);
+              const alreadyPromotedIds = new Set(
+                existingTargetStudents.map(s => String(s?.promotedFromStudentId || "")).filter(Boolean)
+              );
+              const alreadyTargetUserIds = new Set(
+                existingTargetStudents.map(s => String(s?.studentUserId || "").trim().toUpperCase()).filter(Boolean)
+              );
+
+              const promoYearDropdownOpts = Array.from(new Set([...yearList, suggestNextYear(curYr, yearList)])).sort((a, b) => Number(a) - Number(b));
+
+              const toggleSelectAllVisible = () => {
+                if (allVisibleSelected) {
+                  const visSet = new Set(promoCandidates.map(s => s.id));
+                  setPromoSelectedIds(prev => prev.filter(id => !visSet.has(id)));
+                } else {
+                  setPromoSelectedIds(prev => Array.from(new Set([...prev, ...promoCandidates.map(s => s.id)])));
+                }
+              };
+
+              const handlePromoteNow = async () => {
+                if (!onPromoteStudents) return;
+                if (candidateSelectedCount === 0 && promoSelectedIds.length === 0) {
+                  toast(L("প্রোমোশন করার জন্য অন্তত ১ জন শিক্ষার্থী সিলেক্ট করুন", "Select at least 1 student to promote"), true);
+                  return;
+                }
+                if (!resolvedPromoTargetYr) {
+                  toast(L("সঠিক ৪ সংখ্যার গন্তব্য সাল লিখুন (যেমন: 2027)", "Enter a valid 4-digit target year (e.g. 2027)"), true);
+                  return;
+                }
+                if (!promoToClass) {
+                  toast(L("গন্তব্য শ্রেণি নির্বাচন করুন", "Select a target class"), true);
+                  return;
+                }
+                if (resolvedPromoTargetYr === curYr && promoFromClass === promoToClass && (promoFromSection === effectiveTargetSection || promoFromSection === "সব")) {
+                  toast(L("ভিন্ন সাল অথবা ভিন্ন শ্রেণি/শাখা নির্বাচন করুন", "Select a different year or target class/section"), true);
+                  return;
+                }
+                const visibleChosenIds = promoCandidates.filter(s => selectedSet.has(s.id)).map(s => s.id);
+                const idsToPromote = visibleChosenIds.length > 0 ? visibleChosenIds : promoSelectedIds;
+                const res = await onPromoteStudents({
+                  sourceStudentIds: idsToPromote,
+                  targetYearRaw: resolvedPromoTargetYr,
+                  targetClass: promoToClass,
+                  targetSection: effectiveTargetSection,
+                  rollMode: promoRollMode,
+                });
+                if (res && res.ok) {
+                  setPromoSelectedIds([]);
+                  setPromoBanner({
+                    fromYear: curYr,
+                    fromClass: promoFromClass,
+                    fromSection: promoFromSection,
+                    targetYear: res.targetYear,
+                    targetClass: promoToClass,
+                    targetSection: effectiveTargetSection,
+                    promotedCount: res.promotedCount,
+                    skippedCount: res.skippedCount,
+                  });
+                }
+              };
+
+              return (
+                <div className="promo-panel">
+                  <div className="promo-step-card">
+                    <div className="promo-step-head">
+                      <h3>🎓 {L("ধাপ ১ · বর্তমান শ্রেণি ও শাখা নির্বাচন করুন", "Step 1 · Select Current Class & Section")}</h3>
+                      <span className="pill pill-info">{L("বর্তমান সাল:", "Current Year:")} {fmtYear(curYr, lang)}</span>
+                    </div>
+                    <div className="stu-cascade-bar" style={{ marginBottom: 0, padding: 0, border: "none", background: "transparent" }}>
+                      <div className="stu-cascade-field">
+                        <label>{L("বর্তমান সাল", "Source Year")}</label>
+                        <select value={curYr} onChange={e => onChangeYear && onChangeYear(e.target.value)}>
+                          {yearList.map(y => <option key={y} value={y}>{fmtYear(y, lang)}</option>)}
+                        </select>
+                      </div>
+                      <div className="stu-cascade-field">
+                        <label>{L("১. শ্রেণি নির্বাচন করুন", "1. Select Class")}</label>
+                        <select
+                          value={promoFromClass}
+                          onChange={e => {
+                            const nextFrom = e.target.value;
+                            const nextSuggested = suggestNextClass(nextFrom, targetClassOpts);
+                            setPromoFromClass(nextFrom);
+                            setPromoFromSection("সব");
+                            setPromoToClass(nextSuggested);
+                            setPromoSelectedIds([]);
+                            setPromoBanner(null);
+                          }}
+                        >
+                          <option value="সব">{L("সকল শ্রেণি", "All Classes")}</option>
+                          {allClassOpts.map(c => {
+                            const cnt = (data.students || []).filter(s => s.cls === c).length;
+                            return <option key={c} value={c}>{tClass(c, lang)} ({fmtNum(cnt, lang)})</option>;
+                          })}
+                        </select>
+                      </div>
+                      <div className="stu-cascade-field">
+                        <label>{L("২. শাখা নির্বাচন করুন", "2. Select Section")}</label>
+                        <select
+                          value={promoFromSection}
+                          onChange={e => {
+                            const nextSec = e.target.value;
+                            setPromoFromSection(nextSec);
+                            if (nextSec !== "সব") setPromoToSection(nextSec);
+                            setPromoSelectedIds([]);
+                          }}
+                        >
+                          <option value="সব">{L("সকল শাখা", "All Sections")}</option>
+                          {promoSourceSecs.map(s => {
+                            const cnt = (data.students || []).filter(st => (promoFromClass === "সব" || st.cls === promoFromClass) && (st.section || "ক") === s).length;
+                            return <option key={s} value={s}>{tSection(s, lang)} ({fmtNum(cnt, lang)})</option>;
+                          })}
+                        </select>
+                      </div>
+                      <div className="stu-cascade-field">
+                        <label>{L("শিক্ষার্থী খুঁজুন", "Search Student")}</label>
+                        <input type="search" placeholder={L("নাম, রোল বা আইডি…", "Name, roll or ID…")} value={promoSearch} onChange={e => setPromoSearch(e.target.value)} />
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="promo-step-card">
+                    <div className="promo-step-head">
+                      <h3>🎯 {L("ধাপ ২ · নতুন সাল, শ্রেণি ও শাখা নির্বাচন করুন (যেখানে পেস্ট হবে)", "Step 2 · Choose Target Year, Class & Section")}</h3>
+                      <span className="pill pill-ok">{L("নির্বাচিত শিক্ষার্থী:", "Selected:")} {fmtNum(candidateSelectedCount, lang)} / {fmtNum(promoCandidates.length, lang)}</span>
+                    </div>
+                    <div className="promo-target-grid">
+                      <div>
+                        <label>{L("নতুন / গন্তব্য সাল", "Target Academic Year")}</label>
+                        <select value={promoToYear} onChange={e => setPromoToYear(e.target.value)}>
+                          {promoYearDropdownOpts.map(y => <option key={y} value={y}>{fmtYear(y, lang)}</option>)}
+                          <option value="__CUSTOM__">+ {L("নতুন সাল লিখুন…", "Enter custom year…")}</option>
+                        </select>
+                        {promoToYear === "__CUSTOM__" && (
+                          <input
+                            type="text"
+                            style={{ marginTop: 6 }}
+                            placeholder={L("যেমন: 2027 বা ২০২৮", "e.g. 2027")}
+                            value={promoToCustomYear}
+                            onChange={e => setPromoToCustomYear(e.target.value)}
+                          />
+                        )}
+                      </div>
+                      <div>
+                        <label>{L("নতুন / পরবর্তী শ্রেণি", "Target Class")}</label>
+                        <select value={promoToClass} onChange={e => setPromoToClass(e.target.value)}>
+                          {targetClassOpts.map(c => <option key={c} value={c}>{tClass(c, lang)}</option>)}
+                        </select>
+                      </div>
+                      <div>
+                        <label>{L("নতুন শাখা", "Target Section")}</label>
+                        <select value={effectiveTargetSection} onChange={e => setPromoToSection(e.target.value)}>
+                          {targetSectionOpts.map(s => <option key={s} value={s}>{tSection(s, lang)}</option>)}
+                        </select>
+                      </div>
+                      <div>
+                        <label>{L("নতুন শ্রেণির রোল নম্বর", "Target Roll Assignment")}</label>
+                        <select value={promoRollMode} onChange={e => setPromoRollMode(e.target.value)}>
+                          <option value="auto">{L("নতুন ক্রমানুসারে রোল দিন (১, ২, ৩…)", "Assign sequential rolls (1, 2, 3…)")}</option>
+                          <option value="keep">{L("আগের রোল নম্বরই রাখুন", "Keep previous roll numbers")}</option>
+                        </select>
+                      </div>
+                    </div>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap", marginTop: 12, paddingTop: 12, borderTop: "1px dashed var(--line)" }}>
+                      <div style={{ fontSize: 13, color: "var(--ink2)" }}>
+                        {resolvedPromoTargetYr
+                          ? L(
+                              `কপি ও পেস্ট গন্তব্য: ${fmtYear(resolvedPromoTargetYr, "bn")} সাল → ${tClass(promoToClass, "bn")} শ্রেণি → ${tSection(effectiveTargetSection, "bn")} শাখা`,
+                              `Copy & Paste destination: Year ${resolvedPromoTargetYr} → Class ${tClass(promoToClass, "en")} → Section ${tSection(effectiveTargetSection, "en")}`
+                            )
+                          : L("অনুগ্রহ করে সঠিক গন্তব্য সাল লিখুন।", "Please enter a valid target year.")}
+                      </div>
+                      <button
+                        type="button"
+                        className="btn btn-brand"
+                        disabled={candidateSelectedCount === 0 || !resolvedPromoTargetYr}
+                        onClick={handlePromoteNow}
+                      >
+                        🎓 {L(
+                          `নির্বাচিত ${fmtNum(candidateSelectedCount, "bn")} জনকে ${resolvedPromoTargetYr ? fmtYear(resolvedPromoTargetYr, "bn") : "নতুন"} সালে প্রোমোশন ও পেস্ট করুন`,
+                          `Promote & Paste ${candidateSelectedCount} Selected to ${resolvedPromoTargetYr || "New Year"}`
+                        )}
+                      </button>
+                    </div>
+                  </div>
+
+                  {promoBanner && (
+                    <div className="promo-result-banner">
+                      <div>
+                        ✅ {L(
+                          `${fmtNum(promoBanner.promotedCount, "bn")} জন শিক্ষার্থী ${fmtYear(promoBanner.targetYear, "bn")} সালের ${tClass(promoBanner.targetClass, "bn")} শ্রেণির ${tSection(promoBanner.targetSection, "bn")} শাখায় কপি ও পেস্ট হয়েছে!${promoBanner.skippedCount > 0 ? ` (${fmtNum(promoBanner.skippedCount, "bn")} জন আগে থেকেই যুক্ত ছিলেন)` : ""}`,
+                          `Promoted & pasted ${promoBanner.promotedCount} student(s) to ${promoBanner.targetYear} — ${tClass(promoBanner.targetClass, "en")} (${tSection(promoBanner.targetSection, "en")})${promoBanner.skippedCount > 0 ? ` (${promoBanner.skippedCount} already present)` : ""}`
+                        )}
+                      </div>
+                      {promoBanner.targetYear !== curYr && onChangeYear && (
+                        <button type="button" className="btn btn-brand btn-sm" onClick={() => onChangeYear(promoBanner.targetYear)}>
+                          📅 {L(`${fmtYear(promoBanner.targetYear, "bn")} সালে গিয়ে দেখুন →`, `Switch to ${promoBanner.targetYear} →`)}
+                        </button>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="promo-step-card">
+                    <div className="promo-step-head">
+                      <h3>☑ {L("ধাপ ৩ · প্রোমোশনের জন্য শিক্ষার্থী সিলেক্ট করুন (সব বা ইচ্ছামত)", "Step 3 · Select Students to Promote (All or Selective)")}</h3>
+                      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+                        <button type="button" className="mini-btn" style={{ background: allVisibleSelected ? "var(--brand)" : "var(--surface2)", color: allVisibleSelected ? "#fff" : "var(--ink)", borderColor: "var(--brand)" }} onClick={toggleSelectAllVisible}>
+                          {allVisibleSelected ? L("☑ সব সিলেকশন বাতিল", "☑ Deselect All") : L("☐ এই শাখার সব শিক্ষার্থী সিলেক্ট করুন", "☐ Select All in Section")} ({fmtNum(promoCandidates.length, lang)})
+                        </button>
+                        {promoSelectedIds.length > 0 && (
+                          <button type="button" className="mini-btn" onClick={() => setPromoSelectedIds([])}>
+                            {L("সিলেকশন রিসেট", "Reset")}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {promoCandidates.length === 0 ? (
+                      <div className="empty" style={{ padding: "22px 12px" }}>
+                        <b>{L("কোনো শিক্ষার্থী পাওয়া যায়নি", "No Students Found")}</b>
+                        {L("নির্বাচিত শ্রেণি ও শাখায় কোনো শিক্ষার্থী নেই।", "No students in the selected class and section.")}
+                      </div>
+                    ) : (
+                      <div className="table-wrap">
+                        <table>
+                          <thead>
+                            <tr>
+                              <th style={{ width: 42 }}>
+                                <input
+                                  type="checkbox"
+                                  className="promo-chk"
+                                  aria-label={L("সব সিলেক্ট করুন", "Select all")}
+                                  checked={allVisibleSelected}
+                                  onChange={toggleSelectAllVisible}
+                                />
+                              </th>
+                              <th>{L("রোল", "Roll")}</th>
+                              <th>{L("শিক্ষার্থীর নাম", "Student Name")}</th>
+                              <th>{L("শ্রেণি ও শাখা", "Class & Section")}</th>
+                              <th>{L("অভিভাবক ও মোবাইল", "Guardian & Phone")}</th>
+                              <th>{L("প্রোমোশন অবস্থা", "Status")}</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {promoCandidates.map(s => {
+                              const isChecked = selectedSet.has(s.id);
+                              const uidKey = String(s.studentUserId || "").trim().toUpperCase();
+                              const isAlreadyInTarget = alreadyPromotedIds.has(String(s.id)) || (uidKey && alreadyTargetUserIds.has(uidKey));
+                              const toggleOne = () => {
+                                setPromoSelectedIds(prev => (prev.includes(s.id) ? prev.filter(id => id !== s.id) : [...prev, s.id]));
+                              };
+                              return (
+                                <tr
+                                  key={s.id}
+                                  style={isChecked ? { background: "var(--brand-soft)" } : undefined}
+                                  onClick={toggleOne}
+                                >
+                                  <td onClick={e => e.stopPropagation()}>
+                                    <input
+                                      type="checkbox"
+                                      className="promo-chk"
+                                      checked={isChecked}
+                                      onChange={toggleOne}
+                                      aria-label={s.name}
+                                    />
+                                  </td>
+                                  <td><b>{fmtNum(s.roll, lang)}</b></td>
+                                  <td>
+                                    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                                      {s.photo ? <img src={s.photo} alt={s.name} className="stu-ava-sm" /> : <span className="stu-ava-sm">{(s.name || "S").trim().charAt(0)}</span>}
+                                      <div>
+                                        <b>{s.name}</b>
+                                        {s.studentUserId && <div style={{ fontSize: 11.5, color: "var(--brand-dark)", fontWeight: 700 }}>🆔 {s.studentUserId}</div>}
+                                      </div>
+                                    </div>
+                                  </td>
+                                  <td>{tClass(s.cls, lang)} ({tSection(s.section || "ক", lang)})</td>
+                                  <td>
+                                    <div>{s.guardian || "—"}</div>
+                                    <div style={{ fontSize: 12, color: "var(--muted)" }}>{s.phone || "—"}</div>
+                                  </td>
+                                  <td>
+                                    {isAlreadyInTarget
+                                      ? <span className="pill pill-ok">{L(`${fmtYear(resolvedPromoTargetYr, "bn")} সালে যুক্ত`, `In ${resolvedPromoTargetYr}`)}</span>
+                                      : <span className="pill pill-info">{L("প্রোমোশনের জন্য প্রস্তুত", "Ready")}</span>}
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
 
             {!isStudent && studentSheetTab === "online-pending" && <>
               <div className="stu-cascade-bar">
@@ -7172,15 +7581,116 @@ function Console({
               <button type="button" className="btn btn-brand" onClick={() => { setEditTeacher(null); setTeacherPresetSubject(""); setTeacherForm(true); }}>+ {L("নতুন শিক্ষক", "New Teacher")}</button>
             </div>
 
+            {(() => {
+              const tSelectedSet = new Set(selectedTeacherIds);
+              const tSelectedInView = filteredTeachers.filter(t => tSelectedSet.has(t.id)).length;
+              const allTeachersInViewSelected = filteredTeachers.length > 0 && tSelectedInView === filteredTeachers.length;
+              const resolvedTYear = resolveTargetYearInput(teacherCopyYear, teacherCopyCustomYear);
+              const tYearOpts = Array.from(new Set([...yearList, suggestNextYear(curYr, yearList)])).sort((a, b) => Number(a) - Number(b));
+              const toggleSelectAllTeachers = () => {
+                if (allTeachersInViewSelected) {
+                  const visSet = new Set(filteredTeachers.map(t => t.id));
+                  setSelectedTeacherIds(prev => prev.filter(id => !visSet.has(id)));
+                } else {
+                  setSelectedTeacherIds(prev => Array.from(new Set([...prev, ...filteredTeachers.map(t => t.id)])));
+                }
+              };
+              const handleCopyTeachers = async () => {
+                if (!onCopyTeachersToYear) return;
+                const chosenIds = filteredTeachers.filter(t => tSelectedSet.has(t.id)).map(t => t.id);
+                const ids = chosenIds.length > 0 ? chosenIds : selectedTeacherIds;
+                if (ids.length === 0) {
+                  toast(L("কপি করার জন্য অন্তত ১ জন শিক্ষক সিলেক্ট করুন", "Select at least 1 teacher to copy"), true);
+                  return;
+                }
+                if (!resolvedTYear || resolvedTYear === curYr) {
+                  toast(L("ভিন্ন একটি ৪ সংখ্যার গন্তব্য সাল নির্বাচন করুন (যেমন: 2027)", "Select a different 4-digit target year"), true);
+                  return;
+                }
+                const res = await onCopyTeachersToYear({ teacherIds: ids, targetYearRaw: resolvedTYear });
+                if (res && res.ok) {
+                  setSelectedTeacherIds([]);
+                  setTeacherCopyBanner(res);
+                }
+              };
+
+              return (
+                <>
+                  <div className="year-copy-bar">
+                    <div className="year-copy-actions">
+                      <button
+                        type="button"
+                        className="mini-btn"
+                        style={{ background: allTeachersInViewSelected ? "var(--brand)" : "var(--surface)", color: allTeachersInViewSelected ? "#fff" : "var(--brand-dark)", borderColor: "var(--brand)", fontWeight: 700 }}
+                        onClick={toggleSelectAllTeachers}
+                      >
+                        {allTeachersInViewSelected ? L("☑ সব শিক্ষক আনসিলেক্ট", "☑ Deselect All") : L("☐ সব শিক্ষক সিলেক্ট করুন", "☐ Select All Teachers")} ({fmtNum(filteredTeachers.length, lang)})
+                      </button>
+                      <span className="pill pill-info">{L("নির্বাচিত:", "Selected:")} {fmtNum(selectedTeacherIds.length, lang)}</span>
+                      {selectedTeacherIds.length > 0 && (
+                        <button type="button" className="mini-btn" onClick={() => setSelectedTeacherIds([])}>{L("বাতিল", "Clear")}</button>
+                      )}
+                    </div>
+                    <div className="year-copy-actions">
+                      <span style={{ fontSize: 13, fontWeight: 700, color: "var(--brand-dark)" }}>{L("গন্তব্য সাল:", "Target Year:")}</span>
+                      <select style={{ width: "auto", minWidth: 115, padding: "5px 8px" }} value={teacherCopyYear} onChange={e => setTeacherCopyYear(e.target.value)}>
+                        {tYearOpts.filter(y => y !== curYr).map(y => <option key={y} value={y}>{fmtYear(y, lang)}</option>)}
+                        <option value="__CUSTOM__">+ {L("নতুন সাল…", "Custom Year…")}</option>
+                      </select>
+                      {teacherCopyYear === "__CUSTOM__" && (
+                        <input
+                          type="text"
+                          style={{ width: 105, padding: "5px 8px" }}
+                          placeholder={L("যেমন: 2027", "e.g. 2027")}
+                          value={teacherCopyCustomYear}
+                          onChange={e => setTeacherCopyCustomYear(e.target.value)}
+                        />
+                      )}
+                      <button
+                        type="button"
+                        className="btn btn-brand btn-sm"
+                        disabled={selectedTeacherIds.length === 0 || !resolvedTYear || resolvedTYear === curYr}
+                        onClick={handleCopyTeachers}
+                      >
+                        📋 {L(
+                          `নির্বাচিত (${fmtNum(selectedTeacherIds.length, "bn")}) জন শিক্ষক ${resolvedTYear ? fmtYear(resolvedTYear, "bn") : "নতুন"} সালে পেস্ট করুন`,
+                          `Copy & Paste (${selectedTeacherIds.length}) Teachers to ${resolvedTYear || "New Year"}`
+                        )}
+                      </button>
+                    </div>
+                  </div>
+                  {teacherCopyBanner && (
+                    <div className="promo-result-banner">
+                      <div>
+                        ✅ {L(
+                          `${fmtNum(teacherCopyBanner.copiedCount, "bn")} জন শিক্ষক ${fmtYear(teacherCopyBanner.targetYear, "bn")} সালে কপি ও পেস্ট হয়েছে!${teacherCopyBanner.skippedCount > 0 ? ` (${fmtNum(teacherCopyBanner.skippedCount, "bn")} জন আগে থেকেই ছিলেন)` : ""}`,
+                          `Copied & pasted ${teacherCopyBanner.copiedCount} teacher(s) to ${teacherCopyBanner.targetYear}!${teacherCopyBanner.skippedCount > 0 ? ` (${teacherCopyBanner.skippedCount} already present)` : ""}`
+                        )}
+                      </div>
+                      {teacherCopyBanner.targetYear !== curYr && onChangeYear && (
+                        <button type="button" className="btn btn-brand btn-sm" onClick={() => onChangeYear(teacherCopyBanner.targetYear)}>
+                          📅 {L(`${fmtYear(teacherCopyBanner.targetYear, "bn")} সালে দেখুন →`, `View in ${teacherCopyBanner.targetYear} →`)}
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </>
+              );
+            })()}
+
             {filteredTeachers.length === 0
               ? <div className="card empty"><b>{L("কোনো শিক্ষক পাওয়া যায়নি", "No Teachers Found")}</b>{L("অনুসন্ধান পরিবর্তন করুন অথবা “📥 Excel / CSV আপলোড”, “+ নতুন শিক্ষক” বা “+ সব বিষয়ের শিক্ষক পূরণ করুন” ব্যবহার করুন।", "Adjust your search or use 'Upload Excel / CSV', '+ New Teacher', or 'Fill All Subject Teachers'.")}</div>
               : <div className="grid3">
                   {filteredTeachers.map(t => {
                     const careerTotal = (t.salaryHistory || []).reduce((acc, r) => acc + (+r.basic || 0) + (+r.allowance || 0) + (+r.bonus || 0) - (+r.deduction || 0), 0);
                     const extraSubs = (t.additionalSubjects || []).filter(s => s && s !== t.subject);
+                    const isTeacherSelected = selectedTeacherIds.includes(t.id);
+                    const toggleTeacherChk = () => {
+                      setSelectedTeacherIds(prev => (prev.includes(t.id) ? prev.filter(id => id !== t.id) : [...prev, t.id]));
+                    };
                     return (
                       <div
-                        className="card teacher-grid-card"
+                        className={`card teacher-grid-card ${isTeacherSelected ? "is-selected" : ""}`}
                         key={t.id}
                         style={{ display: "flex", flexDirection: "column", justifyContent: "space-between", gap: 10 }}
                         onClick={() => setProfileTeacherId(t.id)}
@@ -7189,21 +7699,27 @@ function Console({
                         onKeyDown={e => { if (e.key === "Enter" || e.key === " ") setProfileTeacherId(t.id); }}
                       >
                         <div>
-                          <div style={{ display: "flex", gap: 12, alignItems: "center", marginBottom: 8 }}>
-                            {t.photo
-                              ? <img src={t.photo} alt={t.name} style={{ width: 68, height: 68, borderRadius: "50%", objectFit: "cover", border: "2px solid var(--brand)", flex: "none" }} />
-                              : <div className="stu-ava" style={{ borderRadius: "50%" }}>{t.name.trim().charAt(0)}</div>}
-                            <div style={{ minWidth: 0 }}>
-                              <div style={{ fontSize: "12px", color: "var(--muted)", fontWeight: 600 }}>{t.teacherCode} · {tDesignation(t.designation, lang)}</div>
-                              <h3 style={{ margin: "1px 0 3px", fontSize: 17 }}>{t.name}</h3>
-                              <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
-                                <span className="sub-badge">{tSubject(t.subject, lang)}</span>
-                                {extraSubs.slice(0, 2).map(es => (
-                                  <span key={es} className="sub-badge warn">{tSubject(es, lang)}</span>
-                                ))}
-                                {extraSubs.length > 2 && <span className="sub-badge warn">+{fmtNum(extraSubs.length - 2, lang)} {L("আরও", "more")}</span>}
+                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8, marginBottom: 8 }}>
+                            <div style={{ display: "flex", gap: 12, alignItems: "center", minWidth: 0 }}>
+                              {t.photo
+                                ? <img src={t.photo} alt={t.name} style={{ width: 68, height: 68, borderRadius: "50%", objectFit: "cover", border: "2px solid var(--brand)", flex: "none" }} />
+                                : <div className="stu-ava" style={{ borderRadius: "50%" }}>{t.name.trim().charAt(0)}</div>}
+                              <div style={{ minWidth: 0 }}>
+                                <div style={{ fontSize: "12px", color: "var(--muted)", fontWeight: 600 }}>{t.teacherCode} · {tDesignation(t.designation, lang)}</div>
+                                <h3 style={{ margin: "1px 0 3px", fontSize: 17 }}>{t.name}</h3>
+                                <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
+                                  <span className="sub-badge">{tSubject(t.subject, lang)}</span>
+                                  {extraSubs.slice(0, 2).map(es => (
+                                    <span key={es} className="sub-badge warn">{tSubject(es, lang)}</span>
+                                  ))}
+                                  {extraSubs.length > 2 && <span className="sub-badge warn">+{fmtNum(extraSubs.length - 2, lang)} {L("আরও", "more")}</span>}
+                                </div>
                               </div>
                             </div>
+                            <label className="teacher-select-chk" onClick={e => e.stopPropagation()} title={L("নতুন সালে কপি করার জন্য সিলেক্ট করুন", "Select to copy to new year")}>
+                              <input type="checkbox" checked={isTeacherSelected} onChange={toggleTeacherChk} />
+                              <span>{isTeacherSelected ? L("সিলেক্টেড", "Selected") : L("সিলেক্ট", "Select")}</span>
+                            </label>
                           </div>
                           <div style={{ fontSize: "13.5px", color: "var(--ink2)", display: "grid", gap: 3 }}>
                             <div><b>{L("যোগদান:", "Joined:")}</b> {bnDate(t.joinDate)} ({tDuration(t.joinDate, lang)})</div>
@@ -7705,49 +8221,164 @@ function Console({
                     || (classBookTypeFilter === "বোর্ড বই" && !isAct);
                   return matchCls && matchSec && matchType;
                 });
-                if (list.length === 0) return <p style={{ color: "var(--muted)" }}>{L("কোনো বিষয়, বোর্ড বই বা অ্যাকটিভিটিস নেই।", "No subjects, board books, or activities found.")}</p>;
-                return list.map(sb => (
-                  <div className="notice-item" key={sb.id}>
-                    <div>
-                      <h3>{tSubject(sb.name, lang)}</h3>
-                      <p>
-                        {L("কোড", "Code")}: {sb.code ? fmtNum(sb.code, lang) : "—"} · {L("শ্রেণি", "Class")}: {sb.classes ? tClass(sb.classes, lang) : L("সব", "All")}
-                        {" · " + L("শাখা", "Section") + ": " + (sb.section && sb.section !== "সব শাখা" ? tSection(sb.section, lang) : L("সব শাখা", "All Sections"))}
-                        {sb.group && sb.group !== "সাধারণ" ? " · " + L("ধরন/বিভাগ", "Type/Group") + ": " + tGroup(sb.group, lang) : ""}
-                      </p>
+                const subSelectedSet = new Set(selectedSubjectIds);
+                const visibleSubSelectedCount = list.filter(sb => subSelectedSet.has(sb.id)).length;
+                const allVisibleSubsSelected = list.length > 0 && visibleSubSelectedCount === list.length;
+                const resolvedSubTargetYr = resolveTargetYearInput(subjectCopyYear, subjectCopyCustomYear);
+                const subYearOpts = Array.from(new Set([...yearList, suggestNextYear(curYr, yearList)])).sort((a, b) => Number(a) - Number(b));
+
+                const toggleSelectAllVisibleSubs = () => {
+                  if (allVisibleSubsSelected) {
+                    const visSet = new Set(list.map(sb => sb.id));
+                    setSelectedSubjectIds(prev => prev.filter(id => !visSet.has(id)));
+                  } else {
+                    setSelectedSubjectIds(prev => Array.from(new Set([...prev, ...list.map(sb => sb.id)])));
+                  }
+                };
+
+                const handleCopySubjects = async () => {
+                  if (!onCopySubjectsToYear) return;
+                  if (selectedSubjectIds.length === 0) {
+                    toast(L("কপি করার জন্য অন্তত ১টি বিষয় সিলেক্ট করুন", "Select at least 1 subject to copy"), true);
+                    return;
+                  }
+                  if (!resolvedSubTargetYr || resolvedSubTargetYr === curYr) {
+                    toast(L("ভিন্ন একটি ৪ সংখ্যার গন্তব্য সাল নির্বাচন করুন (যেমন: 2027)", "Select a different 4-digit target year"), true);
+                    return;
+                  }
+                  const res = await onCopySubjectsToYear({
+                    subjectIds: selectedSubjectIds,
+                    targetYearRaw: resolvedSubTargetYr,
+                  });
+                  if (res && res.ok) {
+                    setSelectedSubjectIds([]);
+                    setSubjectCopyBanner(res);
+                  }
+                };
+
+                return (
+                  <>
+                    <div className="year-copy-bar">
+                      <div className="year-copy-actions">
+                        <button
+                          type="button"
+                          className="mini-btn"
+                          style={{ background: allVisibleSubsSelected ? "var(--brand)" : "var(--surface)", color: allVisibleSubsSelected ? "#fff" : "var(--brand-dark)", borderColor: "var(--brand)", fontWeight: 700 }}
+                          onClick={toggleSelectAllVisibleSubs}
+                        >
+                          {allVisibleSubsSelected ? L("☑ সব বিষয় আনসিলেক্ট", "☑ Deselect All") : L("☐ সব বিষয় সিলেক্ট করুন", "☐ Select All Subjects")} ({fmtNum(list.length, lang)})
+                        </button>
+                        <span className="pill pill-info">{L("নির্বাচিত:", "Selected:")} {fmtNum(selectedSubjectIds.length, lang)}</span>
+                        {selectedSubjectIds.length > 0 && (
+                          <button type="button" className="mini-btn" onClick={() => setSelectedSubjectIds([])}>{L("বাতিল", "Clear")}</button>
+                        )}
+                      </div>
+                      <div className="year-copy-actions">
+                        <span style={{ fontSize: 13, fontWeight: 700, color: "var(--brand-dark)" }}>{L("গন্তব্য সাল:", "Target Year:")}</span>
+                        <select style={{ width: "auto", minWidth: 110, padding: "5px 8px" }} value={subjectCopyYear} onChange={e => setSubjectCopyYear(e.target.value)}>
+                          {subYearOpts.filter(y => y !== curYr).map(y => <option key={y} value={y}>{fmtYear(y, lang)}</option>)}
+                          <option value="__CUSTOM__">+ {L("নতুন সাল…", "Custom Year…")}</option>
+                        </select>
+                        {subjectCopyYear === "__CUSTOM__" && (
+                          <input
+                            type="text"
+                            style={{ width: 100, padding: "5px 8px" }}
+                            placeholder={L("যেমন: 2027", "e.g. 2027")}
+                            value={subjectCopyCustomYear}
+                            onChange={e => setSubjectCopyCustomYear(e.target.value)}
+                          />
+                        )}
+                        <button
+                          type="button"
+                          className="btn btn-brand btn-sm"
+                          disabled={selectedSubjectIds.length === 0 || !resolvedSubTargetYr || resolvedSubTargetYr === curYr}
+                          onClick={handleCopySubjects}
+                        >
+                          📚 {L(
+                            `নির্বাচিত (${fmtNum(selectedSubjectIds.length, "bn")})টি বিষয় ${resolvedSubTargetYr ? fmtYear(resolvedSubTargetYr, "bn") : "নতুন"} সালে পেস্ট করুন`,
+                            `Copy & Paste (${selectedSubjectIds.length}) Subjects to ${resolvedSubTargetYr || "New Year"}`
+                          )}
+                        </button>
+                      </div>
                     </div>
-                    <span style={{ marginLeft: "auto", display: "flex", gap: 5 }}>
-                      <button className="mini-btn" onClick={() => { setEditSubject(sb); setSubjectForm(true); }}>{L("সম্পাদনা", "Edit")}</button>
-                      <button
-                        className="mini-btn red"
-                        onClick={() => {
-                          const nextSubjects = data.subjects.filter(x => x.id !== sb.id);
-                          const sbSec = String(sb.section || "সব শাখা").trim();
-                          const nextClasses = data.classes.map(c => {
-                            if (sb.classes !== "সব শ্রেণি" && sb.classes !== c.name) return c;
-                            let books = normalizeBoardBooks(c);
-                            let acts = normalizeExtraActivities(c);
-                            if (!sb.section || sbSec === "সব শাখা") {
-                              books = books.filter(b => !(b.title === sb.name && (b.group || "সাধারণ") === (sb.group || "সাধারণ")));
-                              if (sb.group === "এক্সট্রা অ্যাকটিভিটিস") acts = acts.filter(a => a !== sb.name);
-                            }
-                            const nextSecs = normalizeClassSections(c).map(sec => {
-                              if (!Array.isArray(sec.subjects)) return sec;
-                              if (sbSec !== "সব শাখা" && sec.name !== sbSec) return sec;
-                              return {
-                                ...sec,
-                                subjects: sec.subjects.filter(item => !(item.id === sb.id || (item.name === sb.name && item.group === (sb.group || item.group))))
-                              };
-                            });
-                            return buildClassRecord(c.id, c.name, nextSecs, books, acts);
-                          });
-                          patch({ subjects: nextSubjects, classes: nextClasses });
-                          toast(L("বিষয় মুছে ফেলা হয়েছে", "Subject deleted"));
-                        }}
-                      >{L("মুছুন", "Delete")}</button>
-                    </span>
-                  </div>
-                ));
+
+                    {subjectCopyBanner && (
+                      <div className="promo-result-banner">
+                        <div>
+                          ✅ {L(
+                            `${fmtNum(subjectCopyBanner.copiedCount, "bn")}টি বিষয় ${fmtYear(subjectCopyBanner.targetYear, "bn")} সালে কপি ও পেস্ট হয়েছে!${subjectCopyBanner.skippedCount > 0 ? ` (${fmtNum(subjectCopyBanner.skippedCount, "bn")}টি আগে থেকেই ছিল)` : ""}`,
+                            `Copied & pasted ${subjectCopyBanner.copiedCount} subject(s) to ${subjectCopyBanner.targetYear}!${subjectCopyBanner.skippedCount > 0 ? ` (${subjectCopyBanner.skippedCount} already present)` : ""}`
+                          )}
+                        </div>
+                        {subjectCopyBanner.targetYear !== curYr && onChangeYear && (
+                          <button type="button" className="btn btn-brand btn-sm" onClick={() => onChangeYear(subjectCopyBanner.targetYear)}>
+                            📅 {L(`${fmtYear(subjectCopyBanner.targetYear, "bn")} সালে দেখুন →`, `View in ${subjectCopyBanner.targetYear} →`)}
+                          </button>
+                        )}
+                      </div>
+                    )}
+
+                    {list.length === 0
+                      ? <p style={{ color: "var(--muted)" }}>{L("কোনো বিষয়, বোর্ড বই বা অ্যাকটিভিটিস নেই।", "No subjects, board books, or activities found.")}</p>
+                      : list.map(sb => {
+                        const isSubChecked = subSelectedSet.has(sb.id);
+                        const toggleSubChk = () => {
+                          setSelectedSubjectIds(prev => (prev.includes(sb.id) ? prev.filter(id => id !== sb.id) : [...prev, sb.id]));
+                        };
+                        return (
+                          <div className={`notice-item ${isSubChecked ? "sub-row-selected" : ""}`} key={sb.id}>
+                            <input
+                              type="checkbox"
+                              className="sub-select-chk"
+                              checked={isSubChecked}
+                              onChange={toggleSubChk}
+                              aria-label={sb.name}
+                              style={{ marginTop: 4 }}
+                            />
+                            <div style={{ cursor: "pointer" }} onClick={toggleSubChk}>
+                              <h3>{tSubject(sb.name, lang)}</h3>
+                              <p>
+                                {L("কোড", "Code")}: {sb.code ? fmtNum(sb.code, lang) : "—"} · {L("শ্রেণি", "Class")}: {sb.classes ? tClass(sb.classes, lang) : L("সব", "All")}
+                                {" · " + L("শাখা", "Section") + ": " + (sb.section && sb.section !== "সব শাখা" ? tSection(sb.section, lang) : L("সব শাখা", "All Sections"))}
+                                {sb.group && sb.group !== "সাধারণ" ? " · " + L("ধরন/বিভাগ", "Type/Group") + ": " + tGroup(sb.group, lang) : ""}
+                              </p>
+                            </div>
+                            <span style={{ marginLeft: "auto", display: "flex", gap: 5 }}>
+                              <button className="mini-btn" onClick={() => { setEditSubject(sb); setSubjectForm(true); }}>{L("সম্পাদনা", "Edit")}</button>
+                              <button
+                                className="mini-btn red"
+                                onClick={() => {
+                                  const nextSubjects = data.subjects.filter(x => x.id !== sb.id);
+                                  const sbSec = String(sb.section || "সব শাখা").trim();
+                                  const nextClasses = data.classes.map(c => {
+                                    if (sb.classes !== "সব শ্রেণি" && sb.classes !== c.name) return c;
+                                    let books = normalizeBoardBooks(c);
+                                    let acts = normalizeExtraActivities(c);
+                                    if (!sb.section || sbSec === "সব শাখা") {
+                                      books = books.filter(b => !(b.title === sb.name && (b.group || "সাধারণ") === (sb.group || "সাধারণ")));
+                                      if (sb.group === "এক্সট্রা অ্যাকটিভিটিস") acts = acts.filter(a => a !== sb.name);
+                                    }
+                                    const nextSecs = normalizeClassSections(c).map(sec => {
+                                      if (!Array.isArray(sec.subjects)) return sec;
+                                      if (sbSec !== "সব শাখা" && sec.name !== sbSec) return sec;
+                                      return {
+                                        ...sec,
+                                        subjects: sec.subjects.filter(item => !(item.id === sb.id || (item.name === sb.name && item.group === (sb.group || item.group))))
+                                      };
+                                    });
+                                    return buildClassRecord(c.id, c.name, nextSecs, books, acts);
+                                  });
+                                  patch({ subjects: nextSubjects, classes: nextClasses });
+                                  setSelectedSubjectIds(prev => prev.filter(id => id !== sb.id));
+                                  toast(L("বিষয় মুছে ফেলা হয়েছে", "Subject deleted"));
+                                }}
+                              >{L("মুছুন", "Delete")}</button>
+                            </span>
+                          </div>
+                        );
+                      })}
+                  </>
+                );
               })()}
             </div>
           </div>
@@ -12544,6 +13175,12 @@ function routineHasContent(r) {
   return Boolean(r && typeof r === "object" && r.entries && Object.keys(r.entries).length > 0);
 }
 
+function compactPhotoForYearSync(photoVal) {
+  if (typeof photoVal !== "string") return "";
+  if (photoVal.startsWith("data:") && photoVal.length > 120000) return "";
+  return photoVal;
+}
+
 function buildCompactYearStateForSync(activeYr, availList, snapsMap) {
   const compactSnaps = {};
   for (const [yr, s] of Object.entries(snapsMap || {})) {
@@ -12552,6 +13189,24 @@ function buildCompactYearStateForSync(activeYr, availList, snapsMap) {
       settings: cleanBaseSettings(s.settings),
       classes: Array.isArray(s.classes) ? s.classes : [],
       subjects: Array.isArray(s.subjects) ? s.subjects : [],
+      teachers: Array.isArray(s.teachers)
+        ? s.teachers.map(t => (t && typeof t.photo === "string" ? { ...t, photo: compactPhotoForYearSync(t.photo) } : t))
+        : [],
+      students: Array.isArray(s.students)
+        ? s.students.map(st => (st && typeof st.photo === "string" ? { ...st, photo: compactPhotoForYearSync(st.photo) } : st))
+        : [],
+      studentCosts: Array.isArray(s.studentCosts) ? s.studentCosts : [],
+      admissions: Array.isArray(s.admissions)
+        ? s.admissions.map(a => {
+            if (!a || typeof a !== "object") return a;
+            return {
+              ...a,
+              studentPhotoUrl: compactPhotoForYearSync(a.studentPhotoUrl || a.photo || ""),
+              birthCertificateUrl: compactPhotoForYearSync(a.birthCertificateUrl || ""),
+              paymentReceiptUrl: compactPhotoForYearSync(a.paymentReceiptUrl || ""),
+            };
+          })
+        : [],
       costTypes: Array.isArray(s.costTypes) ? s.costTypes : [],
       notices: Array.isArray(s.notices) ? s.notices : [],
       books: Array.isArray(s.books) ? s.books : [],
@@ -12877,11 +13532,14 @@ function AppInner() {
     applyingServerSnapRef.current = true;
     setData(prev => {
       const rawTeachers = Array.isArray(snapData.teachers) ? snapData.teachers : [];
-      const shouldSeedTeachers = rawTeachers.length === 0 && !userClearedTeachersRef.current;
+      const baseServerSnap = serverSnaps[serverActive] && typeof serverSnaps[serverActive] === "object" ? serverSnaps[serverActive] : {};
+      const hasExplicitServerYearSnap = Boolean(serverSnaps[serverActive] && typeof serverSnaps[serverActive] === "object");
+      const shouldSeedTeachers = rawTeachers.length === 0 && !hasExplicitServerYearSnap && !userClearedTeachersRef.current;
       const nextTeachers = rawTeachers.length > 0
         ? rawTeachers.map(t => normalizeTeacherRecord(t, isAdminReader))
-        : (userClearedTeachersRef.current ? [] : defaultSubjectTeachers(isAdminReader));
-      const baseServerSnap = serverSnaps[serverActive] && typeof serverSnaps[serverActive] === "object" ? serverSnaps[serverActive] : {};
+        : (Array.isArray(baseServerSnap.teachers)
+            ? baseServerSnap.teachers.map(t => normalizeTeacherRecord(t, isAdminReader))
+            : (userClearedTeachersRef.current || hasExplicitServerYearSnap ? [] : defaultSubjectTeachers(isAdminReader)));
 
       const serverExamRaw =
         (snapData.examSeatPlans && typeof snapData.examSeatPlans === "object" ? snapData.examSeatPlans : null) ||
@@ -12904,11 +13562,23 @@ function AppInner() {
         ? prev.routine
         : (serverRoutine || prev.routine);
 
+      const baseStuMetaById = new Map(
+        (Array.isArray(baseServerSnap.students) ? baseServerSnap.students : [])
+          .filter(st => st && st.id)
+          .map(st => [st.id, st])
+      );
+      const resolvedStudents = Array.isArray(snapData.students) && snapData.students.length
+        ? snapData.students.map(st => {
+            const meta = baseStuMetaById.get(st.id);
+            return meta ? { ...meta, ...st } : st;
+          })
+        : (Array.isArray(baseServerSnap.students) ? baseServerSnap.students : prev.students);
+
       const serverFullSlice = {
         ...baseServerSnap,
         settings: mergedSettingsObj,
-        classes: Array.isArray(snapData.classes) && snapData.classes.length ? snapData.classes : (baseServerSnap.classes || prev.classes),
-        subjects: Array.isArray(snapData.subjects) && snapData.subjects.length ? snapData.subjects : (baseServerSnap.subjects || prev.subjects),
+        classes: Array.isArray(snapData.classes) && snapData.classes.length ? snapData.classes : (Array.isArray(baseServerSnap.classes) ? baseServerSnap.classes : prev.classes),
+        subjects: Array.isArray(snapData.subjects) && snapData.subjects.length ? snapData.subjects : (Array.isArray(baseServerSnap.subjects) ? baseServerSnap.subjects : prev.subjects),
         teachers: nextTeachers,
         notices: Array.isArray(snapData.notices) ? snapData.notices : (baseServerSnap.notices || prev.notices),
         books: Array.isArray(snapData.books) ? snapData.books : (baseServerSnap.books || prev.books),
@@ -12916,8 +13586,8 @@ function AppInner() {
         costTypes: Array.isArray(snapData.costTypes) && snapData.costTypes.length ? snapData.costTypes : (baseServerSnap.costTypes || prev.costTypes),
         media: Array.isArray(snapData.media) ? snapData.media : (baseServerSnap.media || prev.media),
         routine: nextRoutine,
-        students: Array.isArray(snapData.students) && snapData.students.length ? snapData.students : (baseServerSnap.students || prev.students),
-        studentCosts: Array.isArray(snapData.studentCosts) && snapData.studentCosts.length ? snapData.studentCosts : (baseServerSnap.studentCosts || prev.studentCosts),
+        students: resolvedStudents,
+        studentCosts: Array.isArray(snapData.studentCosts) && snapData.studentCosts.length ? snapData.studentCosts : (Array.isArray(baseServerSnap.studentCosts) ? baseServerSnap.studentCosts : prev.studentCosts),
         paymentHistory: Array.isArray(snapData.paymentHistory) ? snapData.paymentHistory : (baseServerSnap.paymentHistory || prev.paymentHistory),
         attendance: snapData.attendance && typeof snapData.attendance === "object" ? snapData.attendance : (baseServerSnap.attendance || prev.attendance),
         attendanceTimes: snapData.attendanceTimes && typeof snapData.attendanceTimes === "object" ? snapData.attendanceTimes : (baseServerSnap.attendanceTimes || prev.attendanceTimes),
@@ -12935,8 +13605,9 @@ function AppInner() {
       };
 
       const nextSnaps = {
+        ...(recentLocalWrite ? yearSnapshotsRef.current : {}),
         ...serverSnaps,
-        ...yearSnapshotsRef.current,
+        ...(recentLocalWrite ? yearSnapshotsRef.current : {}),
         [serverActive]: serverFullSlice,
       };
       yearSnapshotsRef.current = nextSnaps;
@@ -13219,14 +13890,16 @@ function AppInner() {
     setData(targetData);
     saveLocalYearArchive({ activeYear: targetYr, availableYears: nextAvail, yearSnapshots: nextSnaps });
     if (authTokenRef.current && userRef.current && userRef.current.role !== "student") {
+      const { changes: sliceChanges, removals: sliceRemovals } = computeSliceDiff(curSnap, targetData);
       const switchChanges = {
+        ...sliceChanges,
         settings: cleanSettingsForSync(targetData.settings),
         yearState: buildCompactYearStateForSync(targetYr, nextAvail, nextSnaps),
       };
       if (targetData.settings?.examSeatPlans) {
         switchChanges.examSeatPlans = targetData.settings.examSeatPlans;
       }
-      sendSyncPayload(switchChanges, {}, targetData);
+      sendSyncPayload(switchChanges, sliceRemovals, targetData);
     }
     toast(L(`${fmtYear(targetYr, "bn")} শিক্ষাবর্ষে পরিবর্তন করা হয়েছে`, `Switched to academic year ${targetYr}`));
   };
@@ -13296,6 +13969,221 @@ function AppInner() {
       `${fmtYear(fromYr, "bn")} থেকে শ্রেণি, বিষয়, শিক্ষক, ফি ও রুটিন ${fmtYear(toYr, "bn")} সালে আনা হয়েছে`,
       `Carried forward classes, subjects, teachers, fees & routine from ${fromYr} to ${toYr}`
     ));
+  };
+
+  const promoteStudentsToYear = async ({ sourceStudentIds, targetYearRaw, targetClass, targetSection, rollMode = "auto" }) => {
+    const targetYr = normalizeAsciiYear(targetYearRaw);
+    const curYr = activeYearRef.current;
+    const curData = dataRef.current;
+    if (!targetYr) {
+      toast(L("সঠিক ৪ সংখ্যার গন্তব্য সাল লিখুন", "Enter a valid 4-digit target year"), true);
+      return { ok: false };
+    }
+    const targetBase = targetYr === curYr
+      ? snapshotOfData(curData)
+      : (yearSnapshotsRef.current[targetYr] || buildFreshYearSnapshot(targetYr, curData));
+
+    const result = promoteStudentsToSnapshot({
+      sourceStudents: curData.students || [],
+      selectedIds: sourceStudentIds,
+      fromYear: curYr,
+      targetYear: targetYr,
+      targetClass,
+      targetSection,
+      rollMode,
+      targetBaseSnapshot: targetBase,
+      sourceAdmissions: curData.admissions || [],
+      costTypes: costTypesOf(curData),
+      makeStudentCostsFn: makeStudentCosts,
+      costTotalsFn: costTotalsOf,
+      uidFn: uid,
+      todayFn: todayStr,
+    });
+
+    if (result.promotedCount === 0) {
+      toast(
+        result.skippedCount > 0
+          ? L("নির্বাচিত শিক্ষার্থীরা ইতিমধ্যেই গন্তব্য সাল ও শ্রেণিতে যুক্ত আছেন", "Selected students are already present in the target year and class")
+          : L("প্রোমোশন করার মতো কোনো শিক্ষার্থী পাওয়া যায়নি", "No eligible students selected"),
+        true
+      );
+      return { ok: false };
+    }
+
+    const nextAvail = sortYearList([...availableYearsRef.current, curYr, targetYr]);
+    const nextSnaps = {
+      ...yearSnapshotsRef.current,
+      [curYr]: snapshotOfData(curData),
+      [targetYr]: result.nextSnapshot,
+    };
+    yearSnapshotsRef.current = nextSnaps;
+    availableYearsRef.current = nextAvail;
+    setYearSnapshots(nextSnaps);
+    setAvailableYears(nextAvail);
+
+    const addedAdmissions = Array.isArray(result.addedAdmissions) ? result.addedAdmissions : [];
+    const nextAdmissionsUnified = addedAdmissions.length
+      ? [...(curData.admissions || []), ...addedAdmissions]
+      : (curData.admissions || []);
+
+    let nextDataObj = curData;
+    if (targetYr === curYr) {
+      nextDataObj = buildYearData(curYr, { ...result.nextSnapshot, admissions: nextAdmissionsUnified }, curData.settings, nextAvail, nextSnaps);
+      setData(nextDataObj);
+    } else {
+      nextDataObj = {
+        ...curData,
+        admissions: nextAdmissionsUnified,
+        settings: { ...curData.settings, availableYears: nextAvail, yearSnapshots: nextSnaps },
+      };
+      setData(nextDataObj);
+    }
+
+    saveLocalYearArchive({ activeYear: curYr, availableYears: nextAvail, yearSnapshots: nextSnaps });
+    if (authTokenRef.current && userRef.current && userRef.current.role !== "student") {
+      const payload = {
+        yearState: buildCompactYearStateForSync(curYr, nextAvail, nextSnaps),
+        ...(addedAdmissions.length ? { admissions: addedAdmissions } : {}),
+        ...(targetYr === curYr ? {
+          students: result.nextSnapshot.students,
+          studentCosts: result.nextSnapshot.studentCosts,
+          classes: result.nextSnapshot.classes,
+        } : {}),
+      };
+      await sendSyncPayload(payload, {}, nextDataObj);
+    }
+
+    toast(L(
+      `${fmtNum(result.promotedCount, "bn")} জন শিক্ষার্থী ${fmtYear(targetYr, "bn")} সালের ${tClass(targetClass, "bn")} (${tSection(targetSection, "bn")}) শাখায় কপি ও পেস্ট হয়েছে!`,
+      `Promoted & pasted ${result.promotedCount} student(s) to ${targetYr} ${tClass(targetClass, "en")} (${tSection(targetSection, "en")})`
+    ));
+    return {
+      ok: true,
+      promotedCount: result.promotedCount,
+      skippedCount: result.skippedCount,
+      targetYear: targetYr,
+    };
+  };
+
+  const copyTeachersToYear = async ({ teacherIds, targetYearRaw }) => {
+    const targetYr = normalizeAsciiYear(targetYearRaw);
+    const curYr = activeYearRef.current;
+    const curData = dataRef.current;
+    if (!targetYr || targetYr === curYr) {
+      toast(L("ভিন্ন একটি ৪ সংখ্যার গন্তব্য সাল নির্বাচন করুন", "Select a different 4-digit target year"), true);
+      return { ok: false };
+    }
+    const targetBase = yearSnapshotsRef.current[targetYr] || buildFreshYearSnapshot(targetYr, curData);
+    const result = copyTeachersToSnapshot({
+      sourceTeachers: (curData.teachers || []).map(t => normalizeTeacherRecord(t, true)),
+      selectedIds: teacherIds,
+      targetYear: targetYr,
+      targetBaseSnapshot: targetBase,
+      normalizeTeacherFn: normalizeTeacherRecord,
+    });
+    if (result.copiedCount === 0) {
+      toast(
+        result.skippedCount > 0
+          ? L("নির্বাচিত শিক্ষকরা ইতিমধ্যেই গন্তব্য সালে যুক্ত আছেন", "Selected teachers already exist in target year")
+          : L("কপি করার মতো শিক্ষক সিলেক্ট করুন", "Select teachers to copy"),
+        true
+      );
+      return { ok: false };
+    }
+
+    const nextAvail = sortYearList([...availableYearsRef.current, curYr, targetYr]);
+    const nextSnaps = {
+      ...yearSnapshotsRef.current,
+      [curYr]: snapshotOfData(curData),
+      [targetYr]: result.nextSnapshot,
+    };
+    yearSnapshotsRef.current = nextSnaps;
+    availableYearsRef.current = nextAvail;
+    setYearSnapshots(nextSnaps);
+    setAvailableYears(nextAvail);
+    const nextDataObj = {
+      ...curData,
+      settings: { ...curData.settings, availableYears: nextAvail, yearSnapshots: nextSnaps },
+    };
+    setData(nextDataObj);
+    saveLocalYearArchive({ activeYear: curYr, availableYears: nextAvail, yearSnapshots: nextSnaps });
+    if (authTokenRef.current && userRef.current && userRef.current.role !== "student") {
+      await sendSyncPayload(
+        { yearState: buildCompactYearStateForSync(curYr, nextAvail, nextSnaps) },
+        {},
+        nextDataObj
+      );
+    }
+    toast(L(
+      `${fmtNum(result.copiedCount, "bn")} জন শিক্ষক ${fmtYear(targetYr, "bn")} সালে কপি ও পেস্ট হয়েছে!`,
+      `Copied & pasted ${result.copiedCount} teacher(s) to ${targetYr}`
+    ));
+    return {
+      ok: true,
+      copiedCount: result.copiedCount,
+      skippedCount: result.skippedCount,
+      targetYear: targetYr,
+    };
+  };
+
+  const copySubjectsToYear = async ({ subjectIds, targetYearRaw }) => {
+    const targetYr = normalizeAsciiYear(targetYearRaw);
+    const curYr = activeYearRef.current;
+    const curData = dataRef.current;
+    if (!targetYr || targetYr === curYr) {
+      toast(L("ভিন্ন একটি ৪ সংখ্যার গন্তব্য সাল নির্বাচন করুন", "Select a different 4-digit target year"), true);
+      return { ok: false };
+    }
+    const targetBase = yearSnapshotsRef.current[targetYr] || buildFreshYearSnapshot(targetYr, curData);
+    const result = copySubjectsToSnapshot({
+      sourceSubjects: curData.subjects || [],
+      selectedIds: subjectIds,
+      targetYear: targetYr,
+      targetBaseSnapshot: targetBase,
+    });
+    if (result.copiedCount === 0) {
+      toast(
+        result.skippedCount > 0
+          ? L("নির্বাচিত বিষয়গুলো ইতিমধ্যেই গন্তব্য সালে যুক্ত আছে", "Selected subjects already exist in target year")
+          : L("কপি করার মতো বিষয় সিলেক্ট করুন", "Select subjects to copy"),
+        true
+      );
+      return { ok: false };
+    }
+
+    const nextAvail = sortYearList([...availableYearsRef.current, curYr, targetYr]);
+    const nextSnaps = {
+      ...yearSnapshotsRef.current,
+      [curYr]: snapshotOfData(curData),
+      [targetYr]: result.nextSnapshot,
+    };
+    yearSnapshotsRef.current = nextSnaps;
+    availableYearsRef.current = nextAvail;
+    setYearSnapshots(nextSnaps);
+    setAvailableYears(nextAvail);
+    const nextDataObj = {
+      ...curData,
+      settings: { ...curData.settings, availableYears: nextAvail, yearSnapshots: nextSnaps },
+    };
+    setData(nextDataObj);
+    saveLocalYearArchive({ activeYear: curYr, availableYears: nextAvail, yearSnapshots: nextSnaps });
+    if (authTokenRef.current && userRef.current && userRef.current.role !== "student") {
+      await sendSyncPayload(
+        { yearState: buildCompactYearStateForSync(curYr, nextAvail, nextSnaps) },
+        {},
+        nextDataObj
+      );
+    }
+    toast(L(
+      `${fmtNum(result.copiedCount, "bn")}টি বিষয় ${fmtYear(targetYr, "bn")} সালে কপি ও পেস্ট হয়েছে!`,
+      `Copied & pasted ${result.copiedCount} subject(s) to ${targetYr}`
+    ));
+    return {
+      ok: true,
+      copiedCount: result.copiedCount,
+      skippedCount: result.skippedCount,
+      targetYear: targetYr,
+    };
   };
 
   const forceFullSync = async () => {
@@ -13528,7 +14416,10 @@ function AppInner() {
             yearSnapshots={yearSnapshots}
             onChangeYear={switchYear}
             onAddYear={addYear}
-            onCarryForwardYear={carryForwardYear} />
+            onCarryForwardYear={carryForwardYear}
+            onPromoteStudents={promoteStudentsToYear}
+            onCopyTeachersToYear={copyTeachersToYear}
+            onCopySubjectsToYear={copySubjectsToYear} />
         : <Landing data={data} user={user} goConsole={goConsole} openLogin={() => setLoginOpen(true)} logout={logout} openAdmission={() => setAdmissionOpen(true)} toast={toast} publicStats={publicStats}
             activeYear={activeYear}
             availableYears={availableYears}

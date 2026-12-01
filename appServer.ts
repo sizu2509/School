@@ -357,6 +357,7 @@ interface LocalSchoolStore {
   studentCosts: Record<string, unknown>[];
   paymentHistory: Record<string, unknown>[];
   results: Record<string, unknown>;
+  yearState?: Record<string, unknown>;
 }
 
 function readLocalSchoolStore(): LocalSchoolStore {
@@ -1550,6 +1551,7 @@ export function createApiApp(): express.Express {
           studentCosts: localStore.studentCosts,
           paymentHistory: localStore.paymentHistory,
           studentFeePayments: feePayments,
+          ...(localStore.yearState ? { yearState: localStore.yearState } : {}),
         },
       });
     }
@@ -1655,6 +1657,9 @@ export function createApiApp(): express.Express {
           if (p && p.id) byId.set(String(p.id), p);
         }
         localStore.paymentHistory = Array.from(byId.values());
+      }
+      if (changes.yearState && typeof changes.yearState === "object") {
+        localStore.yearState = changes.yearState as Record<string, unknown>;
       }
       writeLocalSchoolStore(localStore);
 

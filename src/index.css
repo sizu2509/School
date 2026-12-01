@@ -791,3 +791,25 @@ code.inline{font-family:var(--mono);background:var(--surface2);padding:1px 6px;b
 @media (max-width:640px){
   .adm-pay-methods{grid-template-columns:1fr}
 }
+
+/* ---------- শ্রেণি প্রোমোশন এবং শিক্ষক/বিষয় নতুন সালে কপি-পেস্ট ---------- */
+.promo-panel{display:grid;gap:14px}
+.promo-step-card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:14px 16px}
+.promo-step-head{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+.promo-step-head h3{margin:0;font-size:15.5px;color:var(--brand-dark);display:flex;align-items:center;gap:7px}
+.promo-target-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;align-items:end}
+.promo-target-grid label,.year-copy-bar label{font-size:12.5px;font-weight:700;color:var(--brand-dark);margin-bottom:4px;display:block}
+.year-copy-bar{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:11px 13px;border-radius:12px;border:1.5px solid var(--brand);background:var(--brand-soft);margin-bottom:14px}
+.year-copy-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.promo-result-banner{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 14px;border-radius:12px;border:1.5px solid #16a34a;background:#ecfdf5;color:#14532d;font-weight:600;margin-bottom:12px}
+.teacher-grid-card{position:relative;transition:border-color .15s,box-shadow .15s,background .15s}
+.teacher-grid-card.is-selected{border:2px solid var(--brand);background:linear-gradient(180deg,var(--brand-soft),var(--surface) 45%);box-shadow:0 4px 14px rgba(18,63,36,.12)}
+.teacher-select-chk{display:inline-flex;align-items:center;gap:5px;padding:4px 8px;border-radius:7px;border:1px solid var(--line);background:var(--surface);font-size:12px;font-weight:700;color:var(--brand-dark);cursor:pointer;user-select:none}
+.teacher-select-chk input[type="checkbox"],.sub-select-chk,.promo-chk{width:17px;height:17px;min-height:17px;margin:0;padding:0;accent-color:var(--brand);cursor:pointer;flex:none}
+.sub-row-selected{background:var(--brand-soft);border-radius:8px;padding-left:8px;padding-right:8px}
+@media (max-width:900px){
+  .promo-target-grid{grid-template-columns:1fr 1fr}
+}
+@media (max-width:600px){
+  .promo-target-grid{grid-template-columns:1fr}
+}
