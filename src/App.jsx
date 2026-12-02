@@ -8,7 +8,7 @@ import CircularsModule, { CircularsPublicSection } from "./CircularsModule.jsx";
 import HomeworkModule, { HomeworkPublicSection } from "./HomeworkModule.jsx";
 import AchievementsModule, { AchievementsPublicSection } from "./AchievementsModule.jsx";
 import { createDefaultRoutineData, normalizeRoutineState } from "./routineUtils.js";
-import { parseSpreadsheetFile, parseStudentsFromRows, parseTeachersFromRows, downloadBulkTemplate } from "./bulkImportUtils.js";
+import { parseSpreadsheetFile, parseStudentsFromRows, parseTeachersFromRows, downloadBulkTemplate, exportStudentsFullInfoExcel } from "./bulkImportUtils.js";
 import { scanBirthCertificateLocally } from "./birthCertOcr.js";
 import {
   normalizeAsciiYear,
@@ -1125,6 +1125,207 @@ function costsForStudent(data, sid) {
   return costTypesOf(data).map(t => ({ id: sid + "-" + t.id, studentId: sid, costTypeId: t.id, name: t.name, amount: +t.amount || 0, paid: 0 }));
 }
 function costTotalsOf(list) { const total = (list || []).reduce((a, c) => a + (+c.amount || 0), 0); const paid = (list || []).reduce((a, c) => a + (+c.paid || 0), 0); return { total, paid, due: Math.max(0, total - paid) }; }
+function buildFullInfoEntriesForDataset(dataset, yearId, extraAdmissions = []) {
+  const ds = dataset || {};
+  const yr = normalizeYearId(yearId || ds.activeYear || DEFAULT_ACTIVE_YEAR);
+  const admYrOf = a => {
+    if (a && a.year) return normalizeYearId(a.year);
+    if (a && a.date && /^\d{4}/.test(String(a.date))) return normalizeYearId(String(a.date).slice(0, 4));
+    return yr;
+  };
+  const admMap = new Map();
+  [...(ds.admissions || []), ...(extraAdmissions || [])].forEach(a => {
+    if (a && a.id && !admMap.has(a.id)) admMap.set(a.id, a);
+  });
+  const approvedAdm = Array.from(admMap.values()).filter(a => a.status === "approved" && admYrOf(a) === yr);
+  const types = costTypesOf(ds);
+  const costMap = new Map();
+  (ds.studentCosts || []).forEach(c => {
+    if (!c || !c.studentId) return;
+    let arr = costMap.get(c.studentId);
+    if (!arr) { arr = []; costMap.set(c.studentId, arr); }
+    arr.push(c);
+  });
+
+  const matchedAdmIds = new Set();
+  const entries = [];
+
+  (ds.students || []).forEach(stu => {
+    if (!stu) return;
+    const adm = approvedAdm.find(a =>
+      (a.linkedStudentId && a.linkedStudentId === stu.id) ||
+      (stu.admissionId && a.id === stu.admissionId) ||
+      (a.studentUserId && stu.studentUserId && a.studentUserId === stu.studentUserId) ||
+      (a.name === stu.name && a.cls === stu.cls && (a.phone || "") === (stu.phone || ""))
+    ) || null;
+    if (adm) matchedAdmIds.add(adm.id);
+
+    const ownCosts = costMap.get(stu.id);
+    const stuCostTot = ownCosts && ownCosts.length
+      ? costTotalsOf(ownCosts)
+      : costTotalsOf(types.map(t => ({ amount: +t.amount || 0, paid: 0 })));
+    const paidFee = stu.paid !== undefined ? (+stu.paid || 0) : stuCostTot.paid;
+    const totalFee = stu.payable !== undefined ? (+stu.payable || 0) : stuCostTot.total;
+    const dueFee = Math.max(0, totalFee - paidFee);
+
+    const effCls = stu.cls || (adm && adm.cls) || "";
+    const effSec = stu.section || (adm && adm.section) || "ক";
+    const effRoll = stu.roll || (adm && adm.assignedRoll) || "";
+    const stuPhoto = stu.photo || (adm && (adm.studentPhotoUrl || adm.studentPhotoDataUrl || adm.photo)) || "";
+    const name = stu.name || (adm && adm.name) || "";
+    const nameEn = (adm && adm.nameEn) || stu.nameEn || "";
+    const dob = (adm && adm.dob) || stu.dob || "";
+    const gender = (adm && adm.gender) || stu.gender || "";
+    const nationality = (adm && (adm.nationality || adm.fatherNationality || adm.motherNationality)) || stu.nationality || "";
+    const birthPlace = (adm && adm.birthPlace) || stu.birthPlace || "";
+    const birthPlaceEn = (adm && adm.birthPlaceEn) || stu.birthPlaceEn || "";
+    const fatherName = (adm && adm.fatherName) || stu.fatherName || "";
+    const fatherNameEn = (adm && adm.fatherNameEn) || stu.fatherNameEn || "";
+    const motherName = (adm && adm.motherName) || stu.motherName || "";
+    const motherNameEn = (adm && adm.motherNameEn) || stu.motherNameEn || "";
+    const guardian = (adm && adm.guardian) || stu.guardian || fatherName || motherName || "";
+    const rawPhone = String(stu.phone || (adm && adm.phone) || "").trim();
+    const fallbackPhone = !rawPhone && /^[\d০-৯+\-\s()]{8,16}$/.test(String(stu.guardian || "").trim())
+      ? String(stu.guardian).trim()
+      : "";
+    const phone = rawPhone || fallbackPhone;
+    const presentAddress = (adm && (adm.presentAddress || adm.address || adm.permanentAddress)) || stu.presentAddress || stu.address || "";
+    const permanentAddressEn = (adm && (adm.permanentAddressEn || adm.permanentAddress)) || stu.permanentAddressEn || "";
+    const studentUserId = (adm && adm.studentUserId) || stu.studentUserId || "";
+    const admissionDate = (adm && adm.date) || stu.admissionDate || "";
+    const admId = adm ? adm.id : ("adm-" + stu.id);
+
+    const editableAdmission = {
+      ...(adm || {}),
+      id: admId,
+      _studentId: stu.id,
+      linkedStudentId: stu.id,
+      status: "approved",
+      year: yr,
+      cls: effCls,
+      section: effSec,
+      assignedRoll: effRoll,
+      name,
+      nameEn,
+      dob,
+      gender,
+      nationality,
+      birthPlace,
+      birthPlaceEn,
+      fatherName,
+      fatherNameEn,
+      motherName,
+      motherNameEn,
+      guardian,
+      phone,
+      presentAddress,
+      permanentAddressEn,
+      address: presentAddress || permanentAddressEn,
+      photo: stuPhoto,
+      studentPhotoUrl: stuPhoto,
+      studentUserId,
+      date: admissionDate,
+    };
+
+    entries.push({
+      id: adm ? adm.id : ("stu-" + stu.id),
+      admissionId: adm ? adm.id : "",
+      linkedStudentId: stu.id,
+      hasAdmissionRecord: Boolean(adm),
+      year: yr,
+      studentUserId,
+      name,
+      nameEn,
+      cls: effCls,
+      section: effSec,
+      roll: effRoll,
+      dob,
+      gender,
+      nationality,
+      birthPlace,
+      birthPlaceEn,
+      fatherName,
+      fatherNameEn,
+      motherName,
+      motherNameEn,
+      guardian,
+      phone,
+      presentAddress,
+      permanentAddressEn,
+      photo: stuPhoto,
+      admissionDate,
+      totalFee,
+      paidFee,
+      dueFee,
+      paymentMethod: (adm && adm.paymentMethod) || "",
+      paymentAccount: (adm && adm.paymentAccount) || "",
+      paymentTxId: (adm && adm.paymentTxId) || "",
+      paymentAmount: (adm && +adm.paymentAmount) || 0,
+      editableAdmission,
+    });
+  });
+
+  approvedAdm.forEach(adm => {
+    if (matchedAdmIds.has(adm.id)) return;
+    const stuPhoto = adm.studentPhotoUrl || adm.studentPhotoDataUrl || adm.photo || "";
+    const defaultCostTot = costTotalsOf(types.map(t => ({ amount: +t.amount || 0, paid: 0 })));
+    const paidAdm = +adm.paymentAmount || 0;
+    entries.push({
+      id: adm.id,
+      admissionId: adm.id,
+      linkedStudentId: adm.linkedStudentId || "",
+      hasAdmissionRecord: true,
+      year: yr,
+      studentUserId: adm.studentUserId || "",
+      name: adm.name || "",
+      nameEn: adm.nameEn || "",
+      cls: adm.cls || "",
+      section: adm.section || "ক",
+      roll: adm.assignedRoll || "",
+      dob: adm.dob || "",
+      gender: adm.gender || "",
+      nationality: adm.nationality || adm.fatherNationality || adm.motherNationality || "",
+      birthPlace: adm.birthPlace || "",
+      birthPlaceEn: adm.birthPlaceEn || "",
+      fatherName: adm.fatherName || "",
+      fatherNameEn: adm.fatherNameEn || "",
+      motherName: adm.motherName || "",
+      motherNameEn: adm.motherNameEn || "",
+      guardian: adm.guardian || adm.fatherName || adm.motherName || "",
+      phone: adm.phone || "",
+      presentAddress: adm.presentAddress || adm.address || adm.permanentAddress || "",
+      permanentAddressEn: adm.permanentAddressEn || adm.permanentAddress || "",
+      photo: stuPhoto,
+      admissionDate: adm.date || "",
+      totalFee: defaultCostTot.total,
+      paidFee: Math.min(defaultCostTot.total, paidAdm),
+      dueFee: Math.max(0, defaultCostTot.total - paidAdm),
+      paymentMethod: adm.paymentMethod || "",
+      paymentAccount: adm.paymentAccount || "",
+      paymentTxId: adm.paymentTxId || "",
+      paymentAmount: paidAdm,
+      editableAdmission: { ...adm, year: yr, status: "approved" },
+    });
+  });
+
+  const clsOrder = classOptionsOf(ds);
+  entries.sort((a, b) => {
+    const ca = clsOrder.indexOf(a.cls);
+    const cb = clsOrder.indexOf(b.cls);
+    const ia = ca === -1 ? 999 : ca;
+    const ib = cb === -1 ? 999 : cb;
+    if (ia !== ib) return ia - ib;
+    const sa = String(a.section || "ক");
+    const sb = String(b.section || "ক");
+    if (sa !== sb) return sa.localeCompare(sb);
+    const ra = Number(a.roll) || 999999;
+    const rb = Number(b.roll) || 999999;
+    if (ra !== rb) return ra - rb;
+    return String(a.name || "").localeCompare(String(b.name || ""));
+  });
+
+  return entries;
+}
 function makeStudentCosts(sid, types, paidTotal) {
   let rem = +paidTotal || 0;
   return (types || []).map(t => { const amt = +t.amount || 0; const pay = Math.min(amt, rem); rem -= pay; return { id: sid + "-" + t.id, studentId: sid, costTypeId: t.id, name: t.name, amount: amt, paid: pay }; });
@@ -3053,22 +3254,24 @@ function buildStudentUserId(year, cls, section, suffix4) {
   return `${yrShort}-${clsCode}${secCode}-${tail}`;
 }
 
-function AdmissionModal({ close, submit, showCost, costTypes, classList, classes, activeYear, availableYears }) {
+function AdmissionModal({ close, submit, showCost, costTypes, classList, classes, activeYear, availableYears, initialClass = "", initialSection = "", isAdminNewStudent = false }) {
   const { lang, L } = useLang();
   const yrList = sortYearList(availableYears);
   const opts = classList && classList.length ? classList : CLASS_NAMES;
-  const initCls = opts[0] || "প্লে";
   const sectionsFor = clsName => {
     const matched = (classes || []).find(c => c.name === clsName);
     return matched ? normalizeClassSections(matched).map(s => s.name) : defaultSectionNamesForClass(clsName);
   };
+  const initCls = (initialClass && initialClass !== "সব" && opts.includes(initialClass)) ? initialClass : (opts[0] || "প্লে");
+  const initSecs = sectionsFor(initCls);
+  const initSec = (initialSection && initialSection !== "সব" && initSecs.includes(initialSection)) ? initialSection : (initSecs[0] || "");
   const [idSuffix, setIdSuffix] = useState(() => String(Math.floor(1000 + Math.random() * 9000)));
   const [f, setF] = useState({
     year: normalizeYearId(activeYear || DEFAULT_ACTIVE_YEAR),
     name: "",
     nameEn: "",
     cls: initCls,
-    section: sectionsFor(initCls)[0] || "",
+    section: initSec,
     dob: "",
     gender: "",
     nationality: "",
@@ -3318,7 +3521,10 @@ function AdmissionModal({ close, submit, showCost, costTypes, classList, classes
       <form className="modal wide" onSubmit={onSubmit}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
           <h2 style={{ margin: 0 }}>{L("অনলাইন ভর্তির আবেদন", "Online Admission Application")}</h2>
-          <LangSwitch compact />
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <LangSwitch compact />
+            <button type="button" className="btn btn-ghost btn-sm" onClick={close}>{L("বন্ধ করুন", "Close")}</button>
+          </div>
         </div>
         <p className="sub">{L("সাল নির্বাচন করে জন্ম নিবন্ধনের ছবি আপলোড করলে তথ্য স্বয়ংক্রিয়ভাবে পূরণ হবে; এরপর শিক্ষার্থীর ছবি ও প্রয়োজনীয় তথ্য দিয়ে জমা দিন।", "Select the Academic Year, upload the Birth Certificate JPG/image to auto-fill details, attach student photo, and submit.")}</p>
         {showCost && costTypes && costTypes.length > 0 && (
@@ -3986,7 +4192,7 @@ function Console({
   data, setData, user, authToken, logout, goLanding, toast, initialSecKey, clearInitialSecKey,
   syncStatus, onForceSync, onFlushSyncNow, onRefreshFromDb, onTeachersCleared,
   activeYear, availableYears, yearSnapshots, onChangeYear, onAddYear, onCarryForwardYear,
-  onPromoteStudents, onCopyTeachersToYear, onCopySubjectsToYear
+  onPromoteStudents, onCopyTeachersToYear, onCopySubjectsToYear, onAdminAddStudent
 }) {
   const { lang, L } = useLang();
   const curYr = normalizeYearId(activeYear || data.activeYear || DEFAULT_ACTIVE_YEAR);
@@ -4057,6 +4263,8 @@ function Console({
   const [viewAdm, setViewAdm] = useState(null);
   const [editAdm, setEditAdm] = useState(null);
   const [confirmDelAdmId, setConfirmDelAdmId] = useState(null);
+  const [fullInfoDownloadOpen, setFullInfoDownloadOpen] = useState(false);
+  const [fullInfoDownloadTargetId, setFullInfoDownloadTargetId] = useState("");
   const [teacherForm, setTeacherForm] = useState(false);
   const [editTeacher, setEditTeacher] = useState(null);
   const [bulkImportType, setBulkImportType] = useState(null);
@@ -4639,44 +4847,66 @@ function Console({
 
   const saveEditedAdmission = updated => {
     if (!updated || !updated.id) return;
-    const prevAdm = (data.admissions || []).find(x => x.id === updated.id);
-    const nextAdmissions = (data.admissions || []).map(x => (x.id === updated.id ? { ...x, ...updated } : x));
+    const { _studentId, ...cleanUpdated } = updated;
+    const prevAdm = (data.admissions || []).find(x => x.id === cleanUpdated.id);
+    const nextAdmissions = prevAdm
+      ? (data.admissions || []).map(x => (x.id === cleanUpdated.id ? { ...x, ...cleanUpdated } : x))
+      : [...(data.admissions || []), { ...cleanUpdated, status: cleanUpdated.status || "approved", year: admYearOf(cleanUpdated), linkedStudentId: cleanUpdated.linkedStudentId || _studentId || "" }];
     let nextStudents = data.students || [];
-    if (updated.status === "approved") {
-      const stuPhoto = updated.studentPhotoUrl || updated.studentPhotoDataUrl || updated.photo || "";
+    if ((cleanUpdated.status || "approved") === "approved") {
+      const stuPhoto = cleanUpdated.studentPhotoUrl || cleanUpdated.studentPhotoDataUrl || cleanUpdated.photo || "";
       nextStudents = nextStudents.map(s => {
         const isLinked =
-          (updated.linkedStudentId && s.id === updated.linkedStudentId) ||
-          (s.admissionId && s.admissionId === updated.id) ||
+          (_studentId && s.id === _studentId) ||
+          (cleanUpdated.linkedStudentId && s.id === cleanUpdated.linkedStudentId) ||
+          (s.admissionId && s.admissionId === cleanUpdated.id) ||
           (prevAdm && s.name === prevAdm.name && s.cls === prevAdm.cls && (s.phone || "") === (prevAdm.phone || ""));
         if (!isLinked) return s;
         return {
           ...s,
-          name: updated.name || s.name,
-          cls: updated.cls || s.cls,
-          section: updated.section || s.section,
-          roll: +updated.assignedRoll > 0 ? Math.round(+updated.assignedRoll) : s.roll,
-          guardian: updated.guardian || updated.fatherName || updated.motherName || s.guardian,
-          phone: updated.phone !== undefined ? updated.phone : s.phone,
+          name: cleanUpdated.name || s.name,
+          nameEn: cleanUpdated.nameEn !== undefined ? cleanUpdated.nameEn : s.nameEn,
+          cls: cleanUpdated.cls || s.cls,
+          section: cleanUpdated.section || s.section,
+          roll: +cleanUpdated.assignedRoll > 0 ? Math.round(+cleanUpdated.assignedRoll) : s.roll,
+          dob: cleanUpdated.dob !== undefined ? cleanUpdated.dob : s.dob,
+          gender: cleanUpdated.gender !== undefined ? cleanUpdated.gender : s.gender,
+          nationality: cleanUpdated.nationality !== undefined ? cleanUpdated.nationality : s.nationality,
+          birthPlace: cleanUpdated.birthPlace !== undefined ? cleanUpdated.birthPlace : s.birthPlace,
+          birthPlaceEn: cleanUpdated.birthPlaceEn !== undefined ? cleanUpdated.birthPlaceEn : s.birthPlaceEn,
+          fatherName: cleanUpdated.fatherName !== undefined ? cleanUpdated.fatherName : s.fatherName,
+          fatherNameEn: cleanUpdated.fatherNameEn !== undefined ? cleanUpdated.fatherNameEn : s.fatherNameEn,
+          motherName: cleanUpdated.motherName !== undefined ? cleanUpdated.motherName : s.motherName,
+          motherNameEn: cleanUpdated.motherNameEn !== undefined ? cleanUpdated.motherNameEn : s.motherNameEn,
+          presentAddress: cleanUpdated.presentAddress !== undefined ? cleanUpdated.presentAddress : s.presentAddress,
+          permanentAddressEn: cleanUpdated.permanentAddressEn !== undefined ? cleanUpdated.permanentAddressEn : s.permanentAddressEn,
+          address: cleanUpdated.address !== undefined ? cleanUpdated.address : s.address,
+          guardian: cleanUpdated.guardian || cleanUpdated.fatherName || cleanUpdated.motherName || s.guardian,
+          phone: cleanUpdated.phone !== undefined ? cleanUpdated.phone : s.phone,
           photo: stuPhoto || s.photo || "",
+          admissionId: cleanUpdated.id,
+          studentUserId: cleanUpdated.studentUserId || s.studentUserId || "",
         };
       });
     }
     patch({ admissions: nextAdmissions, students: nextStudents });
-    if (viewAdm && viewAdm.id === updated.id) {
-      setViewAdm(prev => (prev ? { ...prev, ...updated } : null));
+    if (viewAdm && viewAdm.id === cleanUpdated.id) {
+      setViewAdm(prev => (prev ? { ...prev, ...cleanUpdated } : null));
     }
     setEditAdm(null);
-    toast(L("আবেদনকৃত শিক্ষার্থীর তথ্য আপডেট হয়েছে", "Student application details updated"));
+    toast(L("শিক্ষার্থীর তথ্য আপডেট হয়েছে", "Student full information updated"));
   };
 
-  const deleteAdmission = admId => {
-    if (!admId) return;
-    patch({ admissions: (data.admissions || []).filter(x => x.id !== admId) });
-    if (viewAdm && viewAdm.id === admId) setViewAdm(null);
-    if (editAdm && editAdm.id === admId) setEditAdm(null);
+  const deleteAdmission = (admId, linkedStuId = "") => {
+    if (!admId && !linkedStuId) return;
+    const nextAdmissions = admId ? (data.admissions || []).filter(x => x.id !== admId) : (data.admissions || []);
+    const nextStudents = linkedStuId ? (data.students || []).filter(s => s.id !== linkedStuId) : (data.students || []);
+    const nextCosts = linkedStuId ? (data.studentCosts || []).filter(c => c.studentId !== linkedStuId) : (data.studentCosts || []);
+    patch({ admissions: nextAdmissions, students: nextStudents, studentCosts: nextCosts });
+    if (viewAdm && ((admId && viewAdm.id === admId) || (linkedStuId && (viewAdm.linkedStudentId === linkedStuId || viewAdm._studentId === linkedStuId)))) setViewAdm(null);
+    if (editAdm && ((admId && editAdm.id === admId) || (linkedStuId && (editAdm.linkedStudentId === linkedStuId || editAdm._studentId === linkedStuId)))) setEditAdm(null);
     setConfirmDelAdmId(null);
-    toast(L("আবেদনটি মুছে ফেলা হয়েছে", "Application deleted"));
+    toast(L("শিক্ষার্থীর তথ্য মুছে ফেলা হয়েছে", "Student record deleted"));
   };
 
   const saveStudent = f => {
@@ -4763,6 +4993,8 @@ function Console({
     });
     setStudentClassFilter(fixedClass || "সব");
     setStudentSectionFilter(fixedSection || "সব");
+    setFullInfoClassFilter(fixedClass || "সব");
+    setFullInfoSectionFilter(fixedSection || "সব");
     setSearch("");
     setBulkImportType(null);
     const scopeLabelBn = fixedClass ? `${fixedClass}${fixedSection ? ` (${fixedSection})` : ""} শ্রেণিতে ` : "";
@@ -6689,25 +6921,22 @@ function Console({
               || (a.phone || "").toLowerCase().includes(q);
           });
 
-          const fullInfoClsOpts = Array.from(new Set([...allClassOpts, ...curYrApprovedAdm.map(a => a.cls).filter(Boolean)]));
+          const fullInfoEntries = buildFullInfoEntriesForDataset(data, curYr, data.admissions || []);
+          const fullInfoClsOpts = Array.from(new Set([...allClassOpts, ...fullInfoEntries.map(e => e.cls).filter(Boolean)]));
           const fullInfoSecOpts = sectionsForCls(fullInfoClassFilter);
-          const findLinkedStudent = a => (data.students || []).find(
-            s => (a.linkedStudentId && s.id === a.linkedStudentId) || (s.admissionId && s.admissionId === a.id) || (s.name === a.name && s.cls === a.cls && (s.phone || "") === (a.phone || ""))
-          );
-          const filteredFullInfoAdm = curYrApprovedAdm.filter(a => {
-            const linked = findLinkedStudent(a);
-            const effCls = (linked && linked.cls) || a.cls;
-            const effSec = (linked && linked.section) || a.section || "ক";
-            if (fullInfoClassFilter !== "সব" && effCls !== fullInfoClassFilter) return false;
-            if (fullInfoSectionFilter !== "সব" && effSec !== fullInfoSectionFilter) return false;
+          const filteredFullInfoEntries = fullInfoEntries.filter(e => {
+            if (fullInfoClassFilter !== "সব" && e.cls !== fullInfoClassFilter) return false;
+            if (fullInfoSectionFilter !== "সব" && (e.section || "ক") !== fullInfoSectionFilter) return false;
             if (!fullInfoSearch.trim()) return true;
             const q = fullInfoSearch.trim().toLowerCase();
-            const effRoll = (linked && linked.roll) || a.assignedRoll || "";
-            return (a.name || "").toLowerCase().includes(q)
-              || (a.nameEn || "").toLowerCase().includes(q)
-              || String(effRoll).includes(q)
-              || (a.guardian || "").toLowerCase().includes(q)
-              || (a.phone || "").toLowerCase().includes(q);
+            return (e.name || "").toLowerCase().includes(q)
+              || (e.nameEn || "").toLowerCase().includes(q)
+              || String(e.roll || "").includes(q)
+              || toBnNum(e.roll).includes(q)
+              || (e.studentUserId || "").toLowerCase().includes(q)
+              || (e.guardian || "").toLowerCase().includes(q)
+              || (e.fatherName || "").toLowerCase().includes(q)
+              || (e.phone || "").toLowerCase().includes(q);
           });
 
           return <div>
@@ -6743,7 +6972,7 @@ function Console({
                   onClick={() => setStudentSheetTab("full-info")}
                 >
                   <span>📋 {L("শিক্ষার্থীর ফুল তথ্য", "Students Full Info")}</span>
-                  <span className="stu-tab-badge">{fmtNum(curYrApprovedAdm.length, lang)}</span>
+                  <span className="stu-tab-badge">{fmtNum(fullInfoEntries.length, lang)}</span>
                   {curYrPendingFeePayments.length > 0 && (
                     <span className="pill pill-warn" style={{ fontSize: 11 }}>{L("বকেয়া রিসিট:", "Receipts:")} {fmtNum(curYrPendingFeePayments.length, lang)}</span>
                   )}
@@ -6792,12 +7021,9 @@ function Console({
                 >
                   🎓 {L("শ্রেণি প্রোমোশন", "Promote Class")}
                 </button>
-                {hasVacantSeats && <button className="btn btn-accent" onClick={fillVacantSeats}>{L("সব শ্রেণি ফুল করুন", "Fill Vacant Seats")}</button>}
-                <button type="button" className="btn btn-accent" onClick={() => setBulkImportType("students")}>📥 {L("Excel / CSV আপলোড", "Upload Excel / CSV")}</button>
-                <button className="btn btn-brand" onClick={() => { setEditStudent(null); setShowStudentForm(true); }}>+ {L("নতুন শিক্ষার্থী", "New Student")}</button>
               </div>
               {data.students.length === 0
-                ? <div className="card empty"><b>{L("কোনো শিক্ষার্থী নেই", "No Students Found")}</b>{L("“অনলাইনে আবেদনকৃত শিক্ষার্থী” থেকে আবেদন অ্যাপ্রুভ করুন অথবা “+ নতুন শিক্ষার্থী” বোতামে যোগ করুন।", "Approve applications from 'Online Applied Students' or click '+ New Student'.")}</div>
+                ? <div className="card empty"><b>{L("কোনো শিক্ষার্থী নেই", "No Students Found")}</b>{L("“অনলাইনে আবেদনকৃত শিক্ষার্থী” থেকে আবেদন অ্যাপ্রুভ করুন অথবা “শিক্ষার্থীর ফুল তথ্য” থেকে নতুন শিক্ষার্থী যোগ করুন।", "Approve applications from 'Online Applied Students' or add students from 'Students Full Info'.")}</div>
                 : studentList.length === 0
                   ? <div className="card empty"><b>{L("কোনো শিক্ষার্থী পাওয়া যায়নি", "No Matching Students")}</b>{L("নির্বাচিত সাল, শ্রেণি, শাখা বা অনুসন্ধান পরিবর্তন করে দেখুন।", "Try changing year, class, section or search query.")}</div>
                   : <div className="table-wrap"><table><thead><tr><th>{L("শ্রেণি ও শাখা", "Class & Section")}</th><th>{L("রোল", "Roll")}</th><th>{L("নাম", "Name")}</th><th>{L("মোবাইল", "Phone")}</th><th>{L("জমা ও বকেয়া", "Pay & Due")}</th><th>{L("অ্যাকশন", "Actions")}</th></tr></thead>
@@ -7304,6 +7530,32 @@ function Console({
                 </div>
               </div>
 
+              <div className="toolbar">
+                {hasVacantSeats && (
+                  <button type="button" className="btn btn-accent" onClick={fillVacantSeats}>
+                    {L("সব শ্রেণি ফুল করুন", "Fill Vacant Seats")}
+                  </button>
+                )}
+                <button type="button" className="btn btn-accent" onClick={() => setBulkImportType("students")}>
+                  📥 {L("Excel / CSV আপলোড", "Upload Excel / CSV")}
+                </button>
+                <button type="button" className="btn btn-brand" onClick={() => { setEditStudent(null); setShowStudentForm(true); }}>
+                  + {L("নতুন শিক্ষার্থী", "New Student")}
+                </button>
+                <span className="sp"></span>
+                <button
+                  type="button"
+                  className="btn btn-brand"
+                  style={{ background: "var(--brand-dark)" }}
+                  onClick={() => {
+                    setFullInfoDownloadTargetId("");
+                    setFullInfoDownloadOpen(true);
+                  }}
+                >
+                  ⬇ {L("ডাউনলোড", "Download")}
+                </button>
+              </div>
+
               {(() => {
                 const classMatchedReceipts = curYrFeePayments.filter(p => {
                   const pCls = p.cls || "";
@@ -7424,69 +7676,62 @@ function Console({
                 );
               })()}
 
-              {filteredFullInfoAdm.length === 0
+              {filteredFullInfoEntries.length === 0
                 ? <div className="card empty">
-                    <b>{L("কোনো অনুমোদিত শিক্ষার্থীর ফুল তথ্য নেই", "No Approved Student Full Info")}</b>
+                    <b>{L("কোনো শিক্ষার্থীর ফুল তথ্য নেই", "No Student Full Info Found")}</b>
                   </div>
                 : <div className="table-wrap"><table><thead><tr><th>{L("নাম, ছবি ও আইডি", "Name, Photo & ID")}</th><th>{L("শ্রেণি, শাখা ও রোল", "Class, Section & Roll")}</th><th>{L("জন্ম তারিখ ও পিতা-মাতা", "DOB & Parents")}</th><th>{L("ঠিকানা ও বকেয়া", "Address & Dues")}</th><th>{L("মোবাইল", "Phone")}</th><th>{L("অ্যাকশন", "Actions")}</th></tr></thead><tbody>
-                  {filteredFullInfoAdm.map(a => {
-                    const linked = findLinkedStudent(a);
-                    const stuPhoto = (linked && linked.photo) || a.studentPhotoUrl || a.studentPhotoDataUrl || a.photo || "";
-                    const effCls = (linked && linked.cls) || a.cls;
-                    const effSec = (linked && linked.section) || a.section || "ক";
-                    const effRoll = (linked && linked.roll) || a.assignedRoll || "";
-                    const stuCostTotals = linked ? costTotalsOf(costsOf(linked.id)) : null;
+                  {filteredFullInfoEntries.map(entry => {
                     const pendingCount = curYrPendingFeePayments.filter(
-                      p => (linked && p.studentId === linked.id) || p.admissionId === a.id || (a.studentUserId && p.studentUserId === a.studentUserId)
+                      p => (entry.linkedStudentId && p.studentId === entry.linkedStudentId) || (entry.admissionId && p.admissionId === entry.admissionId) || (entry.studentUserId && p.studentUserId === entry.studentUserId)
                     ).length;
-                    const isConfirmDel = confirmDelAdmId === a.id;
+                    const isConfirmDel = confirmDelAdmId === entry.id;
                     return (
-                      <tr key={a.id}>
+                      <tr key={entry.id}>
                         <td>
                           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                            {stuPhoto ? <img src={stuPhoto} alt={a.name} className="stu-ava-sm" /> : <span className="stu-ava-sm">{(a.name || "S").trim().charAt(0)}</span>}
+                            {entry.photo ? <img src={entry.photo} alt={entry.name} className="stu-ava-sm" /> : <span className="stu-ava-sm">{(entry.name || "S").trim().charAt(0)}</span>}
                             <div>
-                              <b>{a.name}</b>
-                              {a.nameEn && <div style={{ fontSize: "12px", color: "var(--muted)" }}>{a.nameEn}</div>}
-                              {a.studentUserId && <div style={{ fontSize: "11.5px", fontWeight: 700, color: "var(--brand-dark)" }}>🆔 {a.studentUserId}</div>}
+                              <b>{entry.name}</b>
+                              {entry.nameEn && <div style={{ fontSize: "12px", color: "var(--muted)" }}>{entry.nameEn}</div>}
+                              {entry.studentUserId && <div style={{ fontSize: "11.5px", fontWeight: 700, color: "var(--brand-dark)" }}>🆔 {entry.studentUserId}</div>}
                             </div>
                           </div>
                         </td>
                         <td>
-                          <div><b>{tClass(effCls, lang)}</b> · {tSection(effSec, lang)}</div>
-                          <div style={{ fontSize: "12px", color: "var(--brand-dark)", fontWeight: 700 }}>{L("রোল:", "Roll:")} {effRoll ? fmtNum(effRoll, lang) : "—"}</div>
+                          <div><b>{tClass(entry.cls, lang)}</b> · {tSection(entry.section || "ক", lang)}</div>
+                          <div style={{ fontSize: "12px", color: "var(--brand-dark)", fontWeight: 700 }}>{L("রোল:", "Roll:")} {entry.roll ? fmtNum(entry.roll, lang) : "—"}</div>
                         </td>
                         <td>
-                          <div>{a.dob ? fmtDate(a.dob, lang) : "—"} {a.gender ? `· ${a.gender}` : ""}</div>
-                          <div style={{ fontSize: "12px", color: "var(--ink2)" }}>{L("পিতা:", "F:")} {a.fatherName || "—"}</div>
-                          <div style={{ fontSize: "12px", color: "var(--ink2)" }}>{L("মাতা:", "M:")} {a.motherName || "—"}</div>
+                          <div>{entry.dob ? fmtDate(entry.dob, lang) : "—"} {entry.gender ? `· ${entry.gender}` : ""}</div>
+                          <div style={{ fontSize: "12px", color: "var(--ink2)" }}>{L("পিতা:", "F:")} {entry.fatherName || "—"}</div>
+                          <div style={{ fontSize: "12px", color: "var(--ink2)" }}>{L("মাতা:", "M:")} {entry.motherName || "—"}</div>
                         </td>
                         <td style={{ maxWidth: 250 }}>
-                          <div style={{ fontSize: "12px", color: "var(--ink2)" }}>{a.presentAddress || a.permanentAddressEn || a.address || "—"}</div>
-                          {stuCostTotals && (
-                            <div style={{ marginTop: 4, display: "flex", gap: 4, flexWrap: "wrap" }}>
-                              {stuCostTotals.due > 0
-                                ? <span className="pill pill-warn" style={{ fontSize: 11 }}>{L("বকেয়া:", "Due:")} {taka(stuCostTotals.due)}</span>
-                                : <span className="pill pill-ok" style={{ fontSize: 11 }}>{L("পরিশোধিত", "Paid")}</span>}
-                              {pendingCount > 0 && <span className="pill pill-warn" style={{ fontSize: 11 }}>{L("নতুন রিসিট:", "Receipts:")} {fmtNum(pendingCount, lang)}</span>}
-                            </div>
-                          )}
+                          <div style={{ fontSize: "12px", color: "var(--ink2)" }}>{entry.presentAddress || entry.permanentAddressEn || "—"}</div>
+                          <div style={{ marginTop: 4, display: "flex", gap: 4, flexWrap: "wrap" }}>
+                            {entry.dueFee > 0
+                              ? <span className="pill pill-warn" style={{ fontSize: 11 }}>{L("বকেয়া:", "Due:")} {taka(entry.dueFee)}</span>
+                              : <span className="pill pill-ok" style={{ fontSize: 11 }}>{L("পরিশোধিত", "Paid")}</span>}
+                            {pendingCount > 0 && <span className="pill pill-warn" style={{ fontSize: 11 }}>{L("নতুন রিসিট:", "Receipts:")} {fmtNum(pendingCount, lang)}</span>}
+                          </div>
                         </td>
                         <td>
-                          <div>{fmtNum((linked && linked.phone) || a.phone || "—", lang)}</div>
-                          <div style={{ fontSize: "11.5px", color: "var(--muted)" }}>{a.guardian || a.fatherName || ""}</div>
+                          <div>{fmtNum(entry.phone || "—", lang)}</div>
+                          <div style={{ fontSize: "11.5px", color: "var(--muted)" }}>{entry.guardian || entry.fatherName || ""}</div>
                         </td>
                         <td>
                           <div className="row-actions">
-                            <button type="button" className="mini-btn" onClick={() => setViewAdm({ ...a, assignedRoll: effRoll, cls: effCls, section: effSec })}>{L("ফুল তথ্য দেখুন", "Full View")}</button>
-                            <button type="button" className="mini-btn" style={{ background: "var(--accent-soft)", color: "var(--ink)", borderColor: "var(--accent)" }} onClick={() => setEditAdm({ ...a, assignedRoll: effRoll, cls: effCls, section: effSec })}>{L("এডিট", "Edit")}</button>
+                            <button type="button" className="mini-btn" onClick={() => setViewAdm({ ...entry.editableAdmission, _entryId: entry.id })}>{L("ফুল তথ্য দেখুন", "Full View")}</button>
+                            <button type="button" className="mini-btn" style={{ background: "var(--accent-soft)", color: "var(--ink)", borderColor: "var(--accent)" }} onClick={() => setEditAdm(entry.editableAdmission)}>{L("এডিট", "Edit")}</button>
+                            <button type="button" className="mini-btn" style={{ background: "var(--brand-soft)", color: "var(--brand-dark)", borderColor: "var(--brand)" }} title={L("একক শিক্ষার্থীর তথ্য ডাউনলোড", "Download student full info")} onClick={() => { setFullInfoDownloadTargetId(entry.id); setFullInfoDownloadOpen(true); }}>⬇</button>
                             {isConfirmDel ? (
                               <>
-                                <button type="button" className="mini-btn red" onClick={() => deleteAdmission(a.id)}>{L("হ্যাঁ, ডিলিট", "Confirm")}</button>
+                                <button type="button" className="mini-btn red" onClick={() => deleteAdmission(entry.admissionId, entry.linkedStudentId)}>{L("হ্যাঁ, ডিলিট", "Confirm")}</button>
                                 <button type="button" className="mini-btn" onClick={() => setConfirmDelAdmId(null)}>{L("না", "No")}</button>
                               </>
                             ) : (
-                              <button type="button" className="mini-btn red" onClick={() => setConfirmDelAdmId(a.id)}>{L("ডিলিট", "Delete")}</button>
+                              <button type="button" className="mini-btn red" onClick={() => setConfirmDelAdmId(entry.id)}>{L("ডিলিট", "Delete")}</button>
                             )}
                           </div>
                         </td>
@@ -9855,11 +10100,23 @@ function Console({
                   </div>
                 </div>
                 <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                  <button
+                    type="button"
+                    className="btn btn-brand btn-sm"
+                    onClick={() => {
+                      const targetKey = a._entryId || (a._studentId ? ("stu-" + a._studentId) : a.id);
+                      setFullInfoDownloadTargetId(targetKey);
+                      setFullInfoDownloadOpen(true);
+                      setViewAdm(null);
+                    }}
+                  >
+                    ⬇ {L("ডাউনলোড (Excel / PDF)", "Download (Excel / PDF)")}
+                  </button>
                   <button type="button" className="btn btn-ghost btn-sm" onClick={() => { setEditAdm(a); setViewAdm(null); }}>{L("এডিট করুন", "Edit")}</button>
                   {a.status === "pending" && (
                     <button type="button" className="btn btn-brand btn-sm" onClick={() => approveAdmission(a)}>{L("অ্যাপ্রুভ করুন", "Approve")}</button>
                   )}
-                  <button type="button" className="btn btn-danger btn-sm" onClick={() => deleteAdmission(a.id)}>{L("ডিলিট", "Delete")}</button>
+                  <button type="button" className="btn btn-danger btn-sm" onClick={() => deleteAdmission(a._studentId && !a.date && String(a.id).startsWith("adm-") ? "" : a.id, a._studentId || a.linkedStudentId || "")}>{L("ডিলিট", "Delete")}</button>
                   <button type="button" className="btn btn-ghost btn-sm" onClick={() => setViewAdm(null)}>{L("বন্ধ করুন", "Close")}</button>
                 </div>
               </div>
@@ -9944,7 +10201,45 @@ function Console({
         />
       )}
 
-      {showStudentForm && <StudentForm initial={editStudent} classes={data.classes} close={() => { setShowStudentForm(false); setEditStudent(null); }} save={saveStudent} costTypes={costTypes} showCost={showCostAtAdmission} existingCosts={editStudent ? costsOf(editStudent.id) : null} onPhoto={onPhoto} photoErr={photoErr} />}
+      {showStudentForm && !editStudent && (
+        <AdmissionModal
+          isAdminNewStudent
+          close={() => { setShowStudentForm(false); setEditStudent(null); }}
+          submit={async formValues => {
+            if (!onAdminAddStudent) return;
+            const ok = await onAdminAddStudent(formValues);
+            if (ok) {
+              if (formValues && formValues.cls && fullInfoClassFilter !== "সব" && formValues.cls !== fullInfoClassFilter) {
+                setFullInfoClassFilter(formValues.cls);
+                setFullInfoSectionFilter(formValues.section || "সব");
+              }
+              setShowStudentForm(false);
+              setEditStudent(null);
+            }
+          }}
+          showCost={showCostAtAdmission}
+          costTypes={costTypes}
+          classList={classOptionsOf(data)}
+          classes={data.classes}
+          activeYear={curYr}
+          availableYears={yearList}
+          initialClass={studentSheetTab === "full-info" ? fullInfoClassFilter : studentClassFilter}
+          initialSection={studentSheetTab === "full-info" ? fullInfoSectionFilter : studentSectionFilter}
+        />
+      )}
+      {showStudentForm && editStudent && (
+        <StudentForm
+          initial={editStudent}
+          classes={data.classes}
+          close={() => { setShowStudentForm(false); setEditStudent(null); }}
+          save={saveStudent}
+          costTypes={costTypes}
+          showCost={showCostAtAdmission}
+          existingCosts={costsOf(editStudent.id)}
+          onPhoto={onPhoto}
+          photoErr={photoErr}
+        />
+      )}
       {historyStudentId && (() => {
         const st = data.students.find(s => s.id === historyStudentId);
         if (!st) return null;
@@ -10045,8 +10340,8 @@ function Console({
           classes={data.classes}
           allSubjects={allSchoolSubjectNames}
           activeYear={curYr}
-          defaultClass={bulkImportType === "students" ? studentClassFilter : teacherClassFilter}
-          defaultSection={studentSectionFilter}
+          defaultClass={bulkImportType === "students" ? (studentSheetTab === "full-info" ? fullInfoClassFilter : studentClassFilter) : teacherClassFilter}
+          defaultSection={studentSheetTab === "full-info" ? fullInfoSectionFilter : studentSectionFilter}
           defaultSubject={teacherSubFilter}
           existingCount={bulkImportType === "students" ? (data.students || []).length : (data.teachers || []).length}
           close={() => setBulkImportType(null)}
@@ -10054,6 +10349,20 @@ function Console({
             if (bulkImportType === "students") importBulkStudents(records, mode, arg1, arg2);
             else importBulkTeachers(records, mode, arg1, arg2);
           }}
+        />
+      )}
+      {fullInfoDownloadOpen && (
+        <FullInfoDownloadModal
+          data={data}
+          settings={S}
+          activeYear={curYr}
+          availableYears={yearList}
+          yearSnapshots={yearSnapshots}
+          initialClass={fullInfoClassFilter}
+          initialSection={fullInfoSectionFilter}
+          initialStudentId={fullInfoDownloadTargetId}
+          close={() => { setFullInfoDownloadOpen(false); setFullInfoDownloadTargetId(""); }}
+          toast={toast}
         />
       )}
       {profileTeacherId && (() => {
@@ -12377,6 +12686,333 @@ function StudentIdCardModal({ student, settings, onUpdateStudent, onUpdateSettin
   );
 }
 
+function FullInfoDownloadModal({
+  data, settings, activeYear, availableYears, yearSnapshots,
+  initialClass = "সব", initialSection = "সব", initialStudentId = "", close, toast
+}) {
+  const { lang, L } = useLang();
+  const yrList = sortYearList(availableYears);
+  const curYr = normalizeYearId(activeYear || data.activeYear || DEFAULT_ACTIVE_YEAR);
+  const [selectedYear, setSelectedYear] = useState(curYr);
+  const [downloadMode, setDownloadMode] = useState(initialStudentId ? "single" : "all");
+  const [clsFilter, setClsFilter] = useState(initialClass || "সব");
+  const [secFilter, setSecFilter] = useState(initialSection || "সব");
+  const [selectedStudentId, setSelectedStudentId] = useState(initialStudentId || "");
+
+  const targetDataset = useMemo(() => {
+    const yr = normalizeYearId(selectedYear);
+    if (yr === curYr || !yearSnapshots || !yearSnapshots[yr]) return data;
+    return yearSnapshots[yr];
+  }, [selectedYear, curYr, yearSnapshots, data]);
+
+  const allEntries = useMemo(
+    () => buildFullInfoEntriesForDataset(targetDataset, selectedYear, data.admissions || []),
+    [targetDataset, selectedYear, data.admissions]
+  );
+
+  const classOpts = useMemo(
+    () => Array.from(new Set([...classOptionsOf(targetDataset), ...allEntries.map(e => e.cls).filter(Boolean)])),
+    [targetDataset, allEntries]
+  );
+
+  const sectionOpts = useMemo(() => {
+    if (!clsFilter || clsFilter === "সব") {
+      return Array.from(new Set([
+        ...SECTION_NAMES,
+        ...GROUP_SECTION_NAMES,
+        ...allEntries.map(e => e.section).filter(Boolean),
+      ]));
+    }
+    const matched = (targetDataset.classes || []).find(c => c.name === clsFilter);
+    const base = matched ? normalizeClassSections(matched).map(s => s.name) : defaultSectionNamesForClass(clsFilter);
+    const fromEntries = allEntries.filter(e => e.cls === clsFilter).map(e => e.section).filter(Boolean);
+    return Array.from(new Set([...base, ...fromEntries]));
+  }, [targetDataset, allEntries, clsFilter]);
+
+  const filteredEntries = useMemo(() => {
+    return allEntries.filter(e => {
+      if (clsFilter !== "সব" && e.cls !== clsFilter) return false;
+      if (secFilter !== "সব" && (e.section || "ক") !== secFilter) return false;
+      return true;
+    });
+  }, [allEntries, clsFilter, secFilter]);
+
+  useEffect(() => {
+    if (downloadMode === "single") {
+      const stillInList = filteredEntries.some(e => e.id === selectedStudentId);
+      if (!stillInList) {
+        setSelectedStudentId(filteredEntries[0] ? filteredEntries[0].id : "");
+      }
+    }
+  }, [downloadMode, filteredEntries, selectedStudentId]);
+
+  const activeSingleEntry = useMemo(() => {
+    if (downloadMode !== "single") return null;
+    return filteredEntries.find(e => e.id === selectedStudentId)
+      || allEntries.find(e => e.id === selectedStudentId)
+      || filteredEntries[0]
+      || null;
+  }, [downloadMode, filteredEntries, allEntries, selectedStudentId]);
+
+  const exportRecords = downloadMode === "single"
+    ? (activeSingleEntry ? [activeSingleEntry] : [])
+    : filteredEntries;
+
+  const handleExcelDownload = () => {
+    if (exportRecords.length === 0) {
+      toast(L("ডাউনলোড করার মতো কোনো শিক্ষার্থী পাওয়া যায়নি", "No students found to export"), true);
+      return;
+    }
+    exportStudentsFullInfoExcel({
+      records: exportRecords,
+      mode: downloadMode,
+      schoolName: settings.name,
+      year: selectedYear,
+      clsFilter,
+      secFilter,
+      lang,
+    });
+    toast(
+      downloadMode === "single"
+        ? L(`${exportRecords[0].name}-এর ফুল তথ্য Excel (.xlsx) ডাউনলোড হয়েছে`, `Downloaded Excel (.xlsx) for ${exportRecords[0].name}`)
+        : L(`${fmtNum(exportRecords.length, "bn")} জন শিক্ষার্থীর ফুল তথ্য Excel (.xlsx) ডাউনলোড হয়েছে`, `Downloaded Excel (.xlsx) for ${exportRecords.length} students`)
+    );
+  };
+
+  const handlePdfDownload = () => {
+    if (exportRecords.length === 0) {
+      toast(L("প্রিন্ট বা PDF করার মতো কোনো শিক্ষার্থী পাওয়া যায়নি", "No students found to print/export PDF"), true);
+      return;
+    }
+    document.body.classList.add("printing-full-info");
+    setTimeout(() => {
+      window.print();
+      setTimeout(() => document.body.classList.remove("printing-full-info"), 400);
+    }, 60);
+  };
+
+  const scopeTitle = `${fmtYear(selectedYear, lang)} · ${clsFilter === "সব" ? L("সকল শ্রেণি", "All Classes") : tClass(clsFilter, lang)}${secFilter !== "সব" ? ` (${tSection(secFilter, lang)})` : ""}`;
+
+  return (
+    <div className="modal-bg" onClick={e => { if (e.target === e.currentTarget) close(); }}>
+      <div className="modal xl" style={{ maxWidth: 980 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10, flexWrap: "wrap", marginBottom: 12 }}>
+          <div>
+            <h2 style={{ margin: 0 }}>⬇ {L("শিক্ষার্থীর ফুল তথ্য ডাউনলোড (Excel ও PDF)", "Download Students Full Info (Excel & PDF)")}</h2>
+            <p className="sub" style={{ margin: "2px 0 0" }}>{L("শ্রেণি ও শাখা অনুযায়ী সকল বা একক শিক্ষার্থীর পূর্ণ তথ্য Excel ও PDF আকারে সংরক্ষণ করুন", "Export class & section-wise all students or a single student's full info in Excel or PDF")}</p>
+          </div>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={close}>{L("বন্ধ করুন", "Close")}</button>
+        </div>
+
+        <div className="role-tabs" style={{ marginBottom: 12 }}>
+          <button
+            type="button"
+            className={downloadMode === "all" ? "on" : ""}
+            onClick={() => setDownloadMode("all")}
+          >
+            📋 {L("শ্রেণি ও শাখা অনুযায়ী সকল শিক্ষার্থী", "Class & Section-wise All Students")} ({fmtNum(filteredEntries.length, lang)})
+          </button>
+          <button
+            type="button"
+            className={downloadMode === "single" ? "on" : ""}
+            onClick={() => setDownloadMode("single")}
+          >
+            👤 {L("একক শিক্ষার্থীর ফুল তথ্য", "Single Student Full Info")}
+          </button>
+        </div>
+
+        <div className="stu-cascade-bar" style={{ gridTemplateColumns: downloadMode === "single" ? "repeat(4, minmax(0, 1fr))" : "repeat(3, minmax(0, 1fr))" }}>
+          <div className="stu-cascade-field">
+            <label>{L("সাল", "Academic Year")}</label>
+            <select value={selectedYear} onChange={e => { setSelectedYear(e.target.value); setClsFilter("সব"); setSecFilter("সব"); }}>
+              {yrList.map(y => <option key={y} value={y}>{fmtYear(y, lang)}</option>)}
+            </select>
+          </div>
+          <div className="stu-cascade-field">
+            <label>{L("শ্রেণি", "Class")}</label>
+            <select value={clsFilter} onChange={e => { setClsFilter(e.target.value); setSecFilter("সব"); }}>
+              <option value="সব">{L("সকল শ্রেণি", "All Classes")}</option>
+              {classOpts.map(c => <option key={c} value={c}>{tClass(c, lang)}</option>)}
+            </select>
+          </div>
+          <div className="stu-cascade-field">
+            <label>{L("শাখা", "Section")}</label>
+            <select value={secFilter} onChange={e => setSecFilter(e.target.value)}>
+              <option value="সব">{L("সকল শাখা", "All Sections")}</option>
+              {sectionOpts.map(s => <option key={s} value={s}>{tSection(s, lang)}</option>)}
+            </select>
+          </div>
+          {downloadMode === "single" && (
+            <div className="stu-cascade-field">
+              <label>{L("শিক্ষার্থী নির্বাচন করুন", "Select Student")}</label>
+              <select value={activeSingleEntry ? activeSingleEntry.id : ""} onChange={e => setSelectedStudentId(e.target.value)}>
+                {filteredEntries.length === 0
+                  ? <option value="">{L("কোনো শিক্ষার্থী নেই", "No students")}</option>
+                  : filteredEntries.map(e => (
+                      <option key={e.id} value={e.id}>
+                        {e.roll ? `${fmtNum(e.roll, lang)}. ` : ""}{e.name} — {tClass(e.cls, lang)} ({tSection(e.section || "ক", lang)})
+                      </option>
+                    ))}
+              </select>
+            </div>
+          )}
+        </div>
+
+        <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
+          <button type="button" className="btn btn-brand" disabled={exportRecords.length === 0} onClick={handleExcelDownload}>
+            📊 {L("Excel (.xlsx) ডাউনলোড", "Download Excel (.xlsx)")}
+          </button>
+          <button type="button" className="btn btn-accent" disabled={exportRecords.length === 0} onClick={handlePdfDownload}>
+            📄 {L("PDF ডাউনলোড / প্রিন্ট", "Download PDF / Print")}
+          </button>
+          <span style={{ fontSize: 13, fontWeight: 700, color: "var(--ink2)" }}>
+            {downloadMode === "single"
+              ? (activeSingleEntry ? `${activeSingleEntry.name} (${tClass(activeSingleEntry.cls, lang)} · ${tSection(activeSingleEntry.section || "ক", lang)})` : "")
+              : `${scopeTitle} · ${L("মোট:", "Total:")} ${fmtNum(filteredEntries.length, lang)} ${L("জন", "students")}`}
+          </span>
+        </div>
+
+        <div className="full-info-preview-box full-info-print-area">
+          {exportRecords.length === 0 ? (
+            <div className="empty" style={{ padding: 28 }}>
+              <b>{L("কোনো শিক্ষার্থী পাওয়া যায়নি", "No Matching Students")}</b>
+              {L("ভিন্ন সাল, শ্রেণি বা শাখা নির্বাচন করুন।", "Try selecting a different year, class, or section.")}
+            </div>
+          ) : downloadMode === "single" && activeSingleEntry ? (
+            <div className="full-info-pdf-sheet">
+              <div className="full-info-pdf-head">
+                <div className="full-info-pdf-brand">
+                  <div className="full-info-pdf-logo">
+                    {settings.idLogo ? <img src={settings.idLogo} alt={settings.name} /> : "🎓"}
+                  </div>
+                  <div>
+                    <h3 className="full-info-pdf-title">{settings.name}</h3>
+                    <p className="full-info-pdf-sub">{settings.address || settings.motto || ""}</p>
+                    <p className="full-info-pdf-sub" style={{ color: "#123f24", fontWeight: 700 }}>
+                      {L("শিক্ষার্থীর পূর্ণ তথ্য ফরম", "Student Full Information Profile")} · {fmtYear(selectedYear, lang)}
+                    </p>
+                  </div>
+                </div>
+                <div className="full-info-pdf-photo">
+                  {activeSingleEntry.photo
+                    ? <img src={activeSingleEntry.photo} alt={activeSingleEntry.name} />
+                    : (activeSingleEntry.name || "S").trim().charAt(0)}
+                </div>
+              </div>
+
+              <div className="full-info-single-grid">
+                <div className="full-info-single-item"><small>{L("শিক্ষার্থীর নাম (বাংলা)", "Student Name (Bangla)")}</small><b>{activeSingleEntry.name || "—"}</b></div>
+                <div className="full-info-single-item"><small>{L("শিক্ষার্থীর নাম (ইংরেজি)", "Student Name (English)")}</small><b>{activeSingleEntry.nameEn || "—"}</b></div>
+                <div className="full-info-single-item"><small>{L("শ্রেণি ও শাখা", "Class & Section")}</small><b>{tClass(activeSingleEntry.cls, lang)} ({tSection(activeSingleEntry.section || "ক", lang)})</b></div>
+                <div className="full-info-single-item"><small>{L("রোল ও ইউজার আইডি", "Roll & User ID")}</small><b>{activeSingleEntry.roll ? fmtNum(activeSingleEntry.roll, lang) : "—"}{activeSingleEntry.studentUserId ? ` · ${activeSingleEntry.studentUserId}` : ""}</b></div>
+                <div className="full-info-single-item"><small>{L("জন্ম তারিখ", "Date of Birth")}</small><b>{activeSingleEntry.dob ? fmtDate(activeSingleEntry.dob, lang) : "—"}</b></div>
+                <div className="full-info-single-item"><small>{L("লিঙ্গ ও জাতীয়তা", "Sex & Nationality")}</small><b>{activeSingleEntry.gender || "—"}{activeSingleEntry.nationality ? ` · ${activeSingleEntry.nationality}` : ""}</b></div>
+                <div className="full-info-single-item"><small>{L("জন্মস্থান (বাংলা)", "Place of Birth (Bangla)")}</small><b>{activeSingleEntry.birthPlace || "—"}</b></div>
+                <div className="full-info-single-item"><small>{L("জন্মস্থান (ইংরেজি)", "Place of Birth (English)")}</small><b>{activeSingleEntry.birthPlaceEn || "—"}</b></div>
+                <div className="full-info-single-item"><small>{L("পিতার নাম (বাংলা)", "Father's Name (Bangla)")}</small><b>{activeSingleEntry.fatherName || "—"}</b></div>
+                <div className="full-info-single-item"><small>{L("পিতার নাম (ইংরেজি)", "Father's Name (English)")}</small><b>{activeSingleEntry.fatherNameEn || "—"}</b></div>
+                <div className="full-info-single-item"><small>{L("মাতার নাম (বাংলা)", "Mother's Name (Bangla)")}</small><b>{activeSingleEntry.motherName || "—"}</b></div>
+                <div className="full-info-single-item"><small>{L("মাতার নাম (ইংরেজি)", "Mother's Name (English)")}</small><b>{activeSingleEntry.motherNameEn || "—"}</b></div>
+                <div className="full-info-single-item"><small>{L("অভিভাবকের নাম", "Guardian Name")}</small><b>{activeSingleEntry.guardian || activeSingleEntry.fatherName || "—"}</b></div>
+                <div className="full-info-single-item"><small>{L("মোবাইল নম্বর", "Phone Number")}</small><b>{fmtNum(activeSingleEntry.phone || "—", lang)}</b></div>
+                <div className="full-info-single-item full"><small>{L("বর্তমান ঠিকানা", "Present Address")}</small><b>{activeSingleEntry.presentAddress || "—"}</b></div>
+                <div className="full-info-single-item full"><small>{L("স্থায়ী ঠিকানা (ইংরেজি)", "Permanent Address (English)")}</small><b>{activeSingleEntry.permanentAddressEn || "—"}</b></div>
+                <div className="full-info-single-item"><small>{L("বার্ষিক ফি (মোট / জমা / বকেয়া)", "Annual Fee (Total / Paid / Due)")}</small><b>{taka(activeSingleEntry.totalFee)} / {taka(activeSingleEntry.paidFee)} / {taka(activeSingleEntry.dueFee)}</b></div>
+                <div className="full-info-single-item"><small>{L("ভর্তির তারিখ ও পেমেন্ট", "Admission Date & Payment")}</small><b>{activeSingleEntry.admissionDate ? fmtDate(activeSingleEntry.admissionDate, lang) : "—"}{activeSingleEntry.paymentMethod ? ` · ${activeSingleEntry.paymentMethod}` : ""}{activeSingleEntry.paymentTxId ? ` (${activeSingleEntry.paymentTxId})` : ""}</b></div>
+              </div>
+
+              <div className="full-info-pdf-foot">
+                <div>{L("প্রকাশের তারিখ:", "Printed:")} {fmtDate(todayStr(selectedYear), lang)}</div>
+                <div className="id-sig-box" style={{ marginLeft: "auto" }}>
+                  {settings.principalSignature && <img src={settings.principalSignature} alt={L("প্রধান শিক্ষকের স্বাক্ষর", "Principal Signature")} className="id-sig-img" />}
+                  <div className="id-sig-line">{L("প্রিন্সিপাল / প্রধান শিক্ষক", "Principal / Head Teacher")}</div>
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div className="full-info-pdf-sheet">
+              <div className="full-info-pdf-head">
+                <div className="full-info-pdf-brand">
+                  <div className="full-info-pdf-logo">
+                    {settings.idLogo ? <img src={settings.idLogo} alt={settings.name} /> : "🎓"}
+                  </div>
+                  <div>
+                    <h3 className="full-info-pdf-title">{settings.name}</h3>
+                    <p className="full-info-pdf-sub">{settings.address || settings.motto || ""}</p>
+                    <p className="full-info-pdf-sub" style={{ color: "#123f24", fontWeight: 700 }}>
+                      {L("শিক্ষার্থীদের পূর্ণ তথ্য তালিকা", "Students Full Information Register")} — {scopeTitle}
+                    </p>
+                  </div>
+                </div>
+                <div style={{ textAlign: "right", fontSize: 12.5, fontWeight: 700, color: "#123f24" }}>
+                  <div>{L("মোট শিক্ষার্থী:", "Total Students:")} {fmtNum(filteredEntries.length, lang)}</div>
+                  <div>{L("তারিখ:", "Date:")} {fmtDate(todayStr(selectedYear), lang)}</div>
+                </div>
+              </div>
+
+              <table className="full-info-pdf-table">
+                <thead>
+                  <tr>
+                    <th>{L("ক্র.", "SL")}</th>
+                    <th>{L("শ্রেণি ও শাখা", "Class & Sec")}</th>
+                    <th>{L("রোল", "Roll")}</th>
+                    <th>{L("নাম ও আইডি", "Name & ID")}</th>
+                    <th>{L("জন্ম তারিখ ও লিঙ্গ", "DOB & Sex")}</th>
+                    <th>{L("পিতা ও মাতা", "Father & Mother")}</th>
+                    <th>{L("অভিভাবক ও মোবাইল", "Guardian & Phone")}</th>
+                    <th>{L("ঠিকানা", "Address")}</th>
+                    <th>{L("ফি (জমা / বকেয়া)", "Fee (Paid / Due)")}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredEntries.map((e, idx) => (
+                    <tr key={e.id}>
+                      <td><b>{fmtNum(idx + 1, lang)}</b></td>
+                      <td><b>{tClass(e.cls, lang)} ({tSection(e.section || "ক", lang)})</b></td>
+                      <td><b>{e.roll ? fmtNum(e.roll, lang) : "—"}</b></td>
+                      <td>
+                        <div><b>{e.name}</b></div>
+                        {e.nameEn && <div style={{ fontSize: 10.5, color: "#46543f" }}>{e.nameEn}</div>}
+                        {e.studentUserId && <div style={{ fontSize: 10.5, fontWeight: 700 }}>{e.studentUserId}</div>}
+                      </td>
+                      <td>
+                        <div>{e.dob ? fmtDate(e.dob, lang) : "—"}</div>
+                        {e.gender && <div style={{ fontSize: 10.5 }}>{e.gender}</div>}
+                      </td>
+                      <td>
+                        <div>{L("পিতা:", "F:")} {e.fatherName || "—"}</div>
+                        <div>{L("মাতা:", "M:")} {e.motherName || "—"}</div>
+                      </td>
+                      <td>
+                        <div>{e.guardian || e.fatherName || "—"}</div>
+                        <div><b>{fmtNum(e.phone || "—", lang)}</b></div>
+                      </td>
+                      <td>{e.presentAddress || e.permanentAddressEn || "—"}</td>
+                      <td>
+                        <div>{L("মোট:", "Tot:")} {taka(e.totalFee)}</div>
+                        <div>{L("জমা:", "Paid:")} {taka(e.paidFee)}</div>
+                        <div><b>{L("বকেয়া:", "Due:")} {taka(e.dueFee)}</b></div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+
+              <div className="full-info-pdf-foot">
+                <div>{L("মোট শিক্ষার্থী:", "Total:")} {fmtNum(filteredEntries.length, lang)}</div>
+                <div className="id-sig-box" style={{ marginLeft: "auto" }}>
+                  {settings.principalSignature && <img src={settings.principalSignature} alt={L("প্রধান শিক্ষকের স্বাক্ষর", "Principal Signature")} className="id-sig-img" />}
+                  <div className="id-sig-line">{L("প্রিন্সিপাল / প্রধান শিক্ষক", "Principal / Head Teacher")}</div>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function QrAttendanceDevice({ data, attDate, setAttDate, onScanCode, autoPayload, clearAutoPayload, onOpenHistory, onOpenIdCard, onOpenSheet, toast, activeYear }) {
   const { lang, L } = useLang();
   const curYr = normalizeYearId(activeYear || data.activeYear || DEFAULT_ACTIVE_YEAR);
@@ -14361,6 +14997,150 @@ function AppInner() {
     }
   };
 
+  const submitAdminStudent = async f => {
+    const targetYr = normalizeYearId(f?.year || activeYearRef.current);
+    const localId = uid();
+    const {
+      studentPassword = "",
+      confirmStudentPassword: _confirmPw,
+      ...safeFormFields
+    } = f || {};
+    const admDate = todayStr(targetYr);
+    const basePayload = {
+      ...safeFormFields,
+      year: targetYr,
+      id: localId,
+      status: "approved",
+      date: admDate,
+      birthCertificateUrl: safeFormFields.birthCertificateDataUrl || safeFormFields.birthCertificateUrl || "",
+      studentPhotoUrl: safeFormFields.studentPhotoDataUrl || safeFormFields.studentPhotoUrl || "",
+      paymentReceiptUrl: safeFormFields.paymentReceiptDataUrl || safeFormFields.paymentReceiptUrl || "",
+    };
+
+    let finalAdm = { ...basePayload };
+    try {
+      const res = await fetch("/api/school/admissions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...basePayload, studentPassword }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.ok) {
+        toast(json.message || L("শিক্ষার্থী সংরক্ষণ করা যায়নি — তথ্য যাচাই করুন।", "Failed to save student — please check fields."), true);
+        return false;
+      }
+      if (json.admission && json.admission.id) {
+        finalAdm = { ...basePayload, ...json.admission };
+      }
+    } catch {
+      toast(L("সার্ভারের সাথে সংযোগ ব্যর্থ হয়েছে — অনুগ্রহ করে আবার চেষ্টা করুন।", "Could not connect to server — please try again."), true);
+      return false;
+    }
+
+    delete finalAdm.birthCertificateDataUrl;
+    delete finalAdm.studentPhotoDataUrl;
+    delete finalAdm.paymentReceiptDataUrl;
+
+    const isCurTarget = targetYr === activeYearRef.current;
+    const targetDs = isCurTarget
+      ? dataRef.current
+      : (yearSnapshotsRef.current[targetYr] || buildFreshYearSnapshot(targetYr, dataRef.current));
+
+    const matchedCls = (targetDs.classes || []).find(c => c.name === finalAdm.cls);
+    const validSecs = matchedCls ? normalizeClassSections(matchedCls).map(s => s.name) : defaultSectionNamesForClass(finalAdm.cls);
+    const assignedSec = finalAdm.section && validSecs.includes(finalAdm.section) ? finalAdm.section : (validSecs[0] || "ক");
+    const sameClsStudents = (targetDs.students || []).filter(s2 => s2.cls === finalAdm.cls);
+    const maxRoll = sameClsStudents.reduce((mx, s2) => Math.max(mx, +s2.roll || 0), 0);
+    const nextRoll = Math.max(sameClsStudents.length, maxRoll) + 1;
+
+    const nid = uid();
+    const types = costTypesOf(targetDs);
+    const paidAmt = Math.max(0, +finalAdm.paymentAmount || 0);
+    const items = makeStudentCosts(nid, types, paidAmt);
+    const tot = costTotalsOf(items);
+    const initLogs = items
+      .filter(c => (+c.paid || 0) > 0)
+      .map(c => ({ id: uid(), studentId: nid, date: admDate, time: nowTimeBn(), head: c.name, amount: +c.paid, note: "ভর্তিকালীন জমা" }));
+
+    const approvedAdm = {
+      ...finalAdm,
+      status: "approved",
+      year: targetYr,
+      section: assignedSec,
+      assignedRoll: nextRoll,
+      linkedStudentId: nid,
+      approvedAt: admDate,
+    };
+
+    const newStudent = {
+      id: nid,
+      name: approvedAdm.name,
+      nameEn: approvedAdm.nameEn || "",
+      cls: approvedAdm.cls,
+      roll: nextRoll,
+      section: assignedSec,
+      dob: approvedAdm.dob || "",
+      gender: approvedAdm.gender || "",
+      nationality: approvedAdm.nationality || "",
+      birthPlace: approvedAdm.birthPlace || "",
+      birthPlaceEn: approvedAdm.birthPlaceEn || "",
+      fatherName: approvedAdm.fatherName || "",
+      fatherNameEn: approvedAdm.fatherNameEn || "",
+      motherName: approvedAdm.motherName || "",
+      motherNameEn: approvedAdm.motherNameEn || "",
+      presentAddress: approvedAdm.presentAddress || "",
+      permanentAddressEn: approvedAdm.permanentAddressEn || "",
+      address: approvedAdm.address || "",
+      guardian: approvedAdm.guardian || approvedAdm.fatherName || approvedAdm.motherName || "",
+      phone: approvedAdm.phone || "",
+      photo: approvedAdm.studentPhotoUrl || "",
+      payable: tot.total,
+      paid: tot.paid,
+      admissionDate: admDate,
+      admissionId: approvedAdm.id,
+      studentUserId: approvedAdm.studentUserId || "",
+    };
+
+    if (isCurTarget) {
+      flushSyncRef.current = true;
+      setData(prev => ({
+        ...prev,
+        admissions: [...(prev.admissions || []).filter(x => x.id !== approvedAdm.id), approvedAdm],
+        students: [...(prev.students || []), newStudent],
+        studentCosts: [...(prev.studentCosts || []), ...items],
+        paymentHistory: [...initLogs, ...(prev.paymentHistory || [])],
+      }));
+    } else {
+      const updatedSnap = {
+        ...targetDs,
+        admissions: [...(Array.isArray(targetDs.admissions) ? targetDs.admissions : []).filter(x => x.id !== approvedAdm.id), approvedAdm],
+        students: [...(Array.isArray(targetDs.students) ? targetDs.students : []), newStudent],
+        studentCosts: [...(Array.isArray(targetDs.studentCosts) ? targetDs.studentCosts : []), ...items],
+        paymentHistory: [...initLogs, ...(Array.isArray(targetDs.paymentHistory) ? targetDs.paymentHistory : [])],
+      };
+      const nextAvail = sortYearList([...availableYearsRef.current, targetYr]);
+      const nextSnaps = { ...yearSnapshotsRef.current, [targetYr]: updatedSnap };
+      yearSnapshotsRef.current = nextSnaps;
+      availableYearsRef.current = nextAvail;
+      setYearSnapshots(nextSnaps);
+      setAvailableYears(nextAvail);
+      setData(prev => ({
+        ...prev,
+        admissions: [...(prev.admissions || []).filter(x => x.id !== approvedAdm.id), approvedAdm],
+        settings: { ...prev.settings, availableYears: nextAvail, yearSnapshots: nextSnaps },
+      }));
+      saveLocalYearArchive({ activeYear: activeYearRef.current, availableYears: nextAvail, yearSnapshots: nextSnaps });
+    }
+
+    toast(
+      L(
+        `${newStudent.name} (${fmtYear(targetYr, "bn")}) যুক্ত হয়েছে — রোল ${fmtNum(nextRoll, "bn")} · আইডি: ${approvedAdm.studentUserId || "—"}`,
+        `${newStudent.name} (${targetYr}) added — Roll ${nextRoll} · ID: ${approvedAdm.studentUserId || "—"}`
+      )
+    );
+    return true;
+  };
+
   return (
     <div>
       {view === "console" && user && authToken
@@ -14382,7 +15162,8 @@ function AppInner() {
             onCarryForwardYear={carryForwardYear}
             onPromoteStudents={promoteStudentsToYear}
             onCopyTeachersToYear={copyTeachersToYear}
-            onCopySubjectsToYear={copySubjectsToYear} />
+            onCopySubjectsToYear={copySubjectsToYear}
+            onAdminAddStudent={submitAdminStudent} />
         : <Landing data={data} user={user} goConsole={goConsole} openLogin={() => setLoginOpen(true)} logout={logout} openAdmission={() => setAdmissionOpen(true)} toast={toast} publicStats={publicStats}
             activeYear={activeYear}
             availableYears={availableYears}

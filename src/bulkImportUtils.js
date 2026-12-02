@@ -1,5 +1,5 @@
 import * as XLSX from "xlsx";
-import { getAppLang, tClass, tSection, tSubject, normalizeYearId } from "./i18n.js";
+import { getAppLang, tClass, tSection, tSubject, normalizeYearId, fmtNum, fmtDate, fmtYear } from "./i18n.js";
 
 const BN_DIGITS = "০১২৩৪৫৬৭৮৯";
 
@@ -489,3 +489,151 @@ export function downloadBulkTemplate(type, format = "xlsx", targetClass = "", ta
   XLSX.utils.book_append_sheet(wb, ws, isStudents ? "Students" : "Teachers");
   XLSX.writeFile(wb, `${baseName}.xlsx`);
 }
+
+function sanitizeExportFilePart(str, fallback = "all") {
+  const cleaned = bnToEnDigits(String(str || ""))
+    .trim()
+    .replace(/[^\w\u0980-\u09FF-]+/g, "-")
+    .replace(/-+/g, "-")
+    .replace(/^-|-$/g, "");
+  return cleaned || fallback;
+}
+
+export function exportStudentsFullInfoExcel({
+  records = [],
+  mode = "all",
+  schoolName = "",
+  year = "2026",
+  clsFilter = "সব",
+  secFilter = "সব",
+  lang = getAppLang(),
+}) {
+  const isEn = lang === "en";
+  const yr = normalizeYearId(year || "2026");
+  const yrLabel = fmtYear(yr, lang);
+  const safeList = Array.isArray(records) ? records.filter(Boolean) : [];
+  const wb = XLSX.utils.book_new();
+
+  if (mode === "single" && safeList.length > 0) {
+    const r = safeList[0];
+    const clsLabel = tClass(r.cls, lang);
+    const secLabel = tSection(r.section || "ক", lang);
+    const rollLabel = r.roll ? fmtNum(r.roll, lang) : "—";
+    const rows = [
+      [schoolName || (isEn ? "School Management System" : "শিক্ষা প্রতিষ্ঠান")],
+      [isEn ? `Student Full Information (${yrLabel})` : `শিক্ষার্থীর পূর্ণ তথ্য (${yrLabel})`],
+      [],
+      [isEn ? "Field" : "তথ্যের বিবরণ", isEn ? "Details" : "বিস্তারিত"],
+      [isEn ? "Academic Year" : "শিক্ষাবর্ষ / সাল", yrLabel],
+      [isEn ? "Student User ID" : "শিক্ষার্থী ইউজার আইডি", r.studentUserId || "—"],
+      [isEn ? "Class" : "শ্রেণি", clsLabel],
+      [isEn ? "Section / Group" : "শাখা / বিভাগ", secLabel],
+      [isEn ? "Roll No." : "রোল নম্বর", rollLabel],
+      [isEn ? "Student Name (Bangla)" : "শিক্ষার্থীর নাম (বাংলা)", r.name || "—"],
+      [isEn ? "Student Name (English)" : "শিক্ষার্থীর নাম (ইংরেজি)", r.nameEn || "—"],
+      [isEn ? "Date of Birth" : "জন্ম তারিখ", r.dob ? fmtDate(r.dob, lang) : "—"],
+      [isEn ? "Gender / Sex" : "লিঙ্গ", r.gender || "—"],
+      [isEn ? "Nationality" : "জাতীয়তা", r.nationality || "—"],
+      [isEn ? "Place of Birth (Bangla)" : "জন্মস্থান (বাংলা)", r.birthPlace || "—"],
+      [isEn ? "Place of Birth (English)" : "জন্মস্থান (ইংরেজি)", r.birthPlaceEn || "—"],
+      [isEn ? "Father's Name (Bangla)" : "পিতার নাম (বাংলা)", r.fatherName || "—"],
+      [isEn ? "Father's Name (English)" : "পিতার নাম (ইংরেজি)", r.fatherNameEn || "—"],
+      [isEn ? "Mother's Name (Bangla)" : "মাতার নাম (বাংলা)", r.motherName || "—"],
+      [isEn ? "Mother's Name (English)" : "মাতার নাম (ইংরেজি)", r.motherNameEn || "—"],
+      [isEn ? "Guardian Name" : "অভিভাবকের নাম", r.guardian || r.fatherName || "—"],
+      [isEn ? "Phone Number" : "মোবাইল নম্বর", r.phone || "—"],
+      [isEn ? "Present Address" : "বর্তমান ঠিকানা", r.presentAddress || "—"],
+      [isEn ? "Permanent Address" : "স্থায়ী ঠিকানা", r.permanentAddressEn || "—"],
+      [isEn ? "Admission Date" : "ভর্তির তারিখ", r.admissionDate ? fmtDate(r.admissionDate, lang) : "—"],
+      [isEn ? "Total Annual Fee (BDT)" : "মোট বার্ষিক ফি (৳)", Number(r.totalFee) || 0],
+      [isEn ? "Paid Fee (BDT)" : "মোট জমা (৳)", Number(r.paidFee) || 0],
+      [isEn ? "Due Fee (BDT)" : "বকেয়া (৳)", Number(r.dueFee) || 0],
+      [isEn ? "Admission Payment Method" : "ভর্তি পেমেন্ট মাধ্যম", r.paymentMethod || "—"],
+      [isEn ? "Payment Account" : "পেমেন্ট অ্যাকাউন্ট", r.paymentAccount || "—"],
+      [isEn ? "Transaction ID (TxID)" : "ট্রানজেকশন আইডি", r.paymentTxId || "—"],
+      [isEn ? "Admission Paid Amount (BDT)" : "ভর্তিকালীন জমা (৳)", Number(r.paymentAmount) || 0],
+    ];
+    const ws = XLSX.utils.aoa_to_sheet(rows);
+    ws["!cols"] = [{ wch: 32 }, { wch: 48 }];
+    XLSX.utils.book_append_sheet(wb, ws, isEn ? "Student Full Info" : "শিক্ষার্থীর তথ্য");
+    const safeName = sanitizeExportFilePart(r.nameEn || r.name || r.studentUserId, "student");
+    const safeRoll = sanitizeExportFilePart(r.roll, "0");
+    XLSX.writeFile(wb, `student-full-info-${yr}-${safeRoll}-${safeName}.xlsx`);
+    return;
+  }
+
+  const scopeParts = [yrLabel];
+  scopeParts.push(clsFilter && clsFilter !== "সব" ? tClass(clsFilter, lang) : (isEn ? "All Classes" : "সকল শ্রেণি"));
+  if (secFilter && secFilter !== "সব") scopeParts.push(tSection(secFilter, lang));
+
+  const headers = isEn
+    ? [
+        "SL", "Year", "User ID", "Class", "Section", "Roll",
+        "Name (Bangla)", "Name (English)", "Date of Birth", "Gender", "Nationality",
+        "Birth Place", "Father's Name (Bn)", "Father's Name (En)",
+        "Mother's Name (Bn)", "Mother's Name (En)", "Guardian", "Phone",
+        "Present Address", "Permanent Address", "Total Fee", "Paid Fee", "Due Fee",
+        "Admission Date", "Payment Method", "Payment Account", "TxID", "Adm Paid",
+      ]
+    : [
+        "ক্রমিক", "সাল", "ইউজার আইডি", "শ্রেণি", "শাখা", "রোল",
+        "নাম (বাংলা)", "নাম (ইংরেজি)", "জন্ম তারিখ", "লিঙ্গ", "জাতীয়তা",
+        "জন্মস্থান", "পিতার নাম (বাংলা)", "পিতার নাম (ইংরেজি)",
+        "মাতার নাম (বাংলা)", "মাতার নাম (ইংরেজি)", "অভিভাবক", "মোবাইল",
+        "বর্তমান ঠিকানা", "স্থায়ী ঠিকানা", "মোট ফি (৳)", "জমা (৳)", "বকেয়া (৳)",
+        "ভর্তির তারিখ", "পেমেন্ট মাধ্যম", "অ্যাকাউন্ট", "TxID", "ভর্তি জমা (৳)",
+      ];
+
+  const aoa = [
+    [schoolName || (isEn ? "School Management System" : "শিক্ষা প্রতিষ্ঠান")],
+    [`${isEn ? "Students Full Information" : "শিক্ষার্থীদের পূর্ণ তথ্য"} — ${scopeParts.join(" · ")} (${isEn ? "Total" : "মোট"}: ${fmtNum(safeList.length, lang)})`],
+    [],
+    headers,
+    ...safeList.map((r, idx) => [
+      fmtNum(idx + 1, lang),
+      yrLabel,
+      r.studentUserId || "—",
+      tClass(r.cls, lang),
+      tSection(r.section || "ক", lang),
+      r.roll ? fmtNum(r.roll, lang) : "—",
+      r.name || "—",
+      r.nameEn || "—",
+      r.dob ? fmtDate(r.dob, lang) : "—",
+      r.gender || "—",
+      r.nationality || "—",
+      r.birthPlace || r.birthPlaceEn || "—",
+      r.fatherName || "—",
+      r.fatherNameEn || "—",
+      r.motherName || "—",
+      r.motherNameEn || "—",
+      r.guardian || r.fatherName || "—",
+      r.phone || "—",
+      r.presentAddress || "—",
+      r.permanentAddressEn || "—",
+      Number(r.totalFee) || 0,
+      Number(r.paidFee) || 0,
+      Number(r.dueFee) || 0,
+      r.admissionDate ? fmtDate(r.admissionDate, lang) : "—",
+      r.paymentMethod || "—",
+      r.paymentAccount || "—",
+      r.paymentTxId || "—",
+      Number(r.paymentAmount) || 0,
+    ]),
+  ];
+
+  const ws = XLSX.utils.aoa_to_sheet(aoa);
+  ws["!cols"] = [
+    { wch: 7 }, { wch: 9 }, { wch: 15 }, { wch: 12 }, { wch: 12 }, { wch: 8 },
+    { wch: 24 }, { wch: 24 }, { wch: 14 }, { wch: 10 }, { wch: 14 },
+    { wch: 18 }, { wch: 22 }, { wch: 22 },
+    { wch: 22 }, { wch: 22 }, { wch: 20 }, { wch: 15 },
+    { wch: 28 }, { wch: 28 }, { wch: 12 }, { wch: 12 }, { wch: 12 },
+    { wch: 14 }, { wch: 14 }, { wch: 16 }, { wch: 16 }, { wch: 12 },
+  ];
+  XLSX.utils.book_append_sheet(wb, ws, isEn ? "Students Full Info" : "শিক্ষার্থীদের ফুল তথ্য");
+
+  const clsSlug = clsFilter && clsFilter !== "সব" ? sanitizeExportFilePart(tClass(clsFilter, "en"), "class") : "all-classes";
+  const secSlug = secFilter && secFilter !== "সব" ? sanitizeExportFilePart(tSection(secFilter, "en"), "sec") : "all-sections";
+  XLSX.writeFile(wb, `students-full-info-${yr}-${clsSlug}-${secSlug}.xlsx`);
+}
+

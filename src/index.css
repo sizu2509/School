@@ -815,3 +815,39 @@ code.inline{font-family:var(--mono);background:var(--surface2);padding:1px 6px;b
 @media (max-width:600px){
   .promo-target-grid{grid-template-columns:1fr}
 }
+
+/* ---------- শিক্ষার্থীর ফুল তথ্য ডাউনলোড প্রিভিউ ও PDF প্রিন্ট ---------- */
+.full-info-preview-box{border:1px solid var(--line);border-radius:12px;background:#eef2ec;padding:14px;max-height:56vh;overflow:auto;margin-top:12px}
+.full-info-pdf-sheet{background:#ffffff;color:#18261a;border:1px solid #cbd5e1;border-radius:10px;padding:18px 20px;box-shadow:0 4px 16px rgba(18,63,36,.08)}
+.full-info-pdf-head{display:flex;justify-content:space-between;align-items:center;gap:14px;padding-bottom:12px;margin-bottom:14px;border-bottom:2px solid #123f24;flex-wrap:wrap}
+.full-info-pdf-brand{display:flex;align-items:center;gap:12px}
+.full-info-pdf-logo{width:50px;height:50px;border-radius:10px;border:1.5px solid #1d6b3c;background:#f4f6f1;display:flex;align-items:center;justify-content:center;font-size:24px;overflow:hidden;flex:none}
+.full-info-pdf-logo img{width:100%;height:100%;object-fit:contain}
+.full-info-pdf-title{margin:0;font-size:19px;font-weight:700;color:#123f24;line-height:1.2}
+.full-info-pdf-sub{margin:2px 0 0;font-size:12.5px;color:#46543f;font-weight:600}
+.full-info-pdf-photo{width:78px;height:90px;border-radius:10px;border:2px solid #1d6b3c;object-fit:cover;background:#edf1e6;display:flex;align-items:center;justify-content:center;font-size:30px;font-weight:700;color:#123f24;flex:none;overflow:hidden}
+.full-info-pdf-photo img{width:100%;height:100%;object-fit:cover}
+.full-info-single-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.full-info-single-item{border:1px solid #d8dfd0;border-radius:7px;padding:7px 10px;background:#fafbf8}
+.full-info-single-item.full{grid-column:1 / -1}
+.full-info-single-item small{display:block;font-size:11px;font-weight:700;color:#53634e;margin-bottom:1px}
+.full-info-single-item b{font-size:13px;font-weight:700;color:#18261a;word-break:break-word}
+.full-info-pdf-table{width:100%;border-collapse:collapse;font-size:12px;color:#18261a}
+.full-info-pdf-table th{background:#e2efe3;color:#123f24;border:1px solid #94a3b8;padding:6px 7px;font-size:12px;font-weight:700;text-align:left}
+.full-info-pdf-table td{border:1px solid #cbd5e1;padding:6px 7px;vertical-align:top;background:#ffffff}
+.full-info-pdf-table tr:nth-child(even) td{background:#f8faf7}
+.full-info-pdf-foot{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;margin-top:26px;padding-top:10px;font-size:12px;font-weight:700;color:#18261a}
+@media (max-width:640px){
+  .full-info-single-grid{grid-template-columns:1fr}
+}
+@media print{
+  body.printing-full-info *{visibility:hidden}
+  body.printing-full-info .full-info-print-area,
+  body.printing-full-info .full-info-print-area *{visibility:visible}
+  body.printing-full-info .full-info-print-area{position:fixed;inset:0;padding:8px;background:#ffffff!important;color:#111111!important;overflow:visible!important;max-height:none!important;border:none!important}
+  body.printing-full-info .no-print{display:none!important}
+  body.printing-full-info .full-info-pdf-sheet{box-shadow:none;border:none;padding:4px;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  body.printing-full-info .full-info-pdf-table{font-size:10.5px}
+  body.printing-full-info .full-info-pdf-table th,
+  body.printing-full-info .full-info-pdf-table td{padding:4px 5px}
+}
