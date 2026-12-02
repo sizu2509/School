@@ -6780,7 +6780,7 @@ function Console({
                   <option value="সব">{L("সকল শাখা", "All Sections")}</option>
                   {studentSectionOptions.map(s => <option key={s} value={s}>{tSection(s, lang)}</option>)}
                 </select>
-                <input type="search" placeholder={L("নাম, রোল বা অভিভাবক খুঁজুন…", "Search name, roll or guardian…")} value={search} onChange={e => setSearch(e.target.value)} />
+                <input type="search" placeholder={L("নাম, রোল বা মোবাইল খুঁজুন…", "Search name, roll or phone…")} value={search} onChange={e => setSearch(e.target.value)} />
                 <span className="sp"></span>
                 <button
                   type="button"
@@ -6807,22 +6807,44 @@ function Console({
                 ? <div className="card empty"><b>{L("কোনো শিক্ষার্থী নেই", "No Students Found")}</b>{L("“অনলাইনে আবেদনকৃত শিক্ষার্থী” থেকে আবেদন অ্যাপ্রুভ করুন অথবা “+ নতুন শিক্ষার্থী” বোতামে যোগ করুন।", "Approve applications from 'Online Applied Students' or click '+ New Student'.")}</div>
                 : studentList.length === 0
                   ? <div className="card empty"><b>{L("কোনো শিক্ষার্থী পাওয়া যায়নি", "No Matching Students")}</b>{L("নির্বাচিত সাল, শ্রেণি, শাখা বা অনুসন্ধান পরিবর্তন করে দেখুন।", "Try changing year, class, section or search query.")}</div>
-                  : <div className="table-wrap"><table><thead><tr><th>{L("নাম", "Name")}</th><th>{L("শ্রেণি", "Class")}</th><th>{L("রোল", "Roll")}</th><th>{L("শাখা", "Section")}</th><th>{L("অভিভাবক", "Guardian")}</th><th>{L("মোবাইল", "Phone")}</th><th>{L("বকেয়া", "Due")}</th><th>{L("অ্যাকশন", "Actions")}</th></tr></thead>
-                    <tbody>{studentList.map(x => { const due = (+x.payable || 0) - (+x.paid || 0); return (
+                  : <div className="table-wrap"><table><thead><tr><th>{L("শ্রেণি ও শাখা", "Class & Section")}</th><th>{L("রোল", "Roll")}</th><th>{L("নাম", "Name")}</th><th>{L("মোবাইল", "Phone")}</th><th>{L("জমা ও বকেয়া", "Pay & Due")}</th><th>{L("অ্যাকশন", "Actions")}</th></tr></thead>
+                    <tbody>{studentList.map(x => {
+                      const stuCostTot = costTotalsOf(costsOf(x.id));
+                      const paidAmt = x.paid !== undefined ? (+x.paid || 0) : stuCostTot.paid;
+                      const payableAmt = x.payable !== undefined ? (+x.payable || 0) : stuCostTot.total;
+                      const due = Math.max(0, payableAmt - paidAmt);
+                      const rawPhone = String(x.phone || "").trim();
+                      const fallbackGuardianPhone = !rawPhone && /^[\d০-৯+\-\s()]{8,16}$/.test(String(x.guardian || "").trim())
+                        ? String(x.guardian).trim()
+                        : "";
+                      const phoneDisplay = rawPhone || fallbackGuardianPhone || "—";
+                      return (
                       <tr key={x.id}>
+                      <td><b>{tClass(x.cls, lang)} ({tSection(x.section || "ক", lang)})</b></td>
+                      <td><b>{fmtNum(x.roll, lang)}</b></td>
                       <td><div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                         {x.photo ? <img src={x.photo} alt={x.name} className="stu-ava-sm" /> : <span className="stu-ava-sm">{(x.name || "S").trim().charAt(0)}</span>}
                         <b>{x.name}</b>
                       </div></td>
-                      <td>{tClass(x.cls, lang)}</td><td>{fmtNum(x.roll, lang)}</td><td>{tSection(x.section, lang)}</td><td>{x.guardian}</td><td>{x.phone}</td>
-                      <td>{due > 0 ? <span className="pill pill-warn">{taka(due)}</span> : <span className="pill pill-ok">{L("পরিশোধিত", "Paid")}</span>}</td>
+                      <td>{phoneDisplay}</td>
+                      <td>
+                        <div style={{ display: "flex", flexDirection: "column", gap: 3, alignItems: "flex-start" }}>
+                          <span style={{ fontSize: 12.5, fontWeight: 700, color: "var(--brand-dark)" }}>
+                            {L("জমা:", "Pay:")} {taka(paidAmt)}
+                          </span>
+                          {due > 0
+                            ? <span className="pill pill-warn">{L("বকেয়া:", "Due:")} {taka(due)}</span>
+                            : <span className="pill pill-ok">{L("পরিশোধিত", "Paid")}</span>}
+                        </div>
+                      </td>
                       <td><div className="row-actions">
                         <button className="mini-btn" style={{ background: "var(--brand-soft)", color: "var(--brand-dark)", borderColor: "var(--brand)" }} onClick={() => setHistoryStudentId(x.id)}>{L("হিস্টোরি", "History")}</button>
                         <button className="mini-btn" style={{ background: "var(--accent-soft)", color: "var(--ink)", borderColor: "var(--accent)" }} onClick={() => setIdCardStudentId(x.id)}>{L("আইডি কার্ড", "ID Card")}</button>
                         <button className="mini-btn" onClick={() => { setCostStudentId(x.id); setMod("student-costs"); }}>{L("বার্ষিক খরচ", "Annual Costs")}</button>
                         <button className="mini-btn" onClick={() => { setEditStudent(x); setShowStudentForm(true); }}>{L("সম্পাদনা", "Edit")}</button>
                         <button className="mini-btn red" onClick={() => delStudent(x.id)}>{L("মুছুন", "Delete")}</button>
-                      </div></td></tr>); })}
+                      </div></td></tr>);
+                    })}
                     </tbody></table></div>}
             </>}
 
