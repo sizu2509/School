@@ -183,7 +183,7 @@ export function promoteStudentsToSnapshot({
           (uidKey && String(a.studentUserId || "").trim().toUpperCase() === uidKey))
     );
 
-    let nextAdmissionId = stu.admissionId || "";
+    let nextAdmissionId = "";
     if (matchedAdm && !seenAdmissionsPromotedFrom.has(String(matchedAdm.id))) {
       const clonedAdmId = typeof uidFn === "function" ? uidFn() : "adm-" + nid;
       nextAdmissionId = clonedAdmId;
@@ -198,6 +198,12 @@ export function promoteStudentsToSnapshot({
         linkedStudentId: nid,
         status: "approved",
         approvedAt: promoStamp,
+        paymentMethod: "",
+        paymentAccount: "",
+        paymentTxId: "",
+        paymentAmount: 0,
+        paymentReceiptUrl: "",
+        paymentReceiptDataUrl: "",
         promotedFromAdmissionId: matchedAdm.id,
         promotedFromYear: fromYear,
         promotedFromClass: stu.cls,
@@ -213,6 +219,7 @@ export function promoteStudentsToSnapshot({
       roll: assignedRoll,
       payable: tot.total,
       paid: 0,
+      due: tot.due,
       admissionDate: dateStr,
       admissionId: nextAdmissionId,
       promotedFromYear: fromYear,
@@ -264,9 +271,11 @@ function teacherKey(t) {
 export function copyTeachersToSnapshot({
   sourceTeachers = [],
   selectedIds = [],
+  fromYear = "",
   targetYear,
   targetBaseSnapshot,
   normalizeTeacherFn,
+  uidFn,
 }) {
   const idSet = selectedIds instanceof Set ? selectedIds : new Set(selectedIds || []);
   const cleanTargetYear = normalizeAsciiYear(targetYear);
@@ -275,6 +284,7 @@ export function copyTeachersToSnapshot({
   const targetBase = targetBaseSnapshot && typeof targetBaseSnapshot === "object" ? targetBaseSnapshot : {};
   const existing = Array.isArray(targetBase.teachers) ? [...targetBase.teachers] : [];
   const seenIds = new Set(existing.map(t => String(t?.id || "")).filter(Boolean));
+  const seenCopiedFromIds = new Set(existing.map(t => String(t?.copiedFromTeacherId || "")).filter(Boolean));
   const seenKeys = new Set(existing.map(teacherKey));
 
   const added = [];
@@ -282,13 +292,32 @@ export function copyTeachersToSnapshot({
 
   for (const t of selected) {
     const k = teacherKey(t);
-    if ((t.id && seenIds.has(String(t.id))) || seenKeys.has(k)) {
+    const srcIdStr = String(t.id || "");
+    if (
+      (srcIdStr && (seenIds.has(srcIdStr) || seenCopiedFromIds.has(srcIdStr))) ||
+      seenKeys.has(k)
+    ) {
       skippedCount += 1;
       continue;
     }
-    const rawClone = JSON.parse(JSON.stringify(t));
-    const finalTeacher = typeof normalizeTeacherFn === "function" ? normalizeTeacherFn(rawClone, true) : rawClone;
+    const freshId = typeof uidFn === "function"
+      ? uidFn()
+      : (srcIdStr ? `${srcIdStr}-${cleanTargetYear}` : `tch-${Date.now().toString(36)}-${added.length}`);
+    const rawClone = {
+      ...JSON.parse(JSON.stringify(t)),
+      id: freshId,
+      salaryHistory: [],
+      copiedFromTeacherId: srcIdStr,
+      copiedFromYear: fromYear || "",
+    };
+    const finalTeacher = typeof normalizeTeacherFn === "function"
+      ? normalizeTeacherFn(rawClone, true)
+      : rawClone;
+    finalTeacher.salaryHistory = [];
+    finalTeacher.copiedFromTeacherId = srcIdStr;
+    finalTeacher.copiedFromYear = fromYear || "";
     seenIds.add(String(finalTeacher.id || ""));
+    if (srcIdStr) seenCopiedFromIds.add(srcIdStr);
     seenKeys.add(k);
     added.push(finalTeacher);
   }
@@ -317,8 +346,10 @@ function subjectKey(sb) {
 export function copySubjectsToSnapshot({
   sourceSubjects = [],
   selectedIds = [],
+  fromYear = "",
   targetYear,
   targetBaseSnapshot,
+  uidFn,
 }) {
   const idSet = selectedIds instanceof Set ? selectedIds : new Set(selectedIds || []);
   const cleanTargetYear = normalizeAsciiYear(targetYear);
@@ -327,6 +358,7 @@ export function copySubjectsToSnapshot({
   const targetBase = targetBaseSnapshot && typeof targetBaseSnapshot === "object" ? targetBaseSnapshot : {};
   const existingSubjects = Array.isArray(targetBase.subjects) ? [...targetBase.subjects] : [];
   const seenIds = new Set(existingSubjects.map(sb => String(sb?.id || "")).filter(Boolean));
+  const seenCopiedFromIds = new Set(existingSubjects.map(sb => String(sb?.copiedFromSubjectId || "")).filter(Boolean));
   const seenKeys = new Set(existingSubjects.map(subjectKey));
 
   const addedSubjects = [];
@@ -334,12 +366,25 @@ export function copySubjectsToSnapshot({
 
   for (const sb of selected) {
     const k = subjectKey(sb);
-    if ((sb.id && seenIds.has(String(sb.id))) || seenKeys.has(k)) {
+    const srcIdStr = String(sb.id || "");
+    if (
+      (srcIdStr && (seenIds.has(srcIdStr) || seenCopiedFromIds.has(srcIdStr))) ||
+      seenKeys.has(k)
+    ) {
       skippedCount += 1;
       continue;
     }
-    const cloned = JSON.parse(JSON.stringify(sb));
+    const freshId = typeof uidFn === "function"
+      ? uidFn()
+      : (srcIdStr ? `${srcIdStr}-${cleanTargetYear}` : `sub-${Date.now().toString(36)}-${addedSubjects.length}`);
+    const cloned = {
+      ...JSON.parse(JSON.stringify(sb)),
+      id: freshId,
+      copiedFromSubjectId: srcIdStr,
+      copiedFromYear: fromYear || "",
+    };
     seenIds.add(String(cloned.id || ""));
+    if (srcIdStr) seenCopiedFromIds.add(srcIdStr);
     seenKeys.add(k);
     addedSubjects.push(cloned);
   }

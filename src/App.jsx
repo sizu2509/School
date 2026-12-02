@@ -1044,7 +1044,7 @@ function normalizeTeacherRecord(t, includeSalary) {
   if (includeSalary) {
     out.monthlySalary = monthlySalary;
     out.monthlyAllowance = monthlyAllowance;
-    out.salaryHistory = Array.isArray(base.salaryHistory) && base.salaryHistory.length > 0
+    out.salaryHistory = Array.isArray(base.salaryHistory)
       ? base.salaryHistory
       : buildCareerSalaryHistory(joinDate, monthlySalary, monthlyAllowance, out.id);
   }
@@ -4276,7 +4276,7 @@ function Console({
   const curYrPendingAdm = pendingAdm.filter(a => admYearOf(a) === curYr);
   const curYrApprovedAdm = (data.admissions || []).filter(a => a.status === "approved" && admYearOf(a) === curYr);
   const allFeePayments = Array.isArray(data.studentFeePayments) ? data.studentFeePayments : [];
-  const curYrFeePayments = allFeePayments.filter(p => !p.year || normalizeYearId(p.year) === curYr);
+  const curYrFeePayments = allFeePayments.filter(p => normalizeYearId(p.year || DEFAULT_ACTIVE_YEAR) === curYr);
   const curYrPendingFeePayments = curYrFeePayments.filter(p => p.status === "pending");
   const pendingOtherYears = Array.from(new Set(pendingAdm.map(admYearOf))).filter(y => y !== curYr);
   const issuedLoans = data.loans.filter(l => !l.returned);
@@ -7036,8 +7036,8 @@ function Console({
                       <div style={{ fontSize: 13, color: "var(--ink2)" }}>
                         {resolvedPromoTargetYr
                           ? L(
-                              `কপি ও পেস্ট গন্তব্য: ${fmtYear(resolvedPromoTargetYr, "bn")} সাল → ${tClass(promoToClass, "bn")} শ্রেণি → ${tSection(effectiveTargetSection, "bn")} শাখা`,
-                              `Copy & Paste destination: Year ${resolvedPromoTargetYr} → Class ${tClass(promoToClass, "en")} → Section ${tSection(effectiveTargetSection, "en")}`
+                              `কপি ও পেস্ট গন্তব্য: ${fmtYear(resolvedPromoTargetYr, "bn")} সাল → ${tClass(promoToClass, "bn")} শ্রেণি → ${tSection(effectiveTargetSection, "bn")} শাখা (পূর্বের সালের সব তথ্য ও আর্থিক হিসাব ${fmtYear(curYr, "bn")} সালেই সংরক্ষিত থাকবে এবং নতুন সালে ০ টাকা জমা থেকে নতুন আর্থিক হিসাব শুরু হবে)`,
+                              `Destination: ${resolvedPromoTargetYr} → ${tClass(promoToClass, "en")} (${tSection(effectiveTargetSection, "en")}). Previous year records & financial ledgers stay preserved in ${curYr}, and a fresh financial account starts in ${resolvedPromoTargetYr}.`
                             )
                           : L("অনুগ্রহ করে সঠিক গন্তব্য সাল লিখুন।", "Please enter a valid target year.")}
                       </div>
@@ -7630,6 +7630,9 @@ function Console({
                       {selectedTeacherIds.length > 0 && (
                         <button type="button" className="mini-btn" onClick={() => setSelectedTeacherIds([])}>{L("বাতিল", "Clear")}</button>
                       )}
+                      <span style={{ fontSize: 12, color: "var(--muted)" }}>
+                        {L("পূর্বের সালের বেতন-ভাতার হিসাব পূর্বের সালেই থাকবে; নতুন সালে নতুন আর্থিক হিসাব শুরু হবে", "Previous year salary history stays archived; new year starts fresh")}
+                      </span>
                     </div>
                     <div className="year-copy-actions">
                       <span style={{ fontSize: 13, fontWeight: 700, color: "var(--brand-dark)" }}>{L("গন্তব্য সাল:", "Target Year:")}</span>
@@ -11014,8 +11017,8 @@ function TeacherForm({ initial, presetSubject, classes, activeYear, allTeachers,
     const teachCls = f.classTeacherClass && !baseTeachCls.includes(f.classTeacherClass)
       ? [...baseTeachCls, f.classTeacherClass]
       : baseTeachCls;
-    const prevHistory = initial && Array.isArray(initial.salaryHistory) ? initial.salaryHistory : [];
-    const salaryHistory = f.regenSalary || prevHistory.length === 0
+    const prevHistory = initial && Array.isArray(initial.salaryHistory) ? initial.salaryHistory : null;
+    const salaryHistory = f.regenSalary || prevHistory === null
       ? buildCareerSalaryHistory(joinDate, mSal, mAllow, (initial && initial.id) || "new")
       : prevHistory;
     save({
@@ -13196,6 +13199,23 @@ function buildCompactYearStateForSync(activeYr, availList, snapsMap) {
         ? s.students.map(st => (st && typeof st.photo === "string" ? { ...st, photo: compactPhotoForYearSync(st.photo) } : st))
         : [],
       studentCosts: Array.isArray(s.studentCosts) ? s.studentCosts : [],
+      paymentHistory: Array.isArray(s.paymentHistory)
+        ? s.paymentHistory.map(ph => (ph && typeof ph.receiptUrl === "string" ? { ...ph, receiptUrl: compactPhotoForYearSync(ph.receiptUrl) } : ph))
+        : [],
+      expenses: Array.isArray(s.expenses) ? s.expenses : [],
+      payroll: Array.isArray(s.payroll) ? s.payroll : [],
+      employees: Array.isArray(s.employees) ? s.employees : [],
+      departments: Array.isArray(s.departments) ? s.departments : [],
+      leaves: Array.isArray(s.leaves) ? s.leaves : [],
+      tasks: Array.isArray(s.tasks) ? s.tasks : [],
+      officeAttendance: s.officeAttendance && typeof s.officeAttendance === "object" ? s.officeAttendance : {},
+      officeDocs: Array.isArray(s.officeDocs)
+        ? s.officeDocs.map(doc => (doc && typeof doc.fileDataUrl === "string" ? { ...doc, fileDataUrl: compactPhotoForYearSync(doc.fileDataUrl) } : doc))
+        : [],
+      attendance: s.attendance && typeof s.attendance === "object" ? s.attendance : {},
+      attendanceTimes: s.attendanceTimes && typeof s.attendanceTimes === "object" ? s.attendanceTimes : {},
+      results: s.results && typeof s.results === "object" ? s.results : {},
+      loans: Array.isArray(s.loans) ? s.loans : [],
       admissions: Array.isArray(s.admissions)
         ? s.admissions.map(a => {
             if (!a || typeof a !== "object") return a;
@@ -13868,6 +13888,7 @@ function AppInner() {
     const targetData = {
       ...builtTarget,
       admissions: Array.isArray(dataRef.current?.admissions) ? dataRef.current.admissions : (builtTarget.admissions || []),
+      studentFeePayments: Array.isArray(dataRef.current?.studentFeePayments) ? dataRef.current.studentFeePayments : (builtTarget.studentFeePayments || []),
       questionBank: Array.isArray(dataRef.current?.questionBank) ? dataRef.current.questionBank : [],
       circulars: Array.isArray(dataRef.current?.circulars) ? dataRef.current.circulars : [],
       homework: Array.isArray(dataRef.current?.homework) ? dataRef.current.homework : [],
@@ -14077,9 +14098,11 @@ function AppInner() {
     const result = copyTeachersToSnapshot({
       sourceTeachers: (curData.teachers || []).map(t => normalizeTeacherRecord(t, true)),
       selectedIds: teacherIds,
+      fromYear: curYr,
       targetYear: targetYr,
       targetBaseSnapshot: targetBase,
       normalizeTeacherFn: normalizeTeacherRecord,
+      uidFn: uid,
     });
     if (result.copiedCount === 0) {
       toast(
@@ -14138,8 +14161,10 @@ function AppInner() {
     const result = copySubjectsToSnapshot({
       sourceSubjects: curData.subjects || [],
       selectedIds: subjectIds,
+      fromYear: curYr,
       targetYear: targetYr,
       targetBaseSnapshot: targetBase,
+      uidFn: uid,
     });
     if (result.copiedCount === 0) {
       toast(

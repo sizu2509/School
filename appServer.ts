@@ -1719,12 +1719,17 @@ export function createApiApp(): express.Express {
 
       // Offline / local fallback
       const localStore = readLocalSchoolStore();
+      const activeIds = new Set(localStore.students.map((s) => String(s.id || "")));
+      const matchingAdms = localStore.admissions.filter(
+        (a) =>
+          String(a.status || "") === "approved" &&
+          ((admissionId && String(a.id || "") === admissionId) ||
+            String(a.studentUserId || "").trim().toUpperCase() === u.id.trim().toUpperCase())
+      );
       const adm =
-        localStore.admissions.find(
-          (a) =>
-            (admissionId && String(a.id || "") === admissionId) ||
-            String(a.studentUserId || "").trim().toUpperCase() === u.id.trim().toUpperCase()
-        ) || null;
+        matchingAdms.find((a) => activeIds.has(String(a.linkedStudentId || ""))) ||
+        matchingAdms.slice().sort((a, b) => Number(b.year || 0) - Number(a.year || 0))[0] ||
+        null;
       if (!adm || String(adm.status || "") !== "approved") {
         return res.status(403).json({
           ok: false,
@@ -1745,12 +1750,15 @@ export function createApiApp(): express.Express {
       const paymentHistory = effSid
         ? localStore.paymentHistory.filter((p) => String(p.studentId || "") === effSid)
         : [];
+      const resolvedAdmId = String(adm.id || admissionId || "");
+      const resolvedYr = adm.year ? String(adm.year) : "";
       const allSubs = await resolveStudentFeePayments();
       const feeSubmissions = allSubs.filter(
         (f) =>
-          (admissionId && f.admissionId === admissionId) ||
-          f.studentUserId.toUpperCase() === u.id.trim().toUpperCase() ||
-          (effSid && f.studentId === effSid)
+          (!resolvedYr || !f.year || String(f.year) === resolvedYr) &&
+          ((resolvedAdmId && f.admissionId === resolvedAdmId) ||
+            f.studentUserId.toUpperCase() === u.id.trim().toUpperCase() ||
+            (effSid && f.studentId === effSid))
       );
       return res.json({
         ok: true,
@@ -1827,12 +1835,17 @@ export function createApiApp(): express.Express {
       }
       if (!admRecord) {
         const localStore = readLocalSchoolStore();
+        const activeIds = new Set(localStore.students.map((s) => String(s.id || "")));
+        const matchingAdms = localStore.admissions.filter(
+          (a) =>
+            String(a.status || "") === "approved" &&
+            ((admissionId && String(a.id || "") === admissionId) ||
+              String(a.studentUserId || "").trim().toUpperCase() === u.id.trim().toUpperCase())
+        );
         admRecord =
-          localStore.admissions.find(
-            (a) =>
-              (admissionId && String(a.id || "") === admissionId) ||
-              String(a.studentUserId || "").trim().toUpperCase() === u.id.trim().toUpperCase()
-          ) || null;
+          matchingAdms.find((a) => activeIds.has(String(a.linkedStudentId || ""))) ||
+          matchingAdms.slice().sort((a, b) => Number(b.year || 0) - Number(a.year || 0))[0] ||
+          null;
         if (admRecord && !studentRecord) {
           const sid = String(admRecord.linkedStudentId || u.linkedStudentId || "");
           studentRecord =

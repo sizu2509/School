@@ -2962,8 +2962,10 @@ export async function loadStudentScopedBundleFromSupabase(params: {
     const linkedStudentId = String(params.linkedStudentId || "").trim();
     const studentUserId = String(params.studentUserId || "").trim().toUpperCase();
 
-    const [admObj, allStudentsRes, costsRes, payHistRes, resultsRes, feeSubs] = await Promise.all([
+    const [baseAdmObj, detailsMap, allAdmissionsRes, allStudentsRes, costsRes, payHistRes, resultsRes, feeSubs] = await Promise.all([
       admissionId ? loadAdmissionByIdFromSupabase(admissionId) : Promise.resolve(null),
+      loadAdmissionDetailsMapFromSupabase(client),
+      fetchAllRows(client, "admissions", "*", "id"),
       fetchAllRows(client, "students", "*", "id"),
       fetchAllRows(client, "student_costs", "*", "id"),
       fetchAllRows(client, "student_payment_history", "*", "id"),
@@ -2971,26 +2973,60 @@ export async function loadStudentScopedBundleFromSupabase(params: {
       loadStudentFeePaymentsFromSupabase(),
     ]);
 
-    let matchedStudentRow: Record<string, unknown> | undefined;
-    if (linkedStudentId) {
-      matchedStudentRow = allStudentsRes.rows.find((r) => String(r.id || "") === linkedStudentId);
-    }
-    if (!matchedStudentRow && admObj) {
-      const admLinkedId = String(admObj.linkedStudentId || "");
-      if (admLinkedId) {
-        matchedStudentRow = allStudentsRes.rows.find((r) => String(r.id || "") === admLinkedId);
-      }
-      if (!matchedStudentRow) {
-        matchedStudentRow = allStudentsRes.rows.find(
-          (r) =>
-            String(r.name || "") === String(admObj.name || "") &&
-            String(r.cls || "") === String(admObj.cls || "") &&
-            String(r.phone || "") === String(admObj.phone || "")
+    const activeStudentIds = new Set(allStudentsRes.rows.map((r) => String(r.id || "")));
+    let admObj: Record<string, unknown> | null = baseAdmObj;
+
+    if (studentUserId) {
+      const matchingAdmissions = allAdmissionsRes.rows
+        .map((row) => {
+          const id = String(row.id || "");
+          const extra = detailsMap[id] && typeof detailsMap[id] === "object" ? detailsMap[id] : {};
+          return {
+            ...extra,
+            id,
+            name: String(row.name || ""),
+            cls: String(row.cls || ""),
+            section: String(row.section || "ক"),
+            guardian: String(row.guardian || ""),
+            phone: String(row.phone || ""),
+            address: String(row.address || ""),
+            status: String(row.status || "pending"),
+            date: String(row.apply_date || ""),
+          } as Record<string, unknown>;
+        })
+        .filter(
+          (a) =>
+            String(a.status || "") === "approved" &&
+            String(a.studentUserId || "").trim().toUpperCase() === studentUserId
         );
+
+      const activeYearMatch = matchingAdmissions.find((a) => activeStudentIds.has(String(a.linkedStudentId || "")));
+      if (activeYearMatch) {
+        admObj = activeYearMatch;
+      } else if (!admObj && matchingAdmissions.length > 0) {
+        matchingAdmissions.sort((a, b) => Number(b.year || 0) - Number(a.year || 0));
+        admObj = matchingAdmissions[0];
       }
     }
 
-    const sid = matchedStudentRow ? String(matchedStudentRow.id || "") : linkedStudentId;
+    let matchedStudentRow: Record<string, unknown> | undefined;
+    const admLinkedId = admObj ? String(admObj.linkedStudentId || "") : "";
+    if (admLinkedId) {
+      matchedStudentRow = allStudentsRes.rows.find((r) => String(r.id || "") === admLinkedId);
+    }
+    if (!matchedStudentRow && linkedStudentId) {
+      matchedStudentRow = allStudentsRes.rows.find((r) => String(r.id || "") === linkedStudentId);
+    }
+    if (!matchedStudentRow && admObj) {
+      matchedStudentRow = allStudentsRes.rows.find(
+        (r) =>
+          String(r.name || "") === String(admObj!.name || "") &&
+          String(r.cls || "") === String(admObj!.cls || "") &&
+          String(r.phone || "") === String(admObj!.phone || "")
+      );
+    }
+
+    const sid = matchedStudentRow ? String(matchedStudentRow.id || "") : (admLinkedId || linkedStudentId);
     const student = matchedStudentRow
       ? {
           id: sid,
@@ -3036,11 +3072,14 @@ export async function loadStudentScopedBundleFromSupabase(params: {
       : [];
 
     const resultRow = sid ? resultsRes.rows.find((r) => String(r.student_id || "") === sid) : undefined;
+    const resolvedAdmId = admObj ? String(admObj.id || admissionId) : admissionId;
+    const resolvedYear = admObj && admObj.year ? String(admObj.year) : "";
     const ownSubmissions = feeSubs.filter(
       (f) =>
-        (admissionId && f.admissionId === admissionId) ||
-        (studentUserId && f.studentUserId.toUpperCase() === studentUserId) ||
-        (sid && f.studentId === sid)
+        (!resolvedYear || !f.year || String(f.year) === resolvedYear) &&
+        ((resolvedAdmId && f.admissionId === resolvedAdmId) ||
+          (studentUserId && f.studentUserId.toUpperCase() === studentUserId) ||
+          (sid && f.studentId === sid))
     );
 
     return {
