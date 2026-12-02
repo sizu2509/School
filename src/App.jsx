@@ -4263,6 +4263,9 @@ function Console({
   const [viewAdm, setViewAdm] = useState(null);
   const [editAdm, setEditAdm] = useState(null);
   const [confirmDelAdmId, setConfirmDelAdmId] = useState(null);
+  const [selectedFullInfoIds, setSelectedFullInfoIds] = useState([]);
+  const [confirmBulkDelFullInfo, setConfirmBulkDelFullInfo] = useState(false);
+  const [confirmBulkDelPromo, setConfirmBulkDelPromo] = useState(false);
   const [fullInfoDownloadOpen, setFullInfoDownloadOpen] = useState(false);
   const [fullInfoDownloadTargetId, setFullInfoDownloadTargetId] = useState("");
   const [teacherForm, setTeacherForm] = useState(false);
@@ -4388,7 +4391,6 @@ function Console({
   const [mediaDesc, setMediaDesc] = useState("");
   const [mediaUploading, setMediaUploading] = useState(false);
   const [previewReceiptModal, setPreviewReceiptModal] = useState(null);
-  const [feeFilterMode, setFeeFilterMode] = useState("pending");
   const [decidingPaymentId, setDecidingPaymentId] = useState("");
   const [studentPortal, setStudentPortal] = useState({ loading: false, error: "", profile: null });
   const [stuPayForm, setStuPayForm] = useState(() => ({
@@ -4899,6 +4901,7 @@ function Console({
 
   const deleteAdmission = (admId, linkedStuId = "") => {
     if (!admId && !linkedStuId) return;
+    if (onFlushSyncNow) onFlushSyncNow();
     const nextAdmissions = admId ? (data.admissions || []).filter(x => x.id !== admId) : (data.admissions || []);
     const nextStudents = linkedStuId ? (data.students || []).filter(s => s.id !== linkedStuId) : (data.students || []);
     const nextCosts = linkedStuId ? (data.studentCosts || []).filter(c => c.studentId !== linkedStuId) : (data.studentCosts || []);
@@ -4907,6 +4910,53 @@ function Console({
     if (editAdm && ((admId && editAdm.id === admId) || (linkedStuId && (editAdm.linkedStudentId === linkedStuId || editAdm._studentId === linkedStuId)))) setEditAdm(null);
     setConfirmDelAdmId(null);
     toast(L("শিক্ষার্থীর তথ্য মুছে ফেলা হয়েছে", "Student record deleted"));
+  };
+
+  const deleteBulkStudents = ({ studentIds = [], admissionIds = [] } = {}) => {
+    const stuSet = new Set((studentIds || []).filter(Boolean).map(String));
+    const admSet = new Set((admissionIds || []).filter(Boolean).map(String));
+    (data.students || []).forEach(s => {
+      if (s && stuSet.has(String(s.id)) && s.admissionId) admSet.add(String(s.admissionId));
+      if (s && s.admissionId && admSet.has(String(s.admissionId))) stuSet.add(String(s.id));
+    });
+    (data.admissions || []).forEach(a => {
+      if (a && a.linkedStudentId && stuSet.has(String(a.linkedStudentId))) admSet.add(String(a.id));
+      if (a && admSet.has(String(a.id)) && a.linkedStudentId) stuSet.add(String(a.linkedStudentId));
+    });
+    if (stuSet.size === 0 && admSet.size === 0) return;
+    const deletedCount = Math.max(stuSet.size, admSet.size);
+    if (onFlushSyncNow) onFlushSyncNow();
+    patch({
+      admissions: (data.admissions || []).filter(a => !admSet.has(String(a.id)) && !(a.linkedStudentId && stuSet.has(String(a.linkedStudentId)))),
+      students: (data.students || []).filter(s => !stuSet.has(String(s.id)) && !(s.admissionId && admSet.has(String(s.admissionId)))),
+      studentCosts: (data.studentCosts || []).filter(c => !stuSet.has(String(c.studentId))),
+    });
+    if (viewAdm && (admSet.has(String(viewAdm.id)) || stuSet.has(String(viewAdm._studentId || viewAdm.linkedStudentId || "")))) setViewAdm(null);
+    if (editAdm && (admSet.has(String(editAdm.id)) || stuSet.has(String(editAdm._studentId || editAdm.linkedStudentId || "")))) setEditAdm(null);
+    setSelectedFullInfoIds([]);
+    setPromoSelectedIds([]);
+    setConfirmBulkDelFullInfo(false);
+    setConfirmBulkDelPromo(false);
+    setConfirmDelAdmId(null);
+    toast(L(
+      `${fmtNum(deletedCount, "bn")} জন শিক্ষার্থীর তথ্য মুছে ফেলা হয়েছে`,
+      `Deleted ${deletedCount} student record(s)`
+    ));
+  };
+
+  const feeReceiptsFor = ({ studentId = "", admissionId = "", studentUserId = "", year = "" } = {}) => {
+    const sid = String(studentId || "").trim();
+    const aid = String(admissionId || "").trim();
+    const suid = String(studentUserId || "").trim().toUpperCase();
+    const yr = year ? normalizeYearId(year) : "";
+    return allFeePayments.filter(p => {
+      if (yr && p.year && normalizeYearId(p.year) !== yr) return false;
+      return Boolean(
+        (sid && String(p.studentId || "").trim() === sid) ||
+        (aid && String(p.admissionId || "").trim() === aid) ||
+        (suid && String(p.studentUserId || "").trim().toUpperCase() === suid)
+      );
+    });
   };
 
   const saveStudent = f => {
@@ -7003,24 +7053,6 @@ function Console({
                   {studentSectionOptions.map(s => <option key={s} value={s}>{tSection(s, lang)}</option>)}
                 </select>
                 <input type="search" placeholder={L("নাম, রোল বা মোবাইল খুঁজুন…", "Search name, roll or phone…")} value={search} onChange={e => setSearch(e.target.value)} />
-                <span className="sp"></span>
-                <button
-                  type="button"
-                  className="btn btn-brand"
-                  style={{ background: "var(--brand-dark)" }}
-                  onClick={() => {
-                    const srcCls = studentClassFilter !== "সব" ? studentClassFilter : promoFromClass;
-                    const srcSec = studentClassFilter !== "সব" ? studentSectionFilter : "সব";
-                    const nextCls = suggestNextClass(srcCls, allClassOpts);
-                    setPromoFromClass(srcCls);
-                    setPromoFromSection(srcSec);
-                    setPromoToClass(nextCls);
-                    setPromoSelectedIds([]);
-                    setStudentSheetTab("promote");
-                  }}
-                >
-                  🎓 {L("শ্রেণি প্রোমোশন", "Promote Class")}
-                </button>
               </div>
               {data.students.length === 0
                 ? <div className="card empty"><b>{L("কোনো শিক্ষার্থী নেই", "No Students Found")}</b>{L("“অনলাইনে আবেদনকৃত শিক্ষার্থী” থেকে আবেদন অ্যাপ্রুভ করুন অথবা “শিক্ষার্থীর ফুল তথ্য” থেকে নতুন শিক্ষার্থী যোগ করুন।", "Approve applications from 'Online Applied Students' or add students from 'Students Full Info'.")}</div>
@@ -7181,7 +7213,7 @@ function Console({
                     <div className="stu-cascade-bar" style={{ marginBottom: 0, padding: 0, border: "none", background: "transparent" }}>
                       <div className="stu-cascade-field">
                         <label>{L("সাল", "Source Year")}</label>
-                        <select value={curYr} onChange={e => onChangeYear && onChangeYear(e.target.value)}>
+                        <select value={curYr} onChange={e => { onChangeYear && onChangeYear(e.target.value); setPromoSelectedIds([]); setConfirmBulkDelPromo(false); }}>
                           {yearList.map(y => <option key={y} value={y}>{fmtYear(y, lang)}</option>)}
                         </select>
                       </div>
@@ -7196,6 +7228,7 @@ function Console({
                             setPromoFromSection("সব");
                             setPromoToClass(nextSuggested);
                             setPromoSelectedIds([]);
+                            setConfirmBulkDelPromo(false);
                             setPromoBanner(null);
                           }}
                         >
@@ -7215,6 +7248,7 @@ function Console({
                             setPromoFromSection(nextSec);
                             if (nextSec !== "সব") setPromoToSection(nextSec);
                             setPromoSelectedIds([]);
+                            setConfirmBulkDelPromo(false);
                           }}
                         >
                           <option value="সব">{L("সকল শাখা", "All Sections")}</option>
@@ -7313,13 +7347,37 @@ function Console({
                     <div className="promo-step-head">
                       <h3>☑ {L("ধাপ ৩ · শিক্ষার্থী নির্বাচন", "Step 3 · Select Students")}</h3>
                       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-                        <button type="button" className="mini-btn" style={{ background: allVisibleSelected ? "var(--brand)" : "var(--surface2)", color: allVisibleSelected ? "#fff" : "var(--ink)", borderColor: "var(--brand)" }} onClick={toggleSelectAllVisible}>
+                        <button type="button" className="mini-btn" style={{ background: allVisibleSelected ? "var(--brand)" : "var(--surface2)", color: allVisibleSelected ? "#fff" : "var(--ink)", borderColor: "var(--brand)" }} onClick={() => { setConfirmBulkDelPromo(false); toggleSelectAllVisible(); }}>
                           {allVisibleSelected ? L("☑ সব সিলেকশন বাতিল", "☑ Deselect All") : L("☐ এই শাখার সব শিক্ষার্থী সিলেক্ট করুন", "☐ Select All in Section")} ({fmtNum(promoCandidates.length, lang)})
                         </button>
                         {promoSelectedIds.length > 0 && (
-                          <button type="button" className="mini-btn" onClick={() => setPromoSelectedIds([])}>
+                          <button type="button" className="mini-btn" onClick={() => { setPromoSelectedIds([]); setConfirmBulkDelPromo(false); }}>
                             {L("সিলেকশন রিসেট", "Reset")}
                           </button>
+                        )}
+                        {candidateSelectedCount > 0 && (
+                          confirmBulkDelPromo ? (
+                            <>
+                              <button
+                                type="button"
+                                className="mini-btn red"
+                                style={{ background: "var(--danger)", color: "#fff", borderColor: "var(--danger)" }}
+                                onClick={() => {
+                                  const visibleChosenIds = promoCandidates.filter(s => selectedSet.has(s.id)).map(s => s.id);
+                                  deleteBulkStudents({ studentIds: visibleChosenIds });
+                                }}
+                              >
+                                {L(`হ্যাঁ, ${fmtNum(candidateSelectedCount, "bn")} জন ডিলিট করুন`, `Confirm Delete (${candidateSelectedCount})`)}
+                              </button>
+                              <button type="button" className="mini-btn" onClick={() => setConfirmBulkDelPromo(false)}>
+                                {L("না", "No")}
+                              </button>
+                            </>
+                          ) : (
+                            <button type="button" className="mini-btn red" onClick={() => setConfirmBulkDelPromo(true)}>
+                              🗑 {L(`নির্বাচিত ডিলিট (${fmtNum(candidateSelectedCount, "bn")})`, `Delete Selected (${candidateSelectedCount})`)}
+                            </button>
+                          )
                         )}
                       </div>
                     </div>
@@ -7502,24 +7560,43 @@ function Console({
                   </tbody></table></div>}
             </>}
 
-            {!isStudent && studentSheetTab === "full-info" && <>
+            {!isStudent && studentSheetTab === "full-info" && (() => {
+              const fullInfoSelectedSet = new Set(selectedFullInfoIds);
+              const visibleFullInfoSelected = filteredFullInfoEntries.filter(e => fullInfoSelectedSet.has(e.id));
+              const visibleFullInfoSelectedCount = visibleFullInfoSelected.length;
+              const allVisibleFullInfoSelected = filteredFullInfoEntries.length > 0 && visibleFullInfoSelectedCount === filteredFullInfoEntries.length;
+              const toggleSelectAllFullInfo = () => {
+                setConfirmBulkDelFullInfo(false);
+                if (allVisibleFullInfoSelected) {
+                  const visSet = new Set(filteredFullInfoEntries.map(e => e.id));
+                  setSelectedFullInfoIds(prev => prev.filter(id => !visSet.has(id)));
+                } else {
+                  setSelectedFullInfoIds(prev => Array.from(new Set([...prev, ...filteredFullInfoEntries.map(e => e.id)])));
+                }
+              };
+              const toggleOneFullInfo = id => {
+                setConfirmBulkDelFullInfo(false);
+                setSelectedFullInfoIds(prev => (prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]));
+              };
+
+              return <>
               <div className="stu-cascade-bar">
                 <div className="stu-cascade-field">
                   <label>{L("সাল", "Year")}</label>
-                  <select value={curYr} onChange={e => { onChangeYear && onChangeYear(e.target.value); setFullInfoClassFilter("সব"); setFullInfoSectionFilter("সব"); }}>
+                  <select value={curYr} onChange={e => { onChangeYear && onChangeYear(e.target.value); setFullInfoClassFilter("সব"); setFullInfoSectionFilter("সব"); setSelectedFullInfoIds([]); setConfirmBulkDelFullInfo(false); }}>
                     {yearList.map(y => <option key={y} value={y}>{fmtYear(y, lang)}</option>)}
                   </select>
                 </div>
                 <div className="stu-cascade-field">
                   <label>{L("শ্রেণি", "Class")}</label>
-                  <select value={fullInfoClassFilter} onChange={e => { setFullInfoClassFilter(e.target.value); setFullInfoSectionFilter("সব"); }}>
+                  <select value={fullInfoClassFilter} onChange={e => { setFullInfoClassFilter(e.target.value); setFullInfoSectionFilter("সব"); setSelectedFullInfoIds([]); setConfirmBulkDelFullInfo(false); }}>
                     <option value="সব">{L("সকল শ্রেণি", "All Classes")}</option>
                     {fullInfoClsOpts.map(c => <option key={c} value={c}>{tClass(c, lang)}</option>)}
                   </select>
                 </div>
                 <div className="stu-cascade-field">
                   <label>{L("শাখা", "Section")}</label>
-                  <select value={fullInfoSectionFilter} onChange={e => setFullInfoSectionFilter(e.target.value)}>
+                  <select value={fullInfoSectionFilter} onChange={e => { setFullInfoSectionFilter(e.target.value); setSelectedFullInfoIds([]); setConfirmBulkDelFullInfo(false); }}>
                     <option value="সব">{L("সকল শাখা", "All Sections")}</option>
                     {fullInfoSecOpts.map(s => <option key={s} value={s}>{tSection(s, lang)}</option>)}
                   </select>
@@ -7556,138 +7633,81 @@ function Console({
                 </button>
               </div>
 
-              {(() => {
-                const classMatchedReceipts = curYrFeePayments.filter(p => {
-                  const pCls = p.cls || "";
-                  const pSec = p.section || "ক";
-                  if (fullInfoClassFilter !== "সব" && pCls !== fullInfoClassFilter) return false;
-                  if (fullInfoSectionFilter !== "সব" && pSec !== fullInfoSectionFilter) return false;
-                  if (!fullInfoSearch.trim()) return true;
-                  const q = fullInfoSearch.trim().toLowerCase();
-                  return (p.studentName || "").toLowerCase().includes(q)
-                    || (p.studentUserId || "").toLowerCase().includes(q)
-                    || String(p.roll || "").includes(q)
-                    || (p.paymentTxId || "").toLowerCase().includes(q)
-                    || (p.feeHead || "").toLowerCase().includes(q);
-                });
-                const pendingInFilter = classMatchedReceipts.filter(p => p.status === "pending");
-                const visibleReceipts = feeFilterMode === "pending" ? pendingInFilter : classMatchedReceipts;
-
-                if (classMatchedReceipts.length === 0 && curYrPendingFeePayments.length === 0) return null;
-
-                return (
-                  <div className="stu-pending-pay-panel">
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-                      <div>
-                        <h3 style={{ margin: 0, color: "var(--brand-dark)", display: "flex", alignItems: "center", gap: 8 }}>
-                          <span>💳 {L("পেমেন্ট রিসিট অনুমোদন", "Fee Receipt Approvals")}</span>
-                          {pendingInFilter.length > 0 && <span className="pill pill-warn">{L("পেন্ডিং:", "Pending:")} {fmtNum(pendingInFilter.length, lang)}</span>}
-                        </h3>
-                      </div>
-                      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                        <button
-                          type="button"
-                          className={`mini-btn ${feeFilterMode === "pending" ? "" : ""}`}
-                          style={feeFilterMode === "pending" ? { background: "var(--brand)", color: "#fff", borderColor: "var(--brand)" } : undefined}
-                          onClick={() => setFeeFilterMode("pending")}
-                        >
-                          {L("অপেক্ষমাণ", "Pending")} ({fmtNum(pendingInFilter.length, lang)})
-                        </button>
-                        <button
-                          type="button"
-                          className="mini-btn"
-                          style={feeFilterMode === "all" ? { background: "var(--brand)", color: "#fff", borderColor: "var(--brand)" } : undefined}
-                          onClick={() => setFeeFilterMode("all")}
-                        >
-                          {L("সব রিসিট", "All Receipts")} ({fmtNum(classMatchedReceipts.length, lang)})
-                        </button>
-                      </div>
-                    </div>
-
-                    {visibleReceipts.length === 0 ? (
-                      <div style={{ marginTop: 10, fontSize: 13, color: "var(--muted)" }}>
-                        {L("নির্বাচিত শ্রেণি ও শাখায় কোনো অপেক্ষমাণ পেমেন্ট রিসিট নেই।", "No pending payment receipts in the selected class & section.")}
-                      </div>
-                    ) : (
-                      <div className="stu-pay-req-grid">
-                        {visibleReceipts.map(p => (
-                          <div key={p.id} className="stu-pay-req-card">
-                            <div style={{ display: "flex", alignItems: "center", gap: 12, flex: "1 1 320px", minWidth: 0 }}>
-                              {p.receiptUrl && (
-                                <img
-                                  src={p.receiptUrl}
-                                  alt={p.studentName}
-                                  className="receipt-thumb"
-                                  title={L("বড় করে দেখতে ক্লিক করুন", "Click to enlarge receipt")}
-                                  onClick={() => setPreviewReceiptModal({ url: p.receiptUrl, title: `${p.studentName} · ${p.feeHead} (${taka(p.amount)})` })}
-                                />
-                              )}
-                              <div style={{ minWidth: 0 }}>
-                                <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                                  <b>{p.studentName}</b>
-                                  {p.studentUserId && <span className="pill pill-info" style={{ fontSize: 11 }}>{p.studentUserId}</span>}
-                                  {p.status === "approved"
-                                    ? <span className="pill pill-ok">{L("অনুমোদিত", "Approved")}</span>
-                                    : p.status === "rejected"
-                                      ? <span className="pill pill-bad">{L("বাতিল", "Rejected")}</span>
-                                      : <span className="pill pill-warn">{L("পেন্ডিং", "Pending")}</span>}
-                                </div>
-                                <div style={{ fontSize: 12.5, color: "var(--ink2)", marginTop: 3 }}>
-                                  {tClass(p.cls, lang)} ({tSection(p.section || "ক", lang)}){p.roll ? ` · ${L("রোল:", "Roll:")} ${fmtNum(p.roll, lang)}` : ""} · <b>{tCostHead(p.feeHead, lang)}</b>{p.month ? ` (${p.month})` : ""}
-                                </div>
-                                <div style={{ fontSize: 12.5, color: "var(--muted)", marginTop: 2 }}>
-                                  <b style={{ color: "var(--brand-dark)", fontSize: 14 }}>{taka(p.amount)}</b> · {p.paymentMethod}{p.paymentAccount ? ` (${p.paymentAccount})` : ""}{p.paymentTxId ? ` · TxID: ${p.paymentTxId}` : ""}
-                                </div>
-                              </div>
-                            </div>
-                            <div className="row-actions">
-                              {p.receiptUrl && (
-                                <button type="button" className="mini-btn" onClick={() => setPreviewReceiptModal({ url: p.receiptUrl, title: `${p.studentName} · ${p.feeHead} (${taka(p.amount)})` })}>
-                                  🔍 {L("রিসিট দেখুন", "View Receipt")}
-                                </button>
-                              )}
-                              {p.status === "pending" && (
-                                <>
-                                  <button
-                                    type="button"
-                                    className="mini-btn"
-                                    style={{ background: "var(--brand)", color: "#fff", borderColor: "var(--brand)" }}
-                                    disabled={decidingPaymentId === p.id}
-                                    onClick={() => decideStudentFeePayment(p, "approved")}
-                                  >
-                                    {decidingPaymentId === p.id ? L("অপেক্ষা…", "Saving…") : L("✓ অ্যাপ্রুভ করুন", "✓ Approve")}
-                                  </button>
-                                  <button
-                                    type="button"
-                                    className="mini-btn red"
-                                    disabled={decidingPaymentId === p.id}
-                                    onClick={() => decideStudentFeePayment(p, "rejected")}
-                                  >
-                                    {L("বাতিল", "Reject")}
-                                  </button>
-                                </>
-                              )}
-                            </div>
-                          </div>
-                        ))}
-                      </div>
+              {filteredFullInfoEntries.length > 0 && (
+                <div className="year-copy-bar" style={{ marginBottom: 12 }}>
+                  <div className="year-copy-actions">
+                    <button
+                      type="button"
+                      className="mini-btn"
+                      style={{ background: allVisibleFullInfoSelected ? "var(--brand)" : "var(--surface)", color: allVisibleFullInfoSelected ? "#fff" : "var(--brand-dark)", borderColor: "var(--brand)", fontWeight: 700 }}
+                      onClick={toggleSelectAllFullInfo}
+                    >
+                      {allVisibleFullInfoSelected ? L("☑ সব সিলেকশন বাতিল", "☑ Deselect All") : L("☐ সব শিক্ষার্থী সিলেক্ট করুন", "☐ Select All in Filter")} ({fmtNum(filteredFullInfoEntries.length, lang)})
+                    </button>
+                    <span style={{ fontSize: 13, fontWeight: 700, color: "var(--ink2)", fontVariantNumeric: "tabular-nums" }}>
+                      {L("নির্বাচিত:", "Selected:")} {fmtNum(visibleFullInfoSelectedCount, lang)} / {fmtNum(filteredFullInfoEntries.length, lang)}
+                    </span>
+                    {visibleFullInfoSelectedCount > 0 && (
+                      <button type="button" className="mini-btn" onClick={() => { setSelectedFullInfoIds([]); setConfirmBulkDelFullInfo(false); }}>
+                        {L("রিসেট", "Clear")}
+                      </button>
                     )}
                   </div>
-                );
-              })()}
+                  {visibleFullInfoSelectedCount > 0 && (
+                    <div className="year-copy-actions">
+                      {confirmBulkDelFullInfo ? (
+                        <>
+                          <button
+                            type="button"
+                            className="mini-btn red"
+                            style={{ background: "var(--danger)", color: "#fff", borderColor: "var(--danger)" }}
+                            onClick={() => deleteBulkStudents({
+                              studentIds: visibleFullInfoSelected.map(e => e.linkedStudentId).filter(Boolean),
+                              admissionIds: visibleFullInfoSelected.map(e => e.admissionId).filter(Boolean),
+                            })}
+                          >
+                            {L(`হ্যাঁ, ${fmtNum(visibleFullInfoSelectedCount, "bn")} জন ডিলিট করুন`, `Confirm Delete (${visibleFullInfoSelectedCount})`)}
+                          </button>
+                          <button type="button" className="mini-btn" onClick={() => setConfirmBulkDelFullInfo(false)}>
+                            {L("না", "No")}
+                          </button>
+                        </>
+                      ) : (
+                        <button type="button" className="mini-btn red" onClick={() => setConfirmBulkDelFullInfo(true)}>
+                          🗑 {L(`নির্বাচিত ডিলিট (${fmtNum(visibleFullInfoSelectedCount, "bn")})`, `Delete Selected (${visibleFullInfoSelectedCount})`)}
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
 
               {filteredFullInfoEntries.length === 0
                 ? <div className="card empty">
                     <b>{L("কোনো শিক্ষার্থীর ফুল তথ্য নেই", "No Student Full Info Found")}</b>
                   </div>
-                : <div className="table-wrap"><table><thead><tr><th>{L("নাম, ছবি ও আইডি", "Name, Photo & ID")}</th><th>{L("শ্রেণি, শাখা ও রোল", "Class, Section & Roll")}</th><th>{L("জন্ম তারিখ ও পিতা-মাতা", "DOB & Parents")}</th><th>{L("ঠিকানা ও বকেয়া", "Address & Dues")}</th><th>{L("মোবাইল", "Phone")}</th><th>{L("অ্যাকশন", "Actions")}</th></tr></thead><tbody>
+                : <div className="table-wrap"><table><thead><tr><th style={{ width: 40 }}><input type="checkbox" className="promo-chk" aria-label={L("সব সিলেক্ট করুন", "Select all")} checked={allVisibleFullInfoSelected} onChange={toggleSelectAllFullInfo} /></th><th>{L("নাম, ছবি ও আইডি", "Name, Photo & ID")}</th><th>{L("শ্রেণি, শাখা ও রোল", "Class, Section & Roll")}</th><th>{L("জন্ম তারিখ ও পিতা-মাতা", "DOB & Parents")}</th><th>{L("ঠিকানা ও বকেয়া", "Address & Dues")}</th><th>{L("মোবাইল", "Phone")}</th><th>{L("অ্যাকশন", "Actions")}</th></tr></thead><tbody>
                   {filteredFullInfoEntries.map(entry => {
-                    const pendingCount = curYrPendingFeePayments.filter(
-                      p => (entry.linkedStudentId && p.studentId === entry.linkedStudentId) || (entry.admissionId && p.admissionId === entry.admissionId) || (entry.studentUserId && p.studentUserId === entry.studentUserId)
-                    ).length;
+                    const stuReceipts = feeReceiptsFor({
+                      studentId: entry.linkedStudentId,
+                      admissionId: entry.admissionId,
+                      studentUserId: entry.studentUserId,
+                      year: curYr,
+                    });
+                    const pendingCount = stuReceipts.filter(p => p.status === "pending").length;
                     const isConfirmDel = confirmDelAdmId === entry.id;
+                    const isChecked = fullInfoSelectedSet.has(entry.id);
                     return (
-                      <tr key={entry.id}>
+                      <tr key={entry.id} style={isChecked ? { background: "var(--brand-soft)" } : undefined}>
+                        <td>
+                          <input
+                            type="checkbox"
+                            className="promo-chk"
+                            aria-label={entry.name}
+                            checked={isChecked}
+                            onChange={() => toggleOneFullInfo(entry.id)}
+                          />
+                        </td>
                         <td>
                           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                             {entry.photo ? <img src={entry.photo} alt={entry.name} className="stu-ava-sm" /> : <span className="stu-ava-sm">{(entry.name || "S").trim().charAt(0)}</span>}
@@ -7709,11 +7729,26 @@ function Console({
                         </td>
                         <td style={{ maxWidth: 250 }}>
                           <div style={{ fontSize: "12px", color: "var(--ink2)" }}>{entry.presentAddress || entry.permanentAddressEn || "—"}</div>
-                          <div style={{ marginTop: 4, display: "flex", gap: 4, flexWrap: "wrap" }}>
-                            {entry.dueFee > 0
-                              ? <span className="pill pill-warn" style={{ fontSize: 11 }}>{L("বকেয়া:", "Due:")} {taka(entry.dueFee)}</span>
-                              : <span className="pill pill-ok" style={{ fontSize: 11 }}>{L("পরিশোধিত", "Paid")}</span>}
-                            {pendingCount > 0 && <span className="pill pill-warn" style={{ fontSize: 11 }}>{L("নতুন রিসিট:", "Receipts:")} {fmtNum(pendingCount, lang)}</span>}
+                          <div style={{ marginTop: 4, display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", fontSize: 12 }}>
+                            <span style={{ fontWeight: 700, color: entry.dueFee > 0 ? "var(--danger)" : "var(--brand)" }}>
+                              {entry.dueFee > 0 ? `${L("বকেয়া:", "Due:")} ${taka(entry.dueFee)}` : L("পরিশোধিত", "Paid")}
+                            </span>
+                            {stuReceipts.length > 0 && (
+                              <button
+                                type="button"
+                                className="mini-btn"
+                                style={{
+                                  padding: "2px 7px",
+                                  fontSize: 11.5,
+                                  background: pendingCount > 0 ? "var(--accent-soft)" : "var(--brand-soft)",
+                                  borderColor: pendingCount > 0 ? "var(--accent)" : "var(--brand)",
+                                  color: "var(--ink)",
+                                }}
+                                onClick={() => setViewAdm({ ...entry.editableAdmission, _entryId: entry.id })}
+                              >
+                                💳 {L("রিসিট", "Receipts")} ({fmtNum(stuReceipts.length, lang)}){pendingCount > 0 ? ` · ${fmtNum(pendingCount, lang)} ${L("পেন্ডিং", "Pending")}` : ""}
+                              </button>
+                            )}
                           </div>
                         </td>
                         <td>
@@ -7739,7 +7774,8 @@ function Console({
                     );
                   })}
                   </tbody></table></div>}
-            </>}
+            </>;
+            })()}
           </div>;
         })()}
 
@@ -10166,6 +10202,109 @@ function Console({
                   <img src={payReceiptImg} alt={L("পেমেন্ট রিসিট", "Payment Receipt")} style={{ width: "100%", maxHeight: 340, objectFit: "contain", borderRadius: 10, border: "1px solid var(--line)", background: "#fff", cursor: "pointer" }} onClick={() => setPreviewReceiptModal({ url: payReceiptImg, title: `${a.name} · ${L("ভর্তির মানি রিসিট", "Admission Payment Receipt")}` })} />
                 </div>
               )}
+
+              {(() => {
+                const stuProfileReceipts = feeReceiptsFor({
+                  studentId: a._studentId || a.linkedStudentId || "",
+                  admissionId: a.id && !String(a.id).startsWith("adm-") ? a.id : (a.admissionId || ""),
+                  studentUserId: a.studentUserId || "",
+                  year: admYearOf(a),
+                });
+                const stuPendingCnt = stuProfileReceipts.filter(p => p.status === "pending").length;
+                return (
+                  <div style={{ marginTop: 16, paddingTop: 14, borderTop: "1px solid var(--line)" }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
+                      <b style={{ fontSize: "14px", color: "var(--brand-dark)" }}>
+                        💳 {L("জমাকৃত ফি ও মানি রিসিটসমূহ", "Submitted Fee Receipts")} ({fmtNum(stuProfileReceipts.length, lang)})
+                      </b>
+                      {stuPendingCnt > 0 && (
+                        <span style={{ fontSize: 12.5, fontWeight: 700, color: "var(--danger)" }}>
+                          {L("অপেক্ষমাণ:", "Pending:")} {fmtNum(stuPendingCnt, lang)}
+                        </span>
+                      )}
+                    </div>
+                    {stuProfileReceipts.length === 0 ? (
+                      <div style={{ fontSize: 13, color: "var(--muted)" }}>
+                        {L("এই শিক্ষার্থী এখনো কোনো ফি রিসিট জমা দেয়নি।", "No fee receipts submitted by this student yet.")}
+                      </div>
+                    ) : (
+                      <div style={{ display: "grid", gap: 10 }}>
+                        {stuProfileReceipts.map(p => (
+                          <div key={p.id} className="stu-pay-req-card">
+                            <div style={{ display: "flex", alignItems: "center", gap: 12, flex: "1 1 280px", minWidth: 0 }}>
+                              {p.receiptUrl && (
+                                <img
+                                  src={p.receiptUrl}
+                                  alt={p.feeHead}
+                                  className="receipt-thumb"
+                                  title={L("বড় করে দেখতে ক্লিক করুন", "Click to enlarge receipt")}
+                                  onClick={() => setPreviewReceiptModal({ url: p.receiptUrl, title: `${a.name} · ${p.feeHead} (${taka(p.amount)})` })}
+                                />
+                              )}
+                              <div style={{ minWidth: 0 }}>
+                                <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                                  <b>{tCostHead(p.feeHead, lang)}</b>
+                                  {p.month ? <span style={{ fontSize: 12.5, color: "var(--ink2)" }}>({p.month})</span> : null}
+                                  <span style={{
+                                    fontSize: 12,
+                                    fontWeight: 700,
+                                    color: p.status === "approved" ? "var(--brand)" : p.status === "rejected" ? "var(--danger)" : "var(--accent)",
+                                  }}>
+                                    · {p.status === "approved" ? L("অনুমোদিত", "Approved") : p.status === "rejected" ? L("বাতিল", "Rejected") : L("পেন্ডিং", "Pending")}
+                                  </span>
+                                </div>
+                                <div style={{ fontSize: 13, marginTop: 3 }}>
+                                  <b style={{ color: "var(--brand-dark)", fontVariantNumeric: "tabular-nums" }}>{taka(p.amount)}</b>
+                                  {" · "}
+                                  <span>{p.paymentMethod}{p.paymentAccount ? ` (${p.paymentAccount})` : ""}</span>
+                                  {p.paymentTxId ? ` · TxID: ${p.paymentTxId}` : ""}
+                                </div>
+                                <div style={{ fontSize: 12, color: "var(--muted)", marginTop: 2 }}>
+                                  {p.submittedAt ? fmtDate(String(p.submittedAt).slice(0, 10), lang) : "—"}
+                                  {p.note ? ` · ${p.note}` : ""}
+                                </div>
+                              </div>
+                            </div>
+                            <div className="row-actions">
+                              {p.receiptUrl && (
+                                <>
+                                  <button type="button" className="mini-btn" onClick={() => setPreviewReceiptModal({ url: p.receiptUrl, title: `${a.name} · ${p.feeHead} (${taka(p.amount)})` })}>
+                                    🔍 {L("দেখুন", "View")}
+                                  </button>
+                                  <a href={p.receiptUrl} download={`fee-receipt-${p.id}.jpg`} className="mini-btn" style={{ textDecoration: "none" }}>
+                                    ↓ {L("ডাউনলোড", "Download")}
+                                  </a>
+                                </>
+                              )}
+                              {!isStudent && p.status === "pending" && (
+                                <>
+                                  <button
+                                    type="button"
+                                    className="mini-btn"
+                                    style={{ background: "var(--brand)", color: "#fff", borderColor: "var(--brand)" }}
+                                    disabled={decidingPaymentId === p.id}
+                                    onClick={() => decideStudentFeePayment(p, "approved")}
+                                  >
+                                    {decidingPaymentId === p.id ? L("অপেক্ষা…", "Saving…") : L("✓ অ্যাপ্রুভ", "✓ Approve")}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="mini-btn red"
+                                    disabled={decidingPaymentId === p.id}
+                                    onClick={() => decideStudentFeePayment(p, "rejected")}
+                                  >
+                                    {L("বাতিল", "Reject")}
+                                  </button>
+                                </>
+                              )}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
             </div>
           </div>
         );
@@ -10251,6 +10390,11 @@ function Console({
             paymentHistory={data.paymentHistory || []}
             attendance={data.attendance || {}}
             attendanceTimes={data.attendanceTimes || {}}
+            feeReceipts={feeReceiptsFor({ studentId: st.id, admissionId: st.admissionId || "", studentUserId: st.studentUserId || "", year: curYr })}
+            decidingPaymentId={decidingPaymentId}
+            onDecideFeePayment={decideStudentFeePayment}
+            onPreviewReceipt={(url, title) => setPreviewReceiptModal({ url, title })}
+            isStudent={isStudent}
             close={() => setHistoryStudentId(null)}
             onCollectFee={() => { setHistoryStudentId(null); setPayFor(st); setPayAmt(""); }}
             onOpenIdCard={() => { setHistoryStudentId(null); setIdCardStudentId(st.id); }}
@@ -12202,7 +12346,7 @@ function LoanForm({ data, close, save }) {
     </ModalForm>
   );
 }
-function StudentHistoryModal({ student, settings, costs, paymentHistory, attendance, attendanceTimes, close, onCollectFee, onOpenIdCard, toast }) {
+function StudentHistoryModal({ student, settings, costs, paymentHistory, attendance, attendanceTimes, feeReceipts = [], decidingPaymentId = "", onDecideFeePayment, onPreviewReceipt, isStudent, close, onCollectFee, onOpenIdCard, toast }) {
   const { lang, L } = useLang();
   const hist = useMemo(
     () => computeStudentHistory(student, costs, paymentHistory, attendance, attendanceTimes),
@@ -12350,7 +12494,16 @@ function StudentHistoryModal({ student, settings, costs, paymentHistory, attenda
                         <td>{isAdm ? L("ভর্তিকালীন", "At Admission") : fmtDate(item.date, lang)}{item.time ? <div style={{ fontSize: 11.5, color: "var(--muted)" }}>{fmtNum(item.time, lang)}</div> : null}</td>
                         <td><b>{tCostHead(item.head, lang)}</b></td>
                         <td style={{ color: "var(--brand)", fontWeight: 700 }}>{taka(item.amount)}</td>
-                        <td style={{ fontSize: 12.5, color: "var(--muted)" }}>{item.note || "—"}</td>
+                        <td style={{ fontSize: 12.5, color: "var(--muted)" }}>
+                          {item.note || "—"}
+                          {item.receiptUrl && onPreviewReceipt && (
+                            <div style={{ marginTop: 4 }}>
+                              <button type="button" className="mini-btn" onClick={() => onPreviewReceipt(item.receiptUrl, `${student.name} · ${item.head}`)}>
+                                🧾 {L("রিসিট", "Receipt")}
+                              </button>
+                            </div>
+                          )}
+                        </td>
                       </tr>
                     );
                   })}
@@ -12367,6 +12520,79 @@ function StudentHistoryModal({ student, settings, costs, paymentHistory, attenda
             </div>
           </div>
         </div>
+
+        {feeReceipts.length > 0 && (
+          <div className="card" style={{ marginBottom: 14 }}>
+            <h3 style={{ margin: "0 0 10px", fontSize: 16 }}>💳 {L("জমাকৃত ফি ও মানি রিসিটসমূহ", "Submitted Fee Receipts")} ({fmtNum(feeReceipts.length, lang)})</h3>
+            <div style={{ display: "grid", gap: 10 }}>
+              {feeReceipts.map(p => (
+                <div key={p.id} className="stu-pay-req-card">
+                  <div style={{ display: "flex", alignItems: "center", gap: 12, flex: "1 1 280px", minWidth: 0 }}>
+                    {p.receiptUrl && onPreviewReceipt && (
+                      <img
+                        src={p.receiptUrl}
+                        alt={p.feeHead}
+                        className="receipt-thumb"
+                        onClick={() => onPreviewReceipt(p.receiptUrl, `${student.name} · ${p.feeHead} (${taka(p.amount)})`)}
+                      />
+                    )}
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                        <b>{tCostHead(p.feeHead, lang)}</b>
+                        {p.month ? <span style={{ fontSize: 12.5, color: "var(--ink2)" }}>({p.month})</span> : null}
+                        <span style={{
+                          fontSize: 12,
+                          fontWeight: 700,
+                          color: p.status === "approved" ? "var(--brand)" : p.status === "rejected" ? "var(--danger)" : "var(--accent)",
+                        }}>
+                          · {p.status === "approved" ? L("অনুমোদিত", "Approved") : p.status === "rejected" ? L("বাতিল", "Rejected") : L("পেন্ডিং", "Pending")}
+                        </span>
+                      </div>
+                      <div style={{ fontSize: 13, marginTop: 3 }}>
+                        <b style={{ color: "var(--brand-dark)", fontVariantNumeric: "tabular-nums" }}>{taka(p.amount)}</b>
+                        {" · "}
+                        <span>{p.paymentMethod}{p.paymentAccount ? ` (${p.paymentAccount})` : ""}</span>
+                        {p.paymentTxId ? ` · TxID: ${p.paymentTxId}` : ""}
+                      </div>
+                      <div style={{ fontSize: 12, color: "var(--muted)", marginTop: 2 }}>
+                        {p.submittedAt ? fmtDate(String(p.submittedAt).slice(0, 10), lang) : "—"}
+                        {p.note ? ` · ${p.note}` : ""}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="row-actions no-print">
+                    {p.receiptUrl && onPreviewReceipt && (
+                      <button type="button" className="mini-btn" onClick={() => onPreviewReceipt(p.receiptUrl, `${student.name} · ${p.feeHead} (${taka(p.amount)})`)}>
+                        🔍 {L("দেখুন", "View")}
+                      </button>
+                    )}
+                    {!isStudent && p.status === "pending" && onDecideFeePayment && (
+                      <>
+                        <button
+                          type="button"
+                          className="mini-btn"
+                          style={{ background: "var(--brand)", color: "#fff", borderColor: "var(--brand)" }}
+                          disabled={decidingPaymentId === p.id}
+                          onClick={() => onDecideFeePayment(p, "approved")}
+                        >
+                          {decidingPaymentId === p.id ? L("অপেক্ষা…", "Saving…") : L("✓ অ্যাপ্রুভ", "✓ Approve")}
+                        </button>
+                        <button
+                          type="button"
+                          className="mini-btn red"
+                          disabled={decidingPaymentId === p.id}
+                          onClick={() => onDecideFeePayment(p, "rejected")}
+                        >
+                          {L("বাতিল", "Reject")}
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );
