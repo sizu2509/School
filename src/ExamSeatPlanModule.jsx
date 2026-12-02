@@ -1097,11 +1097,13 @@ export default function ExamSeatPlanModule({
 <head>
 <meta charset="utf-8" />
 <title>${escapeHtml(schoolName)} — ${escapeHtml(examTitle)}</title>
+<link href="https://fonts.maateen.me/solaiman-lipi/font.css" rel="stylesheet" />
+<link href="https://fonts.maateen.me/kalpurush/font.css" rel="stylesheet" />
 <style>
   @page{size:${landscape ? "A4 landscape" : "A4 portrait"};margin:8mm}
   *{box-sizing:border-box}
-  body{font-family:'Hind Siliguri','Noto Sans Bengali','Segoe UI',sans-serif;color:#111;margin:0;padding:10px;background:#fff;font-size:12.5px}
-  h1,h2,h3,h4{margin:0 0 4px;color:#111}
+  body{font-family:'SutonnyOMJ','SolaimanLipi','Kalpurush','Noto Serif Bengali',sans-serif;color:#111;margin:0;padding:10px;background:#fff;font-size:12.5px}
+  h1,h2,h3,h4{margin:0 0 4px;color:#111;font-weight:700}
   .no-print,button,select,input{display:none!important}
   .esp-sheet-card{border:1.5px solid #1e293b;border-radius:8px;padding:12px;margin-bottom:16px;page-break-inside:avoid;break-inside:avoid;background:#fff}
   .esp-room-head{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #1e293b;padding-bottom:8px;margin-bottom:10px}

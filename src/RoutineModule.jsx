@@ -2047,11 +2047,13 @@ export default function RoutineModule({
 <head>
 <meta charset="utf-8" />
 <title>${escapeHtml(schoolTitle)} — ${escapeHtml(titleLabel)}</title>
+<link href="https://fonts.maateen.me/solaiman-lipi/font.css" rel="stylesheet" />
+<link href="https://fonts.maateen.me/kalpurush/font.css" rel="stylesheet" />
 <style>
   @page{size:${isSummaryMaster ? "A4 landscape" : "auto"};margin:7mm}
   *{box-sizing:border-box}
-  body{font-family:'Noto Sans Bengali','Hind Siliguri','Segoe UI',sans-serif;color:#111;margin:14px;background:#fff}
-  h1,h2,h3{margin:0 0 4px;color:#111}
+  body{font-family:'SutonnyOMJ','SolaimanLipi','Kalpurush','Noto Serif Bengali',sans-serif;color:#111;margin:14px;background:#fff}
+  h1,h2,h3{margin:0 0 4px;color:#111;font-weight:700}
   .meta{color:#4b5563;font-size:12px;margin-bottom:10px}
   .card-block{border:1px solid #cbd5e1;border-radius:8px;padding:10px;margin-bottom:14px;page-break-inside:avoid}
   table{width:100%;border-collapse:collapse;font-size:11px;margin-top:6px}
