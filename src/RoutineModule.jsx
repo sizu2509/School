@@ -2156,17 +2156,11 @@ export default function RoutineModule({
       <div className="routine-header">
         <div>
           <h1 style={{ marginBottom: 4 }}>
-            {L("মাস্টার ক্লাস রুটিন ও সাপ্তাহিক সময়সূচী", "Master Class Routine & Weekly Schedule")}
+            {L("মাস্টার ক্লাস রুটিন", "Master Class Routine")}
             <span className="pill pill-brand tabular-nums" style={{ marginLeft: 10, fontSize: 12, verticalAlign: "middle" }}>
-              {L(`শিক্ষাবর্ষ ${fmtYear(activeYear, lang)}`, `Year ${fmtYear(activeYear, lang)}`)}
+              {fmtYear(activeYear, lang)}
             </span>
           </h1>
-          <p className="lede" style={{ marginBottom: 0 }}>
-            {L(
-              "প্রথমে মাস্টার রুটিন তৈরি করুন — সেখান থেকে স্বয়ংক্রিয়ভাবে শ্রেণি ভিত্তিক (ক্লাস ওয়াইজ) ও শিক্ষক ভিত্তিক রুটিন তৈরি হবে · সময়, বিরতি, স্প্লিট গ্রুপ ও কমন ক্লাস কাস্টোমাইজযোগ্য",
-              "First build the Master Routine — Class-wise and Teacher-wise routines are automatically generated from it · Customizable timing, breaks, split groups & common classes"
-            )}
-          </p>
         </div>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
           <button type="button" className="btn btn-ghost btn-sm" onClick={downloadRoutineHtml}>
@@ -2216,8 +2210,8 @@ export default function RoutineModule({
       <div className="routine-nav-bar">
         <div className="routine-tabs" role="tablist" aria-label={L("রুটিনের ধরন", "Routine View Type")}>
           {[
-            { id: "master", label: L("১. মাস্টার ক্লাস রুটিন", "1. Master Routine") },
-            { id: "class", label: L("২. শ্রেণি ভিত্তিক রুটিন (মাস্টার থেকে)", "2. Class-wise Routine (From Master)") },
+            { id: "master", label: L("১. মাস্টার রুটিন", "1. Master Routine") },
+            { id: "class", label: L("২. শ্রেণি ভিত্তিক রুটিন", "2. Class-wise Routine") },
             { id: "teacher", label: L("৩. শিক্ষক ভিত্তিক রুটিন", "3. Teacher-wise Routine") }
           ].map(tab => (
             <button
@@ -2296,15 +2290,9 @@ export default function RoutineModule({
               <h3 style={{ margin: 0, fontSize: "15px" }}>
                 {L("রুটিনের জন্য শ্রেণি নির্বাচন", "Select Classes for Routine")}{" "}
                 <span className={`pill tabular-nums ${selectedClassesList.length > 0 ? "pill-ok" : "pill-warn"}`} style={{ marginLeft: 6 }}>
-                  {toBnStr(selectedClassesList.length, lang)} / {toBnStr(schoolClasses.length, lang)} {L("শ্রেণি নির্বাচিত", "Selected")}
+                  {toBnStr(selectedClassesList.length, lang)} / {toBnStr(schoolClasses.length, lang)} {L("নির্বাচিত", "Selected")}
                 </span>
               </h3>
-              <p style={{ margin: "2px 0 0", fontSize: "12.5px", color: "var(--muted)" }}>
-                {L(
-                  "যে যে শ্রেণির জন্য মাস্টার রুটিন তৈরি করতে চান শুধু সেই শ্রেণিগুলো সিলেক্ট করুন — রুটিন তৈরি, সময়সূচী, শিক্ষক ক্লাস হিসাব ও প্রিন্ট শুধু নির্বাচিত শ্রেণির জন্যই কাজ করবে।",
-                  "Select only the classes you want to schedule — generation, timetable, workload & printing will scope to selected classes."
-                )}
-              </p>
             </div>
             <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
               <button
@@ -2369,13 +2357,7 @@ export default function RoutineModule({
         <section className="card routine-panel" aria-label={L("ক্লাস সময় ও বিরতি কাস্টোমাইজ", "Customize Periods & Breaks")}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 12 }}>
             <div>
-              <h3 style={{ margin: 0 }}>{L("রুটিনের সময়, পিরিয়ড ও বিরতি কাস্টোমাইজ", "Customize Schedule, Periods & Breaks")}</h3>
-              <p style={{ margin: "2px 0 0", fontSize: "12.5px", color: "var(--muted)" }}>
-                {L(
-                  "দিনে কয়টি ক্লাস, প্রতিটি ক্লাস কত মিনিট, দিনে কয়টা বিরতি ও প্রতিটি বিরতির সময় নির্ধারণ করলে সকল রুটিন সাথে সাথে আপডেট হবে।",
-                  "Adjust daily period count, period duration, break count and break timings — all views update immediately."
-                )}
-              </p>
+              <h3 style={{ margin: 0 }}>{L("সময়, পিরিয়ড ও বিরতি", "Schedule, Periods & Breaks")}</h3>
             </div>
             <div style={{ display: "flex", gap: 7, flexWrap: "wrap", alignItems: "center" }}>
               <button

@@ -880,13 +880,7 @@ export default function AchievementsModule({
 
   return (
     <div>
-      <h1>{L("আমাদের অর্জনসমূহ ব্যবস্থাপনা", "Our Achievements Management")}</h1>
-      <p className="lede">
-        {L(
-          "সালভিত্তিক রেজাল্ট, খেলাধুলা ও বিভিন্ন প্রতিযোগিতার বিস্তারিত বিবরণ এবং ছবিসমূহ গ্যালারি আকারে প্রকাশ করুন।",
-          "Publish year-wise academic results, sports, and competition achievements with detailed write-ups and photo galleries."
-        )}
-      </p>
+      <h1>{L("আমাদের অর্জনসমূহ", "Achievements Management")}</h1>
 
       {!isStudent && (
         <div className="card" style={{ marginBottom: 18 }}>

@@ -553,13 +553,7 @@ export default function QuestionBankModule({
     <div style={{ display: "grid", gap: 16 }}>
       {/* Header */}
       <div className="no-print">
-        <h1 style={{ margin: 0 }}>📂 {L("প্রশ্ন ব্যাংক ব্যবস্থাপনা", "Question Bank Management")} ({fmtYear(selYear, lang)})</h1>
-        <p className="lede" style={{ marginTop: 4 }}>
-          {L(
-            "প্রথমে সাল, তারপর পরীক্ষার নাম ও শ্রেণি নির্বাচন করে সকল বিষয়ের প্রশ্নপত্র PDF বা JPG আকারে আপলোড করুন। আপলোডকৃত প্রশ্ন পেন্ডিং অবস্থায় থাকবে এবং অ্যাডমিন দেখে অ্যাপ্রুভ, ডিসঅ্যাপ্রুভ বা ডিলিট করতে পারবেন।",
-            "Select Year, Exam Name, and Class first so teachers can upload subject question papers as PDF or JPG. Uploaded questions remain Pending until Admin reviews to Approve, Disapprove, or Delete."
-          )}
-        </p>
+        <h1 style={{ margin: 0 }}>📂 {L("প্রশ্ন ব্যাংক", "Question Bank")} ({fmtYear(selYear, lang)})</h1>
       </div>
 
       {/* KPI Strip */}
@@ -594,14 +588,14 @@ export default function QuestionBankModule({
             className={`btn btn-sm ${tab === "upload" ? "btn-brand" : "btn-ghost"}`}
             onClick={() => setTab("upload")}
           >
-            📤 {L("১. প্রশ্নপত্র আপলোড (সাল → পরীক্ষা → শ্রেণি)", "1. Upload Questions (Year → Exam → Class)")}
+            📤 {L("১. প্রশ্নপত্র আপলোড", "1. Upload Questions")}
           </button>
           <button
             type="button"
             className={`btn btn-sm ${tab === "review" ? "btn-brand" : "btn-ghost"}`}
             onClick={() => setTab("review")}
           >
-            ⏳ {L("২. পেন্ডিং ও অ্যাডমিন অনুমোদন", "2. Pending & Admin Review")} ({fmtNum(yearStats.pending, lang)})
+            ⏳ {L("২. পেন্ডিং ও অনুমোদন", "2. Pending & Review")} ({fmtNum(yearStats.pending, lang)})
           </button>
         </div>
       </div>
@@ -614,11 +608,11 @@ export default function QuestionBankModule({
           {/* 3-Step Cascading Filter Card */}
           <div className="card">
             <h3 style={{ marginTop: 0, marginBottom: 10 }}>
-              🎯 {L("ধাপ ১, ২ ও ৩: সাল, পরীক্ষার নাম ও শ্রেণি নির্বাচন করুন", "Steps 1–3: Select Year, Exam Name & Class")}
+              🎯 {L("সাল, পরীক্ষা ও শ্রেণি", "Year, Exam & Class")}
             </h3>
             <div className="form-grid">
               <div>
-                <label>{L("১. সাল নির্বাচন করুন *", "1. Select Academic Year *")}</label>
+                <label>{L("সাল *", "Year *")}</label>
                 <select value={selYear} onChange={e => setSelYear(normalizeYearId(e.target.value))}>
                   {yearChoices.map(y => (
                     <option key={y} value={y}>{fmtYear(y, lang)}</option>
@@ -626,7 +620,7 @@ export default function QuestionBankModule({
                 </select>
               </div>
               <div>
-                <label>{L("২. পরীক্ষার নাম নির্বাচন করুন *", "2. Select Exam Name *")}</label>
+                <label>{L("পরীক্ষার নাম *", "Exam Name *")}</label>
                 <select value={selExamType} onChange={e => setSelExamType(e.target.value)}>
                   {QB_EXAMS.map(ex => (
                     <option key={ex.id} value={ex.id}>{lang === "en" ? ex.en : ex.bn}</option>
@@ -864,16 +858,6 @@ export default function QuestionBankModule({
       ================================================================ */}
       {tab === "review" && (
         <div style={{ display: "grid", gap: 14 }}>
-          {!isMaster && (
-            <div className="note-box">
-              <b>ℹ {L("শিক্ষক / স্টাফ ভিউ:", "Teacher / Staff View:")}</b>{" "}
-              {L(
-                "আপনার আপলোডকৃত প্রশ্নপত্রগুলো পেন্ডিং অবস্থায় আছে। শুধুমাত্র মাস্টার অ্যাডমিন প্রশ্ন দেখে অ্যাপ্রুভ, ডিসঅ্যাপ্রুভ বা ডিলিট করতে পারবেন।",
-                "Your uploaded questions remain Pending until reviewed. Only Master Admin can Approve, Disapprove, or Delete reviewed questions."
-              )}
-            </div>
-          )}
-
           <div className="card">
             <div className="toolbar">
               <select style={{ maxWidth: 130 }} value={selYear} onChange={e => setSelYear(normalizeYearId(e.target.value))}>

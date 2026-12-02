@@ -1196,13 +1196,7 @@ export default function ExamSeatPlanModule({
       {/* Page Title & Active Exam Campaign Selector */}
       <div className="routine-header no-print">
         <div>
-          <h1 style={{ margin: 0 }}>🪑 {L("পরীক্ষার সীট প্লান ও রুটিন ব্যবস্থাপনা", "Exam Seat Plan & Routine Management")} ({fmtYear(curYr, lang)})</h1>
-          <p className="lede" style={{ marginBottom: 0 }}>
-            {L(
-              "পরীক্ষার রুটিন তৈরি করুন এবং শ্রেণি → শাখা → শিক্ষার্থী সিলেক্ট করে রুমভিত্তিক সীট প্লান, ছবিসহ সীট ট্যাগ ও তারিখ-বিষয়ভিত্তিক হাজিরা শীট জেনারেট করুন।",
-              "Build exam routines and select Class → Section → Students to generate Room Seat Plans, Seat Tags with photos, and Date/Subject Attendance Sheets."
-            )}
-          </p>
+          <h1 style={{ margin: 0 }}>🪑 {L("পরীক্ষার সীট প্লান ও রুটিন", "Exam Seat Plan & Routine")} ({fmtYear(curYr, lang)})</h1>
         </div>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
           <select
@@ -1287,30 +1281,19 @@ export default function ExamSeatPlanModule({
                   className={`routine-tab-btn${routineView === "master" ? " on" : ""}`}
                   onClick={() => setRoutineView("master")}
                 >
-                  📋 {L("ধাপ ১: মাস্টার পরীক্ষার রুটিন (সকল শ্রেণি)", "Step 1: Master Exam Routine (All Classes)")}
+                  📋 {L("১. মাস্টার পরীক্ষার রুটিন", "1. Master Exam Routine")}
                 </button>
                 <button
                   type="button"
                   className={`routine-tab-btn${routineView === "classwise" ? " on" : ""}`}
                   onClick={() => setRoutineView("classwise")}
                 >
-                  🎓 {L("ধাপ ২: ক্লাস ওয়াইজ রুটিন (মাস্টার থেকে তৈরি)", "Step 2: Class-wise Routine (From Master)")} ({fmtNum(classwiseRoutineGroups.length, lang)})
+                  🎓 {L("২. ক্লাস ওয়াইজ রুটিন", "2. Class-wise Routine")} ({fmtNum(classwiseRoutineGroups.length, lang)})
                 </button>
               </div>
               <button type="button" className="btn btn-brand btn-sm" onClick={() => setSubTab("generator")}>
-                {L("পরবর্তী ধাপ: শিক্ষার্থী ও রুম নির্বাচন →", "Next: Select Students & Room →")}
+                {L("শিক্ষার্থী ও রুম নির্বাচন →", "Select Students & Room →")}
               </button>
-            </div>
-            <div style={{ marginTop: 8, fontSize: 13, color: "var(--muted)" }}>
-              {routineView === "master"
-                ? L(
-                    "প্রথমে এখানে সকল শ্রেণির একত্রে মাস্টার পরীক্ষার রুটিন তৈরি করুন — সেখান থেকে স্বয়ংক্রিয়ভাবে প্রতিটি শ্রেণির জন্য আলাদা ক্লাস ওয়াইজ রুটিন তৈরি হবে।",
-                    "First build the unified Master Exam Routine here — individual Class-wise Exam Routines are automatically derived from it."
-                  )
-                : L(
-                    "এই ক্লাস ওয়াইজ রুটিনটি সরাসরি ধাপ ১-এর মাস্টার পরীক্ষার রুটিন থেকে স্বয়ংক্রিয়ভাবে তৈরি হয়েছে। কোনো পরিবর্তন দরকার হলে মাস্টার রুটিন আপডেট করুন।",
-                    "These Class-wise Exam Routines are auto-generated directly from Step 1 Master Exam Routine. Edit the Master Routine to update them."
-                  )}
             </div>
           </div>
 
@@ -1321,13 +1304,7 @@ export default function ExamSeatPlanModule({
                 <div className="card no-print">
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 10 }}>
                     <div>
-                      <h3 style={{ margin: 0 }}>📋 {L("পরীক্ষার মাস্টার রুটিন তৈরি ও সময়সূচি যোগ করুন", "Build Master Exam Routine")}</h3>
-                      <div style={{ fontSize: 12.5, color: "var(--muted)", marginTop: 2 }}>
-                        {L(
-                          "একই তারিখে ভিন্ন ভিন্ন শ্রেণির ভিন্ন শাখা ও ভিন্ন বিষয় (অথবা ছুটি) একের পর এক যুক্ত করুন — তৈরি হওয়ার পরও যেকোনো ঘর এডিট/ডিলিট করা যাবে।",
-                          "Add different classes, sections & subjects (or Holidays) on the same or different dates step by step — edit or delete any entry anytime."
-                        )}
-                      </div>
+                      <h3 style={{ margin: 0 }}>📋 {L("মাস্টার পরীক্ষার রুটিন", "Master Exam Routine")}</h3>
                     </div>
                     <button
                       type="button"
@@ -1342,7 +1319,7 @@ export default function ExamSeatPlanModule({
                   <div style={{ padding: 12, borderRadius: 10, background: "var(--surface2)", border: "1px solid var(--line)", marginBottom: 12 }}>
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
                       <b style={{ fontSize: 13, color: "var(--brand-dark)" }}>
-                        📅 {L("ধাপ ক · পরীক্ষার তারিখ ও সময় ঠিক করুন (একই তারিখে একাধিক শ্রেণি যোগ করতে তারিখ পরিবর্তন না করে নিচে যুক্ত করুন)", "Part A · Set Exam Date & Time (keep date pinned to add multiple classes on the same day)")}
+                        📅 {L("তারিখ ও সময়", "Exam Date & Time")}
                       </b>
                       <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
                         <button
@@ -1445,7 +1422,7 @@ export default function ExamSeatPlanModule({
                     </div>
                     {sameDateEntries.length === 0 ? (
                       <div style={{ fontSize: 12.5, color: "var(--muted)" }}>
-                        {L("এই তারিখে এখনো কোনো শ্রেণির পরীক্ষা বা ছুটি যুক্ত হয়নি। উপরের ফরম থেকে শ্রেণি ও বিষয়/ছুটি বেছে '+ যুক্ত করুন' চাপুন।", "Nothing scheduled on this date yet. Select class, section & subject/holiday above and click Add.")}
+                        {L("এই তারিখে কোনো এন্ট্রি নেই।", "Nothing scheduled on this date.")}
                       </div>
                     ) : (
                       <div style={{ display: "flex", gap: 7, flexWrap: "wrap" }}>
@@ -1565,8 +1542,7 @@ export default function ExamSeatPlanModule({
 
                   {masterRoutineSlots.length === 0 ? (
                     <div className="empty">
-                      <b>{L("এখনো কোনো মাস্টার পরীক্ষার রুটিন তৈরি করা হয়নি", "No Master Exam Routine created yet")}</b>
-                      {L("উপরের ফরম থেকে তারিখ, শ্রেণি, শাখা এবং বিষয় বা ছুটি নির্বাচন করে '+ এই তারিখে যুক্ত করুন' বাটনে ক্লিক করুন।", "Choose Date, Class, Section and Subject or Holiday above and click Add.")}
+                      <b>{L("মাস্টার পরীক্ষার রুটিন খালি", "Master Exam Routine Empty")}</b>
                     </div>
                   ) : (
                     <div className="table-wrap">
@@ -1745,21 +1721,14 @@ export default function ExamSeatPlanModule({
 
               {routineItems.length === 0 ? (
                 <div className="card empty">
-                  <b>{L("এখনো মাস্টার পরীক্ষার রুটিন তৈরি হয়নি", "Master Exam Routine Not Created Yet")}</b>
-                  <p style={{ margin: "6px 0 12px", color: "var(--muted)" }}>
-                    {L(
-                      "প্রথমে ধাপ ১-এ মাস্টার পরীক্ষার রুটিন তৈরি করুন — সেখান থেকে প্রতিটি শ্রেণির জন্য আলাদা ক্লাস ওয়াইজ রুটিন স্বয়ংক্রিয়ভাবে তৈরি হবে।",
-                      "Create the Master Exam Routine in Step 1 first — individual Class-wise Routines will be automatically generated from it."
-                    )}
-                  </p>
-                  <button type="button" className="btn btn-brand" onClick={() => setRoutineView("master")}>
-                    ← {L("ধাপ ১: মাস্টার পরীক্ষার রুটিন তৈরি করুন", "Go to Step 1: Create Master Routine")}
+                  <b>{L("মাস্টার পরীক্ষার রুটিন খালি", "Master Exam Routine Empty")}</b>
+                  <button type="button" className="btn btn-brand" style={{ marginTop: 10 }} onClick={() => setRoutineView("master")}>
+                    ← {L("মাস্টার পরীক্ষার রুটিন", "Go to Master Routine")}
                   </button>
                 </div>
               ) : classwiseRoutineGroups.length === 0 ? (
                 <div className="card empty">
-                  <b>{L("নির্বাচিত শ্রেণি বা শাখার জন্য কোনো রুটিন নেই", "No Routine Entries for Selected Class/Section")}</b>
-                  {L("মাস্টার রুটিনে এই শ্রেণির পরীক্ষা যুক্ত করুন বা ফিল্টার পরিবর্তন করুন।", "Add exam entries for this class in Master Routine or change the filter.")}
+                  <b>{L("কোনো রুটিন নেই", "No Routine Entries")}</b>
                 </div>
               ) : (
                 classwiseRoutineGroups.map(group => (
@@ -2013,10 +1982,7 @@ export default function ExamSeatPlanModule({
           <div className="card">
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 10 }}>
               <div>
-                <h3 style={{ margin: 0 }}>🏫 {L("পরীক্ষার রুম সমূহ (সিট বরাদ্দ অবস্থা)", "Exam Rooms (Allocation Status)")}</h3>
-                <div style={{ fontSize: 13, color: "var(--muted)" }}>
-                  {L("রুমে ক্লিক করলে দ্রুত সেই রুমটি সিলেক্ট হবে; বা ডানপাশের ফরম থেকে নতুন রুম যোগ করুন।", "Click a room chip to select it, or add a new room anytime.")}
-                </div>
+                <h3 style={{ margin: 0 }}>🏫 {L("পরীক্ষার রুম সমূহ", "Exam Rooms")}</h3>
               </div>
               {!isStudent && (
                 <button type="button" className="btn btn-ghost btn-sm" onClick={() => setShowAddRoom(v => !v)}>
@@ -2564,10 +2530,7 @@ export default function ExamSeatPlanModule({
         <div style={{ display: "grid", gap: 14 }}>
           {examRoutineItems.length === 0 && (
             <div className="note-box no-print" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-              <div>
-                <b>⚠ {L("পরীক্ষার রুটিনে এখনো কোনো বিষয় ও তারিখ যোগ করা হয়নি!", "No exam dates/subjects in the Exam Routine yet!")}</b>{" "}
-                {L("রুটিন তৈরি করলে হাজিরা শীটে প্রতি পরীক্ষার বিষয় ও তারিখ অনুযায়ী স্বাক্ষরের কলাম স্বয়ংক্রিয়ভাবে বসে যাবে।", "Add exam routine dates & subjects so signature columns auto-populate in the Attendance Sheet.")}
-              </div>
+              <b>{L("রুটিন তৈরি হয়নি", "No Exam Routine")}</b>
               <button type="button" className="btn btn-accent btn-sm" onClick={() => setSubTab("routine")}>
                 📅 {L("রুটিন তৈরি করুন", "Build Exam Routine")}
               </button>

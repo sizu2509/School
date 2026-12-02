@@ -1172,12 +1172,6 @@ export default function HomeworkModule({
   return (
     <div>
       <h1>{L("বাড়ির কাজ ব্যবস্থাপনা", "Homework Management")}</h1>
-      <p className="lede">
-        {L(
-          `মোট ${fmtNum(homeworkList.length, lang)}টি বাড়ির কাজ · এখান থেকে সাল, শ্রেণি, শাখা, তারিখ ও বিষয় অনুযায়ী PDF, JPG/ছবি বা লিখিত বাড়ির কাজ আপলোড করলে হেডারের “বাড়ির কাজ” বাটনে শিক্ষার্থীরা দেখতে ও ডাউনলোড করতে পারবে`,
-          `Total ${homeworkList.length} homework items · Uploaded PDF, JPG/image, or written homework appears under the Header “Homework” button`
-        )}
-      </p>
 
       {!isStudent && (
         <form className="card" style={{ marginBottom: 18 }} onSubmit={handlePublish}>

@@ -6107,7 +6107,7 @@ function Console({
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
             <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
               <span style={{ fontSize: 13.5, fontWeight: 700, color: "var(--brand-dark)" }}>
-                📅 {L("ধাপ ১ · শিক্ষাবর্ষ নির্বাচন করুন:", "Step 1 · Select Academic Year:")}
+                📅 {L("শিক্ষাবর্ষ:", "Year:")}
               </span>
               <select
                 aria-label={L("শিক্ষাবর্ষ নির্বাচন", "Select Academic Year")}
@@ -6635,7 +6635,6 @@ function Console({
                 {allowedSet.has("question-bank") && !isStudent && <button className="btn btn-ghost btn-sm" onClick={() => setMod("question-bank")}>{L("প্রশ্ন ব্যাংক", "Question Bank")}</button>}
                 {allowedSet.has("routine") && <button className="btn btn-ghost btn-sm" onClick={() => setMod("routine")}>{L("ক্লাস রুটিন", "Class Routine")}</button>}
               </div>
-              {data.students.length === 0 && isMaster && <div className="note-box">{L("তথ্য এখনো খালি। উপরের বার থেকে আগের সালের সেটআপ আনুন অথবা সেটিংস থেকে নমুনা তথ্য যোগ করুন।", "No data yet for this year. Carry forward setup from a previous year above or load sample data in Settings.")}</div>}
             </div>
           </div>
           {isMaster && <div className="card" style={{ marginTop: 16 }}>
@@ -6713,12 +6712,6 @@ function Console({
 
           return <div>
             <h1>{L("শিক্ষার্থী", "Students")} ({fmtYear(curYr, lang)})</h1>
-            <p className="lede">
-              {L(
-                `শিক্ষার্থী ব্যবস্থাপনা: ${fmtNum(data.students.length, "bn")} জন · অনলাইন পেন্ডিং আবেদন: ${fmtNum(curYrPendingAdm.length, "bn")}টি · ফুল তথ্য সংরক্ষিত: ${fmtNum(curYrApprovedAdm.length, "bn")} জন`,
-                `Student Management: ${data.students.length} · Pending Online: ${curYrPendingAdm.length} · Approved Full Info: ${curYrApprovedAdm.length}`
-              )}
-            </p>
 
             {!isStudent && (
               <div className="stu-sheet-tabs" role="tablist">
@@ -6956,18 +6949,18 @@ function Console({
                 <div className="promo-panel">
                   <div className="promo-step-card">
                     <div className="promo-step-head">
-                      <h3>🎓 {L("ধাপ ১ · বর্তমান শ্রেণি ও শাখা নির্বাচন করুন", "Step 1 · Select Current Class & Section")}</h3>
-                      <span className="pill pill-info">{L("বর্তমান সাল:", "Current Year:")} {fmtYear(curYr, lang)}</span>
+                      <h3>🎓 {L("ধাপ ১ · বর্তমান শ্রেণি ও শাখা", "Step 1 · Current Class & Section")}</h3>
+                      <span className="pill pill-info">{L("সাল:", "Year:")} {fmtYear(curYr, lang)}</span>
                     </div>
                     <div className="stu-cascade-bar" style={{ marginBottom: 0, padding: 0, border: "none", background: "transparent" }}>
                       <div className="stu-cascade-field">
-                        <label>{L("বর্তমান সাল", "Source Year")}</label>
+                        <label>{L("সাল", "Source Year")}</label>
                         <select value={curYr} onChange={e => onChangeYear && onChangeYear(e.target.value)}>
                           {yearList.map(y => <option key={y} value={y}>{fmtYear(y, lang)}</option>)}
                         </select>
                       </div>
                       <div className="stu-cascade-field">
-                        <label>{L("১. শ্রেণি নির্বাচন করুন", "1. Select Class")}</label>
+                        <label>{L("শ্রেণি", "Class")}</label>
                         <select
                           value={promoFromClass}
                           onChange={e => {
@@ -6988,7 +6981,7 @@ function Console({
                         </select>
                       </div>
                       <div className="stu-cascade-field">
-                        <label>{L("২. শাখা নির্বাচন করুন", "2. Select Section")}</label>
+                        <label>{L("শাখা", "Section")}</label>
                         <select
                           value={promoFromSection}
                           onChange={e => {
@@ -7006,7 +6999,7 @@ function Console({
                         </select>
                       </div>
                       <div className="stu-cascade-field">
-                        <label>{L("শিক্ষার্থী খুঁজুন", "Search Student")}</label>
+                        <label>{L("খুঁজুন", "Search")}</label>
                         <input type="search" placeholder={L("নাম, রোল বা আইডি…", "Name, roll or ID…")} value={promoSearch} onChange={e => setPromoSearch(e.target.value)} />
                       </div>
                     </div>
@@ -7014,8 +7007,8 @@ function Console({
 
                   <div className="promo-step-card">
                     <div className="promo-step-head">
-                      <h3>🎯 {L("ধাপ ২ · নতুন সাল, শ্রেণি ও শাখা নির্বাচন করুন (যেখানে পেস্ট হবে)", "Step 2 · Choose Target Year, Class & Section")}</h3>
-                      <span className="pill pill-ok">{L("নির্বাচিত শিক্ষার্থী:", "Selected:")} {fmtNum(candidateSelectedCount, lang)} / {fmtNum(promoCandidates.length, lang)}</span>
+                      <h3>🎯 {L("ধাপ ২ · গন্তব্য সাল, শ্রেণি ও শাখা", "Step 2 · Target Year, Class & Section")}</h3>
+                      <span className="pill pill-ok">{L("নির্বাচিত:", "Selected:")} {fmtNum(candidateSelectedCount, lang)} / {fmtNum(promoCandidates.length, lang)}</span>
                     </div>
                     <div className="promo-target-grid">
                       <div>
@@ -7055,13 +7048,10 @@ function Console({
                       </div>
                     </div>
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap", marginTop: 12, paddingTop: 12, borderTop: "1px dashed var(--line)" }}>
-                      <div style={{ fontSize: 13, color: "var(--ink2)" }}>
+                      <div style={{ fontSize: 13, fontWeight: 600, color: "var(--brand-dark)" }}>
                         {resolvedPromoTargetYr
-                          ? L(
-                              `কপি ও পেস্ট গন্তব্য: ${fmtYear(resolvedPromoTargetYr, "bn")} সাল → ${tClass(promoToClass, "bn")} শ্রেণি → ${tSection(effectiveTargetSection, "bn")} শাখা (পূর্বের সালের সব তথ্য ও আর্থিক হিসাব ${fmtYear(curYr, "bn")} সালেই সংরক্ষিত থাকবে এবং নতুন সালে ০ টাকা জমা থেকে নতুন আর্থিক হিসাব শুরু হবে)`,
-                              `Destination: ${resolvedPromoTargetYr} → ${tClass(promoToClass, "en")} (${tSection(effectiveTargetSection, "en")}). Previous year records & financial ledgers stay preserved in ${curYr}, and a fresh financial account starts in ${resolvedPromoTargetYr}.`
-                            )
-                          : L("অনুগ্রহ করে সঠিক গন্তব্য সাল লিখুন।", "Please enter a valid target year.")}
+                          ? `→ ${fmtYear(resolvedPromoTargetYr, lang)} · ${tClass(promoToClass, lang)} (${tSection(effectiveTargetSection, lang)})`
+                          : L("গন্তব্য সাল লিখুন।", "Enter target year.")}
                       </div>
                       <button
                         type="button"
@@ -7070,8 +7060,8 @@ function Console({
                         onClick={handlePromoteNow}
                       >
                         🎓 {L(
-                          `নির্বাচিত ${fmtNum(candidateSelectedCount, "bn")} জনকে ${resolvedPromoTargetYr ? fmtYear(resolvedPromoTargetYr, "bn") : "নতুন"} সালে প্রোমোশন ও পেস্ট করুন`,
-                          `Promote & Paste ${candidateSelectedCount} Selected to ${resolvedPromoTargetYr || "New Year"}`
+                          `${fmtNum(candidateSelectedCount, "bn")} জন প্রোমোশন করুন`,
+                          `Promote ${candidateSelectedCount} Selected`
                         )}
                       </button>
                     </div>
@@ -7087,7 +7077,7 @@ function Console({
                       </div>
                       {promoBanner.targetYear !== curYr && onChangeYear && (
                         <button type="button" className="btn btn-brand btn-sm" onClick={() => onChangeYear(promoBanner.targetYear)}>
-                          📅 {L(`${fmtYear(promoBanner.targetYear, "bn")} সালে গিয়ে দেখুন →`, `Switch to ${promoBanner.targetYear} →`)}
+                          📅 {L(`${fmtYear(promoBanner.targetYear, "bn")} সালে দেখুন →`, `Switch to ${promoBanner.targetYear} →`)}
                         </button>
                       )}
                     </div>
@@ -7095,7 +7085,7 @@ function Console({
 
                   <div className="promo-step-card">
                     <div className="promo-step-head">
-                      <h3>☑ {L("ধাপ ৩ · প্রোমোশনের জন্য শিক্ষার্থী সিলেক্ট করুন (সব বা ইচ্ছামত)", "Step 3 · Select Students to Promote (All or Selective)")}</h3>
+                      <h3>☑ {L("ধাপ ৩ · শিক্ষার্থী নির্বাচন", "Step 3 · Select Students")}</h3>
                       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
                         <button type="button" className="mini-btn" style={{ background: allVisibleSelected ? "var(--brand)" : "var(--surface2)", color: allVisibleSelected ? "#fff" : "var(--ink)", borderColor: "var(--brand)" }} onClick={toggleSelectAllVisible}>
                           {allVisibleSelected ? L("☑ সব সিলেকশন বাতিল", "☑ Deselect All") : L("☐ এই শাখার সব শিক্ষার্থী সিলেক্ট করুন", "☐ Select All in Section")} ({fmtNum(promoCandidates.length, lang)})
@@ -7192,34 +7182,34 @@ function Console({
             {!isStudent && studentSheetTab === "online-pending" && <>
               <div className="stu-cascade-bar">
                 <div className="stu-cascade-field">
-                  <label>{L("১. প্রথমে সাল নির্বাচন করুন", "1. Select Year")}</label>
+                  <label>{L("সাল", "Year")}</label>
                   <select value={curYr} onChange={e => { onChangeYear && onChangeYear(e.target.value); setPendingClassFilter("সব"); setPendingSectionFilter("সব"); }}>
                     {yearList.map(y => <option key={y} value={y}>{fmtYear(y, lang)}</option>)}
                   </select>
                 </div>
                 <div className="stu-cascade-field">
-                  <label>{L("২. তারপর শ্রেণি নির্বাচন করুন", "2. Select Class")}</label>
+                  <label>{L("শ্রেণি", "Class")}</label>
                   <select value={pendingClassFilter} onChange={e => { setPendingClassFilter(e.target.value); setPendingSectionFilter("সব"); }}>
                     <option value="সব">{L("সকল শ্রেণি", "All Classes")}</option>
                     {pendingClsOpts.map(c => <option key={c} value={c}>{tClass(c, lang)}</option>)}
                   </select>
                 </div>
                 <div className="stu-cascade-field">
-                  <label>{L("৩. তারপর শাখা নির্বাচন করুন", "3. Select Section")}</label>
+                  <label>{L("শাখা", "Section")}</label>
                   <select value={pendingSectionFilter} onChange={e => setPendingSectionFilter(e.target.value)}>
                     <option value="সব">{L("সকল শাখা", "All Sections")}</option>
                     {pendingSecOpts.map(s => <option key={s} value={s}>{tSection(s, lang)}</option>)}
                   </select>
                 </div>
                 <div className="stu-cascade-field">
-                  <label>{L("খুঁজুন (নাম / মোবাইল)", "Search (Name / Phone)")}</label>
+                  <label>{L("খুঁজুন", "Search")}</label>
                   <input type="search" placeholder={L("শিক্ষার্থী বা মোবাইল…", "Student or phone…")} value={pendingSearch} onChange={e => setPendingSearch(e.target.value)} />
                 </div>
               </div>
 
               {pendingOtherYears.length > 0 && (
                 <div className="note-box" style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginTop: 0 }}>
-                  <span>{L("অন্যান্য সালেও অপেক্ষমাণ আবেদন আছে:", "Pending applications in other years:")}</span>
+                  <span>{L("অন্যান্য সাল:", "Other years:")}</span>
                   {pendingOtherYears.map(y => {
                     const cnt = pendingAdm.filter(a => admYearOf(a) === y).length;
                     return (
@@ -7234,9 +7224,8 @@ function Console({
               {filteredPendingAdm.length === 0
                 ? <div className="card empty">
                     <b>{L("কোনো পেন্ডিং আবেদন নেই", "No Pending Applications")}</b>
-                    {L(`${fmtYear(curYr, lang)} সালে নির্বাচিত শ্রেণি ও শাখায় কোনো অপেক্ষমাণ অনলাইন আবেদন পাওয়া যায়নি।`, `No pending online applications found for ${curYr} in the selected class & section.`)}
                   </div>
-                : <div className="table-wrap"><table><thead><tr><th>{L("শিক্ষার্থীর নাম", "Student Name")}</th><th>{L("সাল, শ্রেণি ও শাখা", "Year, Class & Section")}</th><th>{L("জন্ম তারিখ ও পিতা/মাতা", "DOB & Parents")}</th><th>{L("অভিভাবক ও মোবাইল", "Guardian & Phone")}</th><th>{L("অবস্থা", "Status")}</th><th>{L("অ্যাকশন (দেখুন / এডিট / অ্যাপ্রুভ / ডিলিট)", "Actions")}</th></tr></thead><tbody>
+                : <div className="table-wrap"><table><thead><tr><th>{L("শিক্ষার্থীর নাম", "Student Name")}</th><th>{L("শ্রেণি ও শাখা", "Class & Section")}</th><th>{L("জন্ম তারিখ ও পিতা/মাতা", "DOB & Parents")}</th><th>{L("অভিভাবক ও মোবাইল", "Guardian & Phone")}</th><th>{L("অবস্থা", "Status")}</th><th>{L("অ্যাকশন", "Actions")}</th></tr></thead><tbody>
                   {filteredPendingAdm.map(a => {
                     const stuPhoto = a.studentPhotoUrl || a.studentPhotoDataUrl || a.photo || "";
                     const hasCert = Boolean(a.birthCertificateUrl || a.birthCertificateDataUrl);
@@ -7290,27 +7279,27 @@ function Console({
             {!isStudent && studentSheetTab === "full-info" && <>
               <div className="stu-cascade-bar">
                 <div className="stu-cascade-field">
-                  <label>{L("১. প্রথমে সাল নির্বাচন করুন", "1. Select Year")}</label>
+                  <label>{L("সাল", "Year")}</label>
                   <select value={curYr} onChange={e => { onChangeYear && onChangeYear(e.target.value); setFullInfoClassFilter("সব"); setFullInfoSectionFilter("সব"); }}>
                     {yearList.map(y => <option key={y} value={y}>{fmtYear(y, lang)}</option>)}
                   </select>
                 </div>
                 <div className="stu-cascade-field">
-                  <label>{L("২. তারপর শ্রেণি নির্বাচন করুন", "2. Select Class")}</label>
+                  <label>{L("শ্রেণি", "Class")}</label>
                   <select value={fullInfoClassFilter} onChange={e => { setFullInfoClassFilter(e.target.value); setFullInfoSectionFilter("সব"); }}>
                     <option value="সব">{L("সকল শ্রেণি", "All Classes")}</option>
                     {fullInfoClsOpts.map(c => <option key={c} value={c}>{tClass(c, lang)}</option>)}
                   </select>
                 </div>
                 <div className="stu-cascade-field">
-                  <label>{L("৩. তারপর শাখা নির্বাচন করুন", "3. Select Section")}</label>
+                  <label>{L("শাখা", "Section")}</label>
                   <select value={fullInfoSectionFilter} onChange={e => setFullInfoSectionFilter(e.target.value)}>
                     <option value="সব">{L("সকল শাখা", "All Sections")}</option>
                     {fullInfoSecOpts.map(s => <option key={s} value={s}>{tSection(s, lang)}</option>)}
                   </select>
                 </div>
                 <div className="stu-cascade-field">
-                  <label>{L("খুঁজুন (নাম / রোল / মোবাইল)", "Search (Name / Roll / Phone)")}</label>
+                  <label>{L("খুঁজুন", "Search")}</label>
                   <input type="search" placeholder={L("নাম, রোল বা মোবাইল…", "Name, roll or phone…")} value={fullInfoSearch} onChange={e => setFullInfoSearch(e.target.value)} />
                 </div>
               </div>
@@ -7339,12 +7328,9 @@ function Console({
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
                       <div>
                         <h3 style={{ margin: 0, color: "var(--brand-dark)", display: "flex", alignItems: "center", gap: 8 }}>
-                          <span>💳 {L("শ্রেণি ও শাখা ভিত্তিক শিক্ষার্থী পেমেন্ট রিসিট অনুমোদন", "Class & Section Fee Receipt Approvals")}</span>
+                          <span>💳 {L("পেমেন্ট রিসিট অনুমোদন", "Fee Receipt Approvals")}</span>
                           {pendingInFilter.length > 0 && <span className="pill pill-warn">{L("পেন্ডিং:", "Pending:")} {fmtNum(pendingInFilter.length, lang)}</span>}
                         </h3>
-                        <p style={{ margin: "3px 0 0", fontSize: 12.5, color: "var(--ink2)" }}>
-                          {L("শিক্ষার্থীরা প্রোফাইল থেকে মানি রিসিট আপলোড করে বকেয়া জমা দিলে এখানে শ্রেণি ও শাখা অনুযায়ী পেন্ডিং দেখাবে — অ্যাপ্রুভ করলে বকেয়া হিসাব স্বয়ংক্রিয়ভাবে আপডেট হবে।", "Student-submitted payment receipts appear here filtered by Year, Class, and Section. Approving immediately updates their paid and due balances.")}
-                        </p>
                       </div>
                       <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                         <button
@@ -7441,7 +7427,6 @@ function Console({
               {filteredFullInfoAdm.length === 0
                 ? <div className="card empty">
                     <b>{L("কোনো অনুমোদিত শিক্ষার্থীর ফুল তথ্য নেই", "No Approved Student Full Info")}</b>
-                    {L("“অনলাইনে আবেদনকৃত শিক্ষার্থী” থেকে কোনো আবেদন অ্যাপ্রুভ করলে এখানে তার সম্পূর্ণ তথ্য জমা হবে ও “শিক্ষার্থী ব্যবস্থাপনা”-য় নাম, শ্রেণি, রোল, শাখা, মোবাইল অটো পূরণ হবে।", "Approving an application from 'Online Applied Students' stores full details here and auto-fills Student Management.")}
                   </div>
                 : <div className="table-wrap"><table><thead><tr><th>{L("নাম, ছবি ও আইডি", "Name, Photo & ID")}</th><th>{L("শ্রেণি, শাখা ও রোল", "Class, Section & Roll")}</th><th>{L("জন্ম তারিখ ও পিতা-মাতা", "DOB & Parents")}</th><th>{L("ঠিকানা ও বকেয়া", "Address & Dues")}</th><th>{L("মোবাইল", "Phone")}</th><th>{L("অ্যাকশন", "Actions")}</th></tr></thead><tbody>
                   {filteredFullInfoAdm.map(a => {
@@ -7551,8 +7536,7 @@ function Console({
             toast(L("শিক্ষকের তথ্য মুছে ফেলা হয়েছে", "Teacher removed"));
           };
           return <div>
-            <h1>{L("বিষয়ভিত্তিক শিক্ষক, প্রোফাইল ও আইডি কার্ড", "Subject Teachers, Profiles & ID Cards")} ({fmtYear(curYr, lang)})</h1>
-            <p className="lede">{L("প্রতিটি বিষয়ের শিক্ষক তালিকা · প্রোফাইলে ক্লিক করলে যোগদানের তারিখ, কর্মজীবনের বেতন-ভাতার হিস্টোরি, শ্রেণি শিক্ষক ও অন্যান্য পাঠদান বিষয় নির্বাচন করা যাবে", "Subject-wise teacher list · Click profile to view joining date, salary history, class teacher assignment & teaching subjects")}</p>
+            <h1>{L("শিক্ষকবৃন্দ", "Teachers")} ({fmtYear(curYr, lang)})</h1>
 
             <div className="kpis">
               <div className="kpi"><b>{fmtNum(allTeachers.length, lang)}</b><span>{L("মোট শিক্ষক", "Total Teachers")}</span></div>
@@ -7561,19 +7545,10 @@ function Console({
               <div className="kpi"><b>{taka(monthlyBill)}</b><span>{L("মাসিক বেতন ও ভাতা", "Monthly Salary & Allowance")}</span></div>
             </div>
 
-            {missingDefaultSeeds.length > 0 && (
-              <div className="note-box" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap", marginTop: 0 }}>
-                <div>
-                  <b>{L("সব বিষয়ের শিক্ষক এক ক্লিকে পূরণ করুন:", "Fill all subject teachers in one click:")}</b> {L(`আরও ${fmtNum(missingDefaultSeeds.length, "bn")}টি বিষয়ের (বাংলা, ইংরেজি, গণিত, পদার্থ, রসায়ন, জীববিজ্ঞান, ICT, হিসাববিজ্ঞান, ব্যবসায় উদ্যোগ, অর্থনীতি, পৌরনীতি, ভূগোল, ধর্ম, জীবন ও জীবিকা, শিল্প-সংস্কৃতি, ক্রীড়া ও স্পোকেন ল্যাব) শিক্ষক যুক্ত করতে পারবেন।`, `You can add teachers for ${missingDefaultSeeds.length} more subjects.`)}
-                </div>
-                <button type="button" className="btn btn-brand btn-sm" onClick={fillAllSubjectTeachers}>+ {L("সব বিষয়ের শিক্ষক পূরণ করুন", "Fill All Subject Teachers")}</button>
-              </div>
-            )}
-
             {uncoveredSubjects.length > 0 && (
               <div className="card" style={{ marginBottom: 14, padding: 12 }}>
                 <div style={{ fontSize: "13.5px", fontWeight: 700, marginBottom: 6, color: "var(--accent)" }}>
-                  {L(`এখনো সরাসরি শিক্ষক নির্ধারিত হয়নি (${fmtNum(uncoveredSubjects.length, "bn")}টি বিষয়) — ক্লিক করে যোগ করুন:`, `Subjects without an assigned teacher (${uncoveredSubjects.length}) — click to add:`)}
+                  {L(`শিক্ষক নির্ধারিত নেই (${fmtNum(uncoveredSubjects.length, "bn")})`, `Unassigned Subjects (${uncoveredSubjects.length})`)}
                 </div>
                 <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
                   {uncoveredSubjects.slice(0, 14).map(sub => (
@@ -7652,9 +7627,6 @@ function Console({
                       {selectedTeacherIds.length > 0 && (
                         <button type="button" className="mini-btn" onClick={() => setSelectedTeacherIds([])}>{L("বাতিল", "Clear")}</button>
                       )}
-                      <span style={{ fontSize: 12, color: "var(--muted)" }}>
-                        {L("পূর্বের সালের বেতন-ভাতার হিসাব পূর্বের সালেই থাকবে; নতুন সালে নতুন আর্থিক হিসাব শুরু হবে", "Previous year salary history stays archived; new year starts fresh")}
-                      </span>
                     </div>
                     <div className="year-copy-actions">
                       <span style={{ fontSize: 13, fontWeight: 700, color: "var(--brand-dark)" }}>{L("গন্তব্য সাল:", "Target Year:")}</span>
@@ -7704,7 +7676,7 @@ function Console({
             })()}
 
             {filteredTeachers.length === 0
-              ? <div className="card empty"><b>{L("কোনো শিক্ষক পাওয়া যায়নি", "No Teachers Found")}</b>{L("অনুসন্ধান পরিবর্তন করুন অথবা “📥 Excel / CSV আপলোড”, “+ নতুন শিক্ষক” বা “+ সব বিষয়ের শিক্ষক পূরণ করুন” ব্যবহার করুন।", "Adjust your search or use 'Upload Excel / CSV', '+ New Teacher', or 'Fill All Subject Teachers'.")}</div>
+              ? <div className="card empty"><b>{L("কোনো শিক্ষক পাওয়া যায়নি", "No Teachers Found")}</b></div>
               : <div className="grid3">
                   {filteredTeachers.map(t => {
                     const careerTotal = (t.salaryHistory || []).reduce((acc, r) => acc + (+r.basic || 0) + (+r.allowance || 0) + (+r.bonus || 0) - (+r.deduction || 0), 0);
@@ -7771,19 +7743,13 @@ function Console({
         })()}
 
         {mod === "classes" && <div>
-          <h1>{L("শ্রেণি, শাখা, বোর্ড বই ও এক্সট্রা অ্যাকটিভিটিস", "Classes, Sections, Board Books & Extra Activities")}</h1>
-          <p className="lede">
-            {L(
-              `শ্রেণি ${fmtNum(data.classes.length, lang)}টি (প্রতিটি শ্রেণির শাখা যোগ, সম্পাদনা ও মুছে ফেলা যাবে) · বোর্ড বই, বিষয় ও অ্যাকটিভিটিস ${fmtNum(data.subjects.length, lang)}টি`,
-              `${fmtNum(data.classes.length, lang)} classes (add, edit & remove sections per class) · ${fmtNum(data.subjects.length, lang)} board books, subjects & activities`
-            )}
-          </p>
+          <h1>{L("শ্রেণি ও বিষয়", "Classes & Subjects")}</h1>
           <div className="toolbar"><span className="sp"></span>
             {hasVacantSeats && <button className="btn btn-accent" onClick={fillVacantSeats}>{L(`সব শ্রেণির আসন ফুল করুন (${fmtNum(data.students.length, lang)}/${fmtNum(totalClassSeats, lang)})`, `Fill All Class Seats (${fmtNum(data.students.length, lang)}/${fmtNum(totalClassSeats, lang)})`)}</button>}
             <button className="btn btn-ghost" onClick={() => { setEditSubject(null); setSubjectForm(true); }}>{L("+ বিষয় / বই / অ্যাকটিভিটিস যোগ", "+ Add Subject / Book / Activity")}</button>
             <button className="btn btn-brand" onClick={() => { setEditClass(null); setClassForm(true); }}>{L("+ শ্রেণি যোগ", "+ Add Class")}</button></div>
           <div className="grid2">
-            <div className="card"><h3 style={{ marginTop: 0 }}>{L("শ্রেণিসমূহ, শাখা, বোর্ড বই ও এক্সট্রা অ্যাকটিভিটিস", "Classes, Sections, Board Books & Extra Activities")}</h3>
+            <div className="card"><h3 style={{ marginTop: 0 }}>{L("শ্রেণিসমূহ", "Classes")}</h3>
               {data.classes.length === 0 && <p style={{ color: "var(--muted)" }}>{L("কোনো শ্রেণি নেই।", "No classes yet.")}</p>}
               {data.classes.map(c => {
                 const secs = normalizeClassSections(c);
@@ -8500,8 +8466,7 @@ function Console({
             .sort((a, b) => (+a.roll || 0) - (+b.roll || 0));
 
           return <div>
-            <h1>{L("দৈনিক হাজিরা ও QR হাজিরা ডিভাইস", "Daily Attendance & QR Attendance Device")}</h1>
-            <p className="lede">{L("শ্রেণিভিত্তিক হাজিরা দিন অথবা শিক্ষার্থীর আইডি কার্ড স্ক্যান করে ছবি, নাম, রোল ও শাখাসহ হাজিরা শিটে জমা করুন", "Mark class-wise attendance or scan student ID cards to record photo, name, roll & section automatically")}</p>
+            <h1>{L("দৈনিক হাজিরা ও QR ডিভাইস", "Daily Attendance & QR")}</h1>
             <div className="role-tabs three" style={{ maxWidth: 660 }}>
               <button type="button" className={attMode === "qr" ? "on" : ""} onClick={() => setAttMode("qr")}>{L("📷 হাজিরা ডিভাইস (QR স্ক্যানার)", "📷 Attendance Device (QR Scanner)")}</button>
               <button type="button" className={attMode === "sheet" ? "on" : ""} onClick={() => setAttMode("sheet")}>{L(`📋 হাজিরা শিট (${fmtNum(allSheetRows.length, lang)})`, `📋 Attendance Sheet (${fmtNum(allSheetRows.length, lang)})`)}</button>
@@ -8527,7 +8492,7 @@ function Console({
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 10 }}>
                     <div>
                       <h2 style={{ margin: 0, fontSize: 19 }}>{S.name} — {L("দৈনিক হাজিরা শিট", "Daily Attendance Sheet")}</h2>
-                      <p style={{ margin: "2px 0 0", color: "var(--muted)", fontSize: 13.5 }}>{L("তারিখ:", "Date:")} <b>{fmtDate(attDate, lang)}</b> · {L("আইডি স্ক্যানকৃত প্রতিটি শিক্ষার্থীর ছবি, নাম, রোল ও শাখা স্বয়ংক্রিয়ভাবে এখানে জমা হয়", "Every scanned student's photo, name, roll & section appears here automatically")}</p>
+                      <p style={{ margin: "2px 0 0", color: "var(--muted)", fontSize: 13.5 }}>{L("তারিখ:", "Date:")} <b>{fmtDate(attDate, lang)}</b></p>
                     </div>
                     <div className="no-print" style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                       <button type="button" className="btn btn-brand btn-sm" onClick={printAttendanceSheet} disabled={filteredSheetRows.length === 0}>{L("🖨 হাজিরা শিট প্রিন্ট", "🖨 Print Attendance Sheet")}</button>
@@ -8560,8 +8525,7 @@ function Console({
                 </div>
                 {filteredSheetRows.length === 0 ? (
                   <div className="card empty">
-                    <b>{L(`${fmtDate(attDate, lang)} তারিখে কোনো হাজিরা রেকর্ড পাওয়া যায়নি`, `No attendance records found on ${fmtDate(attDate, lang)}`)}</b>
-                    {L('"হাজিরা ডিভাইস (QR স্ক্যানার)" ট্যাব থেকে শিক্ষার্থীর আইডি কার্ড স্ক্যান করলে এখানে ছবি, নাম, রোল নং ও শাখাসহ জমা হবে।', 'Scan student ID cards from the "Attendance Device (QR Scanner)" tab to log photo, name, roll & section here.')}
+                    <b>{L("কোনো হাজিরা রেকর্ড নেই", "No attendance records")}</b>
                   </div>
                 ) : (
                   <div className="table-wrap">
@@ -8692,10 +8656,6 @@ function Console({
 
           return <div>
             <h1>{L("পরীক্ষা ও ফলাফল", "Exams & Results")}</h1>
-            <p className="lede">{L(
-              "শ্রেণি পরীক্ষা (নং নির্বাচন), ষান্মাসিক ও বার্ষিক রেজাল্ট শীট — শ্রেণি পরীক্ষার % যোগ, মেধাক্রম এবং লিখিত/নৈর্ব্যক্তিক/প্রাক্টিকাল নম্বর কাস্টমাইজ সুবিধা",
-              "Class Test (number selectable), Half-Yearly & Annual Result Sheets — custom Class Test % weighting, merit ranking, and Written/MCQ/Practical marks"
-            )}</p>
 
             <div className="role-tabs" style={{ maxWidth: 820 }}>
               <button type="button" className={isCt ? "on" : ""} onClick={() => onChangeExamType("classtest")}>
@@ -8714,24 +8674,19 @@ function Console({
 
             <div className={isStudent ? "" : "grid2"} style={{ alignItems: "start" }}>
               {!isStudent && <div className="card">
-                <h3 style={{ marginTop: 0, marginBottom: 4 }}>
+                <h3 style={{ marginTop: 0, marginBottom: 12 }}>
                   {isCt
-                    ? L(`${fmtOrdinal(ctNumberNormalized, lang)} শ্রেণি পরীক্ষার নম্বর ও পূর্ণমান এন্ট্রি`, `${fmtOrdinal(ctNumberNormalized, lang)} Class Test Marks & Full Marks`)
+                    ? L(`${fmtOrdinal(ctNumberNormalized, lang)} শ্রেণি পরীক্ষার নম্বর`, `${fmtOrdinal(ctNumberNormalized, lang)} Class Test Marks`)
                     : (isAnnual
-                        ? L("বার্ষিক পরীক্ষার নম্বর ও অংশ কাস্টমাইজ", "Annual Exam Marks & Component Breakdown")
-                        : L("ষান্মাসিক পরীক্ষার নম্বর ও অংশ কাস্টমাইজ", "Half-Yearly Exam Marks & Component Breakdown"))}
+                        ? L("বার্ষিক পরীক্ষার নম্বর", "Annual Exam Marks")
+                        : L("ষান্মাসিক পরীক্ষার নম্বর", "Half-Yearly Exam Marks"))}
                 </h3>
-                <p style={{ margin: "0 0 12px", fontSize: 13, color: "var(--muted)" }}>
-                  {isCt
-                    ? L("কত নং শ্রেণি পরীক্ষা ও পূর্ণমান বাছাই করে শ্রেণি → শাখা → শিক্ষার্থী অনুযায়ী নম্বর যোগ করুন।", "Choose Class Test no. & full marks, then enter marks by Class → Section → Student.")
-                    : L("শ্রেণি → শাখা → শিক্ষার্থী বাছলে সব বিষয় দেখাবে। প্রয়োজনে যেকোনো বিষয়ের নৈর্ব্যক্তিক ও প্রাক্টিকাল নম্বর যোগ করুন।", "Select Class → Section → Student to list all subjects. Add optional MCQ & Practical parts if needed.")}
-                </p>
 
                 <div className="res-step-box">
                   <div style={{ padding: "10px 12px", borderRadius: 10, background: "var(--surface2)", border: "1px solid var(--line)", display: "grid", gap: 9 }}>
                     {isCt && (
                       <div>
-                        <label>{L("০ক. কত নং শ্রেণি পরীক্ষা নির্বাচন করুন *", "0a. Select Class Test Number *")}</label>
+                        <label>{L("শ্রেণি পরীক্ষা নং *", "Class Test No. *")}</label>
                         <div style={{ display: "flex", gap: 5, flexWrap: "wrap", alignItems: "center" }}>
                           {[1, 2, 3, 4, 5, 6].map(n => (
                             <button
@@ -8875,7 +8830,7 @@ function Console({
                   </div>
 
                   <div>
-                    <label>{L("১. শ্রেণি নির্বাচন করুন *", "1. Select Class *")}</label>
+                    <label>{L("শ্রেণি *", "Class *")}</label>
                     <select value={resClass} onChange={e => onChangeResClass(e.target.value)}>
                       <option value="">{L("— শ্রেণি নির্বাচন করুন —", "— Select Class —")}</option>
                       {resClassOptions.map(cName => {
@@ -8886,7 +8841,7 @@ function Console({
                   </div>
 
                   <div>
-                    <label>{L("২. শাখা নির্বাচন করুন *", "2. Select Section *")}</label>
+                    <label>{L("শাখা *", "Section *")}</label>
                     <select value={resSection} onChange={e => onChangeResSection(e.target.value)} disabled={!resClass}>
                       <option value="">{resClass ? L("— শাখা নির্বাচন করুন —", "— Select Section —") : L("আগে শ্রেণি নির্বাচন করুন", "Select class first")}</option>
                       {resClass && resSectionOptions.map(secName => {
@@ -8898,7 +8853,7 @@ function Console({
                   </div>
 
                   <div>
-                    <label>{L("৩. শিক্ষার্থীর লিস্ট নির্বাচন করুন *", "3. Select Student *")}</label>
+                    <label>{L("শিক্ষার্থী *", "Student *")}</label>
                     <select value={resStudent} onChange={e => onChangeResStudent(e.target.value)} disabled={!resClass || !resSection}>
                       <option value="">{!resSection ? L("আগে শাখা নির্বাচন করুন", "Select section first") : (resFilteredStudents.length === 0 ? L("এই শাখায় কোনো শিক্ষার্থী নেই", "No students in this section") : L("— শিক্ষার্থী নির্বাচন করুন —", "— Select Student —"))}</option>
                       {resFilteredStudents.map(x => (
@@ -8943,10 +8898,7 @@ function Console({
                   {resSelectedStudent ? (
                     <div>
                       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 4, gap: 6, flexWrap: "wrap" }}>
-                        <label style={{ margin: 0 }}>{L(`৪. সব বিষয়ের পূর্ণমান ও প্রাপ্ত নম্বর (${fmtNum(resSubjectOptions.length, lang)}টি বিষয়)`, `4. Full & Obtained Marks for All Subjects (${fmtNum(resSubjectOptions.length, lang)} subjects)`)}</label>
-                        <span style={{ fontSize: 11.5, color: "var(--muted)" }}>
-                          {isCt ? L("প্রতি বিষয়ের পূর্ণমান বদলানো যাবে", "Full marks can be customized per subject") : L("নৈর্ব্যক্তিক ও প্রাক্টিকাল যোগ করতে 'অংশ' বাটনে ক্লিক করুন", "Click 'Parts' button to add MCQ & Practical marks")}
-                        </span>
+                        <label style={{ margin: 0 }}>{L(`বিষয়ভিত্তিক নম্বর (${fmtNum(resSubjectOptions.length, lang)})`, `Subject Marks (${fmtNum(resSubjectOptions.length, lang)})`)}</label>
                       </div>
                       <div className="res-sub-head">
                         <span>{L("বিষয়ের নাম", "Subject")}</span>
@@ -9206,11 +9158,8 @@ function Console({
                       </button>
                     </div>
                   ) : (
-                    <div className="note-box" style={{ margin: 0 }}>
-                      {L(
-                        "শ্রেণি, শাখা ও শিক্ষার্থী নির্বাচন করলে এই শ্রেণি-শাখার সব বিষয়ের তালিকা একসাথে দেখাবে এবং প্রতিটি বিষয়ের পূর্ণমান, নৈর্ব্যক্তিক, প্রাক্টিকাল ও প্রাপ্ত নম্বর যোগ করা যাবে।",
-                        "Select Class, Section & Student to load all subjects at once and enter custom Full, Written, MCQ & Practical marks."
-                      )}
+                    <div className="empty" style={{ padding: "18px 12px" }}>
+                      {L("শ্রেণি, শাখা ও শিক্ষার্থী নির্বাচন করুন।", "Select Class, Section & Student.")}
                     </div>
                   )}
                 </div>
@@ -9221,17 +9170,12 @@ function Console({
                   <div>
                     <h3 style={{ margin: 0 }}>
                       {isCt
-                        ? L(`${fmtOrdinal(ctNumberNormalized, lang)} শ্রেণি পরীক্ষার রেজাল্ট শীট (ছবিসহ)`, `${fmtOrdinal(ctNumberNormalized, lang)} Class Test Result Sheet (with Photos)`)
+                        ? L(`${fmtOrdinal(ctNumberNormalized, lang)} শ্রেণি পরীক্ষার রেজাল্ট শীট`, `${fmtOrdinal(ctNumberNormalized, lang)} Class Test Result Sheet`)
                         : (isAnnual
-                            ? L("বার্ষিক ও চূড়ান্ত ফলাফল শীট (মেধাক্রম ও ছবিসহ)", "Annual & Final Result Sheet (with Merit Rank & Photos)")
-                            : L("ষান্মাসিক পরীক্ষার রেজাল্ট শীট (ছবিসহ)", "Half-Yearly Result Sheet (with Photos)"))}
+                            ? L("বার্ষিক ফলাফল শীট", "Annual Result Sheet")
+                            : L("ষান্মাসিক রেজাল্ট শীট", "Half-Yearly Result Sheet"))}
+                      {" "}({fmtNum(activeList.length, lang)})
                     </h3>
-                    <div style={{ fontSize: 12.5, color: "var(--muted)" }}>
-                      {L(`প্রদর্শিত ফলাফল: ${fmtNum(activeList.length, lang)} জন শিক্ষার্থী`, `Showing Results: ${fmtNum(activeList.length, lang)} students`)}
-                      {isAnnual && annualConfig.ctWeightPct > 0
-                        ? L(` · শ্রেণি পরীক্ষার ${fmtNum(annualConfig.ctWeightPct, lang)}% বার্ষিক নম্বরের সাথে যুক্ত`, ` · ${fmtNum(annualConfig.ctWeightPct, lang)}% Class Test score included`)
-                        : L(" · বরাদ্দকৃত পূর্ণমান অনুযায়ী GPA ও গ্রেড", " · GPA & Grade as per allocated full marks")}
-                    </div>
                   </div>
                   <button type="button" className="btn btn-ghost btn-sm no-print" onClick={printResultSheet} disabled={activeList.length === 0}>
                     {isCt ? L("🖨 শ্রেণি পরীক্ষা শীট প্রিন্ট", "🖨 Print Class Test Sheet") : L("🖨 রেজাল্ট শীট প্রিন্ট", "🖨 Print Result Sheet")}
@@ -9252,19 +9196,6 @@ function Console({
                         {fmtOrdinal(no, lang)}
                       </button>
                     ))}
-                  </div>
-                )}
-
-                {isAnnual && (
-                  <div className="note-box no-print" style={{ marginBottom: 10, display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 6, fontSize: 12.5 }}>
-                    <span>
-                      <b>{L("চূড়ান্ত হিসাব:", "Final Formula:")}</b> {annualConfig.ctWeightPct > 0
-                        ? (annualConfig.combineMode === "direct"
-                          ? L(`বার্ষিক নম্বর + শ্রেণি পরীক্ষার ${fmtNum(annualConfig.ctWeightPct, lang)}% সরাসরি যোগ`, `Annual Marks + ${fmtNum(annualConfig.ctWeightPct, lang)}% Class Test Direct Addition`)
-                          : L(`বার্ষিক ${fmtNum(100 - annualConfig.ctWeightPct, lang)}% + শ্রেণি পরীক্ষা ${fmtNum(annualConfig.ctWeightPct, lang)}%`, `Annual ${fmtNum(100 - annualConfig.ctWeightPct, lang)}% + Class Test ${fmtNum(annualConfig.ctWeightPct, lang)}%`))
-                        : L("শুধু বার্ষিক পরীক্ষা (শ্রেণি পরীক্ষা ০%)", "Annual Exam Only (Class Test 0%)")}
-                    </span>
-                    <span style={{ fontWeight: 700, color: "var(--brand)" }}>{L("🏆 শ্রেণিভিত্তিক মেধাক্রম সক্রিয়", "🏆 Class Merit Ranking Active")}</span>
                   </div>
                 )}
 
@@ -9302,9 +9233,7 @@ function Console({
                   </div>
                   {activeList.length === 0 && (
                     <p style={{ color: "var(--muted)", margin: 0 }}>
-                      {isCt
-                        ? L(`এখনো ${fmtOrdinal(ctNumberNormalized, lang)} শ্রেণি পরীক্ষার কোনো ফলাফল যোগ করা হয়নি। বাম পাশ থেকে বিষয়ের পূর্ণমান ও প্রাপ্ত নম্বর যোগ করুন।`, `No ${fmtOrdinal(ctNumberNormalized, lang)} Class Test results entered yet. Enter full and obtained marks from the left panel.`)
-                        : L(`এখনো কোনো শিক্ষার্থীর ${isAnnual ? "বার্ষিক" : "ষান্মাসিক"} ফলাফল যোগ করা হয়নি। বাম পাশ থেকে শ্রেণি, শাখা ও শিক্ষার্থী নির্বাচন করে নম্বর যোগ করুন।`, `No ${isAnnual ? "Annual" : "Half-Yearly"} results entered yet. Select class, section & student on the left to add marks.`)}
+                      {L("কোনো ফলাফল যোগ করা হয়নি।", "No results entered yet.")}
                     </p>
                   )}
                   {activeList.map(x => {
@@ -9391,11 +9320,13 @@ function Console({
         })()}
 
         {mod === "fees" && <div>
-          <h1>{L("ফি ও বকেয়া", "Fees & Dues")}</h1><p className="lede">{L("আদায়", "Collected")} {taka(collected)} · {L("মোট বকেয়া", "Total Dues")} {taka(dues)}</p>
-          <div className="note-box">{L(
-            "প্রতিটি শিক্ষার্থীর মোট ফি তার বার্ষিক খরচের তালিকা থেকে আসে — ভর্তি ফি, ইউনিফর্ম, টিউশন, স্টেশনারি, পরীক্ষা, ক্রীড়া, উৎসব, পরিবহন, লাইব্রেরি, ল্যাব, উন্নয়ন ও কাস্টম খরচ। খাতভিত্তিক বিস্তারিত ও জমা নিতে অফিস ম্যানেজমেন্টের হিসাব তালিকা ব্যবহার করুন।",
-            "Each student's total fee is calculated from their annual cost items (admission, uniform, tuition, stationery, exams, sports, festival, transport, library, lab, development & custom fees). Use Office Accounts for head-by-head details."
-          )} {isMaster && <button className="mini-btn" onClick={() => setMod("student-costs")}>{L("বার্ষিক খরচের হিসাব খুলুন", "Open Annual Cost Ledger")}</button>}</div>
+          <h1>{L("ফি ও বকেয়া", "Fees & Dues")}</h1>
+          <div className="toolbar">
+            <span className="pill pill-ok">{L("আদায়:", "Collected:")} {taka(collected)}</span>
+            <span className="pill pill-warn">{L("বকেয়া:", "Due:")} {taka(dues)}</span>
+            <span className="sp"></span>
+            {isMaster && <button className="btn btn-ghost btn-sm" onClick={() => setMod("student-costs")}>{L("বার্ষিক খরচের হিসাব", "Annual Cost Ledger")}</button>}
+          </div>
           {data.students.length === 0
             ? <div className="card empty"><b>{L("শিক্ষার্থী নেই", "No Students")}</b>{L("শিক্ষার্থী যোগ হলে এখানে ফি-র হিসাব দেখা যাবে।", "Fee records will appear once students are added.")}</div>
             : <div className="table-wrap"><table><thead><tr><th>{L("নাম", "Name")}</th><th>{L("শ্রেণি", "Class")}</th><th>{L("শাখা", "Section")}</th><th>{L("মোট ফি", "Total Fee")}</th><th>{L("জমা", "Paid")}</th><th>{L("বকেয়া", "Due")}</th><th>{L("অ্যাকশন", "Action")}</th></tr></thead><tbody>
@@ -9410,7 +9341,7 @@ function Console({
         </div>}
 
         {mod === "notices" && <div>
-          <h1>{L("নোটিশ বোর্ড", "Notice Board")}</h1><p className="lede">{L(`নোটিশ ${fmtNum(data.notices.length, lang)}টি · ল্যান্ডিং পেজেও দেখা যায়`, `${fmtNum(data.notices.length, lang)} notices · Also shown on public landing page`)}</p>
+          <h1>{L("নোটিশ বোর্ড", "Notice Board")}</h1>
           {!isStudent && <div className="toolbar"><span className="sp"></span><button className="btn btn-brand" onClick={() => setNoticeForm(true)}>{L("+ নতুন নোটিশ", "+ New Notice")}</button></div>}
           <div className="card">
             {data.notices.length === 0 && <div className="empty"><b>{L("কোনো নোটিশ নেই", "No notices")}</b></div>}
@@ -9522,7 +9453,7 @@ function Console({
         )}
 
         {mod === "library" && <div>
-          <h1>{L("লাইব্রেরি", "Library")}</h1><p className="lede">{L(`বই ${fmtNum(data.books.length, lang)} শিরোনাম · ধার দেওয়া আছে ${fmtNum(issuedLoans.length, lang)}টি`, `${fmtNum(data.books.length, lang)} book titles · ${fmtNum(issuedLoans.length, lang)} currently issued`)}</p>
+          <h1>{L("লাইব্রেরি", "Library")}</h1>
           {!isStudent && <div className="toolbar"><span className="sp"></span>
             <button className="btn btn-ghost" onClick={() => setLoanForm(true)}>{L("বই ধার দিন", "Issue Book")}</button>
             <button className="btn btn-brand" onClick={() => setBookForm(true)}>{L("+ নতুন বই", "+ New Book")}</button></div>}
@@ -9543,7 +9474,7 @@ function Console({
         </div>}
 
         {mod === "transport" && <div>
-          <h1>{L("পরিবহন", "Transport")}</h1><p className="lede">{L(`রুট ${fmtNum(data.routes.length, lang)}টি`, `${fmtNum(data.routes.length, lang)} routes`)}</p>
+          <h1>{L("পরিবহন", "Transport")}</h1>
           {!isStudent && <div className="toolbar"><span className="sp"></span><button className="btn btn-brand" onClick={() => setRouteForm(true)}>{L("+ নতুন রুট", "+ New Route")}</button></div>}
           {data.routes.length === 0
             ? <div className="card empty"><b>{L("কোনো রুট নেই", "No Routes")}</b>{L("“নতুন রুট” বোতামে যোগ করুন।", "Click “+ New Route” to add transport routes.")}</div>
@@ -9555,10 +9486,9 @@ function Console({
         </div>}
 
         {mod === "admissions" && <div>
-          <h1>{L("ভর্তি আবেদন", "Admission Applications")}</h1><p className="lede">{L(`মোট ${fmtNum(data.admissions.length, lang)}টি আবেদন · অপেক্ষমাণ ${fmtNum(pendingAdm.length, lang)}টি · অনুমোদন দিলে শিক্ষার্থী তালিকায় নাম যুক্ত হবে`, `Total ${fmtNum(data.admissions.length, lang)} applications · Pending ${fmtNum(pendingAdm.length, lang)} · Approving adds to Students`)}</p>
-          {showCostAtAdmission && <div className="note-box">{L("ভর্তির সময় মোট বার্ষিক খরচ দেখানো", "Display total annual cost at admission is")} <b>{L("চালু", "ON")}</b> {L("আছে — অনুমোদন দিলে শিক্ষার্থীর হিসাবে মোট", "— approving creates an annual fee ledger of")} <b>{taka(yearlyPerStudent)}</b> {L("বার্ষিক খরচের তালিকা তৈরি হবে, যা অফিসের হিসাব তালিকায় দেখা যাবে। এই প্রদর্শন সেটিংস থেকে বন্ধ/চালু করা যায়।", "visible in Office Accounts. Toggle this in Settings.")}</div>}
+          <h1>{L("ভর্তি আবেদন", "Admission Applications")}</h1>
           {data.admissions.length === 0
-            ? <div className="card empty"><b>{L("কোনো আবেদন নেই", "No Applications")}</b>{L("ল্যান্ডিং পেজের “অনলাইন ভর্তি” থেকে আবেদন এলে এখানে দেখা যাবে।", "Online admission requests from the landing page will appear here.")}</div>
+            ? <div className="card empty"><b>{L("কোনো আবেদন নেই", "No Applications")}</b></div>
             : <div className="table-wrap"><table><thead><tr><th>{L("নাম", "Name")}</th><th>{L("শ্রেণি ও শাখা", "Class & Section")}</th><th>{L("অভিভাবক", "Guardian")}</th><th>{L("মোবাইল", "Phone")}</th><th>{L("অবস্থা", "Status")}</th><th>{L("অ্যাকশন", "Action")}</th></tr></thead><tbody>
               {data.admissions.map(a => {
                 const stuPhoto = a.studentPhotoUrl || a.studentPhotoDataUrl || a.photo || "";
@@ -9596,16 +9526,16 @@ function Console({
         </div>}
 
         {mod === "employees" && <div>
-          <h1>{L("অফিস কর্মী ব্যবস্থাপনা", "Office Staff Management")}</h1><p className="lede">{L(`মোট ${fmtNum(data.employees.length, lang)} জন অফিস কর্মী · শিক্ষক তালিকা থেকে আলাদা অফিস স্টাফ ডেটাবেস`, `Total ${fmtNum(data.employees.length, lang)} office staff · Separate from academic teachers`)}</p>
+          <h1>{L("অফিস কর্মী", "Office Staff")}</h1>
           <div className="toolbar">
             <input type="search" placeholder={L("নাম বা বিভাগ খুঁজুন…", "Search name or department…")} value={search} onChange={e => setSearch(e.target.value)} />
             <span className="sp"></span>
             <button className="btn btn-brand" onClick={() => { setEditEmp(null); setEmpForm(true); }}>{L("+ নতুন কর্মী", "+ New Staff")}</button>
           </div>
           {data.employees.length === 0
-            ? <div className="card empty"><b>{L("কোনো অফিস কর্মী নেই", "No Office Staff")}</b>{L("“নতুন কর্মী” বোতামে অফিস স্টাফ যোগ করুন। বিভাগ মডিউল থেকে আগে বিভাগ বানালে কর্মী যোগের সময় বিভাগ বাছা যাবে।", "Click “+ New Staff” to add office personnel.")}</div>
-            : <div className="table-wrap"><table><thead><tr><th>{L("নাম", "Name")}</th><th>{L("বিভাগ", "Department")}</th><th>{L("পদবি", "Designation")}</th><th>{L("মোবাইল", "Phone")}</th><th>{L("মাসিক বেতন", "Monthly Salary")}</th><th>{L("অবস্থা", "Status")}</th><th>{L("অ্যাকশন", "Action")}</th></tr></thead>
-              <tbody>{empList.map(x => (
+            ? <div className="card empty"><b>{L("কোনো অফিস কর্মী নেই", "No Office Staff")}</b></div>
+            : <div className="table-wrap"><table><thead><tr><th>{L("নাম", "Name")}</th><th>{L("বিভাগ", "Department")}</th><th>{L("পদবি", "Designation")}</th><th>{L("মোবাইল", "Phone")}</th><th>{L("মাসিক বেতন", "Monthly Salary")}</th><th>{L("অবস্থা", "Status")}</th><th>{L("অ্যাকশন", "Action")}</th></tr></thead><tbody>
+              {empList.map(x => (
                 <tr key={x.id}><td><b>{x.name}</b></td><td>{x.dept || "—"}</td><td>{tDesignation(x.designation, lang) || "—"}</td><td>{fmtNum(x.phone || "—", lang)}</td><td>{taka(x.salary)}</td>
                 <td>{x.status === "ছুটিতে" ? <span className="pill pill-warn">{tStatus("ছুটিতে", lang)}</span> : <span className="pill pill-ok">{tStatus(x.status || "সক্রিয়", lang)}</span>}</td>
                 <td><div className="row-actions">
@@ -9616,10 +9546,10 @@ function Console({
         </div>}
 
         {mod === "departments" && <div>
-          <h1>{L("বিভাগসমূহ (অফিস)", "Office Departments")}</h1><p className="lede">{L(`বিভাগ ${fmtNum(data.departments.length, lang)}টি · মোট অফিস কর্মী ${fmtNum(data.employees.length, lang)} জন`, `${fmtNum(data.departments.length, lang)} departments · ${fmtNum(data.employees.length, lang)} total office staff`)}</p>
+          <h1>{L("বিভাগসমূহ", "Departments")}</h1>
           <div className="toolbar"><span className="sp"></span><button className="btn btn-brand" onClick={() => setDeptForm(true)}>{L("+ নতুন বিভাগ", "+ New Department")}</button></div>
           {data.departments.length === 0
-            ? <div className="card empty"><b>{L("কোনো বিভাগ নেই", "No Departments")}</b>{L("“নতুন বিভাগ” বোতামে প্রশাসন, হিসাব, আইটির মতো বিভাগ যোগ করুন।", "Add departments such as Administration, Accounts, or IT.")}</div>
+            ? <div className="card empty"><b>{L("কোনো বিভাগ নেই", "No Departments")}</b></div>
             : <div className="grid3">{data.departments.map(dp => (
               <div className="card" key={dp.id}><h3 style={{ margin: "0 0 4px" }}>🏢 {dp.name}</h3>
                 <p style={{ margin: 0, color: "var(--ink2)", fontSize: "14.5px" }}>{L("বিভাগ প্রধান:", "Head:")} {dp.head || "—"}<br />{L("কর্মী:", "Staff:")} {fmtNum(data.employees.filter(e => e.dept === dp.name).length, lang)}{L(" জন", "")}{dp.note ? <br /> : null}{dp.note || ""}</p>
@@ -9628,14 +9558,14 @@ function Console({
         </div>}
 
         {mod === "office-attendance" && <div>
-          <h1>{L("অফিস হাজিরা", "Office Attendance")}</h1><p className="lede">{L("তারিখ বেছে অফিস কর্মীদের উপস্থিত/অনুপস্থিত চিহ্নিত করুন", "Select a date to mark office staff Present/Absent")}</p>
+          <h1>{L("অফিস হাজিরা", "Office Attendance")}</h1>
           <div className="toolbar">
             <input type="date" style={{ maxWidth: 200 }} value={oAttDate} onChange={e => setOAttDate(e.target.value)} />
             <span className="sp"></span>
             <button className="btn btn-brand" onClick={saveOAtt} disabled={data.employees.length === 0}>{L("হাজিরা সংরক্ষণ করুন", "Save Attendance")}</button>
           </div>
           {data.employees.length === 0
-            ? <div className="card empty"><b>{L("কোনো অফিস কর্মী নেই", "No Office Staff")}</b>{L("আগে অফিস কর্মী মডিউল থেকে কর্মী যোগ করুন।", "Add office staff from the Staff module first.")}</div>
+            ? <div className="card empty"><b>{L("কোনো অফিস কর্মী নেই", "No Office Staff")}</b></div>
             : <div className="table-wrap"><table><thead><tr><th>{L("নাম", "Name")}</th><th>{L("বিভাগ", "Department")}</th><th>{L("অবস্থা", "Status")}</th></tr></thead><tbody>
               {data.employees.map(x => { const v = oAttMap[x.id] || "P"; return (
                 <tr key={x.id}><td><b>{x.name}</b></td><td>{x.dept || "—"}</td>
@@ -9649,10 +9579,10 @@ function Console({
         </div>}
 
         {mod === "leaves" && <div>
-          <h1>{L("ছুটি ব্যবস্থাপনা", "Leave Management")}</h1><p className="lede">{L(`মোট আবেদন ${fmtNum(data.leaves.length, lang)}টি · অপেক্ষমাণ ${fmtNum(pendingLeaves.length, lang)}টি`, `Total ${fmtNum(data.leaves.length, lang)} requests · Pending ${fmtNum(pendingLeaves.length, lang)}`)}</p>
+          <h1>{L("ছুটি ব্যবস্থাপনা", "Leave Management")}</h1>
           <div className="toolbar"><span className="sp"></span><button className="btn btn-brand" onClick={() => setLeaveForm(true)}>{L("+ ছুটির আবেদন", "+ Leave Request")}</button></div>
           {data.leaves.length === 0
-            ? <div className="card empty"><b>{L("কোনো ছুটির আবেদন নেই", "No Leave Requests")}</b>{L("কর্মীর ছুটির আবেদন যোগ করলে এখানে অনুমোদন বা বাতিল করা যাবে।", "Add staff leave requests to approve or reject them here.")}</div>
+            ? <div className="card empty"><b>{L("কোনো ছুটির আবেদন নেই", "No Leave Requests")}</b></div>
             : <div className="table-wrap"><table><thead><tr><th>{L("কর্মী", "Staff")}</th><th>{L("ছুটির ধরন", "Type")}</th><th>{L("সময়কাল", "Duration")}</th><th>{L("কারণ", "Reason")}</th><th>{L("অবস্থা", "Status")}</th><th>{L("অ্যাকশন", "Action")}</th></tr></thead><tbody>
               {data.leaves.map(l => (
                 <tr key={l.id}><td><b>{empName(l.empId)}</b></td><td>{tStatus(l.type, lang)}</td><td>{fmtDate(l.from, lang)} — {fmtDate(l.to, lang)}</td><td>{l.reason || "—"}</td>
@@ -9667,15 +9597,15 @@ function Console({
         </div>}
 
         {mod === "payroll" && <div>
-          <h1>{L("বেতন / পেরোল", "Payroll")}</h1><p className="lede">{L("মাস বেছে অফিস কর্মীদের বেতনের হিসাব দেখুন ও এন্ট্রি যোগ করুন", "Select a month to view office staff salaries and add entries")}</p>
+          <h1>{L("বেতন / পেরোল", "Payroll")}</h1>
           <div className="toolbar">
             <input type="month" style={{ maxWidth: 200 }} value={payMonth} onChange={e => setPayMonth(e.target.value)} />
-            <span style={{ fontWeight: 700 }}>{L("এই মাসের মোট নিট বেতন:", "Total Net Pay this Month:")} {taka(monthPayTotal)}</span>
+            <span style={{ fontWeight: 700 }}>{L("মোট নিট বেতন:", "Total Net Pay:")} {taka(monthPayTotal)}</span>
             <span className="sp"></span>
             <button className="btn btn-brand" onClick={() => setPayrollForm(true)}>{L("+ বেতন এন্ট্রি", "+ Add Payroll")}</button>
           </div>
           {monthPayroll.length === 0
-            ? <div className="card empty"><b>{L("এই মাসে বেতন এন্ট্রি নেই", "No Payroll Entries this Month")}</b>{L("“বেতন এন্ট্রি” বোতামে কর্মীর মূল বেতন, ভাতা ও কর্তন যোগ করুন — নিট বেতন অটো হিসাব হবে।", "Click “+ Add Payroll” to enter basic salary, allowance & deductions.")}</div>
+            ? <div className="card empty"><b>{L("এই মাসে বেতন এন্ট্রি নেই", "No Payroll Entries")}</b></div>
             : <div className="table-wrap"><table><thead><tr><th>{L("কর্মী", "Staff")}</th><th>{L("মূল বেতন", "Basic")}</th><th>{L("ভাতা", "Allowance")}</th><th>{L("কর্তন", "Deduction")}</th><th>{L("নিট বেতন", "Net Pay")}</th><th>{L("অ্যাকশন", "Action")}</th></tr></thead><tbody>
               {monthPayroll.map(x2 => (
                 <tr key={x2.id}><td><b>{empName(x2.empId)}</b></td><td>{taka(x2.basic)}</td><td>{taka(x2.allowance)}</td><td>{taka(x2.deduction)}</td>
@@ -9685,10 +9615,10 @@ function Console({
         </div>}
 
         {mod === "tasks" && <div>
-          <h1>{L("অফিসের কাজ (টাস্ক)", "Office Tasks")}</h1><p className="lede">{L(`মোট কাজ ${fmtNum(data.tasks.length, lang)}টি · চলমান ${fmtNum(data.tasks.filter(t => t.status !== "সম্পন্ন").length, lang)}টি · সম্পন্ন ${fmtNum(data.tasks.filter(t => t.status === "সম্পন্ন").length, lang)}টি`, `Total ${fmtNum(data.tasks.length, lang)} tasks · Active ${fmtNum(data.tasks.filter(t => t.status !== "সম্পন্ন").length, lang)} · Done ${fmtNum(data.tasks.filter(t => t.status === "সম্পন্ন").length, lang)}`)}</p>
+          <h1>{L("অফিসের কাজ", "Office Tasks")}</h1>
           <div className="toolbar"><span className="sp"></span><button className="btn btn-brand" onClick={() => setTaskForm(true)}>{L("+ নতুন কাজ", "+ New Task")}</button></div>
           {data.tasks.length === 0
-            ? <div className="card empty"><b>{L("কোনো কাজ নেই", "No Tasks")}</b>{L("“নতুন কাজ” বোতামে অফিস কর্মীকে কাজের দায়িত্ব দিন।", "Assign tasks to office staff using “+ New Task”.")}</div>
+            ? <div className="card empty"><b>{L("কোনো কাজ নেই", "No Tasks")}</b></div>
             : <div className="card">
               {data.tasks.map(t => (
                 <div className="notice-item" key={t.id}>
@@ -9703,10 +9633,14 @@ function Console({
         </div>}
 
         {mod === "expenses" && <div>
-          <h1>{L("অফিস খরচ", "Office Expenses")}</h1><p className="lede">{L("মোট খরচ", "Total Expense")} {taka(officeExpTotal)} · {L(`এন্ট্রি ${fmtNum(data.expenses.length, lang)}টি`, `${fmtNum(data.expenses.length, lang)} entries`)}</p>
-          <div className="toolbar"><span className="sp"></span><button className="btn btn-brand" onClick={() => setExpenseForm(true)}>{L("+ খরচ যোগ", "+ Add Expense")}</button></div>
+          <h1>{L("অফিস খরচ", "Office Expenses")}</h1>
+          <div className="toolbar">
+            <span className="pill pill-info">{L("মোট:", "Total:")} {taka(officeExpTotal)}</span>
+            <span className="sp"></span>
+            <button className="btn btn-brand" onClick={() => setExpenseForm(true)}>{L("+ খরচ যোগ", "+ Add Expense")}</button>
+          </div>
           {data.expenses.length === 0
-            ? <div className="card empty"><b>{L("কোনো খরচের এন্ট্রি নেই", "No Expense Entries")}</b>{L("বিদ্যুৎ বিল, স্টেশনারি, রক্ষণাবেক্ষণের মতো অফিস খরচ এখানে যোগ করুন।", "Log utility bills, stationery, maintenance, or other expenses here.")}</div>
+            ? <div className="card empty"><b>{L("কোনো খরচের এন্ট্রি নেই", "No Expense Entries")}</b></div>
             : <div className="table-wrap"><table><thead><tr><th>{L("খরচের খাত", "Expense Head")}</th><th>{L("ধরন", "Category")}</th><th>{L("তারিখ", "Date")}</th><th>{L("পরিমাণ", "Amount")}</th><th>{L("নোট", "Note")}</th><th>{L("অ্যাকশন", "Action")}</th></tr></thead><tbody>
               {data.expenses.map(x => (
                 <tr key={x.id}><td><b>{x.title}</b></td><td>{tStatus(x.category, lang) || "—"}</td><td>{x.date ? fmtDate(x.date, lang) : "—"}</td><td>{taka(x.amount)}</td><td>{x.note || "—"}</td>
@@ -9715,19 +9649,20 @@ function Console({
         </div>}
 
         {mod === "student-costs" && <div>
-          <h1>{L("শিক্ষার্থীর বার্ষিক খরচ — অফিস হিসাব", "Student Annual Costs — Office Ledger")}</h1>
-          <p className="lede">{L("ভর্তি থেকে পুরো বছরের সব খরচের তালিকা · এই হিসাব অফিস ম্যানেজমেন্টের হিসাব তালিকায় থাকে · ভর্তির সময় মোট খরচ দেখানো:", "Full-year cost schedule from admission · Synced with Office Accounts · Show total cost at admission:")} {showCostAtAdmission ? L("চালু", "On") : L("বন্ধ", "Off")} {L("(সেটিংস থেকে বদলানো যায়)", "(configurable in Settings)")}</p>
+          <h1>{L("শিক্ষার্থীর বার্ষিক খরচ", "Student Annual Costs")}</h1>
           <div className="kpis">
-            <div className="kpi"><b>{taka(yearly.total)}</b><span>{L("মোট বার্ষিক খরচ (সব শিক্ষার্থী)", "Total Annual Cost (All Students)")}</span></div>
+            <div className="kpi"><b>{taka(yearly.total)}</b><span>{L("মোট বার্ষিক খরচ", "Total Annual Cost")}</span></div>
             <div className="kpi"><b>{taka(yearly.paid)}</b><span>{L("মোট আদায়", "Total Collected")}</span></div>
             <div className="kpi"><b>{taka(yearly.due)}</b><span>{L("মোট বকেয়া", "Total Due")}</span></div>
             <div className="kpi"><b>{fmtNum(costTypes.length, lang)}</b><span>{L("খরচের ধরন", "Cost Heads")}</span></div>
           </div>
 
           <div className="card" style={{ marginBottom: 16 }}>
-            <h3 style={{ marginTop: 0 }}>{L("খরচের ধরন — ভর্তি থেকে পুরো বছরের তালিকা", "Cost Heads — Full-Year Schedule")}</h3>
-            <p style={{ color: "var(--ink2)", fontSize: "14.5px" }}>{L("নতুন শিক্ষার্থী যোগ বা ভর্তি অনুমোদন হলেই এই তালিকা অনুযায়ী তার বার্ষিক খরচ তৈরি হয়। নিজের দরকারমতো নতুন (কাস্টম) খরচের ধরন যোগ করুন, পরিমাণ বদলান বা মুছুন। পরিমাণ বদলালে তা নতুন ভর্তির ক্ষেত্রে প্রযোজ্য হবে; আগের শিক্ষার্থীদের তালিকা তাদের বিস্তারিত থেকে বদলাতে পারবেন।", "Annual charges for new students or approved admissions are generated from this schedule. Add, edit, or delete custom heads as needed; changes apply to new admissions while existing records can be edited individually.")}</p>
-            <div className="toolbar"><span className="sp"></span><button className="btn btn-brand btn-sm" onClick={() => { setEditCostType(null); setCostTypeForm(true); }}>{L("+ কাস্টম খরচের ধরন যোগ", "+ Add Custom Cost Head")}</button></div>
+            <div className="toolbar" style={{ marginBottom: 10 }}>
+              <h3 style={{ margin: 0 }}>{L("খরচের ধরন", "Cost Heads")}</h3>
+              <span className="sp"></span>
+              <button className="btn btn-brand btn-sm" onClick={() => { setEditCostType(null); setCostTypeForm(true); }}>{L("+ খরচের ধরন যোগ", "+ Add Cost Head")}</button>
+            </div>
             <div className="table-wrap"><table><thead><tr><th>{L("খরচের খাত", "Cost Head")}</th><th>{L("পরিমাণ (বার্ষিক)", "Annual Amount")}</th><th>{L("ধরন", "Type")}</th><th>{L("অ্যাকশন", "Action")}</th></tr></thead><tbody>
               {costTypes.map(t => (
                 <tr key={t.id}><td><b>{tCostHead(t.name, lang)}</b></td><td>{taka(t.amount)}</td>
@@ -9796,10 +9731,10 @@ function Console({
         </div>}
 
         {mod === "office-docs" && <div>
-          <h1>{L("নথি ও অফিস নোটিশ", "Docs & Office Notices")}</h1><p className="lede">{L(`মোট ${fmtNum(data.officeDocs.length, lang)}টি · অফিসের অভ্যন্তরীণ নথি ও নোটিশের রেকর্ড (স্কুলের পাবলিক নোটিশ বোর্ড থেকে আলাদা)`, `${fmtNum(data.officeDocs.length, lang)} records · Internal office documents & notices (separate from public notice board)`)}</p>
+          <h1>{L("নথি ও অফিস নোটিশ", "Docs & Office Notices")}</h1>
           <div className="toolbar"><span className="sp"></span><button className="btn btn-brand" onClick={() => setDocForm(true)}>{L("+ নথি / নোটিশ যোগ", "+ Add Doc / Notice")}</button></div>
           <div className="card">
-            {data.officeDocs.length === 0 && <div className="empty"><b>{L("কোনো নথি নেই", "No Documents")}</b>{L("অফিস নোটিশ, চুক্তি, চিঠি ইত্যাদির রেকর্ড এখানে রাখুন।", "Keep records of office notices, agreements, and letters here.")}</div>}
+            {data.officeDocs.length === 0 && <div className="empty"><b>{L("কোনো নথি নেই", "No Documents")}</b></div>}
             {data.officeDocs.map(d => {
               const sd = d.date ? fmtShortDate(d.date, lang) : null;
               return (
@@ -9814,7 +9749,6 @@ function Console({
 
         {mod === "media" && <div>
           <h1>{L("ফটো ও ভিডিও গ্যালারি", "Photo & Video Gallery")}</h1>
-          <p className="lede">{L(`মোট ${fmtNum((data.media || []).length, lang)}টি আইটেম · আপলোড করা ফটো ও ভিডিও Supabase Storage-এ সেভ হয়ে সরাসরি ওয়েবসাইটে দেখাবে`, `${fmtNum((data.media || []).length, lang)} items · Uploaded photos & videos are saved to Supabase Storage and shown live`)}</p>
 
           <div className="card" style={{ marginBottom: 16 }}>
             <h3 style={{ marginTop: 0 }}>{L("নতুন ফটো বা ভিডিও আপলোড করুন", "Upload New Photo or Video")}</h3>
@@ -9854,8 +9788,6 @@ function Console({
                 </button>
               ))}
             </div>
-            <span className="sp"></span>
-            <span style={{ fontSize: "13.5px", color: "var(--muted)" }}>{L("সব ফটো/ভিডিও ওয়েবসাইটের ল্যান্ডিং পেজে স্বয়ংক্রিয়ভাবে আপডেট হয়", "All photos & videos automatically sync to the public landing page")}</span>
           </div>
 
           {(() => {
@@ -9892,7 +9824,7 @@ function Console({
         </div>}
 
         {mod === "settings" && <div>
-          <h1>{L("সেটিংস", "Settings")}</h1><p className="lede">{L("স্কুলের তথ্য বদলালে ল্যান্ডিং পেজে সঙ্গে সঙ্গে দেখা যাবে ও Supabase-এ সংরক্ষিত হবে", "Updates reflect immediately on the landing page and save to Supabase")}</p>
+          <h1>{L("সেটিংস", "Settings")}</h1>
           <SettingsForm data={data} setData={setData} activeYear={curYr} toast={toast} onPhoto={onPhoto} photoErr={photoErr} downloadBackup={downloadBackup} importBackup={importBackup} syncStatus={syncStatus} onForceSync={onForceSync} onRefreshFromDb={onRefreshFromDb} />
         </div>}
 
@@ -12621,10 +12553,7 @@ function QrAttendanceDevice({ data, attDate, setAttDate, onScanCode, autoPayload
           ) : (
             <div style={{ padding: 20 }}>
               <div style={{ fontSize: 38, marginBottom: 6 }}>📷</div>
-              <div style={{ fontWeight: 700, fontSize: 15.5 }}>{L("ক্যামেরা বা QR স্ক্যানার প্রস্তুত", "Camera or QR Scanner Ready")}</div>
-              <div style={{ fontSize: 13, opacity: 0.85, marginTop: 4 }}>
-                {L("শিক্ষার্থীর আইডি কার্ডের অপর পৃষ্ঠার QR কোড ক্যামেরায় ধরুন বা নিচের ইনপুটে স্ক্যান করুন।", "Hold the QR code on the back of the student ID card to the camera or scan into the input below.")}
-              </div>
+              <div style={{ fontWeight: 700, fontSize: 15.5 }}>{L("QR স্ক্যানার প্রস্তুত", "QR Scanner Ready")}</div>
             </div>
           )}
         </div>
@@ -12642,7 +12571,7 @@ function QrAttendanceDevice({ data, attDate, setAttDate, onScanCode, autoPayload
         </div>
 
         <form style={{ marginTop: 14 }} onSubmit={e => { e.preventDefault(); handleDecoded(manualCode); setManualCode(""); }}>
-          <label>{L("USB QR স্ক্যানার / কোড ইনপুট (স্ক্যান করে Enter চাপুন)", "USB QR Scanner / Code Input (Scan & Press Enter)")}</label>
+          <label>{L("QR কোড ইনপুট", "QR Code Input")}</label>
           <div style={{ display: "flex", gap: 8 }}>
             <input
               value={manualCode}
@@ -12654,7 +12583,7 @@ function QrAttendanceDevice({ data, attDate, setAttDate, onScanCode, autoPayload
         </form>
 
         <div style={{ marginTop: 12 }}>
-          <label>{L("দ্রুত আইডি কার্ড QR পরীক্ষা (শ্রেণি ও শিক্ষার্থী বাছুন)", "Quick ID Card QR Test (Select Class & Student)")}</label>
+          <label>{L("দ্রুত QR পরীক্ষা", "Quick QR Test")}</label>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
             <select style={{ maxWidth: 135 }} value={quickClass} onChange={e => { setQuickClass(e.target.value); setQuickStudentId(""); }}>
               {classOptionsOf(data).map(c => <option key={c} value={c}>{tClass(c, lang)}</option>)}
@@ -12691,10 +12620,6 @@ function QrAttendanceDevice({ data, attDate, setAttDate, onScanCode, autoPayload
         {!lastResult ? (
           <div className="empty">
             <b>{L("এখনো কোনো কার্ড স্ক্যান হয়নি", "No card scanned yet")}</b>
-            {L(
-              "শিক্ষার্থীর আইডি কার্ডের অপর পৃষ্ঠার QR কোড স্ক্যান করলে এখানে তার ছবি দেখাবে এবং নাম, রোল ও শাখাসহ হাজিরা শিটে জমা হবে।",
-              "Scan the QR code on the back of a student ID card to view their photo here and record attendance with name, roll, and section."
-            )}
           </div>
         ) : !lastResult.ok ? (
           lastResult.isTeacherCard ? (
@@ -12815,11 +12740,11 @@ function SettingsForm({ data, setData, activeYear, toast, onPhoto, photoErr, dow
           <Field label={L("স্কুলের নাম", "School Name")} full><input value={f.name || ""} onChange={set("name")} /></Field>
           <Field label={L("মূলমন্ত্র", "Motto")}><input value={f.motto || ""} onChange={set("motto")} /></Field>
           <Field label={L("প্রতিষ্ঠা সাল", "Established Year")}><input value={f.established || ""} onChange={set("established")} /></Field>
-          <Field label={L("প্রতিষ্ঠানের ঠিকানা (আইডি কার্ডের অপর পৃষ্ঠায়ও দেখাবে)", "School Address (Also shown on back of ID cards)")} full><input value={f.address || ""} onChange={set("address")} /></Field>
+          <Field label={L("প্রতিষ্ঠানের ঠিকানা", "School Address")} full><input value={f.address || ""} onChange={set("address")} /></Field>
           <Field label={L("মোবাইল", "Phone")}><input value={f.phone || ""} onChange={set("phone")} /></Field>
           <Field label={L("ইমেইল", "Email")}><input value={f.email || ""} onChange={set("email")} /></Field>
           <Field label={L("প্রিন্সিপাল / প্রধান শিক্ষকের নাম", "Principal / Head Teacher Name")}><input value={f.principalName || ""} onChange={set("principalName")} /></Field>
-          <Field label={L("প্রধানের মোবাইল নাম্বার (আইডি কার্ডের অপর পৃষ্ঠায় দেখাবে)", "Principal Phone (Shown on back of ID cards)")}><input value={f.principalPhone || ""} onChange={set("principalPhone")} placeholder={L("যেমন: 01711-000100", "e.g. 01711-000100")} /></Field>
+          <Field label={L("প্রধানের মোবাইল নাম্বার", "Principal Phone")}><input value={f.principalPhone || ""} onChange={set("principalPhone")} placeholder={L("যেমন: 01711-000100", "e.g. 01711-000100")} /></Field>
           <Field label={L("আইডি কার্ড লোগো আপলোড", "Upload ID Card Logo")}>
             <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
               <input type="file" accept="image/*" onChange={e => onPhoto && onPhoto(e, url => setF(prev => ({ ...prev, idLogo: url })))} />
@@ -12854,31 +12779,28 @@ function SettingsForm({ data, setData, activeYear, toast, onPhoto, photoErr, dow
         </button>
       </div>
       <div className="card" style={{ marginBottom: 16 }}>
-        <h3 style={{ marginTop: 0 }}>{L("শিক্ষার্থীর বার্ষিক খরচ — প্রদর্শন সেটিংস", "Student Annual Fees — Display Settings")}</h3>
-        <p style={{ color: "var(--ink2)", fontSize: "14.5px" }}>
-          {L(
-            `ভর্তির সময় (অনলাইন ভর্তি ফরম, কনসোলের নতুন শিক্ষার্থী ফরম ও ভর্তি অনুমোদনে) মোট বার্ষিক খরচ দেখানো এখন `,
-            `Showing total annual fees during admission (online admission form, new student form, and admission approval) is currently `
-          )}
-          <b>{data.settings.showYearlyCostAtAdmission !== false ? L("চালু", "Enabled") : L("বন্ধ", "Disabled")}</b>
-          {L(" আছে। প্রতি শিক্ষার্থীর মোট বার্ষিক খরচ বর্তমানে ", ". Total annual fee per student is currently ")}
-          <b>{taka(totalYearlyCost)}</b>
-          {L(
-            " (সব খরচের ধরন মিলিয়ে)। খরচের ধরন যোগ/বদল/মুছতে এবং প্রতিটি শিক্ষার্থীর খাতভিত্তিক হিসাব দেখতে অফিস ম্যানেজমেন্টের “শিক্ষার্থীর বার্ষিক খরচ” মডিউল ব্যবহার করুন — সব শিক্ষার্থীর খরচ সেখানকার হিসাব তালিকায় থাকে।",
-            " (across all fee heads). Use the 'Student Annual Costs' module under Office Management to add/edit fee heads and view head-wise student ledgers."
-          )}
-        </p>
-        <button
-          className="btn btn-brand btn-sm"
-          onClick={() => {
-            const nv = data.settings.showYearlyCostAtAdmission === false;
-            setData({ ...data, settings: { ...data.settings, showYearlyCostAtAdmission: nv } });
-            setF({ ...f, showYearlyCostAtAdmission: nv });
-            toast(nv ? L("ভর্তির সময় মোট বার্ষিক খরচ দেখানো চালু হয়েছে", "Showing annual fees at admission enabled") : L("ভর্তির সময় মোট বার্ষিক খরচ দেখানো বন্ধ হয়েছে", "Showing annual fees at admission disabled"));
-          }}
-        >
-          {data.settings.showYearlyCostAtAdmission !== false ? L("ভর্তির সময় মোট খরচ দেখানো বন্ধ করুন", "Hide Total Fees at Admission") : L("ভর্তির সময় মোট খরচ দেখান", "Show Total Fees at Admission")}
-        </button>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+          <div>
+            <h3 style={{ margin: "0 0 6px" }}>{L("ভর্তির সময় বার্ষিক খরচ প্রদর্শন", "Annual Fees at Admission")}</h3>
+            <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+              <span className={data.settings.showYearlyCostAtAdmission !== false ? "pill pill-ok" : "pill pill-info"}>
+                {data.settings.showYearlyCostAtAdmission !== false ? L("চালু", "Enabled") : L("বন্ধ", "Disabled")}
+              </span>
+              <span style={{ fontSize: 13.5, color: "var(--muted)" }}>{L("প্রতি শিক্ষার্থী:", "Per student:")} <b>{taka(totalYearlyCost)}</b></span>
+            </div>
+          </div>
+          <button
+            className="btn btn-brand btn-sm"
+            onClick={() => {
+              const nv = data.settings.showYearlyCostAtAdmission === false;
+              setData({ ...data, settings: { ...data.settings, showYearlyCostAtAdmission: nv } });
+              setF({ ...f, showYearlyCostAtAdmission: nv });
+              toast(nv ? L("ভর্তির সময় মোট বার্ষিক খরচ দেখানো চালু হয়েছে", "Showing annual fees at admission enabled") : L("ভর্তির সময় মোট বার্ষিক খরচ দেখানো বন্ধ হয়েছে", "Showing annual fees at admission disabled"));
+            }}
+          >
+            {data.settings.showYearlyCostAtAdmission !== false ? L("বন্ধ করুন", "Hide") : L("চালু করুন", "Show")}
+          </button>
+        </div>
       </div>
       <div className="card" style={{ marginBottom: 16 }}>
         <h3 style={{ marginTop: 0 }}>{L("Supabase ডাটাবেস ও লাইভ সিঙ্ক", "Supabase Database & Live Sync")}</h3>
@@ -12902,13 +12824,7 @@ function SettingsForm({ data, setData, activeYear, toast, onPhoto, photoErr, dow
         </div>
       </div>
       <div className="card">
-        <h3 style={{ marginTop: 0 }}>{L("ডেটা ও ব্যাকআপ", "Data & Backup")} ({fmtYear(curYr, lang)})</h3>
-        <p style={{ color: "var(--ink2)", fontSize: "14.5px" }}>
-          {L(
-            "সব তথ্য ও ফটো/ভিডিও Supabase ডাটাবেসে সংরক্ষিত হয়। অতিরিক্ত নিরাপত্তার জন্য ব্যাকআপ JSON ডাউনলোড করে রাখতে পারেন।",
-            "All records and media are stored in Supabase. You can download a JSON backup anytime for extra safety."
-          )}
-        </p>
+        <h3 style={{ marginTop: 0, marginBottom: 12 }}>{L("ডেটা ও ব্যাকআপ", "Data & Backup")} ({fmtYear(curYr, lang)})</h3>
         <div style={{ display: "flex", gap: 9, flexWrap: "wrap", marginBottom: 12 }}>
           <button className="btn btn-ghost btn-sm" onClick={downloadBackup}>{L("ব্যাকআপ ডাউনলোড (JSON)", "Download Backup (JSON)")}</button>
           <label className="btn btn-ghost btn-sm" style={{ margin: 0 }}>{L("ব্যাকআপ আপলোড", "Restore Backup")}<input type="file" accept="application/json" style={{ display: "none" }} onChange={importBackup} /></label>

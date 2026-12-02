@@ -632,13 +632,7 @@ export default function CircularsModule({
 
   return (
     <div>
-      <h1>{L("প্রতিষ্ঠানের সার্কুলার ব্যবস্থাপনা", "Institution Circulars Management")}</h1>
-      <p className="lede">
-        {L(
-          `মোট ${fmtNum(circulars.length, lang)}টি সার্কুলার (ফাইল সংযুক্ত ${fmtNum(withAttachmentCount, lang)}টি) · আপলোডকৃত সার্কুলার হোমপেজের হেডারে থাকা “সার্কুলার” বাটনে দেখা যায়`,
-          `Total ${circulars.length} circulars (${withAttachmentCount} with attachments) · Uploaded circulars appear live under the Header “Circulars” button`
-        )}
-      </p>
+      <h1>{L("সার্কুলার ব্যবস্থাপনা", "Circulars Management")}</h1>
 
       {!isStudent && (
         <form className="card" style={{ marginBottom: 18 }} onSubmit={handlePublish}>
