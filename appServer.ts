@@ -26,9 +26,14 @@ import {
   uploadFeeReceiptImageToSupabase,
   loadStudentScopedBundleFromSupabase,
   broadcastSchoolUpdate,
+  ensure2026TenFullInfoSeedInSupabase,
   type StudentAuthEntry,
   type StudentFeePaymentEntry,
 } from "./supabaseSync.ts";
+import {
+  buildTenFullInfoStudentsData,
+  yearSnapshotNeeds2026TenFullInfoSeed,
+} from "./src/studentSeedUtils.js";
 
 loadDotEnvFile(path.resolve(process.cwd(), ".env"));
 
@@ -372,6 +377,198 @@ function readLocalSchoolStore(): LocalSchoolStore {
 
 function writeLocalSchoolStore(store: LocalSchoolStore): void {
   writeJsonFile(LOCAL_ADMISSIONS_FILE, store);
+}
+
+let server2026SeedDone = false;
+let server2026SeedPromise: Promise<void> | null = null;
+
+async function ensureServer2026StudentsSeededOnce(): Promise<void> {
+  if (server2026SeedDone) return;
+  if (server2026SeedPromise) {
+    await server2026SeedPromise;
+    return;
+  }
+
+  server2026SeedPromise = (async () => {
+    try {
+      const sbCfg = getSupabaseConfig();
+      if (sbCfg.configured) {
+        const seedRes = await ensure2026TenFullInfoSeedInSupabase();
+        if (!seedRes.ok) {
+          return;
+        }
+        const localStore = readLocalSchoolStore();
+        const localYs =
+          localStore.yearState && typeof localStore.yearState === "object"
+            ? (localStore.yearState as Record<string, unknown>)
+            : {};
+        const localActiveYr = String(localYs.activeYear || "2026").trim() || "2026";
+        const localSnaps =
+          localYs.yearSnapshots && typeof localYs.yearSnapshots === "object"
+            ? (localYs.yearSnapshots as Record<string, Record<string, unknown>>)
+            : {};
+        const local2026Students = Array.isArray(localSnaps["2026"]?.students)
+          ? (localSnaps["2026"].students as unknown[])
+          : [];
+
+        if (seedRes.seeded && seedRes.yearState) {
+          const ys = seedRes.yearState;
+          const activeYr = String(ys.activeYear || "2026").trim() || "2026";
+          const nextAdms = Array.isArray(seedRes.admissions) ? seedRes.admissions : [];
+          const nextAdmIds = new Set(nextAdms.map((a) => String(a.id || "")));
+          const otherAdms = localStore.admissions.filter((a) => {
+            const yr = String(a.year || "2026");
+            return yr !== "2026" && !nextAdmIds.has(String(a.id || ""));
+          });
+          localStore.admissions = [...otherAdms, ...nextAdms];
+          localStore.yearState = ys;
+          if (activeYr === "2026") {
+            if (Array.isArray(seedRes.students)) localStore.students = seedRes.students;
+            if (Array.isArray(seedRes.studentCosts)) localStore.studentCosts = seedRes.studentCosts;
+            if (Array.isArray(seedRes.paymentHistory)) localStore.paymentHistory = seedRes.paymentHistory;
+          }
+          writeLocalSchoolStore(localStore);
+          server2026SeedDone = true;
+          return;
+        }
+
+        if (
+          seedRes.alreadySeeded &&
+          ((localActiveYr === "2026" && localStore.students.length === 0) || local2026Students.length === 0)
+        ) {
+          const snap = await loadFullSnapshot(true);
+          if (snap.ok && snap.data) {
+            const d = snap.data as Record<string, unknown>;
+            if (Array.isArray(d.admissions)) localStore.admissions = d.admissions as Record<string, unknown>[];
+            if (Array.isArray(d.students)) localStore.students = d.students as Record<string, unknown>[];
+            if (Array.isArray(d.studentCosts)) localStore.studentCosts = d.studentCosts as Record<string, unknown>[];
+            if (Array.isArray(d.paymentHistory)) localStore.paymentHistory = d.paymentHistory as Record<string, unknown>[];
+            if (d.yearState && typeof d.yearState === "object") {
+              localStore.yearState = d.yearState as Record<string, unknown>;
+            }
+            writeLocalSchoolStore(localStore);
+          }
+        }
+        server2026SeedDone = true;
+        return;
+      }
+
+      // Offline / local fallback mode without Supabase
+      const localStore = readLocalSchoolStore();
+      const ys =
+        localStore.yearState && typeof localStore.yearState === "object"
+          ? ({ ...localStore.yearState } as Record<string, unknown>)
+          : {};
+      const activeYr = String(ys.activeYear || "2026").trim() || "2026";
+      const availYears = Array.isArray(ys.availableYears)
+        ? (ys.availableYears as string[])
+        : ["2024", "2025", "2026", "2027", "2028"];
+      const prevSnaps =
+        ys.yearSnapshots && typeof ys.yearSnapshots === "object"
+          ? ({ ...(ys.yearSnapshots as Record<string, Record<string, unknown>>) })
+          : {};
+      const base2026Snap =
+        prevSnaps["2026"] && typeof prevSnaps["2026"] === "object"
+          ? { ...prevSnaps["2026"] }
+          : {};
+
+      let clsList = Array.isArray(base2026Snap.classes) ? base2026Snap.classes : [];
+      let costTypeList = Array.isArray(base2026Snap.costTypes) ? base2026Snap.costTypes : [];
+      if (!clsList.length) {
+        for (const snapVal of Object.values(prevSnaps)) {
+          if (snapVal && Array.isArray(snapVal.classes) && snapVal.classes.length) {
+            clsList = snapVal.classes;
+            if (!costTypeList.length && Array.isArray(snapVal.costTypes)) {
+              costTypeList = snapVal.costTypes;
+            }
+            break;
+          }
+        }
+      }
+
+      if (clsList.length) {
+        const existing2026Students =
+          Array.isArray(base2026Snap.students) && base2026Snap.students.length
+            ? base2026Snap.students
+            : activeYr === "2026"
+            ? localStore.students
+            : [];
+        const existing2026Admissions =
+          Array.isArray(base2026Snap.admissions) && base2026Snap.admissions.length
+            ? base2026Snap.admissions
+            : localStore.admissions.filter((a) => !a.year || String(a.year) === "2026");
+        const existing2026Costs =
+          Array.isArray(base2026Snap.studentCosts) && base2026Snap.studentCosts.length
+            ? base2026Snap.studentCosts
+            : activeYr === "2026"
+            ? localStore.studentCosts
+            : [];
+        const existing2026History =
+          Array.isArray(base2026Snap.paymentHistory) && base2026Snap.paymentHistory.length
+            ? base2026Snap.paymentHistory
+            : activeYr === "2026"
+            ? localStore.paymentHistory
+            : [];
+
+        const needsSeed = Boolean(
+          yearSnapshotNeeds2026TenFullInfoSeed(
+            { classes: clsList, students: existing2026Students, admissions: existing2026Admissions },
+            clsList
+          )
+        );
+        if (needsSeed) {
+          const upgraded = buildTenFullInfoStudentsData({
+            classes: clsList,
+            costTypes: costTypeList,
+            existingStudents: existing2026Students,
+            existingAdmissions: existing2026Admissions,
+            existingStudentCosts: existing2026Costs,
+            existingPaymentHistory: existing2026History,
+            targetYear: "2026",
+            perSectionTarget: 10,
+            useCapacity: false,
+            preserveOnlyComplete: true,
+          }) as {
+            students: Record<string, unknown>[];
+            admissions: Record<string, unknown>[];
+            studentCosts: Record<string, unknown>[];
+            paymentHistory: Record<string, unknown>[];
+          };
+          prevSnaps["2026"] = {
+            ...base2026Snap,
+            classes: clsList,
+            costTypes: costTypeList,
+            students: upgraded.students,
+            admissions: upgraded.admissions,
+            studentCosts: upgraded.studentCosts,
+            paymentHistory: upgraded.paymentHistory,
+          };
+          localStore.yearState = {
+            activeYear: activeYr,
+            availableYears: availYears.includes("2026") ? availYears : ["2026", ...availYears],
+            yearSnapshots: prevSnaps,
+          };
+          const otherAdms = localStore.admissions.filter(
+            (a) => a.year && String(a.year) !== "2026"
+          );
+          localStore.admissions = [...otherAdms, ...upgraded.admissions];
+          if (activeYr === "2026") {
+            localStore.students = upgraded.students;
+            localStore.studentCosts = upgraded.studentCosts;
+            localStore.paymentHistory = upgraded.paymentHistory;
+          }
+          writeLocalSchoolStore(localStore);
+        }
+      }
+      server2026SeedDone = true;
+    } catch {
+      // Allow retry on subsequent call if unexpected transient error occurred
+    } finally {
+      server2026SeedPromise = null;
+    }
+  })();
+
+  await server2026SeedPromise;
 }
 
 async function resolveStudentFeePayments(): Promise<StudentFeePaymentEntry[]> {
@@ -770,11 +967,13 @@ export function createApiApp(): express.Express {
   // ============================================================
 
   app.get("/api/school/status", async (_req: Request, res: Response) => {
+    await ensureServer2026StudentsSeededOnce();
     const status = await getSupabaseStatus();
     res.json(status);
   });
 
   app.get("/api/school/public", async (_req: Request, res: Response) => {
+    await ensureServer2026StudentsSeededOnce();
     const snap = await loadPublicSnapshot();
     res.json(snap);
   });
@@ -1479,6 +1678,7 @@ export function createApiApp(): express.Express {
     "/api/school/bootstrap",
     requireAuth,
     async (req: AuthedRequest, res: Response) => {
+      await ensureServer2026StudentsSeededOnce();
       const u = req.authUser!;
       const isStudentUser = u.role === "student";
       const includeOfficeSensitive = Boolean(

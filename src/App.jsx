@@ -26,6 +26,13 @@ import {
   tClass, tSection, tDay, tMonthName, tGroup, tStatus, tDesignation, tCostHead, tSubject, tDuration,
   translateHtmlFragment
 } from "./i18n.js";
+import {
+  SEED_2026_FULL10_STORAGE_KEY,
+  SEED_2026_FULL10_SERVER_KEY,
+  buildStudentUserId,
+  buildTenFullInfoStudentsData,
+  yearSnapshotNeeds2026TenFullInfoSeed
+} from "./studentSeedUtils.js";
 import "./index.css";
 
 /* ছবি: এই ফাইলগুলো প্রজেক্টের public/assets/ ফোল্ডারে রাখুন
@@ -1351,149 +1358,41 @@ function yearlyTotals(data) {
   });
   return acc;
 }
-const DEFAULT_STUDENTS_SEED = [
-  // প্লে (ক, খ, গ)
-  { id: "s-play-1", name: "আরিয়ান আহমেদ", cls: "প্লে", section: "ক", roll: 1, guardian: "মোঃ রাশেদ আহমেদ", phone: "01711-210101", paid: 33500 },
-  { id: "s-play-2", name: "মুনতাহা তাসনিম", cls: "প্লে", section: "খ", roll: 2, guardian: "সাদিয়া আফরিন", phone: "01812-210102", paid: 20000 },
-  { id: "s-play-3", name: "জায়ান করিম", cls: "প্লে", section: "গ", roll: 3, guardian: "মোঃ করিম উল্লাহ", phone: "01913-210103", paid: 12000 },
-  // নার্সারি (ক, খ, গ)
-  { id: "s-nursery-1", name: "তানিশা জান্নাত", cls: "নার্সারি", section: "ক", roll: 1, guardian: "ফারজানা ইয়াসমিন", phone: "01711-210201", paid: 33500 },
-  { id: "s-nursery-2", name: "আহনাফ ইসলাম", cls: "নার্সারি", section: "খ", roll: 2, guardian: "মোঃ শফিকুল ইসলাম", phone: "01812-210202", paid: 15000 },
-  { id: "s-nursery-3", name: "নুসাইবা হক", cls: "নার্সারি", section: "গ", roll: 3, guardian: "নাজমুল হক", phone: "01614-210203", paid: 5000 },
-  // কেজি (ক, খ, গ)
-  { id: "s-kg-1", name: "রাইয়ান হাসান", cls: "কেজি", section: "ক", roll: 1, guardian: "মাহমুদুল হাসান", phone: "01711-210301", paid: 33500 },
-  { id: "s-kg-2", name: "সাবিহা সুলতানা", cls: "কেজি", section: "খ", roll: 2, guardian: "তাহমিনা আক্তার", phone: "01913-210302", paid: 25000 },
-  { id: "s-kg-3", name: "ইহসান মাহমুদ", cls: "কেজি", section: "গ", roll: 3, guardian: "তারেক মাহমুদ", phone: "01515-210303", paid: 10000 },
-  // প্রথম (ক, খ, গ)
-  { id: "s-one-1", name: "আফরান চৌধুরী", cls: "প্রথম", section: "ক", roll: 1, guardian: "জাহাঙ্গীর চৌধুরী", phone: "01711-210401", paid: 33500 },
-  { id: "s-one-2", name: "মেহজাবিন নূর", cls: "প্রথম", section: "খ", roll: 2, guardian: "নূরজাহান বেগম", phone: "01812-210402", paid: 21500 },
-  { id: "s-one-3", name: "তাওহীদ রহমান", cls: "প্রথম", section: "গ", roll: 3, guardian: "মশিউর রহমান", phone: "01614-210403", paid: 0 },
-  // দ্বিতীয় (ক, খ, গ)
-  { id: "s-two-1", name: "নাবিহা আক্তার", cls: "দ্বিতীয়", section: "ক", roll: 1, guardian: "মোঃ হাবিবুর রহমান", phone: "01711-210501", paid: 33500 },
-  { id: "s-two-2", name: "সাফওয়ান মিয়া", cls: "দ্বিতীয়", section: "খ", roll: 2, guardian: "জাকির মিয়া", phone: "01913-210502", paid: 18500 },
-  { id: "s-two-3", name: "তাসফিয়া করিম", cls: "দ্বিতীয়", section: "গ", roll: 3, guardian: "রেজাউল করিম", phone: "01515-210503", paid: 12000 },
-  // তৃতীয় (ক, খ, গ)
-  { id: "s-three-1", name: "ফাহিম মুনতাসির", cls: "তৃতীয়", section: "ক", roll: 1, guardian: "মোঃ আজিজুল হক", phone: "01711-210601", paid: 33500 },
-  { id: "s-three-2", name: "আরিবা তাবাসসুম", cls: "তৃতীয়", section: "খ", roll: 2, guardian: "শাহানা পারভীন", phone: "01812-210602", paid: 24000 },
-  { id: "s-three-3", name: "নাফিস ইকবাল", cls: "তৃতীয়", section: "গ", roll: 3, guardian: "মোঃ ইকবাল হোসেন", phone: "01614-210603", paid: 7500 },
-  // চতুর্থ (ক, খ, গ)
-  { id: "s-four-1", name: "সাদিয়া ইসলাম", cls: "চতুর্থ", section: "ক", roll: 1, guardian: "মোঃ নজরুল ইসলাম", phone: "01711-210701", paid: 33500 },
-  { id: "s-four-2", name: "তানভীর আলম", cls: "চতুর্থ", section: "খ", roll: 2, guardian: "খোরশেদ আলম", phone: "01913-210702", paid: 16500 },
-  { id: "s-four-3", name: "মালিহা রহমান", cls: "চতুর্থ", section: "গ", roll: 3, guardian: "সাইফুর রহমান", phone: "01515-210703", paid: 5000 },
-  // পঞ্চম (ক, খ, গ)
-  { id: "s-five-1", name: "তাহমিদ সাদিক", cls: "পঞ্চম", section: "ক", roll: 1, guardian: "মোঃ সাদিকুর রহমান", phone: "01711-210801", paid: 33500 },
-  { id: "s-five-2", name: "রাইসা মনি", cls: "পঞ্চম", section: "খ", roll: 2, guardian: "রোকসানা আক্তার", phone: "01812-210802", paid: 27000 },
-  { id: "s-five-3", name: "সাকিব আল হাসান", cls: "পঞ্চম", section: "গ", roll: 3, guardian: "মোঃ ইমরান হোসেন", phone: "01614-210803", paid: 10000 },
-  // ষষ্ঠ (ক, খ, গ)
-  { id: "s-six-1", name: "তানভীর হাসান", cls: "ষষ্ঠ", section: "ক", roll: 1, guardian: "মোঃ কামরুল হাসান", phone: "01711-210901", paid: 33500 },
-  { id: "s-six-2", name: "মারিয়া আক্তার", cls: "ষষ্ঠ", section: "খ", roll: 2, guardian: "মোঃ সেলিম মিয়া", phone: "01913-210902", paid: 19500 },
-  { id: "s-six-3", name: "আরিফুল ইসলাম", cls: "ষষ্ঠ", section: "গ", roll: 3, guardian: "মোঃ রফিকুল ইসলাম", phone: "01515-210903", paid: 8000 },
-  // সপ্তম (ক, খ, গ)
-  { id: "s-seven-1", name: "জান্নাতুল ফেরদৌস", cls: "সপ্তম", section: "ক", roll: 1, guardian: "ফরিদা ইয়াসমিন", phone: "01711-211001", paid: 33500 },
-  { id: "s-seven-2", name: "নাঈমুর রহমান", cls: "সপ্তম", section: "খ", roll: 2, guardian: "মোঃ মিজানুর রহমান", phone: "01812-211002", paid: 22000 },
-  { id: "s-seven-3", name: "তাসনিম তাবাসসুম", cls: "সপ্তম", section: "গ", roll: 3, guardian: "নাসরিন সুলতানা", phone: "01614-211003", paid: 0 },
-  // অষ্টম (ক, খ, গ)
-  { id: "s-eight-1", name: "রাফিউজ্জামান খান", cls: "অষ্টম", section: "ক", roll: 1, guardian: "আসাদুজ্জামান খান", phone: "01711-211101", paid: 33500 },
-  { id: "s-eight-2", name: "সুমাইয়া খাতুন", cls: "অষ্টম", section: "খ", roll: 2, guardian: "মোঃ আব্দুল মালেক", phone: "01913-211102", paid: 26000 },
-  { id: "s-eight-3", name: "মেহেদী হাসান মিরাজ", cls: "অষ্টম", section: "গ", roll: 3, guardian: "মোঃ আনোয়ার হোসেন", phone: "01515-211103", paid: 14000 },
-  // নবম (সাইন্স, ইকমার্স, মানবিক)
-  { id: "s-nine-1", name: "আবীর হোসেন", cls: "নবম", section: "সাইন্স", roll: 1, guardian: "মোঃ মোজাম্মেল হক", phone: "01711-211201", paid: 33500 },
-  { id: "s-nine-2", name: "নুসরাত জাহান", cls: "নবম", section: "ইকমার্স", roll: 2, guardian: "মোঃ দেলোয়ার হোসেন", phone: "01812-211202", paid: 21000 },
-  { id: "s-nine-3", name: "সাব্বির আহমেদ", cls: "নবম", section: "মানবিক", roll: 3, guardian: "মোঃ জসিম উদ্দিন", phone: "01614-211203", paid: 9500 },
-  // দশম (সাইন্স, ইকমার্স, মানবিক)
-  { id: "s-ten-1", name: "ফারহান সাদিক", cls: "দশম", section: "সাইন্স", roll: 1, guardian: "মোঃ আমিনুল ইসলাম", phone: "01711-211301", paid: 33500 },
-  { id: "s-ten-2", name: "তানহা তাবাসসুম", cls: "দশম", section: "ইকমার্স", roll: 2, guardian: "সেলিনা বেগম", phone: "01913-211302", paid: 28000 },
-  { id: "s-ten-3", name: "রাকিবুল ইসলাম", cls: "দশম", section: "মানবিক", roll: 3, guardian: "মোঃ মনিরুল ইসলাম", phone: "01515-211303", paid: 15000 },
-  // একাদশ (সাইন্স, ইকমার্স, মানবিক)
-  { id: "s-eleven-1", name: "মুশফিকুর রহিম", cls: "একাদশ", section: "সাইন্স", roll: 1, guardian: "মোঃ মাহবুবুর রহমান", phone: "01711-211401", paid: 33500 },
-  { id: "s-eleven-2", name: "লামিয়া ইসলাম", cls: "একাদশ", section: "ইকমার্স", roll: 2, guardian: "মোঃ শহীদুল ইসলাম", phone: "01812-211402", paid: 20500 },
-  { id: "s-eleven-3", name: "তৌহিদুল ইসলাম", cls: "একাদশ", section: "মানবিক", roll: 3, guardian: "আব্দুল জলিল", phone: "01614-211403", paid: 5000 },
-  // দ্বাদশ (সাইন্স, ইকমার্স, মানবিক)
-  { id: "s-twelve-1", name: "আশরাফুল আলম", cls: "দ্বাদশ", section: "সাইন্স", roll: 1, guardian: "মোঃ শামসুল আলম", phone: "01711-211501", paid: 33500 },
-  { id: "s-twelve-2", name: "সাদিয়া আফরোজ", cls: "দ্বাদশ", section: "ইকমার্স", roll: 2, guardian: "মাহফুজা খাতুন", phone: "01913-211502", paid: 24500 },
-  { id: "s-twelve-3", name: "হাসিবুল হাসান", cls: "দ্বাদশ", section: "মানবিক", roll: 3, guardian: "মোঃ ফিরোজ কবির", phone: "01515-211503", paid: 12500 }
-];
-const BN_FIRST_NAMES = [
-  "আরিয়ান", "মুনতাহা", "জায়ান", "তানিশা", "আহনাফ", "নুসাইবা", "রাইয়ান", "সাবিহা", "ইহসান", "আফরান",
-  "মেহজাবিন", "তাওহীদ", "নাবিহা", "সাফওয়ান", "তাসফিয়া", "ফাহিম", "আরিবা", "নাফিস", "সাদিয়া", "তানভীর",
-  "মালিহা", "তাহমিদ", "রাইসা", "সাকিব", "মারিয়া", "আরিফুল", "জান্নাতুল", "নাঈমুর", "তাসনিম", "রাফিউজ্জামান",
-  "সুমাইয়া", "মেহেদী", "আবীর", "নুসরাত", "সাব্বির", "ফারহান", "তানহা", "রাকিবুল", "মুশফিকুর", "লামিয়া",
-  "তৌহিদুল", "আশরাফুল", "হাসিবুল", "আরাফাত", "ফারিহা", "জুবায়ের", "তাবাসসুম", "আদনান", "জারা", "শাদমান"
-];
-const BN_LAST_NAMES = [
-  "আহমেদ", "ইসলাম", "হোসেন", "রহমান", "হাসান", "আক্তার", "চৌধুরী", "খান", "করিম", "মাহমুদ",
-  "হক", "সুলতানা", "জাহান", "খাতুন", "আলম", "সিদ্দিক", "সরকার", "মিয়া", "উদ্দিন", "তালুকদার"
-];
-const BN_GUARDIAN_PREFIX = ["মোঃ", "আব্দুল", "কামরুল", "মিজানুর", "রফিকুল", "শফিকুল", "নজরুল", "মাহবুবুর", "আমিনুল", "সাইফুল"];
-const BD_PHONE_PREFIXES = ["017", "018", "019", "016", "015", "013"];
-const SAMPLE_PAID_AMOUNTS = [33500, 33500, 28500, 25000, 22000, 18500, 15000, 12000, 8500, 5000, 0];
-
-function fillClassesWithStudents(classes, existingStudents, existingStudentCosts, costTypes) {
+function fillClassesWithStudents(
+  classes,
+  existingStudents,
+  existingStudentCosts,
+  costTypes,
+  existingAdmissions = [],
+  existingPaymentHistory = [],
+  targetYear = DEFAULT_ACTIVE_YEAR
+) {
   const types = costTypes && costTypes.length ? costTypes : DEFAULT_COST_TYPES;
-  const students = [...(existingStudents || [])];
-  const studentCosts = [...(existingStudentCosts || [])];
-  const existingIds = new Set(students.map(s => s.id));
-  let seqCounter = students.length;
-
-  (classes || []).forEach((clsRec, cIdx) => {
-    const clsName = clsRec.name;
-    const secs = normalizeClassSections(clsRec);
-    let maxRoll = students
-      .filter(s => s.cls === clsName)
-      .reduce((mx, s) => Math.max(mx, +s.roll || 0), 0);
-
-    secs.forEach((sec, sIdx) => {
-      const cap = Math.max(0, +sec.capacity || 0);
-      const currentCount = students.filter(s => s.cls === clsName && s.section === sec.name).length;
-      const missing = Math.max(0, cap - currentCount);
-
-      for (let k = 0; k < missing; k++) {
-        seqCounter++;
-        const roll = ++maxRoll;
-        const fName = BN_FIRST_NAMES[(cIdx * 17 + sIdx * 11 + k * 3 + roll) % BN_FIRST_NAMES.length];
-        const lName = BN_LAST_NAMES[(cIdx * 7 + sIdx * 13 + k * 5 + roll) % BN_LAST_NAMES.length];
-        const gPrefix = BN_GUARDIAN_PREFIX[(cIdx + sIdx + k) % BN_GUARDIAN_PREFIX.length];
-        const gFirst = BN_FIRST_NAMES[(cIdx * 5 + sIdx * 9 + k * 7 + 3) % BN_FIRST_NAMES.length];
-        const phPrefix = BD_PHONE_PREFIXES[(seqCounter + k) % BD_PHONE_PREFIXES.length];
-        const phMid = String(11 + ((cIdx * 7 + sIdx * 3 + k) % 88)).padStart(2, "0");
-        const phTail = String(100000 + ((seqCounter * 7919) % 899999)).padStart(6, "0");
-        const paidRaw = SAMPLE_PAID_AMOUNTS[(cIdx + sIdx + k) % SAMPLE_PAID_AMOUNTS.length];
-
-        let sid = "s-full-" + (cIdx + 1) + "-" + (sIdx + 1) + "-" + (currentCount + k + 1);
-        while (existingIds.has(sid)) sid += "-" + seqCounter;
-        existingIds.add(sid);
-
-        const items = makeStudentCosts(sid, types, paidRaw);
-        const tot = costTotalsOf(items);
-        studentCosts.push(...items);
-        students.push({
-          id: sid,
-          name: fName + " " + lName,
-          cls: clsName,
-          section: sec.name,
-          roll,
-          guardian: gPrefix + " " + gFirst + " " + lName,
-          phone: phPrefix + phMid + "-" + phTail,
-          payable: tot.total,
-          paid: tot.paid
-        });
-      }
-    });
+  return buildTenFullInfoStudentsData({
+    classes,
+    costTypes: types,
+    existingStudents,
+    existingAdmissions,
+    existingStudentCosts,
+    existingPaymentHistory,
+    targetYear: normalizeYearId(targetYear || DEFAULT_ACTIVE_YEAR),
+    perSectionTarget: 10,
+    useCapacity: true,
+    preserveOnlyComplete: false,
   });
-
-  return { students, studentCosts };
 }
 
-function defaultStudentsData(costTypes, classes) {
+function defaultStudentsData(costTypes, classes, targetYear = DEFAULT_ACTIVE_YEAR) {
   const types = costTypes && costTypes.length ? costTypes : DEFAULT_COST_TYPES;
-  const studentCosts = [];
-  const baseStudents = DEFAULT_STUDENTS_SEED.map(st => {
-    const items = makeStudentCosts(st.id, types, st.paid);
-    studentCosts.push(...items);
-    return { ...st, payable: costTotalsOf(items).total };
-  });
   const clsList = classes && classes.length ? classes : defaultClasses();
-  return fillClassesWithStudents(clsList, baseStudents, studentCosts, types);
+  return buildTenFullInfoStudentsData({
+    classes: clsList,
+    costTypes: types,
+    targetYear: normalizeYearId(targetYear || DEFAULT_ACTIVE_YEAR),
+    perSectionTarget: 10,
+    useCapacity: false,
+    preserveOnlyComplete: false,
+  });
 }
 const YEAR_ARCHIVE_STORAGE_KEY = "school_year_archives_v1";
 const ROUTINE_SEATPLAN_BACKUP_KEY = "school_routine_seatplan_backup_v1";
@@ -1773,30 +1672,71 @@ function loadLocalYearArchive() {
 function saveLocalYearArchive(stateObj) {
   if (typeof window === "undefined" || !window.localStorage || !stateObj) return;
   saveRoutineSeatPlanBackup(stateObj);
+  const jsonTry = obj => {
+    window.localStorage.setItem(YEAR_ARCHIVE_STORAGE_KEY, JSON.stringify(obj));
+  };
   try {
-    window.localStorage.setItem(YEAR_ARCHIVE_STORAGE_KEY, JSON.stringify(stateObj));
+    jsonTry(stateObj);
   } catch {
+    const stripMediaAndDataUrls = (snap, stripCostsAndHistory = false) => {
+      if (!snap || typeof snap !== "object") return snap;
+      const out = {
+        ...snap,
+        students: Array.isArray(snap.students)
+          ? snap.students.map(s => (s && typeof s.photo === "string" && s.photo.startsWith("data:") ? { ...s, photo: "" } : s))
+          : [],
+        teachers: Array.isArray(snap.teachers)
+          ? snap.teachers.map(t => (t && typeof t.photo === "string" && t.photo.startsWith("data:") ? { ...t, photo: "" } : t))
+          : [],
+        admissions: Array.isArray(snap.admissions)
+          ? snap.admissions.map(a => {
+              if (!a || typeof a !== "object") return a;
+              return {
+                ...a,
+                photo: typeof a.photo === "string" && a.photo.startsWith("data:") ? "" : (a.photo || ""),
+                studentPhotoUrl: typeof a.studentPhotoUrl === "string" && a.studentPhotoUrl.startsWith("data:") ? "" : (a.studentPhotoUrl || ""),
+                studentPhotoDataUrl: "",
+                birthCertificateDataUrl: "",
+                paymentReceiptDataUrl: "",
+              };
+            })
+          : [],
+        media: [],
+      };
+      if (stripCostsAndHistory) {
+        out.paymentHistory = [];
+        out.studentCosts = [];
+      }
+      return out;
+    };
+
     try {
       const compactSnaps = {};
       for (const [yr, snap] of Object.entries(stateObj.yearSnapshots || {})) {
         if (!snap || typeof snap !== "object") continue;
-        compactSnaps[yr] = {
-          ...snap,
-          students: Array.isArray(snap.students)
-            ? snap.students.map(s => (s && typeof s.photo === "string" && s.photo.startsWith("data:") ? { ...s, photo: "" } : s))
-            : [],
-          teachers: Array.isArray(snap.teachers)
-            ? snap.teachers.map(t => (t && typeof t.photo === "string" && t.photo.startsWith("data:") ? { ...t, photo: "" } : t))
-            : [],
-          media: [],
-        };
+        compactSnaps[yr] = stripMediaAndDataUrls(snap, false);
       }
-      window.localStorage.setItem(
-        YEAR_ARCHIVE_STORAGE_KEY,
-        JSON.stringify({ ...stateObj, yearSnapshots: compactSnaps })
-      );
+      jsonTry({ ...stateObj, yearSnapshots: compactSnaps });
     } catch {
-      // Dedicated routine & examSeatPlans backup already persisted above
+      try {
+        const leanSnaps = {};
+        for (const [yr, snap] of Object.entries(stateObj.yearSnapshots || {})) {
+          if (!snap || typeof snap !== "object") continue;
+          leanSnaps[yr] = stripMediaAndDataUrls(snap, yr !== stateObj.activeYear);
+        }
+        jsonTry({ ...stateObj, yearSnapshots: leanSnaps });
+      } catch {
+        try {
+          const minimalSnaps = {};
+          for (const [yr, snap] of Object.entries(stateObj.yearSnapshots || {})) {
+            if (!snap || typeof snap !== "object") continue;
+            minimalSnaps[yr] = stripMediaAndDataUrls(snap, true);
+          }
+          jsonTry({ ...stateObj, yearSnapshots: minimalSnaps });
+        } catch {
+          // Dedicated routine & examSeatPlans backup already persisted above
+        }
+      }
     }
   }
 }
@@ -1805,8 +1745,8 @@ function saveLocalYearArchive(stateObj) {
 function emptyData(activeYear = DEFAULT_ACTIVE_YEAR) {
   const yr = normalizeYearId(activeYear);
   const costTypes = defaultCostTypes();
-  const { students, studentCosts } = defaultStudentsData(costTypes);
   const classes = defaultClasses();
+  const { students, studentCosts, admissions, paymentHistory } = defaultStudentsData(costTypes, classes, yr);
   const teachers = defaultSubjectTeachers(false);
   const subjects = defaultBoardSubjects();
   return {
@@ -1821,10 +1761,10 @@ function emptyData(activeYear = DEFAULT_ACTIVE_YEAR) {
     },
     students, teachers, classes, subjects,
     routine: createDefaultRoutineData(classes, teachers, subjects),
-    notices: [], admissions: [], attendance: {}, attendanceTimes: {}, results: {},
+    notices: [], admissions, attendance: {}, attendanceTimes: {}, results: {},
     books: [], loans: [], routes: [],
     employees: [], departments: [], officeAttendance: {}, leaves: [], payroll: [], tasks: [], expenses: [], officeDocs: [],
-    costTypes, studentCosts, paymentHistory: [], studentFeePayments: [], media: [], questionBank: [], circulars: [], homework: [], achievements: []
+    costTypes, studentCosts, paymentHistory, studentFeePayments: [], media: [], questionBank: [], circulars: [], homework: [], achievements: []
   };
 }
 
@@ -1846,9 +1786,11 @@ function sampleData(activeYear = DEFAULT_ACTIVE_YEAR) {
   d.teachers = defaultSubjectTeachers(true);
   d.routine = createDefaultRoutineData(d.classes, d.teachers, d.subjects);
   d.costTypes = defaultCostTypes();
-  const seeded = defaultStudentsData(d.costTypes);
+  const seeded = defaultStudentsData(d.costTypes, d.classes, yr);
   d.students = seeded.students;
   d.studentCosts = seeded.studentCosts;
+  d.admissions = seeded.admissions;
+  d.paymentHistory = seeded.paymentHistory;
   d.notices = [
     { id: "n1", title: "বার্ষিক পরীক্ষার সময়সূচি প্রকাশ", date: today, body: "আগামী মাসের প্রথম সপ্তাহ থেকে বার্ষিক পরীক্ষা শুরু হবে। বিস্তারিত রুটিন শ্রেণি শিক্ষকের কাছ থেকে সংগ্রহ করুন।" },
     { id: "n2", title: "নতুন শিক্ষাবর্ষে ভর্তি চলছে", date: today, body: "প্লে থেকে দ্বাদশ শ্রেণিতে তিনটি শাখায় সীমিত আসনে ভর্তি চলছে। আগ্রহীরা অফিসে যোগাযোগ করুন অথবা অনলাইনে আবেদন করুন।" }
@@ -3232,27 +3174,7 @@ const BD_MONTHS = [
   "জুলাই", "আগস্ট", "সেপ্টেম্বর", "অক্টোবর", "নভেম্বর", "ডিসেম্বর",
 ];
 
-const CLS_ID_CODE_MAP = {
-  "প্লে": "PL", "নার্সারি": "NR", "কেজি": "KG",
-  "প্রথম": "01", "দ্বিতীয়": "02", "তৃতীয়": "03", "চতুর্থ": "04", "পঞ্চম": "05",
-  "ষষ্ঠ": "06", "সপ্তম": "07", "অষ্টম": "08", "নবম": "09", "দশম": "10",
-};
 
-const SEC_ID_CODE_MAP = {
-  "ক": "A", "খ": "B", "গ": "C", "ঘ": "D", "ঙ": "E",
-  "বিজ্ঞান": "SCI", "মানবিক": "HUM", "ব্যবসায় শিক্ষা": "BUS",
-};
-
-function buildStudentUserId(year, cls, section, suffix4) {
-  const yrAscii = String(year || "2026")
-    .replace(/[০-৯]/g, d => "0123456789"["০১২৩৪৫৬৭৮৯".indexOf(d)])
-    .replace(/\D/g, "");
-  const yrShort = (yrAscii || "2026").slice(-2).padStart(2, "0");
-  const clsCode = CLS_ID_CODE_MAP[String(cls || "").trim()] || "ST";
-  const secCode = SEC_ID_CODE_MAP[String(section || "").trim()] || "A";
-  const tail = String(suffix4 || "1001").replace(/\D/g, "").slice(0, 4).padStart(4, "0");
-  return `${yrShort}-${clsCode}${secCode}-${tail}`;
-}
 
 function AdmissionModal({ close, submit, showCost, costTypes, classList, classes, activeYear, availableYears, initialClass = "", initialSection = "", isAdminNewStudent = false }) {
   const { lang, L } = useLang();
@@ -4605,9 +4527,22 @@ function Console({
     );
   }, [data.classes, data.students]);
   const fillVacantSeats = () => {
-    const filled = fillClassesWithStudents(data.classes, data.students, data.studentCosts, costTypes);
+    const filled = fillClassesWithStudents(
+      data.classes,
+      data.students,
+      data.studentCosts,
+      costTypes,
+      data.admissions || [],
+      data.paymentHistory || [],
+      curYr
+    );
     const added = filled.students.length - data.students.length;
-    patch({ students: filled.students, studentCosts: filled.studentCosts });
+    patch({
+      students: filled.students,
+      studentCosts: filled.studentCosts,
+      admissions: filled.admissions,
+      paymentHistory: filled.paymentHistory,
+    });
     toast(added > 0 ? L(`সব শ্রেণির খালি আসনে ${fmtNum(added, "bn")} জন শিক্ষার্থী যোগ হয়েছে`, `Added ${added} students to vacant seats`) : L("সব শ্রেণির আসন ইতিমধ্যে পূর্ণ আছে", "All class seats are already full"));
   };
   const updateStudentCosts = (sid, list, extraHistoryEntries) => {
@@ -14061,6 +13996,55 @@ function AppInner() {
     const yr = normalizeYearId(loc?.activeYear || DEFAULT_ACTIVE_YEAR);
     const av = sortYearList(loc?.availableYears);
     const snaps = loc?.yearSnapshots && typeof loc.yearSnapshots === "object" ? { ...loc.yearSnapshots } : {};
+
+    // Ensure 2026 Students Full Info has 10 complete admission-aligned students in every section of every class
+    let didLocalSeed2026 = false;
+    try {
+      const needOneTimeSeed = typeof window === "undefined" || !window.localStorage || window.localStorage.getItem(SEED_2026_FULL10_STORAGE_KEY) !== "done";
+      if (needOneTimeSeed) {
+        const snap2026 = snaps["2026"] && typeof snaps["2026"] === "object" ? snaps["2026"] : null;
+        if (snap2026 && yearSnapshotNeeds2026TenFullInfoSeed(snap2026, defaultClasses())) {
+          const cls2026 = Array.isArray(snap2026.classes) && snap2026.classes.length ? snap2026.classes : defaultClasses();
+          const costs2026 = Array.isArray(snap2026.costTypes) && snap2026.costTypes.length ? snap2026.costTypes : defaultCostTypes();
+          const upgraded2026 = buildTenFullInfoStudentsData({
+            classes: cls2026,
+            costTypes: costs2026,
+            existingStudents: snap2026.students,
+            existingAdmissions: snap2026.admissions,
+            existingStudentCosts: snap2026.studentCosts,
+            existingPaymentHistory: snap2026.paymentHistory,
+            targetYear: "2026",
+            perSectionTarget: 10,
+            useCapacity: false,
+            preserveOnlyComplete: true,
+          });
+          snaps["2026"] = {
+            ...snap2026,
+            classes: cls2026,
+            costTypes: costs2026,
+            students: upgraded2026.students,
+            admissions: upgraded2026.admissions,
+            studentCosts: upgraded2026.studentCosts,
+            paymentHistory: upgraded2026.paymentHistory,
+          };
+          didLocalSeed2026 = true;
+          if (typeof window !== "undefined" && window.localStorage) {
+            window.localStorage.setItem(SEED_2026_FULL10_STORAGE_KEY, "done");
+          }
+        } else if (snap2026 && !yearSnapshotNeeds2026TenFullInfoSeed(snap2026, defaultClasses())) {
+          if (typeof window !== "undefined" && window.localStorage) {
+            window.localStorage.setItem(SEED_2026_FULL10_STORAGE_KEY, "done");
+          }
+        }
+      }
+    } catch {
+      // Ignore storage seed errors
+    }
+
+    if (didLocalSeed2026) {
+      saveLocalYearArchive({ activeYear: yr, availableYears: av, yearSnapshots: snaps });
+    }
+
     if (snaps[yr]) {
       const built = buildYearData(yr, snaps[yr], snaps[yr].settings, av, snaps);
       return {
@@ -14072,6 +14056,16 @@ function AppInner() {
       };
     }
     const base = emptyData(yr);
+    if (yr === "2026") {
+      snaps["2026"] = snapshotOfData(base);
+      try {
+        if (typeof window !== "undefined" && window.localStorage) {
+          window.localStorage.setItem(SEED_2026_FULL10_STORAGE_KEY, "done");
+        }
+      } catch {
+        // Ignore storage error
+      }
+    }
     return {
       hasLocal: Boolean(loc),
       yr,
@@ -14121,6 +14115,7 @@ function AppInner() {
   const userSelectedYearRef = useRef(false);
   const userClearedTeachersRef = useRef(false);
   const teachersAutoSeededRef = useRef(false);
+  const pendingServerSeedMarkRef = useRef(false);
   const syncTimerRef = useRef(null);
   const flushSyncRef = useRef(false);
   const isSyncingRef = useRef(false);
@@ -14387,12 +14382,38 @@ function AppInner() {
           .filter(st => st && st.id)
           .map(st => [st.id, st])
       );
+      const serverHasStudents = Boolean(
+        (Array.isArray(snapData.students) && snapData.students.length > 0) ||
+        (Array.isArray(baseServerSnap.students) && baseServerSnap.students.length > 0)
+      );
+      const serverHasAdmissions = Boolean(
+        (Array.isArray(snapData.admissions) && snapData.admissions.length > 0) ||
+        (Array.isArray(baseServerSnap.admissions) && baseServerSnap.admissions.length > 0)
+      );
+      const serverHasAnyStudentPayload = serverHasStudents || serverHasAdmissions;
       const resolvedStudents = Array.isArray(snapData.students) && snapData.students.length
         ? snapData.students.map(st => {
             const meta = baseStuMetaById.get(st.id);
             return meta ? { ...meta, ...st } : st;
           })
-        : (Array.isArray(baseServerSnap.students) ? baseServerSnap.students : prev.students);
+        : (Array.isArray(baseServerSnap.students) && baseServerSnap.students.length
+            ? baseServerSnap.students
+            : (serverHasAnyStudentPayload ? [] : prev.students));
+      const resolvedStudentCosts = Array.isArray(snapData.studentCosts) && snapData.studentCosts.length
+        ? snapData.studentCosts
+        : (Array.isArray(baseServerSnap.studentCosts) && baseServerSnap.studentCosts.length
+            ? baseServerSnap.studentCosts
+            : (serverHasAnyStudentPayload ? [] : prev.studentCosts));
+      const resolvedPaymentHistory = Array.isArray(snapData.paymentHistory) && snapData.paymentHistory.length
+        ? snapData.paymentHistory
+        : (Array.isArray(baseServerSnap.paymentHistory) && baseServerSnap.paymentHistory.length
+            ? baseServerSnap.paymentHistory
+            : (serverHasAnyStudentPayload ? [] : prev.paymentHistory));
+      const resolvedAdmissions = Array.isArray(snapData.admissions) && snapData.admissions.length
+        ? snapData.admissions
+        : (Array.isArray(baseServerSnap.admissions) && baseServerSnap.admissions.length
+            ? baseServerSnap.admissions
+            : (serverHasAnyStudentPayload ? [] : prev.admissions));
 
       const serverFullSlice = {
         ...baseServerSnap,
@@ -14407,13 +14428,13 @@ function AppInner() {
         media: Array.isArray(snapData.media) ? snapData.media : (baseServerSnap.media || prev.media),
         routine: nextRoutine,
         students: resolvedStudents,
-        studentCosts: Array.isArray(snapData.studentCosts) && snapData.studentCosts.length ? snapData.studentCosts : (Array.isArray(baseServerSnap.studentCosts) ? baseServerSnap.studentCosts : prev.studentCosts),
-        paymentHistory: Array.isArray(snapData.paymentHistory) ? snapData.paymentHistory : (baseServerSnap.paymentHistory || prev.paymentHistory),
+        studentCosts: resolvedStudentCosts,
+        paymentHistory: resolvedPaymentHistory,
         attendance: snapData.attendance && typeof snapData.attendance === "object" ? snapData.attendance : (baseServerSnap.attendance || prev.attendance),
         attendanceTimes: snapData.attendanceTimes && typeof snapData.attendanceTimes === "object" ? snapData.attendanceTimes : (baseServerSnap.attendanceTimes || prev.attendanceTimes),
         results: snapData.results && typeof snapData.results === "object" ? snapData.results : (baseServerSnap.results || prev.results),
         loans: Array.isArray(snapData.loans) ? snapData.loans : (baseServerSnap.loans || prev.loans),
-        admissions: Array.isArray(snapData.admissions) ? snapData.admissions : (baseServerSnap.admissions || prev.admissions),
+        admissions: resolvedAdmissions,
         departments: Array.isArray(snapData.departments) ? snapData.departments : (baseServerSnap.departments || prev.departments),
         employees: Array.isArray(snapData.employees) ? snapData.employees : (baseServerSnap.employees || prev.employees),
         officeAttendance: snapData.officeAttendance && typeof snapData.officeAttendance === "object" ? snapData.officeAttendance : (baseServerSnap.officeAttendance || prev.officeAttendance),
@@ -14430,6 +14451,52 @@ function AppInner() {
         ...(recentLocalWrite ? yearSnapshotsRef.current : {}),
         [serverActive]: serverFullSlice,
       };
+
+      let didServerSeed2026 = false;
+      let preUpgrade2026Slice = null;
+      if (isAdminReader) {
+        try {
+          const needServerSeed2026 = typeof window === "undefined" || !window.localStorage || window.localStorage.getItem(SEED_2026_FULL10_SERVER_KEY) !== "done";
+          const snap2026 = nextSnaps["2026"] || (curYr === "2026" ? serverFullSlice : null);
+          const serverNeedsSeed = snap2026 && yearSnapshotNeeds2026TenFullInfoSeed(snap2026, serverFullSlice.classes || defaultClasses());
+          if (snap2026 && !serverNeedsSeed) {
+            if (typeof window !== "undefined" && window.localStorage) {
+              window.localStorage.setItem(SEED_2026_FULL10_SERVER_KEY, "done");
+              window.localStorage.setItem(SEED_2026_FULL10_STORAGE_KEY, "done");
+            }
+          } else if (needServerSeed2026 && snap2026 && serverNeedsSeed) {
+            preUpgrade2026Slice = snap2026;
+            const cls2026 = Array.isArray(snap2026.classes) && snap2026.classes.length ? snap2026.classes : (serverFullSlice.classes || defaultClasses());
+            const costs2026 = Array.isArray(snap2026.costTypes) && snap2026.costTypes.length ? snap2026.costTypes : (serverFullSlice.costTypes || defaultCostTypes());
+            const upgraded2026 = buildTenFullInfoStudentsData({
+              classes: cls2026,
+              costTypes: costs2026,
+              existingStudents: snap2026.students,
+              existingAdmissions: snap2026.admissions,
+              existingStudentCosts: snap2026.studentCosts,
+              existingPaymentHistory: snap2026.paymentHistory,
+              targetYear: "2026",
+              perSectionTarget: 10,
+              useCapacity: false,
+              preserveOnlyComplete: true,
+            });
+            nextSnaps["2026"] = {
+              ...snap2026,
+              classes: cls2026,
+              costTypes: costs2026,
+              students: upgraded2026.students,
+              admissions: upgraded2026.admissions,
+              studentCosts: upgraded2026.studentCosts,
+              paymentHistory: upgraded2026.paymentHistory,
+            };
+            didServerSeed2026 = true;
+            pendingServerSeedMarkRef.current = true;
+          }
+        } catch {
+          // Ignore server seed upgrade errors
+        }
+      }
+
       yearSnapshotsRef.current = nextSnaps;
       availableYearsRef.current = nextAvail;
       if (adoptServerActive) activeYearRef.current = curYr;
@@ -14438,7 +14505,7 @@ function AppInner() {
       if (adoptServerActive) setActiveYear(curYr);
 
       const targetSlice = curYr === serverActive
-        ? serverFullSlice
+        ? (nextSnaps[curYr] || serverFullSlice)
         : (nextSnaps[curYr] || snapshotOfData(prev));
       const built = buildYearData(curYr, targetSlice, mergedSettingsObj, nextAvail, nextSnaps);
       const prevQb = Array.isArray(prev.questionBank) ? prev.questionBank : [];
@@ -14487,6 +14554,23 @@ function AppInner() {
       };
 
       let syncBaseline = next;
+      if (curYr === "2026" && didServerSeed2026 && preUpgrade2026Slice && isAdminReader) {
+        syncBaseline = {
+          ...syncBaseline,
+          students: Array.isArray(preUpgrade2026Slice.students) ? preUpgrade2026Slice.students : [],
+          admissions: Array.isArray(preUpgrade2026Slice.admissions) ? preUpgrade2026Slice.admissions : [],
+          studentCosts: Array.isArray(preUpgrade2026Slice.studentCosts) ? preUpgrade2026Slice.studentCosts : [],
+          paymentHistory: Array.isArray(preUpgrade2026Slice.paymentHistory) ? preUpgrade2026Slice.paymentHistory : [],
+        };
+      } else if (!serverHasAnyStudentPayload && isAdminReader && curYr === serverActive && next.students.length > 0) {
+        syncBaseline = {
+          ...syncBaseline,
+          students: [],
+          admissions: [],
+          studentCosts: [],
+          paymentHistory: [],
+        };
+      }
       if (curYr === serverActive && shouldSeedTeachers && !teachersAutoSeededRef.current && isAdminReader) {
         teachersAutoSeededRef.current = true;
         syncBaseline = { ...syncBaseline, teachers: [] };
@@ -14623,6 +14707,17 @@ function AppInner() {
       const json = await res.json().catch(() => ({}));
       if (res.ok && json.ok) {
         lastSyncedRef.current = nextRefSnapshot;
+        if (pendingServerSeedMarkRef.current) {
+          pendingServerSeedMarkRef.current = false;
+          try {
+            if (typeof window !== "undefined" && window.localStorage) {
+              window.localStorage.setItem(SEED_2026_FULL10_SERVER_KEY, "done");
+              window.localStorage.setItem(SEED_2026_FULL10_STORAGE_KEY, "done");
+            }
+          } catch {
+            // Ignore storage error
+          }
+        }
         setSyncStatus(prev => ({
           ...prev,
           syncing: false,
@@ -14654,6 +14749,14 @@ function AppInner() {
     if (prevSnap === data) return;
     const { changes, removals, hasAny } = computeSliceDiff(prevSnap, data);
     if (!hasAny) return;
+    if (pendingServerSeedMarkRef.current && !changes.yearState) {
+      const curYr = activeYearRef.current;
+      const latestSnaps = {
+        ...yearSnapshotsRef.current,
+        [curYr]: snapshotOfData(data),
+      };
+      changes.yearState = buildCompactYearStateForSync(curYr, availableYearsRef.current, latestSnaps);
+    }
     lastLocalWriteAtRef.current = Date.now();
     if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
     const delayMs = flushSyncRef.current ? 15 : 450;
@@ -14687,7 +14790,16 @@ function AppInner() {
       : buildYearData(targetYr, buildFreshYearSnapshot(targetYr, dataRef.current), curSnap.settings, nextAvail, nextSnaps);
     const targetData = {
       ...builtTarget,
-      admissions: Array.isArray(dataRef.current?.admissions) ? dataRef.current.admissions : (builtTarget.admissions || []),
+      admissions: (() => {
+        const mergedMap = new Map();
+        [
+          ...(Array.isArray(builtTarget.admissions) ? builtTarget.admissions : []),
+          ...(Array.isArray(dataRef.current?.admissions) ? dataRef.current.admissions : []),
+        ].forEach(a => {
+          if (a && a.id) mergedMap.set(a.id, a);
+        });
+        return Array.from(mergedMap.values());
+      })(),
       studentFeePayments: Array.isArray(dataRef.current?.studentFeePayments) ? dataRef.current.studentFeePayments : (builtTarget.studentFeePayments || []),
       questionBank: Array.isArray(dataRef.current?.questionBank) ? dataRef.current.questionBank : [],
       circulars: Array.isArray(dataRef.current?.circulars) ? dataRef.current.circulars : [],

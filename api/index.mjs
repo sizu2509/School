@@ -9,6 +9,549 @@ import { GoogleGenAI, Type, ThinkingLevel } from "@google/genai";
 import { createClient } from "@supabase/supabase-js";
 import crypto from "crypto";
 import fs from "fs";
+
+// src/studentSeedUtils.js
+var CLS_ID_CODE_MAP = {
+  "\u09AA\u09CD\u09B2\u09C7": "PL",
+  "\u09A8\u09BE\u09B0\u09CD\u09B8\u09BE\u09B0\u09BF": "NR",
+  "\u0995\u09C7\u099C\u09BF": "KG",
+  "\u09AA\u09CD\u09B0\u09A5\u09AE": "01",
+  "\u09A6\u09CD\u09AC\u09BF\u09A4\u09C0\u09AF\u09BC": "02",
+  "\u09A4\u09C3\u09A4\u09C0\u09AF\u09BC": "03",
+  "\u099A\u09A4\u09C1\u09B0\u09CD\u09A5": "04",
+  "\u09AA\u099E\u09CD\u099A\u09AE": "05",
+  "\u09B7\u09B7\u09CD\u09A0": "06",
+  "\u09B8\u09AA\u09CD\u09A4\u09AE": "07",
+  "\u0985\u09B7\u09CD\u099F\u09AE": "08",
+  "\u09A8\u09AC\u09AE": "09",
+  "\u09A6\u09B6\u09AE": "10",
+  "\u098F\u0995\u09BE\u09A6\u09B6": "11",
+  "\u09A6\u09CD\u09AC\u09BE\u09A6\u09B6": "12"
+};
+var SEC_ID_CODE_MAP = {
+  "\u0995": "A",
+  "\u0996": "B",
+  "\u0997": "C",
+  "\u0998": "D",
+  "\u0999": "E",
+  "\u09B8\u09BE\u0987\u09A8\u09CD\u09B8": "SCI",
+  "\u09AC\u09BF\u099C\u09CD\u099E\u09BE\u09A8": "SCI",
+  "\u0987\u0995\u09AE\u09BE\u09B0\u09CD\u09B8": "COM",
+  "\u09AC\u09CD\u09AF\u09AC\u09B8\u09BE\u09AF\u09BC \u09B6\u09BF\u0995\u09CD\u09B7\u09BE": "BUS",
+  "\u09AE\u09BE\u09A8\u09AC\u09BF\u0995": "HUM"
+};
+function buildStudentUserId(year, cls, section, suffix4) {
+  const yrAscii = String(year || "2026").replace(/[০-৯]/g, (d) => "0123456789"["\u09E6\u09E7\u09E8\u09E9\u09EA\u09EB\u09EC\u09ED\u09EE\u09EF".indexOf(d)]).replace(/\D/g, "");
+  const yrShort = (yrAscii || "2026").slice(-2).padStart(2, "0");
+  const clsCode = CLS_ID_CODE_MAP[String(cls || "").trim()] || "ST";
+  const secCode = SEC_ID_CODE_MAP[String(section || "").trim()] || "A";
+  const tail = String(suffix4 || "1001").replace(/\D/g, "").slice(0, 4).padStart(4, "0");
+  return `${yrShort}-${clsCode}${secCode}-${tail}`;
+}
+var MALE_FIRST_NAMES = [
+  { bn: "\u0986\u09B0\u09BF\u09DF\u09BE\u09A8", en: "ARIYAN" },
+  { bn: "\u099C\u09BE\u09DF\u09BE\u09A8", en: "ZAYAN" },
+  { bn: "\u0986\u09B9\u09A8\u09BE\u09AB", en: "AHNAF" },
+  { bn: "\u09B0\u09BE\u0987\u09DF\u09BE\u09A8", en: "RAIYAN" },
+  { bn: "\u0987\u09B9\u09B8\u09BE\u09A8", en: "IHSAN" },
+  { bn: "\u0986\u09AB\u09B0\u09BE\u09A8", en: "AFRAN" },
+  { bn: "\u09A4\u09BE\u0993\u09B9\u09C0\u09A6", en: "TAWHID" },
+  { bn: "\u09B8\u09BE\u09AB\u0993\u09DF\u09BE\u09A8", en: "SAFWAN" },
+  { bn: "\u09AB\u09BE\u09B9\u09BF\u09AE", en: "FAHIM" },
+  { bn: "\u09A8\u09BE\u09AB\u09BF\u09B8", en: "NAFIS" },
+  { bn: "\u09A4\u09BE\u09A8\u09AD\u09C0\u09B0", en: "TANVIR" },
+  { bn: "\u09A4\u09BE\u09B9\u09AE\u09BF\u09A6", en: "TAHMID" },
+  { bn: "\u09B8\u09BE\u0995\u09BF\u09AC", en: "SAKIB" },
+  { bn: "\u0986\u09B0\u09BF\u09AB\u09C1\u09B2", en: "ARIFUL" },
+  { bn: "\u09A8\u09BE\u0988\u09AE\u09C1\u09B0", en: "NAIMUR" },
+  { bn: "\u09B0\u09BE\u09AB\u09BF\u0989\u099C\u09CD\u099C\u09BE\u09AE\u09BE\u09A8", en: "RAFIUZZAMAN" },
+  { bn: "\u09AE\u09C7\u09B9\u09C7\u09A6\u09C0", en: "MEHEDI" },
+  { bn: "\u0986\u09AC\u09C0\u09B0", en: "ABIR" },
+  { bn: "\u09B8\u09BE\u09AC\u09CD\u09AC\u09BF\u09B0", en: "SABBIR" },
+  { bn: "\u09AB\u09BE\u09B0\u09B9\u09BE\u09A8", en: "FARHAN" },
+  { bn: "\u09B0\u09BE\u0995\u09BF\u09AC\u09C1\u09B2", en: "RAKIBUL" },
+  { bn: "\u09AE\u09C1\u09B6\u09AB\u09BF\u0995\u09C1\u09B0", en: "MUSHFIQUR" },
+  { bn: "\u09A4\u09CC\u09B9\u09BF\u09A6\u09C1\u09B2", en: "TOWHIDUL" },
+  { bn: "\u0986\u09B6\u09B0\u09BE\u09AB\u09C1\u09B2", en: "ASHRAFUL" },
+  { bn: "\u09B9\u09BE\u09B8\u09BF\u09AC\u09C1\u09B2", en: "HASIBUL" },
+  { bn: "\u0986\u09B0\u09BE\u09AB\u09BE\u09A4", en: "ARAFAT" },
+  { bn: "\u099C\u09C1\u09AC\u09BE\u09AF\u09BC\u09C7\u09B0", en: "JUBAYER" },
+  { bn: "\u0986\u09A6\u09A8\u09BE\u09A8", en: "ADNAN" },
+  { bn: "\u09B6\u09BE\u09A6\u09AE\u09BE\u09A8", en: "SHADMAN" },
+  { bn: "\u09AE\u09BE\u09B6\u09B0\u09BE\u09AB\u09BF", en: "MASHRAFI" }
+];
+var FEMALE_FIRST_NAMES = [
+  { bn: "\u09AE\u09C1\u09A8\u09A4\u09BE\u09B9\u09BE", en: "MUNTAHA" },
+  { bn: "\u09A4\u09BE\u09A8\u09BF\u09B6\u09BE", en: "TANISHA" },
+  { bn: "\u09A8\u09C1\u09B8\u09BE\u0987\u09AC\u09BE", en: "NUSAIBA" },
+  { bn: "\u09B8\u09BE\u09AC\u09BF\u09B9\u09BE", en: "SABIHA" },
+  { bn: "\u09AE\u09C7\u09B9\u099C\u09BE\u09AC\u09BF\u09A8", en: "MEHZABIN" },
+  { bn: "\u09A8\u09BE\u09AC\u09BF\u09B9\u09BE", en: "NABIHA" },
+  { bn: "\u09A4\u09BE\u09B8\u09AB\u09BF\u09DF\u09BE", en: "TASFIYA" },
+  { bn: "\u0986\u09B0\u09BF\u09AC\u09BE", en: "ARIBA" },
+  { bn: "\u09B8\u09BE\u09A6\u09BF\u09DF\u09BE", en: "SADIA" },
+  { bn: "\u09AE\u09BE\u09B2\u09BF\u09B9\u09BE", en: "MALIHA" },
+  { bn: "\u09B0\u09BE\u0987\u09B8\u09BE", en: "RAISA" },
+  { bn: "\u09AE\u09BE\u09B0\u09BF\u09AF\u09BC\u09BE", en: "MARIA" },
+  { bn: "\u099C\u09BE\u09A8\u09CD\u09A8\u09BE\u09A4\u09C1\u09B2", en: "JANNATUL" },
+  { bn: "\u09A4\u09BE\u09B8\u09A8\u09BF\u09AE", en: "TASNIM" },
+  { bn: "\u09B8\u09C1\u09AE\u09BE\u0987\u09AF\u09BC\u09BE", en: "SUMAIYA" },
+  { bn: "\u09A8\u09C1\u09B8\u09B0\u09BE\u09A4", en: "NUSRAT" },
+  { bn: "\u09A4\u09BE\u09A8\u09B9\u09BE", en: "TANHA" },
+  { bn: "\u09B2\u09BE\u09AE\u09BF\u09AF\u09BC\u09BE", en: "LAMIA" },
+  { bn: "\u09AB\u09BE\u09B0\u09BF\u09B9\u09BE", en: "FARIHA" },
+  { bn: "\u099C\u09BE\u09B0\u09BE", en: "ZARA" },
+  { bn: "\u09B8\u09BF\u09A6\u09B0\u09BE\u09A4\u09C1\u09B2", en: "SIDRATUL" },
+  { bn: "\u09B8\u09BE\u09AE\u09BF\u0995\u09BE", en: "SAMIKA" },
+  { bn: "\u0986\u09AB\u09BF\u09AF\u09BC\u09BE", en: "AFIYA" },
+  { bn: "\u09A4\u09BE\u09AC\u09BE\u09B8\u09B8\u09C1\u09AE", en: "TABASSUM" },
+  { bn: "\u09B9\u09C1\u09AE\u09BE\u09AF\u09BC\u09B0\u09BE", en: "HUMAIRA" },
+  { bn: "\u09A8\u09BE\u099C\u09BF\u09AB\u09BE", en: "NAZIFA" },
+  { bn: "\u09B8\u09CB\u09B9\u09BE\u09A8\u09BE", en: "SOHANA" },
+  { bn: "\u0985\u09A8\u09A8\u09CD\u09AF\u09BE", en: "ANANYA" },
+  { bn: "\u09A4\u09BE\u09A8\u099C\u09BF\u09B2\u09BE", en: "TANJILA" },
+  { bn: "\u09AE\u09BE\u0987\u09B6\u09BE", en: "MAISHA" }
+];
+var LAST_NAMES = [
+  { bn: "\u0986\u09B9\u09AE\u09C7\u09A6", en: "AHMED" },
+  { bn: "\u0987\u09B8\u09B2\u09BE\u09AE", en: "ISLAM" },
+  { bn: "\u09B9\u09CB\u09B8\u09C7\u09A8", en: "HOSSAIN" },
+  { bn: "\u09B0\u09B9\u09AE\u09BE\u09A8", en: "RAHMAN" },
+  { bn: "\u09B9\u09BE\u09B8\u09BE\u09A8", en: "HASAN" },
+  { bn: "\u099A\u09CC\u09A7\u09C1\u09B0\u09C0", en: "CHOWDHURY" },
+  { bn: "\u0996\u09BE\u09A8", en: "KHAN" },
+  { bn: "\u0995\u09B0\u09BF\u09AE", en: "KARIM" },
+  { bn: "\u09AE\u09BE\u09B9\u09AE\u09C1\u09A6", en: "MAHMUD" },
+  { bn: "\u09B9\u0995", en: "HAQUE" },
+  { bn: "\u0986\u09B2\u09AE", en: "ALAM" },
+  { bn: "\u09B8\u09BF\u09A6\u09CD\u09A6\u09BF\u0995", en: "SIDDIQUE" },
+  { bn: "\u09B8\u09B0\u0995\u09BE\u09B0", en: "SARKER" },
+  { bn: "\u0989\u09A6\u09CD\u09A6\u09BF\u09A8", en: "UDDIN" },
+  { bn: "\u09A4\u09BE\u09B2\u09C1\u0995\u09A6\u09BE\u09B0", en: "TALUKDER" },
+  { bn: "\u0995\u09AC\u09BF\u09B0", en: "KABIR" },
+  { bn: "\u0986\u09B2\u09C0", en: "ALI" },
+  { bn: "\u09AE\u09A8\u09CD\u09A1\u09B2", en: "MONDAL" }
+];
+var FEMALE_SURNAME_EXTRAS = [
+  { bn: "\u0986\u0995\u09CD\u09A4\u09BE\u09B0", en: "AKTER" },
+  { bn: "\u09B8\u09C1\u09B2\u09A4\u09BE\u09A8\u09BE", en: "SULTANA" },
+  { bn: "\u099C\u09BE\u09B9\u09BE\u09A8", en: "JAHAN" },
+  { bn: "\u09A4\u09BE\u09AC\u09BE\u09B8\u09B8\u09C1\u09AE", en: "TABASSUM" },
+  { bn: "\u09A8\u09C2\u09B0", en: "NOOR" },
+  { bn: "\u0986\u09AB\u09B0\u09BF\u09A8", en: "AFRIN" },
+  { bn: "\u09AB\u09C7\u09B0\u09A6\u09CC\u09B8", en: "FERDOUS" },
+  { bn: "\u0987\u09AF\u09BC\u09BE\u09B8\u09AE\u09BF\u09A8", en: "YASMIN" }
+];
+var FATHER_FIRST_NAMES = [
+  { bn: "\u09AE\u09CB\u0983 \u09B0\u09BE\u09B6\u09C7\u09A6", en: "MD RASHED" },
+  { bn: "\u09AE\u09CB\u0983 \u09B6\u09AB\u09BF\u0995\u09C1\u09B2", en: "MD SHAFIQUL" },
+  { bn: "\u09AE\u09CB\u0983 \u09A8\u09BE\u099C\u09AE\u09C1\u09B2", en: "MD NAZMUL" },
+  { bn: "\u09AE\u09CB\u0983 \u09AE\u09BE\u09B9\u09AE\u09C1\u09A6\u09C1\u09B2", en: "MD MAHMUDUL" },
+  { bn: "\u09AE\u09CB\u0983 \u09A4\u09BE\u09B0\u09C7\u0995", en: "MD TAREK" },
+  { bn: "\u09AE\u09CB\u0983 \u099C\u09BE\u09B9\u09BE\u0999\u09CD\u0997\u09C0\u09B0", en: "MD JAHANGIR" },
+  { bn: "\u09AE\u09CB\u0983 \u09AE\u09B6\u09BF\u0989\u09B0", en: "MD MOSHIUR" },
+  { bn: "\u09AE\u09CB\u0983 \u09B9\u09BE\u09AC\u09BF\u09AC\u09C1\u09B0", en: "MD HABIBUR" },
+  { bn: "\u09AE\u09CB\u0983 \u09B0\u09C7\u099C\u09BE\u0989\u09B2", en: "MD REZAUL" },
+  { bn: "\u09AE\u09CB\u0983 \u0986\u099C\u09BF\u099C\u09C1\u09B2", en: "MD AZIZUL" },
+  { bn: "\u09AE\u09CB\u0983 \u0987\u0995\u09AC\u09BE\u09B2", en: "MD IQBAL" },
+  { bn: "\u09AE\u09CB\u0983 \u09A8\u099C\u09B0\u09C1\u09B2", en: "MD NAZRUL" },
+  { bn: "\u09AE\u09CB\u0983 \u09B8\u09BE\u09A6\u09BF\u0995\u09C1\u09B0", en: "MD SADIKUR" },
+  { bn: "\u09AE\u09CB\u0983 \u0987\u09AE\u09B0\u09BE\u09A8", en: "MD IMRAN" },
+  { bn: "\u09AE\u09CB\u0983 \u0995\u09BE\u09AE\u09B0\u09C1\u09B2", en: "MD KAMRUL" },
+  { bn: "\u09AE\u09CB\u0983 \u09B0\u09AB\u09BF\u0995\u09C1\u09B2", en: "MD RAFIQUL" },
+  { bn: "\u09AE\u09CB\u0983 \u09AE\u09BF\u099C\u09BE\u09A8\u09C1\u09B0", en: "MD MIZANUR" },
+  { bn: "\u09AE\u09CB\u0983 \u0986\u09A8\u09CB\u09AF\u09BC\u09BE\u09B0", en: "MD ANOWAR" },
+  { bn: "\u09AE\u09CB\u0983 \u09A6\u09C7\u09B2\u09CB\u09AF\u09BC\u09BE\u09B0", en: "MD DELOWAR" },
+  { bn: "\u09AE\u09CB\u0983 \u09AE\u09A8\u09BF\u09B0\u09C1\u09B2", en: "MD MONIRUL" },
+  { bn: "\u09AE\u09CB\u0983 \u09AE\u09BE\u09B9\u09AC\u09C1\u09AC\u09C1\u09B0", en: "MD MAHBUBUR" },
+  { bn: "\u09AE\u09CB\u0983 \u09B6\u09B9\u09C0\u09A6\u09C1\u09B2", en: "MD SHAHIDUL" },
+  { bn: "\u09AE\u09CB\u0983 \u09B6\u09BE\u09AE\u09B8\u09C1\u09B2", en: "MD SHAMSUL" },
+  { bn: "\u09AE\u09CB\u0983 \u09AB\u09BF\u09B0\u09CB\u099C", en: "MD FIROZ" }
+];
+var MOTHER_NAMES = [
+  { bn: "\u09B8\u09BE\u09A6\u09BF\u09AF\u09BC\u09BE \u0986\u09AB\u09B0\u09BF\u09A8", en: "SADIA AFRIN" },
+  { bn: "\u09AB\u09BE\u09B0\u099C\u09BE\u09A8\u09BE \u0987\u09AF\u09BC\u09BE\u09B8\u09AE\u09BF\u09A8", en: "FARZANA YASMIN" },
+  { bn: "\u09A4\u09BE\u09B9\u09AE\u09BF\u09A8\u09BE \u0986\u0995\u09CD\u09A4\u09BE\u09B0", en: "TAHMINA AKTER" },
+  { bn: "\u09A8\u09C2\u09B0\u099C\u09BE\u09B9\u09BE\u09A8 \u09AC\u09C7\u0997\u09AE", en: "NURJAHAN BEGUM" },
+  { bn: "\u09B6\u09BE\u09B9\u09BE\u09A8\u09BE \u09AA\u09BE\u09B0\u09AD\u09C0\u09A8", en: "SHAHANA PARVIN" },
+  { bn: "\u09B0\u09CB\u0995\u09B8\u09BE\u09A8\u09BE \u0986\u0995\u09CD\u09A4\u09BE\u09B0", en: "ROKSANA AKTER" },
+  { bn: "\u09AB\u09B0\u09BF\u09A6\u09BE \u0987\u09AF\u09BC\u09BE\u09B8\u09AE\u09BF\u09A8", en: "FARIDA YASMIN" },
+  { bn: "\u09A8\u09BE\u09B8\u09B0\u09BF\u09A8 \u09B8\u09C1\u09B2\u09A4\u09BE\u09A8\u09BE", en: "NASRIN SULTANA" },
+  { bn: "\u09B8\u09C7\u09B2\u09BF\u09A8\u09BE \u09AC\u09C7\u0997\u09AE", en: "SELINA BEGUM" },
+  { bn: "\u09AE\u09BE\u09B9\u09AB\u09C1\u099C\u09BE \u0996\u09BE\u09A4\u09C1\u09A8", en: "MAHFUZA KHATUN" },
+  { bn: "\u09B0\u09C7\u09B9\u09BE\u09A8\u09BE \u0986\u0995\u09CD\u09A4\u09BE\u09B0", en: "REHANA AKTER" },
+  { bn: "\u09B6\u09BE\u09B0\u09AE\u09BF\u09A8 \u09B8\u09C1\u09B2\u09A4\u09BE\u09A8\u09BE", en: "SHARMIN SULTANA" },
+  { bn: "\u09A8\u09BF\u09B2\u09C1\u09AB\u09BE\u09B0 \u0987\u09AF\u09BC\u09BE\u09B8\u09AE\u09BF\u09A8", en: "NILUFAR YASMIN" },
+  { bn: "\u09B0\u09C1\u09AC\u09BF\u09A8\u09BE \u09AC\u09C7\u0997\u09AE", en: "RUBINA BEGUM" },
+  { bn: "\u0986\u09AB\u09B0\u09CB\u099C\u09BE \u0996\u09BE\u09A4\u09C1\u09A8", en: "AFROZA KHATUN" },
+  { bn: "\u09B8\u09BE\u09B2\u09AE\u09BE \u0986\u0995\u09CD\u09A4\u09BE\u09B0", en: "SALMA AKTER" },
+  { bn: "\u09A4\u09BE\u09A8\u09BF\u09AF\u09BC\u09BE \u09B0\u09B9\u09AE\u09BE\u09A8", en: "TANIA RAHMAN" },
+  { bn: "\u09B9\u09BE\u09B8\u09BF\u09A8\u09BE \u09AC\u09C7\u0997\u09AE", en: "HASINA BEGUM" },
+  { bn: "\u09AE\u09C7\u09B9\u09C7\u09B0\u09C1\u09A8 \u09A8\u09C7\u09B8\u09BE", en: "MEHERUN NESA" },
+  { bn: "\u09B6\u09BF\u09B0\u09BF\u09A8 \u0986\u0995\u09CD\u09A4\u09BE\u09B0", en: "SHIRIN AKTER" }
+];
+var BIRTH_PLACES = [
+  { bn: "\u09A2\u09BE\u0995\u09BE, \u09AC\u09BE\u0982\u09B2\u09BE\u09A6\u09C7\u09B6", en: "Dhaka, Bangladesh", upazila: "Mirpur", dist: "Dhaka" },
+  { bn: "\u09B0\u09BE\u099C\u09B6\u09BE\u09B9\u09C0, \u09AC\u09BE\u0982\u09B2\u09BE\u09A6\u09C7\u09B6", en: "Rajshahi, Bangladesh", upazila: "Boalia", dist: "Rajshahi" },
+  { bn: "\u099A\u099F\u09CD\u099F\u0997\u09CD\u09B0\u09BE\u09AE, \u09AC\u09BE\u0982\u09B2\u09BE\u09A6\u09C7\u09B6", en: "Chattogram, Bangladesh", upazila: "Panchlaish", dist: "Chattogram" },
+  { bn: "\u09A8\u0993\u0997\u09BE\u0981, \u09AC\u09BE\u0982\u09B2\u09BE\u09A6\u09C7\u09B6", en: "Naogaon, Bangladesh", upazila: "Naogaon Sadar", dist: "Naogaon" },
+  { bn: "\u09AC\u0997\u09C1\u09A1\u09BC\u09BE, \u09AC\u09BE\u0982\u09B2\u09BE\u09A6\u09C7\u09B6", en: "Bogura, Bangladesh", upazila: "Bogura Sadar", dist: "Bogura" },
+  { bn: "\u09B8\u09BF\u09B2\u09C7\u099F, \u09AC\u09BE\u0982\u09B2\u09BE\u09A6\u09C7\u09B6", en: "Sylhet, Bangladesh", upazila: "Sylhet Sadar", dist: "Sylhet" },
+  { bn: "\u0996\u09C1\u09B2\u09A8\u09BE, \u09AC\u09BE\u0982\u09B2\u09BE\u09A6\u09C7\u09B6", en: "Khulna, Bangladesh", upazila: "Sonadanga", dist: "Khulna" },
+  { bn: "\u0995\u09C1\u09AE\u09BF\u09B2\u09CD\u09B2\u09BE, \u09AC\u09BE\u0982\u09B2\u09BE\u09A6\u09C7\u09B6", en: "Cumilla, Bangladesh", upazila: "Cumilla Sadar", dist: "Cumilla" },
+  { bn: "\u09AE\u09AF\u09BC\u09AE\u09A8\u09B8\u09BF\u0982\u09B9, \u09AC\u09BE\u0982\u09B2\u09BE\u09A6\u09C7\u09B6", en: "Mymensingh, Bangladesh", upazila: "Mymensingh Sadar", dist: "Mymensingh" },
+  { bn: "\u09B0\u0982\u09AA\u09C1\u09B0, \u09AC\u09BE\u0982\u09B2\u09BE\u09A6\u09C7\u09B6", en: "Rangpur, Bangladesh", upazila: "Rangpur Sadar", dist: "Rangpur" },
+  { bn: "\u09AF\u09B6\u09CB\u09B0, \u09AC\u09BE\u0982\u09B2\u09BE\u09A6\u09C7\u09B6", en: "Jashore, Bangladesh", upazila: "Jashore Sadar", dist: "Jashore" },
+  { bn: "\u09AA\u09BE\u09AC\u09A8\u09BE, \u09AC\u09BE\u0982\u09B2\u09BE\u09A6\u09C7\u09B6", en: "Pabna, Bangladesh", upazila: "Pabna Sadar", dist: "Pabna" }
+];
+var STREET_AREAS = [
+  "Station Road, Ward-04",
+  "College Para, Ward-02",
+  "Kazi Nazrul Sarani, Ward-05",
+  "Shapla Chattar, Ward-03",
+  "Main Road, Sadar",
+  "Hospital Road, Ward-07",
+  "Bazar Road, Ward-01",
+  "School Lane, Ward-06",
+  "Green Road, Ward-08",
+  "Uposhohor Sector-2"
+];
+var VILLAGES = [
+  "Shibgach",
+  "Kaligram",
+  "Modhupur",
+  "Charghat",
+  "Shantahar",
+  "Gobindapur",
+  "Kazipur",
+  "Chakla",
+  "Rampur",
+  "Sonapur"
+];
+var PHONE_PREFIXES = ["017", "018", "019", "016", "015", "013"];
+var PAYMENT_METHODS = ["\u09AC\u09BF\u0995\u09BE\u09B6", "\u09A8\u0997\u09A6", "\u09AC\u09CD\u09AF\u09BE\u0982\u0995 \u0985\u09CD\u09AF\u09BE\u0995\u09BE\u0989\u09A8\u09CD\u099F"];
+var SEED_PAID_AMOUNTS = [33500, 28500, 25e3, 22e3, 18500, 15e3, 12e3, 8500, 5e3, 3500];
+var CLASS_BIRTH_YEAR_BY_NAME = {
+  "\u09AA\u09CD\u09B2\u09C7": 2021,
+  "\u09A8\u09BE\u09B0\u09CD\u09B8\u09BE\u09B0\u09BF": 2020,
+  "\u0995\u09C7\u099C\u09BF": 2019,
+  "\u09AA\u09CD\u09B0\u09A5\u09AE": 2018,
+  "\u09A6\u09CD\u09AC\u09BF\u09A4\u09C0\u09AF\u09BC": 2017,
+  "\u09A4\u09C3\u09A4\u09C0\u09AF\u09BC": 2016,
+  "\u099A\u09A4\u09C1\u09B0\u09CD\u09A5": 2015,
+  "\u09AA\u099E\u09CD\u099A\u09AE": 2014,
+  "\u09B7\u09B7\u09CD\u09A0": 2013,
+  "\u09B8\u09AA\u09CD\u09A4\u09AE": 2012,
+  "\u0985\u09B7\u09CD\u099F\u09AE": 2011,
+  "\u09A8\u09AC\u09AE": 2010,
+  "\u09A6\u09B6\u09AE": 2009,
+  "\u098F\u0995\u09BE\u09A6\u09B6": 2008,
+  "\u09A6\u09CD\u09AC\u09BE\u09A6\u09B6": 2007
+};
+function makeSeedCostItems(sid, costTypes, paidTotal) {
+  let rem = +paidTotal || 0;
+  return (costTypes || []).map((t) => {
+    const amt = +t.amount || 0;
+    const pay = Math.min(amt, rem);
+    rem -= pay;
+    return {
+      id: `${sid}-${t.id}`,
+      studentId: sid,
+      costTypeId: t.id,
+      name: t.name,
+      amount: amt,
+      paid: pay
+    };
+  });
+}
+function sumCostItems(items) {
+  const total = (items || []).reduce((a, c) => a + (+c.amount || 0), 0);
+  const paid = (items || []).reduce((a, c) => a + (+c.paid || 0), 0);
+  return { total, paid, due: Math.max(0, total - paid) };
+}
+function buildAdmissionSeedEntry({
+  year,
+  clsName,
+  secName,
+  cIdx,
+  sIdx,
+  slotIdx,
+  roll,
+  seq,
+  costTypes,
+  existingIds,
+  existingAdmIds,
+  existingUserIds
+}) {
+  const isFemale = (cIdx + sIdx + slotIdx) % 2 === 1;
+  const fPool = isFemale ? FEMALE_FIRST_NAMES : MALE_FIRST_NAMES;
+  const first = fPool[(cIdx * 7 + sIdx * 11 + slotIdx * 3 + seq) % fPool.length];
+  const last = LAST_NAMES[(cIdx * 5 + sIdx * 9 + slotIdx * 7) % LAST_NAMES.length];
+  const extraLast = isFemale && slotIdx % 3 === 1 ? FEMALE_SURNAME_EXTRAS[(cIdx + sIdx + slotIdx) % FEMALE_SURNAME_EXTRAS.length] : null;
+  const stuNameBn = `${first.bn} ${extraLast ? extraLast.bn : last.bn}`;
+  const stuNameEn = `${first.en} ${extraLast ? extraLast.en : last.en}`;
+  const fatherFirst = FATHER_FIRST_NAMES[(cIdx * 13 + sIdx * 5 + slotIdx * 3) % FATHER_FIRST_NAMES.length];
+  const fatherNameBn = `${fatherFirst.bn} ${last.bn}`;
+  const fatherNameEn = `${fatherFirst.en} ${last.en}`;
+  const mother = MOTHER_NAMES[(cIdx * 9 + sIdx * 7 + slotIdx * 5) % MOTHER_NAMES.length];
+  const motherNameBn = mother.bn;
+  const motherNameEn = mother.en;
+  const birthYear = CLASS_BIRTH_YEAR_BY_NAME[clsName] || Math.max(2007, 2021 - cIdx);
+  const birthMonth = String((cIdx + sIdx * 3 + slotIdx * 5) % 12 + 1).padStart(2, "0");
+  const birthDay = String((cIdx * 2 + sIdx * 7 + slotIdx * 3) % 27 + 1).padStart(2, "0");
+  const dob = `${birthYear}-${birthMonth}-${birthDay}`;
+  const place = BIRTH_PLACES[(cIdx * 3 + sIdx + slotIdx) % BIRTH_PLACES.length];
+  const area = STREET_AREAS[(cIdx + sIdx * 2 + slotIdx) % STREET_AREAS.length];
+  const vill = VILLAGES[(cIdx * 2 + sIdx + slotIdx * 3) % VILLAGES.length];
+  const houseNo = 10 + (seq * 3 + slotIdx * 5) % 85;
+  const presentAddress = `House ${houseNo}, ${area}, ${place.dist}`;
+  const permanentAddressEn = `Vill: ${vill}, Post: ${place.upazila}, Upazila: ${place.upazila}, ${place.dist}`;
+  const phPrefix = PHONE_PREFIXES[(seq + slotIdx) % PHONE_PREFIXES.length];
+  const phMid = String(11 + (cIdx * 7 + sIdx * 13 + slotIdx * 3) % 88).padStart(2, "0");
+  const phTail = String(1e5 + (seq * 7919 + slotIdx * 131 + cIdx * 97) % 899999).padStart(6, "0");
+  const phone = `${phPrefix}${phMid}-${phTail}`;
+  const paymentMethod = PAYMENT_METHODS[(cIdx + sIdx + slotIdx) % PAYMENT_METHODS.length];
+  const paymentAccount = paymentMethod === "\u09AC\u09CD\u09AF\u09BE\u0982\u0995 \u0985\u09CD\u09AF\u09BE\u0995\u09BE\u0989\u09A8\u09CD\u099F" ? `Sonali Bank \xB7 44010${String(1e5 + seq * 439 % 899999).padStart(6, "0")}` : phone;
+  const paymentTxId = `TXN${year.slice(-2)}${String(cIdx + 1).padStart(2, "0")}${String(sIdx + 1)}${String(slotIdx + 1).padStart(2, "0")}`;
+  const paidRaw = SEED_PAID_AMOUNTS[(cIdx + sIdx + slotIdx) % SEED_PAID_AMOUNTS.length];
+  const admDay = String(5 + (cIdx + sIdx + slotIdx * 2) % 21).padStart(2, "0");
+  const admDate = `${year}-01-${admDay}`;
+  let sid = `stu-${year}-${cIdx + 1}-${sIdx + 1}-${roll}`;
+  while (existingIds.has(sid)) sid += `-${seq}`;
+  existingIds.add(sid);
+  let admId = `adm-${year}-${cIdx + 1}-${sIdx + 1}-${roll}`;
+  while (existingAdmIds.has(admId)) admId += `-${seq}`;
+  existingAdmIds.add(admId);
+  let suffixNum = (cIdx * 300 + sIdx * 100 + roll * 7 + 1e3) % 9e3 + 1e3;
+  let studentUserId = buildStudentUserId(year, clsName, secName, String(suffixNum));
+  while (existingUserIds.has(studentUserId)) {
+    suffixNum = (suffixNum - 1e3 + 1) % 9e3 + 1e3;
+    studentUserId = buildStudentUserId(year, clsName, secName, String(suffixNum));
+  }
+  existingUserIds.add(studentUserId);
+  const costItems = makeSeedCostItems(sid, costTypes, paidRaw);
+  const tot = sumCostItems(costItems);
+  const paymentLogs = costItems.filter((c) => (+c.paid || 0) > 0).map((c, idx) => ({
+    id: `ph-${sid}-${idx + 1}`,
+    studentId: sid,
+    date: admDate,
+    time: "\u09E7\u09E6:\u09E9\u09E6",
+    head: c.name,
+    amount: +c.paid,
+    note: `${paymentMethod} \xB7 TxID: ${paymentTxId}`
+  }));
+  const admission = {
+    id: admId,
+    year,
+    status: "approved",
+    date: admDate,
+    approvedAt: admDate,
+    cls: clsName,
+    section: secName,
+    assignedRoll: roll,
+    linkedStudentId: sid,
+    studentUserId,
+    name: stuNameBn,
+    nameEn: stuNameEn,
+    dob,
+    gender: isFemale ? "Female" : "Male",
+    nationality: "\u09AC\u09BE\u0982\u09B2\u09BE\u09A6\u09C7\u09B6\u09C0 (Bangladeshi)",
+    fatherNationality: "\u09AC\u09BE\u0982\u09B2\u09BE\u09A6\u09C7\u09B6\u09C0 (Bangladeshi)",
+    fatherName: fatherNameBn,
+    fatherNameEn,
+    motherName: motherNameBn,
+    motherNameEn,
+    birthPlace: place.bn,
+    birthPlaceEn: place.en,
+    presentAddress,
+    permanentAddressEn,
+    permanentAddress: permanentAddressEn,
+    address: presentAddress,
+    guardian: fatherNameBn,
+    phone,
+    paymentMethod,
+    paymentAccount,
+    paymentTxId,
+    paymentAmount: tot.paid,
+    photo: "",
+    studentPhotoUrl: "",
+    birthCertificateUrl: "",
+    paymentReceiptUrl: ""
+  };
+  const student = {
+    id: sid,
+    name: stuNameBn,
+    nameEn: stuNameEn,
+    cls: clsName,
+    section: secName,
+    roll,
+    dob,
+    gender: isFemale ? "Female" : "Male",
+    nationality: "\u09AC\u09BE\u0982\u09B2\u09BE\u09A6\u09C7\u09B6\u09C0 (Bangladeshi)",
+    birthPlace: place.bn,
+    birthPlaceEn: place.en,
+    fatherName: fatherNameBn,
+    fatherNameEn,
+    motherName: motherNameBn,
+    motherNameEn,
+    presentAddress,
+    permanentAddressEn,
+    address: presentAddress,
+    guardian: fatherNameBn,
+    phone,
+    photo: "",
+    payable: tot.total,
+    paid: tot.paid,
+    admissionDate: admDate,
+    admissionId: admId,
+    studentUserId
+  };
+  return { student, admission, costItems, paymentLogs };
+}
+function defaultSectionsForClassRecord(c) {
+  if (c && Array.isArray(c.sectionDetails) && c.sectionDetails.length > 0) {
+    return c.sectionDetails.map((s, idx) => ({
+      name: String(s && s.name || idx + 1).trim(),
+      capacity: +(s && s.capacity || 0)
+    }));
+  }
+  const clsName = String(c && c.name || "").trim();
+  const isGroup = ["\u09A8\u09AC\u09AE", "\u09A6\u09B6\u09AE", "\u098F\u0995\u09BE\u09A6\u09B6", "\u09A6\u09CD\u09AC\u09BE\u09A6\u09B6"].includes(clsName);
+  const defs = isGroup ? ["\u09B8\u09BE\u0987\u09A8\u09CD\u09B8", "\u0987\u0995\u09AE\u09BE\u09B0\u09CD\u09B8", "\u09AE\u09BE\u09A8\u09AC\u09BF\u0995"] : ["\u0995", "\u0996", "\u0997"];
+  const names = String(c && c.sections || defs.join(", ")).split(",").map((x) => x.trim()).filter(Boolean);
+  const totalCap = +(c && c.capacity) || 0;
+  const perCap = names.length ? Math.round(totalCap / names.length) : totalCap;
+  return (names.length ? names : defs).map((nm) => ({ name: nm, capacity: perCap || 30 }));
+}
+function studentHasCompleteFullInfo(stu, adm) {
+  const src = adm || stu || {};
+  return Boolean(
+    src && String(src.name || "").trim() && String(src.dob || "").trim() && String(src.fatherName || "").trim() && String(src.motherName || "").trim() && String(src.presentAddress || src.address || "").trim()
+  );
+}
+function buildTenFullInfoStudentsData({
+  classes,
+  costTypes,
+  existingStudents = [],
+  existingAdmissions = [],
+  existingStudentCosts = [],
+  existingPaymentHistory = [],
+  targetYear = "2026",
+  perSectionTarget = 10,
+  useCapacity = false,
+  preserveOnlyComplete = false
+}) {
+  const yr = String(targetYear || "2026").trim() || "2026";
+  const types = costTypes && costTypes.length ? costTypes : [];
+  const rawAdms = Array.isArray(existingAdmissions) ? existingAdmissions : [];
+  const rawStus = Array.isArray(existingStudents) ? existingStudents : [];
+  let keptStudents = [...rawStus];
+  let keptAdmissions = [...rawAdms];
+  let keptCosts = Array.isArray(existingStudentCosts) ? [...existingStudentCosts] : [];
+  let keptHistory = Array.isArray(existingPaymentHistory) ? [...existingPaymentHistory] : [];
+  if (preserveOnlyComplete) {
+    const admById = /* @__PURE__ */ new Map();
+    const admByLinked = /* @__PURE__ */ new Map();
+    rawAdms.forEach((a) => {
+      if (!a) return;
+      if (a.id) admById.set(String(a.id), a);
+      if (a.linkedStudentId) admByLinked.set(String(a.linkedStudentId), a);
+    });
+    const isCompleteStu = (s) => {
+      if (!s) return false;
+      const linkedAdm = s.admissionId && admById.get(String(s.admissionId)) || admByLinked.get(String(s.id)) || null;
+      return Boolean(linkedAdm && linkedAdm.status === "approved" && studentHasCompleteFullInfo(s, linkedAdm));
+    };
+    keptStudents = rawStus.filter(isCompleteStu);
+    const keptStuIds = new Set(keptStudents.map((s) => String(s.id)));
+    const keptAdmIds = new Set(keptStudents.map((s) => String(s.admissionId || "")).filter(Boolean));
+    keptAdmissions = rawAdms.filter((a) => {
+      if (!a) return false;
+      const aYr = String(a.year || (a.date ? String(a.date).slice(0, 4) : yr));
+      if (aYr !== yr) return true;
+      if (a.status === "pending") return true;
+      return keptAdmIds.has(String(a.id)) || a.linkedStudentId && keptStuIds.has(String(a.linkedStudentId));
+    });
+    keptCosts = keptCosts.filter((c) => c && keptStuIds.has(String(c.studentId)));
+    keptHistory = keptHistory.filter((h) => h && keptStuIds.has(String(h.studentId)));
+  }
+  const existingIds = new Set(keptStudents.map((s) => String(s.id)));
+  const existingAdmIds = new Set(keptAdmissions.map((a) => String(a.id)));
+  const existingUserIds = /* @__PURE__ */ new Set([
+    ...keptStudents.map((s) => String(s.studentUserId || "")).filter(Boolean),
+    ...keptAdmissions.map((a) => String(a.studentUserId || "")).filter(Boolean)
+  ]);
+  let seq = keptStudents.length;
+  (classes || []).forEach((clsRec, cIdx) => {
+    const clsName = clsRec.name;
+    const secs = defaultSectionsForClassRecord(clsRec);
+    secs.forEach((sec, sIdx) => {
+      const targetCount = useCapacity ? Math.max(perSectionTarget, +sec.capacity || 0) : perSectionTarget;
+      const inSec = keptStudents.filter((s) => s.cls === clsName && (s.section || "\u0995") === sec.name);
+      const usedRolls = new Set(inSec.map((s) => +s.roll || 0).filter((r) => r > 0));
+      const missing = Math.max(0, targetCount - inSec.length);
+      let nextRollCursor = 1;
+      for (let k = 0; k < missing; k++) {
+        seq += 1;
+        while (usedRolls.has(nextRollCursor)) nextRollCursor += 1;
+        const roll = nextRollCursor;
+        usedRolls.add(roll);
+        const built = buildAdmissionSeedEntry({
+          year: yr,
+          clsName,
+          secName: sec.name,
+          cIdx,
+          sIdx,
+          slotIdx: inSec.length + k,
+          roll,
+          seq,
+          costTypes: types,
+          existingIds,
+          existingAdmIds,
+          existingUserIds
+        });
+        keptStudents.push(built.student);
+        keptAdmissions.push(built.admission);
+        keptCosts.push(...built.costItems);
+        keptHistory.push(...built.paymentLogs);
+      }
+    });
+  });
+  return {
+    students: keptStudents,
+    admissions: keptAdmissions,
+    studentCosts: keptCosts,
+    paymentHistory: keptHistory
+  };
+}
+function yearSnapshotNeeds2026TenFullInfoSeed(snap, classesFallback = []) {
+  const s = snap && typeof snap === "object" ? snap : {};
+  const clsList = Array.isArray(s.classes) && s.classes.length ? s.classes : classesFallback;
+  if (!clsList || !clsList.length) return false;
+  const stus = Array.isArray(s.students) ? s.students : [];
+  const adms = Array.isArray(s.admissions) ? s.admissions : [];
+  const admById = /* @__PURE__ */ new Map();
+  const admByLinked = /* @__PURE__ */ new Map();
+  adms.forEach((a) => {
+    if (!a) return;
+    if (a.id) admById.set(String(a.id), a);
+    if (a.linkedStudentId) admByLinked.set(String(a.linkedStudentId), a);
+  });
+  for (const clsRec of clsList) {
+    const secs = defaultSectionsForClassRecord(clsRec);
+    for (const sec of secs) {
+      const completeInSec = stus.filter((st) => {
+        if (!st || st.cls !== clsRec.name || (st.section || "\u0995") !== sec.name) return false;
+        const linkedAdm = st.admissionId && admById.get(String(st.admissionId)) || admByLinked.get(String(st.id)) || null;
+        return Boolean(linkedAdm && linkedAdm.status === "approved" && studentHasCompleteFullInfo(st, linkedAdm));
+      });
+      if (completeInSec.length < 10) return true;
+    }
+  }
+  return false;
+}
+
+// supabaseSync.ts
 function loadDotEnvFile(envFilePath) {
   try {
     if (!fs.existsSync(envFilePath)) return;
@@ -690,7 +1233,7 @@ async function loadFullSnapshot(includeOfficeSensitive) {
           (r) => {
             const id = String(r.id || "");
             const cat = String(r.category || "");
-            return id !== "__master_auth_v1__" && cat !== "__system_auth__" && id !== "__teacher_profiles_v1__" && cat !== "__system_teacher_meta__" && id !== "__class_routine_v1__" && cat !== "__system_routine__" && id !== "__exam_seat_plans_v1__" && cat !== "__system_exam_seat_plans__" && id !== "__question_bank_v1__" && cat !== "__system_question_bank__" && id !== "__school_circulars_v1__" && cat !== "__system_circulars__" && id !== "__school_homework_v1__" && cat !== "__system_homework__" && id !== "__school_achievements_v1__" && cat !== "__system_achievements__" && id !== "__admission_details_v1__" && cat !== "__system_admission_details__" && id !== "__student_auth_v1__" && cat !== "__system_student_auth__" && id !== "__student_fee_payments_v1__" && cat !== "__system_student_fee_payments__" && id !== "__school_years_v1__" && cat !== "__system_years__";
+            return id !== "__master_auth_v1__" && cat !== "__system_auth__" && id !== "__teacher_profiles_v1__" && cat !== "__system_teacher_meta__" && id !== "__class_routine_v1__" && cat !== "__system_routine__" && id !== "__exam_seat_plans_v1__" && cat !== "__system_exam_seat_plans__" && id !== "__question_bank_v1__" && cat !== "__system_question_bank__" && id !== "__school_circulars_v1__" && cat !== "__system_circulars__" && id !== "__school_homework_v1__" && cat !== "__system_homework__" && id !== "__school_achievements_v1__" && cat !== "__system_achievements__" && id !== "__admission_details_v1__" && cat !== "__system_admission_details__" && id !== "__student_auth_v1__" && cat !== "__system_student_auth__" && id !== "__student_fee_payments_v1__" && cat !== "__system_student_fee_payments__" && id !== "__school_years_v1__" && cat !== "__system_years__" && id !== "__seed_2026_full10_v1__" && cat !== "__system_seed__";
           }
         ).map((r) => ({
           id: String(r.id || ""),
@@ -2427,6 +2970,152 @@ async function loadStudentScopedBundleFromSupabase(params) {
     return null;
   }
 }
+var SEED_2026_MARKER_ID = "__seed_2026_full10_v1__";
+var seed2026CompletedInMem = false;
+var seed2026InFlight = null;
+async function ensure2026TenFullInfoSeedInSupabase() {
+  if (seed2026CompletedInMem) {
+    return { ok: true, seeded: false, alreadySeeded: true };
+  }
+  if (seed2026InFlight) {
+    return seed2026InFlight;
+  }
+  seed2026InFlight = (async () => {
+    const client = getSupabaseClient();
+    if (!client) {
+      return { ok: false, seeded: false };
+    }
+    try {
+      const { data: markerRow, error: markerErr } = await client.from("office_docs").select("id").eq("id", SEED_2026_MARKER_ID).maybeSingle();
+      if (markerErr && isSchemaMissingError(markerErr)) {
+        return { ok: false, seeded: false };
+      }
+      if (markerRow && markerRow.id === SEED_2026_MARKER_ID) {
+        seed2026CompletedInMem = true;
+        return { ok: true, seeded: false, alreadySeeded: true };
+      }
+      const fullSnap = await loadFullSnapshot(true);
+      if (!fullSnap.ok || !fullSnap.data) {
+        return { ok: false, seeded: false };
+      }
+      const d = fullSnap.data;
+      const rawYearState = d.yearState && typeof d.yearState === "object" ? d.yearState : {};
+      const activeYr = String(rawYearState.activeYear || "2026").trim() || "2026";
+      const availYears = Array.isArray(rawYearState.availableYears) ? rawYearState.availableYears : ["2024", "2025", "2026", "2027", "2028"];
+      const prevSnaps = rawYearState.yearSnapshots && typeof rawYearState.yearSnapshots === "object" ? { ...rawYearState.yearSnapshots } : {};
+      const base2026Snap = prevSnaps["2026"] && typeof prevSnaps["2026"] === "object" ? { ...prevSnaps["2026"] } : {};
+      const clsList = Array.isArray(base2026Snap.classes) && base2026Snap.classes.length ? base2026Snap.classes : Array.isArray(d.classes) && d.classes.length ? d.classes : [];
+      const costTypeList = Array.isArray(base2026Snap.costTypes) && base2026Snap.costTypes.length ? base2026Snap.costTypes : Array.isArray(d.costTypes) && d.costTypes.length ? d.costTypes : [];
+      if (!clsList.length) {
+        return { ok: false, seeded: false };
+      }
+      const existing2026Students = Array.isArray(base2026Snap.students) && base2026Snap.students.length ? base2026Snap.students : activeYr === "2026" && Array.isArray(d.students) ? d.students : [];
+      const existing2026Admissions = Array.isArray(base2026Snap.admissions) && base2026Snap.admissions.length ? base2026Snap.admissions : Array.isArray(d.admissions) ? d.admissions.filter(
+        (a) => !a.year || String(a.year) === "2026"
+      ) : [];
+      const existing2026Costs = Array.isArray(base2026Snap.studentCosts) && base2026Snap.studentCosts.length ? base2026Snap.studentCosts : activeYr === "2026" && Array.isArray(d.studentCosts) ? d.studentCosts : [];
+      const existing2026History = Array.isArray(base2026Snap.paymentHistory) && base2026Snap.paymentHistory.length ? base2026Snap.paymentHistory : activeYr === "2026" && Array.isArray(d.paymentHistory) ? d.paymentHistory : [];
+      const checkSnap = {
+        classes: clsList,
+        students: existing2026Students,
+        admissions: existing2026Admissions
+      };
+      const needsSeed = Boolean(yearSnapshotNeeds2026TenFullInfoSeed(checkSnap, clsList));
+      const now = (/* @__PURE__ */ new Date()).toISOString();
+      if (!needsSeed) {
+        await client.from("office_docs").upsert(
+          {
+            id: SEED_2026_MARKER_ID,
+            title: "2026 Full Info 10x Seed Marker",
+            category: "__system_seed__",
+            doc_date: now.slice(0, 10),
+            note: JSON.stringify({ seededAt: now, count: existing2026Students.length }),
+            updated_at: now
+          },
+          { onConflict: "id" }
+        );
+        seed2026CompletedInMem = true;
+        return { ok: true, seeded: false, alreadySeeded: true };
+      }
+      const upgraded = buildTenFullInfoStudentsData({
+        classes: clsList,
+        costTypes: costTypeList,
+        existingStudents: existing2026Students,
+        existingAdmissions: existing2026Admissions,
+        existingStudentCosts: existing2026Costs,
+        existingPaymentHistory: existing2026History,
+        targetYear: "2026",
+        perSectionTarget: 10,
+        useCapacity: false,
+        preserveOnlyComplete: true
+      });
+      const next2026Snap = {
+        ...base2026Snap,
+        settings: base2026Snap.settings || d.settings || {},
+        classes: clsList,
+        costTypes: costTypeList,
+        subjects: Array.isArray(base2026Snap.subjects) && base2026Snap.subjects.length ? base2026Snap.subjects : d.subjects || [],
+        teachers: Array.isArray(base2026Snap.teachers) && base2026Snap.teachers.length ? base2026Snap.teachers : d.teachers || [],
+        notices: Array.isArray(base2026Snap.notices) ? base2026Snap.notices : d.notices || [],
+        books: Array.isArray(base2026Snap.books) ? base2026Snap.books : d.books || [],
+        routes: Array.isArray(base2026Snap.routes) ? base2026Snap.routes : d.routes || [],
+        routine: base2026Snap.routine || d.routine || null,
+        students: upgraded.students,
+        admissions: upgraded.admissions,
+        studentCosts: upgraded.studentCosts,
+        paymentHistory: upgraded.paymentHistory
+      };
+      const nextSnaps = {
+        ...prevSnaps,
+        "2026": next2026Snap
+      };
+      const nextYearState = {
+        activeYear: activeYr,
+        availableYears: availYears.includes("2026") ? availYears : ["2026", ...availYears],
+        yearSnapshots: nextSnaps
+      };
+      const syncChanges = {
+        admissions: upgraded.admissions,
+        yearState: nextYearState
+      };
+      if (activeYr === "2026") {
+        syncChanges.students = upgraded.students;
+        syncChanges.studentCosts = upgraded.studentCosts;
+        syncChanges.paymentHistory = upgraded.paymentHistory;
+      }
+      const syncRes = await syncSlicesToSupabase(syncChanges, {}, { isMaster: true });
+      if (!syncRes.ok) {
+        return { ok: false, seeded: false };
+      }
+      await client.from("office_docs").upsert(
+        {
+          id: SEED_2026_MARKER_ID,
+          title: "2026 Full Info 10x Seed Marker",
+          category: "__system_seed__",
+          doc_date: now.slice(0, 10),
+          note: JSON.stringify({ seededAt: now, count: upgraded.students.length }),
+          updated_at: now
+        },
+        { onConflict: "id" }
+      );
+      seed2026CompletedInMem = true;
+      return {
+        ok: true,
+        seeded: true,
+        students: upgraded.students,
+        admissions: upgraded.admissions,
+        studentCosts: upgraded.studentCosts,
+        paymentHistory: upgraded.paymentHistory,
+        yearState: nextYearState
+      };
+    } catch {
+      return { ok: false, seeded: false };
+    } finally {
+      seed2026InFlight = null;
+    }
+  })();
+  return seed2026InFlight;
+}
 
 // appServer.ts
 loadDotEnvFile(path.resolve(process.cwd(), ".env"));
@@ -2657,6 +3346,141 @@ function readLocalSchoolStore() {
 }
 function writeLocalSchoolStore(store) {
   writeJsonFile(LOCAL_ADMISSIONS_FILE, store);
+}
+var server2026SeedDone = false;
+var server2026SeedPromise = null;
+async function ensureServer2026StudentsSeededOnce() {
+  if (server2026SeedDone) return;
+  if (server2026SeedPromise) {
+    await server2026SeedPromise;
+    return;
+  }
+  server2026SeedPromise = (async () => {
+    try {
+      const sbCfg = getSupabaseConfig();
+      if (sbCfg.configured) {
+        const seedRes = await ensure2026TenFullInfoSeedInSupabase();
+        if (!seedRes.ok) {
+          return;
+        }
+        const localStore2 = readLocalSchoolStore();
+        const localYs = localStore2.yearState && typeof localStore2.yearState === "object" ? localStore2.yearState : {};
+        const localActiveYr = String(localYs.activeYear || "2026").trim() || "2026";
+        const localSnaps = localYs.yearSnapshots && typeof localYs.yearSnapshots === "object" ? localYs.yearSnapshots : {};
+        const local2026Students = Array.isArray(localSnaps["2026"]?.students) ? localSnaps["2026"].students : [];
+        if (seedRes.seeded && seedRes.yearState) {
+          const ys2 = seedRes.yearState;
+          const activeYr2 = String(ys2.activeYear || "2026").trim() || "2026";
+          const nextAdms = Array.isArray(seedRes.admissions) ? seedRes.admissions : [];
+          const nextAdmIds = new Set(nextAdms.map((a) => String(a.id || "")));
+          const otherAdms = localStore2.admissions.filter((a) => {
+            const yr = String(a.year || "2026");
+            return yr !== "2026" && !nextAdmIds.has(String(a.id || ""));
+          });
+          localStore2.admissions = [...otherAdms, ...nextAdms];
+          localStore2.yearState = ys2;
+          if (activeYr2 === "2026") {
+            if (Array.isArray(seedRes.students)) localStore2.students = seedRes.students;
+            if (Array.isArray(seedRes.studentCosts)) localStore2.studentCosts = seedRes.studentCosts;
+            if (Array.isArray(seedRes.paymentHistory)) localStore2.paymentHistory = seedRes.paymentHistory;
+          }
+          writeLocalSchoolStore(localStore2);
+          server2026SeedDone = true;
+          return;
+        }
+        if (seedRes.alreadySeeded && (localActiveYr === "2026" && localStore2.students.length === 0 || local2026Students.length === 0)) {
+          const snap = await loadFullSnapshot(true);
+          if (snap.ok && snap.data) {
+            const d = snap.data;
+            if (Array.isArray(d.admissions)) localStore2.admissions = d.admissions;
+            if (Array.isArray(d.students)) localStore2.students = d.students;
+            if (Array.isArray(d.studentCosts)) localStore2.studentCosts = d.studentCosts;
+            if (Array.isArray(d.paymentHistory)) localStore2.paymentHistory = d.paymentHistory;
+            if (d.yearState && typeof d.yearState === "object") {
+              localStore2.yearState = d.yearState;
+            }
+            writeLocalSchoolStore(localStore2);
+          }
+        }
+        server2026SeedDone = true;
+        return;
+      }
+      const localStore = readLocalSchoolStore();
+      const ys = localStore.yearState && typeof localStore.yearState === "object" ? { ...localStore.yearState } : {};
+      const activeYr = String(ys.activeYear || "2026").trim() || "2026";
+      const availYears = Array.isArray(ys.availableYears) ? ys.availableYears : ["2024", "2025", "2026", "2027", "2028"];
+      const prevSnaps = ys.yearSnapshots && typeof ys.yearSnapshots === "object" ? { ...ys.yearSnapshots } : {};
+      const base2026Snap = prevSnaps["2026"] && typeof prevSnaps["2026"] === "object" ? { ...prevSnaps["2026"] } : {};
+      let clsList = Array.isArray(base2026Snap.classes) ? base2026Snap.classes : [];
+      let costTypeList = Array.isArray(base2026Snap.costTypes) ? base2026Snap.costTypes : [];
+      if (!clsList.length) {
+        for (const snapVal of Object.values(prevSnaps)) {
+          if (snapVal && Array.isArray(snapVal.classes) && snapVal.classes.length) {
+            clsList = snapVal.classes;
+            if (!costTypeList.length && Array.isArray(snapVal.costTypes)) {
+              costTypeList = snapVal.costTypes;
+            }
+            break;
+          }
+        }
+      }
+      if (clsList.length) {
+        const existing2026Students = Array.isArray(base2026Snap.students) && base2026Snap.students.length ? base2026Snap.students : activeYr === "2026" ? localStore.students : [];
+        const existing2026Admissions = Array.isArray(base2026Snap.admissions) && base2026Snap.admissions.length ? base2026Snap.admissions : localStore.admissions.filter((a) => !a.year || String(a.year) === "2026");
+        const existing2026Costs = Array.isArray(base2026Snap.studentCosts) && base2026Snap.studentCosts.length ? base2026Snap.studentCosts : activeYr === "2026" ? localStore.studentCosts : [];
+        const existing2026History = Array.isArray(base2026Snap.paymentHistory) && base2026Snap.paymentHistory.length ? base2026Snap.paymentHistory : activeYr === "2026" ? localStore.paymentHistory : [];
+        const needsSeed = Boolean(
+          yearSnapshotNeeds2026TenFullInfoSeed(
+            { classes: clsList, students: existing2026Students, admissions: existing2026Admissions },
+            clsList
+          )
+        );
+        if (needsSeed) {
+          const upgraded = buildTenFullInfoStudentsData({
+            classes: clsList,
+            costTypes: costTypeList,
+            existingStudents: existing2026Students,
+            existingAdmissions: existing2026Admissions,
+            existingStudentCosts: existing2026Costs,
+            existingPaymentHistory: existing2026History,
+            targetYear: "2026",
+            perSectionTarget: 10,
+            useCapacity: false,
+            preserveOnlyComplete: true
+          });
+          prevSnaps["2026"] = {
+            ...base2026Snap,
+            classes: clsList,
+            costTypes: costTypeList,
+            students: upgraded.students,
+            admissions: upgraded.admissions,
+            studentCosts: upgraded.studentCosts,
+            paymentHistory: upgraded.paymentHistory
+          };
+          localStore.yearState = {
+            activeYear: activeYr,
+            availableYears: availYears.includes("2026") ? availYears : ["2026", ...availYears],
+            yearSnapshots: prevSnaps
+          };
+          const otherAdms = localStore.admissions.filter(
+            (a) => a.year && String(a.year) !== "2026"
+          );
+          localStore.admissions = [...otherAdms, ...upgraded.admissions];
+          if (activeYr === "2026") {
+            localStore.students = upgraded.students;
+            localStore.studentCosts = upgraded.studentCosts;
+            localStore.paymentHistory = upgraded.paymentHistory;
+          }
+          writeLocalSchoolStore(localStore);
+        }
+      }
+      server2026SeedDone = true;
+    } catch {
+    } finally {
+      server2026SeedPromise = null;
+    }
+  })();
+  await server2026SeedPromise;
 }
 async function resolveStudentFeePayments() {
   const localList = readJsonFile(STUDENT_FEE_PAYMENTS_FILE, []);
@@ -2984,10 +3808,12 @@ function createApiApp() {
     });
   });
   app2.get("/api/school/status", async (_req, res) => {
+    await ensureServer2026StudentsSeededOnce();
     const status = await getSupabaseStatus();
     res.json(status);
   });
   app2.get("/api/school/public", async (_req, res) => {
+    await ensureServer2026StudentsSeededOnce();
     const snap = await loadPublicSnapshot();
     res.json(snap);
   });
@@ -3528,6 +4354,7 @@ function createApiApp() {
     "/api/school/bootstrap",
     requireAuth,
     async (req, res) => {
+      await ensureServer2026StudentsSeededOnce();
       const u = req.authUser;
       const isStudentUser = u.role === "student";
       const includeOfficeSensitive = Boolean(

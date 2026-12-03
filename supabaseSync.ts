@@ -3,6 +3,8 @@ import type { Response as ExpressResponse } from "express";
 import crypto from "crypto";
 import fs from "fs";
 import path from "path";
+// @ts-ignore JS utility module shared with frontend
+import { buildTenFullInfoStudentsData, yearSnapshotNeeds2026TenFullInfoSeed } from "./src/studentSeedUtils.js";
 
 export function loadDotEnvFile(envFilePath: string): void {
   try {
@@ -862,7 +864,9 @@ export async function loadFullSnapshot(includeOfficeSensitive: boolean) {
                 id !== "__student_fee_payments_v1__" &&
                 cat !== "__system_student_fee_payments__" &&
                 id !== "__school_years_v1__" &&
-                cat !== "__system_years__"
+                cat !== "__system_years__" &&
+                id !== "__seed_2026_full10_v1__" &&
+                cat !== "__system_seed__"
               );
             }
           )
@@ -3094,6 +3098,244 @@ export async function loadStudentScopedBundleFromSupabase(params: {
     return null;
   }
 }
+
+const SEED_2026_MARKER_ID = "__seed_2026_full10_v1__";
+let seed2026CompletedInMem = false;
+let seed2026InFlight: Promise<{
+  ok: boolean;
+  seeded: boolean;
+  alreadySeeded?: boolean;
+  students?: Record<string, unknown>[];
+  admissions?: Record<string, unknown>[];
+  studentCosts?: Record<string, unknown>[];
+  paymentHistory?: Record<string, unknown>[];
+  yearState?: Record<string, unknown>;
+}> | null = null;
+
+export async function ensure2026TenFullInfoSeedInSupabase(): Promise<{
+  ok: boolean;
+  seeded: boolean;
+  alreadySeeded?: boolean;
+  students?: Record<string, unknown>[];
+  admissions?: Record<string, unknown>[];
+  studentCosts?: Record<string, unknown>[];
+  paymentHistory?: Record<string, unknown>[];
+  yearState?: Record<string, unknown>;
+}> {
+  if (seed2026CompletedInMem) {
+    return { ok: true, seeded: false, alreadySeeded: true };
+  }
+  if (seed2026InFlight) {
+    return seed2026InFlight;
+  }
+
+  seed2026InFlight = (async () => {
+    const client = getSupabaseClient();
+    if (!client) {
+      return { ok: false, seeded: false };
+    }
+
+    try {
+      const { data: markerRow, error: markerErr } = await client
+        .from("office_docs")
+        .select("id")
+        .eq("id", SEED_2026_MARKER_ID)
+        .maybeSingle();
+
+      if (markerErr && isSchemaMissingError(markerErr)) {
+        return { ok: false, seeded: false };
+      }
+
+      if (markerRow && markerRow.id === SEED_2026_MARKER_ID) {
+        seed2026CompletedInMem = true;
+        return { ok: true, seeded: false, alreadySeeded: true };
+      }
+
+      const fullSnap = await loadFullSnapshot(true);
+      if (!fullSnap.ok || !fullSnap.data) {
+        return { ok: false, seeded: false };
+      }
+
+      const d = fullSnap.data as Record<string, unknown>;
+      const rawYearState =
+        d.yearState && typeof d.yearState === "object"
+          ? (d.yearState as Record<string, unknown>)
+          : {};
+      const activeYr = String(rawYearState.activeYear || "2026").trim() || "2026";
+      const availYears = Array.isArray(rawYearState.availableYears)
+        ? (rawYearState.availableYears as string[])
+        : ["2024", "2025", "2026", "2027", "2028"];
+      const prevSnaps =
+        rawYearState.yearSnapshots && typeof rawYearState.yearSnapshots === "object"
+          ? ({ ...(rawYearState.yearSnapshots as Record<string, Record<string, unknown>>) })
+          : {};
+
+      const base2026Snap =
+        prevSnaps["2026"] && typeof prevSnaps["2026"] === "object"
+          ? { ...prevSnaps["2026"] }
+          : {};
+
+      const clsList =
+        Array.isArray(base2026Snap.classes) && base2026Snap.classes.length
+          ? base2026Snap.classes
+          : Array.isArray(d.classes) && d.classes.length
+          ? (d.classes as Record<string, unknown>[])
+          : [];
+      const costTypeList =
+        Array.isArray(base2026Snap.costTypes) && base2026Snap.costTypes.length
+          ? base2026Snap.costTypes
+          : Array.isArray(d.costTypes) && d.costTypes.length
+          ? (d.costTypes as Record<string, unknown>[])
+          : [];
+
+      if (!clsList.length) {
+        return { ok: false, seeded: false };
+      }
+
+      const existing2026Students =
+        Array.isArray(base2026Snap.students) && base2026Snap.students.length
+          ? base2026Snap.students
+          : activeYr === "2026" && Array.isArray(d.students)
+          ? (d.students as Record<string, unknown>[])
+          : [];
+      const existing2026Admissions =
+        Array.isArray(base2026Snap.admissions) && base2026Snap.admissions.length
+          ? base2026Snap.admissions
+          : Array.isArray(d.admissions)
+          ? (d.admissions as Record<string, unknown>[]).filter(
+              (a) => !a.year || String(a.year) === "2026"
+            )
+          : [];
+      const existing2026Costs =
+        Array.isArray(base2026Snap.studentCosts) && base2026Snap.studentCosts.length
+          ? base2026Snap.studentCosts
+          : activeYr === "2026" && Array.isArray(d.studentCosts)
+          ? (d.studentCosts as Record<string, unknown>[])
+          : [];
+      const existing2026History =
+        Array.isArray(base2026Snap.paymentHistory) && base2026Snap.paymentHistory.length
+          ? base2026Snap.paymentHistory
+          : activeYr === "2026" && Array.isArray(d.paymentHistory)
+          ? (d.paymentHistory as Record<string, unknown>[])
+          : [];
+
+      const checkSnap = {
+        classes: clsList,
+        students: existing2026Students,
+        admissions: existing2026Admissions,
+      };
+
+      const needsSeed = Boolean(yearSnapshotNeeds2026TenFullInfoSeed(checkSnap, clsList));
+      const now = new Date().toISOString();
+
+      if (!needsSeed) {
+        await client.from("office_docs").upsert(
+          {
+            id: SEED_2026_MARKER_ID,
+            title: "2026 Full Info 10x Seed Marker",
+            category: "__system_seed__",
+            doc_date: now.slice(0, 10),
+            note: JSON.stringify({ seededAt: now, count: existing2026Students.length }),
+            updated_at: now,
+          },
+          { onConflict: "id" }
+        );
+        seed2026CompletedInMem = true;
+        return { ok: true, seeded: false, alreadySeeded: true };
+      }
+
+      const upgraded = buildTenFullInfoStudentsData({
+        classes: clsList,
+        costTypes: costTypeList,
+        existingStudents: existing2026Students,
+        existingAdmissions: existing2026Admissions,
+        existingStudentCosts: existing2026Costs,
+        existingPaymentHistory: existing2026History,
+        targetYear: "2026",
+        perSectionTarget: 10,
+        useCapacity: false,
+        preserveOnlyComplete: true,
+      }) as {
+        students: Record<string, unknown>[];
+        admissions: Record<string, unknown>[];
+        studentCosts: Record<string, unknown>[];
+        paymentHistory: Record<string, unknown>[];
+      };
+
+      const next2026Snap: Record<string, unknown> = {
+        ...base2026Snap,
+        settings: base2026Snap.settings || d.settings || {},
+        classes: clsList,
+        costTypes: costTypeList,
+        subjects: Array.isArray(base2026Snap.subjects) && base2026Snap.subjects.length ? base2026Snap.subjects : (d.subjects || []),
+        teachers: Array.isArray(base2026Snap.teachers) && base2026Snap.teachers.length ? base2026Snap.teachers : (d.teachers || []),
+        notices: Array.isArray(base2026Snap.notices) ? base2026Snap.notices : (d.notices || []),
+        books: Array.isArray(base2026Snap.books) ? base2026Snap.books : (d.books || []),
+        routes: Array.isArray(base2026Snap.routes) ? base2026Snap.routes : (d.routes || []),
+        routine: base2026Snap.routine || d.routine || null,
+        students: upgraded.students,
+        admissions: upgraded.admissions,
+        studentCosts: upgraded.studentCosts,
+        paymentHistory: upgraded.paymentHistory,
+      };
+
+      const nextSnaps = {
+        ...prevSnaps,
+        "2026": next2026Snap,
+      };
+      const nextYearState: Record<string, unknown> = {
+        activeYear: activeYr,
+        availableYears: availYears.includes("2026") ? availYears : ["2026", ...availYears],
+        yearSnapshots: nextSnaps,
+      };
+
+      const syncChanges: Record<string, unknown> = {
+        admissions: upgraded.admissions,
+        yearState: nextYearState,
+      };
+      if (activeYr === "2026") {
+        syncChanges.students = upgraded.students;
+        syncChanges.studentCosts = upgraded.studentCosts;
+        syncChanges.paymentHistory = upgraded.paymentHistory;
+      }
+
+      const syncRes = await syncSlicesToSupabase(syncChanges, {}, { isMaster: true });
+      if (!syncRes.ok) {
+        return { ok: false, seeded: false };
+      }
+
+      await client.from("office_docs").upsert(
+        {
+          id: SEED_2026_MARKER_ID,
+          title: "2026 Full Info 10x Seed Marker",
+          category: "__system_seed__",
+          doc_date: now.slice(0, 10),
+          note: JSON.stringify({ seededAt: now, count: upgraded.students.length }),
+          updated_at: now,
+        },
+        { onConflict: "id" }
+      );
+      seed2026CompletedInMem = true;
+
+      return {
+        ok: true,
+        seeded: true,
+        students: upgraded.students,
+        admissions: upgraded.admissions,
+        studentCosts: upgraded.studentCosts,
+        paymentHistory: upgraded.paymentHistory,
+        yearState: nextYearState,
+      };
+    } catch {
+      return { ok: false, seeded: false };
+    } finally {
+      seed2026InFlight = null;
+    }
+  })();
+
+  return seed2026InFlight;
+}
+
 
 
 
