@@ -3266,6 +3266,44 @@ function hashPassword(password) {
   const hash = crypto2.scryptSync(password, salt, 64).toString("hex");
   return { salt, hash };
 }
+function hashPasswordAsync(password) {
+  return new Promise((resolve, reject) => {
+    const salt = crypto2.randomBytes(16).toString("hex");
+    crypto2.scrypt(password, salt, 64, (err, derived) => {
+      if (err) return reject(err);
+      resolve({ salt, hash: derived.toString("hex") });
+    });
+  });
+}
+function getStudentCredCipherKey() {
+  return crypto2.createHash("sha256").update("stu-cred:" + SESSION_SECRET, "utf8").digest();
+}
+function encryptStudentPassword(plain) {
+  const clean = String(plain || "");
+  if (!clean) return "";
+  const iv = crypto2.randomBytes(12);
+  const cipher = crypto2.createCipheriv("aes-256-gcm", getStudentCredCipherKey(), iv);
+  const encrypted = Buffer.concat([cipher.update(clean, "utf8"), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return `${iv.toString("hex")}:${tag.toString("hex")}:${encrypted.toString("hex")}`;
+}
+function decryptStudentPassword(encStr) {
+  if (!encStr || typeof encStr !== "string") return "";
+  try {
+    const parts = encStr.split(":");
+    if (parts.length !== 3) return "";
+    const [ivHex, tagHex, dataHex] = parts;
+    const iv = Buffer.from(ivHex, "hex");
+    const tag = Buffer.from(tagHex, "hex");
+    const data = Buffer.from(dataHex, "hex");
+    if (iv.length !== 12 || tag.length !== 16 || data.length === 0) return "";
+    const decipher = crypto2.createDecipheriv("aes-256-gcm", getStudentCredCipherKey(), iv);
+    decipher.setAuthTag(tag);
+    return Buffer.concat([decipher.update(data), decipher.final()]).toString("utf8");
+  } catch {
+    return "";
+  }
+}
 function verifyScryptPassword(password, salt, expectedHashHex) {
   const derived = crypto2.scryptSync(password, salt, 64);
   const expected = Buffer.from(expectedHashHex, "hex");
@@ -3335,6 +3373,107 @@ async function persistStudentAuthMap(authMap) {
     await saveStudentAuthMapToSupabase(authMap);
   }
 }
+var seededStudentAuthPromise = null;
+async function ensureSeededStudentAuthEntriesOnce(seedSource) {
+  if (seededStudentAuthPromise) {
+    await seededStudentAuthPromise;
+    return;
+  }
+  seededStudentAuthPromise = (async () => {
+    try {
+      const localStore = readLocalSchoolStore();
+      const rawAdms = Array.isArray(seedSource?.admissions) ? seedSource.admissions : localStore.admissions;
+      const rawStus = Array.isArray(seedSource?.students) ? seedSource.students : localStore.students;
+      const rawYs = seedSource?.yearState && typeof seedSource.yearState === "object" ? seedSource.yearState : localStore.yearState && typeof localStore.yearState === "object" ? localStore.yearState : {};
+      const yearSnaps = rawYs.yearSnapshots && typeof rawYs.yearSnapshots === "object" ? rawYs.yearSnapshots : {};
+      const candidateByUid = /* @__PURE__ */ new Map();
+      const collectList = (list, fallbackYear) => {
+        if (!Array.isArray(list)) return;
+        for (const item of list) {
+          if (!item || typeof item !== "object") continue;
+          const suid = String(item.studentUserId || "").trim().toUpperCase();
+          if (!suid) continue;
+          const isStu = item.roll !== void 0 && item.admissionId !== void 0;
+          const prev = candidateByUid.get(suid);
+          const admissionId = String(
+            isStu ? item.admissionId || "" : item.id || prev?.admissionId || ""
+          );
+          const linkedStudentId = String(
+            isStu ? item.id || "" : item.linkedStudentId || prev?.linkedStudentId || ""
+          );
+          candidateByUid.set(suid, {
+            userId: suid,
+            admissionId: admissionId || prev?.admissionId || "",
+            linkedStudentId: linkedStudentId || prev?.linkedStudentId || "",
+            name: String(item.name || prev?.name || ""),
+            cls: String(item.cls || prev?.cls || ""),
+            section: String(item.section || prev?.section || "\u0995"),
+            year: String(item.year || prev?.year || fallbackYear)
+          });
+        }
+      };
+      collectList(rawAdms, "2026");
+      collectList(rawStus, "2026");
+      for (const [yrKey, snapObj] of Object.entries(yearSnaps)) {
+        if (!snapObj || typeof snapObj !== "object") continue;
+        collectList(snapObj.admissions, yrKey);
+        collectList(snapObj.students, yrKey);
+      }
+      if (candidateByUid.size === 0) return;
+      const authMap = await resolveStudentAuthMap();
+      const missing = [];
+      for (const rec of candidateByUid.values()) {
+        if (!authMap[rec.userId]) {
+          const tail = rec.userId.split("-").pop() || "1001";
+          missing.push({ ...rec, password: `stu${tail}` });
+        }
+      }
+      if (missing.length === 0) return;
+      const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+      const BATCH_SIZE = 16;
+      for (let i = 0; i < missing.length; i += BATCH_SIZE) {
+        const chunk = missing.slice(i, i + BATCH_SIZE);
+        const hashedChunk = await Promise.all(
+          chunk.map(async (m) => {
+            const { salt, hash } = await hashPasswordAsync(m.password);
+            return {
+              userId: m.userId,
+              salt,
+              hash,
+              encPassword: encryptStudentPassword(m.password),
+              admissionId: m.admissionId,
+              linkedStudentId: m.linkedStudentId,
+              name: m.name,
+              cls: m.cls,
+              section: m.section,
+              year: m.year,
+              createdAt: nowIso
+            };
+          })
+        );
+        for (const entry of hashedChunk) {
+          authMap[entry.userId] = entry;
+        }
+      }
+      await persistStudentAuthMap(authMap);
+    } catch {
+    } finally {
+      seededStudentAuthPromise = null;
+    }
+  })();
+  await seededStudentAuthPromise;
+}
+function buildAdminStudentPasswordsMap(authMap) {
+  const out = {};
+  for (const [uid, entry] of Object.entries(authMap)) {
+    if (!entry || typeof entry.encPassword !== "string" || !entry.encPassword) continue;
+    const dec = decryptStudentPassword(entry.encPassword);
+    if (dec) {
+      out[uid.trim().toUpperCase()] = dec;
+    }
+  }
+  return out;
+}
 function readLocalSchoolStore() {
   return readJsonFile(LOCAL_ADMISSIONS_FILE, {
     admissions: [],
@@ -3403,6 +3542,7 @@ async function ensureServer2026StudentsSeededOnce() {
           }
         }
         server2026SeedDone = true;
+        await ensureSeededStudentAuthEntriesOnce();
         return;
       }
       const localStore = readLocalSchoolStore();
@@ -3475,6 +3615,7 @@ async function ensureServer2026StudentsSeededOnce() {
         }
       }
       server2026SeedDone = true;
+      await ensureSeededStudentAuthEntriesOnce();
     } catch {
     } finally {
       server2026SeedPromise = null;
@@ -3559,7 +3700,7 @@ function createApiApp() {
     if (req.body && typeof req.body === "object" && Object.keys(req.body).length > 0) {
       reqWithFlag._body = true;
     }
-    if (req.path === "/api/school/sync" || req.path === "/api/media/upload" || req.path === "/api/school/scan-birth-certificate" || req.path === "/api/school/admissions" || req.path === "/api/student/payments") {
+    if (req.path === "/api/school/sync" || req.path === "/api/media/upload" || req.path === "/api/school/scan-birth-certificate" || req.path === "/api/school/admissions" || req.path === "/api/student/payments" || req.path === "/api/school/admin-payments") {
       return next();
     }
     return smallJsonParser(req, res, next);
@@ -3715,7 +3856,23 @@ function createApiApp() {
     }
     if (rawRole === "student") {
       const studentUid = rawId.trim().toUpperCase();
-      const authMap = await resolveStudentAuthMap();
+      let authMap = await resolveStudentAuthMap();
+      if (!authMap[studentUid]) {
+        await ensureSeededStudentAuthEntriesOnce();
+        authMap = await resolveStudentAuthMap();
+        if (!authMap[studentUid] && getSupabaseConfig().configured) {
+          const snap = await loadFullSnapshot(true);
+          if (snap.ok && snap.data) {
+            const d = snap.data;
+            await ensureSeededStudentAuthEntriesOnce({
+              admissions: d.admissions,
+              students: d.students,
+              yearState: d.yearState
+            });
+            authMap = await resolveStudentAuthMap();
+          }
+        }
+      }
       const cred = authMap[studentUid];
       if (!cred || !verifyScryptPassword(password, cred.salt, cred.hash)) {
         return res.status(401).json({
@@ -4335,6 +4492,7 @@ function createApiApp() {
         userId: finalStudentUserId,
         salt,
         hash,
+        encPassword: encryptStudentPassword(studentPassword),
         admissionId: String(savedAdmission.id || ""),
         linkedStudentId: "",
         name,
@@ -4375,10 +4533,11 @@ function createApiApp() {
           const ownLoans = sid ? rawLoans.filter((l) => String(l.studentId || "") === sid) : [];
           const rawResults = d.results && typeof d.results === "object" ? d.results : {};
           const ownResults = sid && rawResults[sid] ? { [sid]: rawResults[sid] } : {};
+          const { studentPasswords: _omitPasswords, ...safeData } = d;
           return res.json({
             ...snap,
             data: {
-              ...d,
+              ...safeData,
               students: ownStudents,
               studentCosts: ownCosts,
               paymentHistory: ownPayHist,
@@ -4388,6 +4547,23 @@ function createApiApp() {
               attendanceTimes: {},
               admissions: [],
               studentFeePayments: []
+            }
+          });
+        }
+        if (includeOfficeSensitive) {
+          const d = snap.data;
+          await ensureSeededStudentAuthEntriesOnce({
+            admissions: d.admissions,
+            students: d.students,
+            yearState: d.yearState
+          });
+          const authMap = await resolveStudentAuthMap();
+          const studentPasswords = buildAdminStudentPasswordsMap(authMap);
+          return res.json({
+            ...snap,
+            data: {
+              ...d,
+              studentPasswords
             }
           });
         }
@@ -4414,6 +4590,16 @@ function createApiApp() {
         });
       }
       const feePayments = includeOfficeSensitive ? await resolveStudentFeePayments() : [];
+      let adminStudentPasswords;
+      if (includeOfficeSensitive) {
+        await ensureSeededStudentAuthEntriesOnce({
+          admissions: localStore.admissions,
+          students: localStore.students,
+          yearState: localStore.yearState
+        });
+        const authMap = await resolveStudentAuthMap();
+        adminStudentPasswords = buildAdminStudentPasswordsMap(authMap);
+      }
       return res.json({
         ok: true,
         configured: snap.configured,
@@ -4424,8 +4610,58 @@ function createApiApp() {
           studentCosts: localStore.studentCosts,
           paymentHistory: localStore.paymentHistory,
           studentFeePayments: feePayments,
+          ...adminStudentPasswords ? { studentPasswords: adminStudentPasswords } : {},
           ...localStore.yearState ? { yearState: localStore.yearState } : {}
         }
+      });
+    }
+  );
+  app2.post(
+    "/api/school/student-credentials",
+    requireAuth,
+    async (req, res) => {
+      const u = req.authUser;
+      if (u.role === "student") {
+        return res.status(403).json({
+          ok: false,
+          message: "\u09B6\u09BF\u0995\u09CD\u09B7\u09BE\u09B0\u09CD\u09A5\u09C0 \u0985\u09CD\u09AF\u09BE\u0995\u09BE\u0989\u09A8\u09CD\u099F \u09A5\u09C7\u0995\u09C7 \u09AA\u09BE\u09B8\u0993\u09AF\u09BC\u09BE\u09B0\u09CD\u09A1 \u09B0\u09BF\u09B8\u09C7\u099F \u0995\u09B0\u09BE \u09AF\u09BE\u09AC\u09C7 \u09A8\u09BE\u0964"
+        });
+      }
+      const b = req.body || {};
+      const studentUserId = typeof b.studentUserId === "string" ? b.studentUserId.trim().toUpperCase() : "";
+      const newPassword = typeof b.newPassword === "string" ? b.newPassword : "";
+      if (!studentUserId || !/^[A-Z0-9_-]{3,40}$/.test(studentUserId)) {
+        return res.status(400).json({
+          ok: false,
+          message: "\u09B8\u09A0\u09BF\u0995 \u09B6\u09BF\u0995\u09CD\u09B7\u09BE\u09B0\u09CD\u09A5\u09C0 \u0987\u0989\u099C\u09BE\u09B0 \u0986\u0987\u09A1\u09BF \u09A6\u09BF\u09A8\u0964"
+        });
+      }
+      if (!newPassword || newPassword.length < 4 || newPassword.length > 128) {
+        return res.status(400).json({
+          ok: false,
+          message: "\u09AA\u09BE\u09B8\u0993\u09AF\u09BC\u09BE\u09B0\u09CD\u09A1 \u0995\u09AE\u09AA\u0995\u09CD\u09B7\u09C7 \u09EA \u0985\u0995\u09CD\u09B7\u09B0\u09C7\u09B0 \u09B9\u09A4\u09C7 \u09B9\u09AC\u09C7\u0964"
+        });
+      }
+      const authMap = await resolveStudentAuthMap();
+      const prev = authMap[studentUserId];
+      const { salt, hash } = await hashPasswordAsync(newPassword);
+      authMap[studentUserId] = {
+        userId: studentUserId,
+        salt,
+        hash,
+        encPassword: encryptStudentPassword(newPassword),
+        admissionId: typeof b.admissionId === "string" && b.admissionId.trim() ? b.admissionId.trim() : prev?.admissionId || "",
+        linkedStudentId: typeof b.linkedStudentId === "string" && b.linkedStudentId.trim() ? b.linkedStudentId.trim() : prev?.linkedStudentId || "",
+        name: typeof b.name === "string" && b.name.trim() ? b.name.trim() : prev?.name || "",
+        cls: typeof b.cls === "string" && b.cls.trim() ? b.cls.trim() : prev?.cls || "",
+        section: typeof b.section === "string" && b.section.trim() ? b.section.trim() : prev?.section || "\u0995",
+        year: typeof b.year === "string" && b.year.trim() ? b.year.trim() : prev?.year || "2026",
+        createdAt: prev?.createdAt || (/* @__PURE__ */ new Date()).toISOString()
+      };
+      await persistStudentAuthMap(authMap);
+      return res.json({
+        ok: true,
+        userId: studentUserId
       });
     }
   );
@@ -4629,6 +4865,8 @@ function createApiApp() {
       const feeHead = typeof b.feeHead === "string" && b.feeHead.trim() ? b.feeHead.trim().slice(0, 140) : "\u09AE\u09BE\u09B8\u09BF\u0995 \u09AC\u09C7\u09A4\u09A8";
       const costItemId = typeof b.costItemId === "string" ? b.costItemId.trim().slice(0, 100) : "";
       const month = typeof b.month === "string" ? b.month.trim().slice(0, 48) : "";
+      const rawPaymentDate = typeof b.paymentDate === "string" ? b.paymentDate.trim() : "";
+      const paymentDate = /^\d{4}-\d{2}-\d{2}$/.test(rawPaymentDate) ? rawPaymentDate : (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
       const note = typeof b.note === "string" ? b.note.trim().slice(0, 260) : "";
       const receiptDataUrl = typeof b.receiptDataUrl === "string" ? b.receiptDataUrl.trim() : "";
       if (!amount || amount <= 0 || amount > 1e6) {
@@ -4640,7 +4878,7 @@ function createApiApp() {
       if (!paymentMethod) {
         return res.status(400).json({
           ok: false,
-          message: "\u09AA\u09C7\u09AE\u09C7\u09A8\u09CD\u099F\u09C7\u09B0 \u09AE\u09BE\u09A7\u09CD\u09AF\u09AE (\u09AC\u09BF\u0995\u09BE\u09B6 / \u09A8\u0997\u09A6 / \u09AC\u09CD\u09AF\u09BE\u0982\u0995 \u0985\u09CD\u09AF\u09BE\u0995\u09BE\u0989\u09A8\u09CD\u099F) \u09A8\u09BF\u09B0\u09CD\u09AC\u09BE\u099A\u09A8 \u0995\u09B0\u09C1\u09A8\u0964"
+          message: "\u09AA\u09C7\u09AE\u09C7\u09A8\u09CD\u099F\u09C7\u09B0 \u09AE\u09BE\u09A7\u09CD\u09AF\u09AE (\u09A8\u0997\u09A6 / \u09AC\u09BF\u0995\u09BE\u09B6 / \u09AC\u09CD\u09AF\u09BE\u0982\u0995 / \u09B8\u09B0\u09BE\u09B8\u09B0\u09BF) \u09A8\u09BF\u09B0\u09CD\u09AC\u09BE\u099A\u09A8 \u0995\u09B0\u09C1\u09A8\u0964"
         });
       }
       if (!/^data:image\/(jpeg|jpg|png|webp);base64,/i.test(receiptDataUrl)) {
@@ -4703,6 +4941,7 @@ function createApiApp() {
         feeHead,
         costItemId,
         month,
+        paymentDate,
         amount,
         paymentMethod,
         paymentAccount,
@@ -4770,6 +5009,101 @@ function createApiApp() {
         ok: true,
         alreadyProcessed: false,
         payment: updated
+      });
+    }
+  );
+  app2.post(
+    "/api/school/admin-payments",
+    requireAuth,
+    express.json({ limit: "15mb" }),
+    async (req, res) => {
+      const u = req.authUser;
+      if (u.role === "student") {
+        return res.status(403).json({
+          ok: false,
+          message: "\u09B6\u09BF\u0995\u09CD\u09B7\u09BE\u09B0\u09CD\u09A5\u09C0 \u0985\u09CD\u09AF\u09BE\u0995\u09BE\u0989\u09A8\u09CD\u099F \u09A5\u09C7\u0995\u09C7 \u0985\u09CD\u09AF\u09BE\u09A1\u09AE\u09BF\u09A8 \u09AA\u09C7\u09AE\u09C7\u09A8\u09CD\u099F \u098F\u09A8\u09CD\u099F\u09CD\u09B0\u09BF \u0985\u09A8\u09C1\u09AE\u09CB\u09A6\u09BF\u09A4 \u09A8\u09AF\u09BC\u0964"
+        });
+      }
+      const b = req.body || {};
+      const amount = Math.round(Number(b.amount || 0));
+      const paymentMethod = typeof b.paymentMethod === "string" ? b.paymentMethod.trim().slice(0, 64) : "";
+      const rawPaymentDate = typeof b.paymentDate === "string" ? b.paymentDate.trim() : "";
+      const paymentDate = /^\d{4}-\d{2}-\d{2}$/.test(rawPaymentDate) ? rawPaymentDate : (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
+      const paymentAccount = typeof b.paymentAccount === "string" ? b.paymentAccount.trim().slice(0, 140) : "";
+      const paymentTxId = typeof b.paymentTxId === "string" ? b.paymentTxId.trim().slice(0, 100) : "";
+      const feeHead = typeof b.feeHead === "string" && b.feeHead.trim() ? b.feeHead.trim().slice(0, 140) : "\u09AE\u09BE\u09B8\u09BF\u0995 \u09AC\u09C7\u09A4\u09A8";
+      const costItemId = typeof b.costItemId === "string" ? b.costItemId.trim().slice(0, 100) : "";
+      const month = typeof b.month === "string" ? b.month.trim().slice(0, 48) : "";
+      const note = typeof b.note === "string" ? b.note.trim().slice(0, 260) : "";
+      const receiptDataUrl = typeof b.receiptDataUrl === "string" ? b.receiptDataUrl.trim() : "";
+      if (!amount || amount <= 0 || amount > 1e6) {
+        return res.status(400).json({
+          ok: false,
+          message: "\u09B8\u09A0\u09BF\u0995 \u099F\u09BE\u0995\u09BE\u09B0 \u09AA\u09B0\u09BF\u09AE\u09BE\u09A3 \u09B2\u09BF\u0996\u09C1\u09A8\u0964"
+        });
+      }
+      if (!paymentMethod) {
+        return res.status(400).json({
+          ok: false,
+          message: "\u09AA\u09C7\u09AE\u09C7\u09A8\u09CD\u099F \u09AE\u09BE\u09A7\u09CD\u09AF\u09AE (\u09A8\u0997\u09A6 / \u09AC\u09BF\u0995\u09BE\u09B6 / \u09AC\u09CD\u09AF\u09BE\u0982\u0995 / \u09B8\u09B0\u09BE\u09B8\u09B0\u09BF) \u09A8\u09BF\u09B0\u09CD\u09AC\u09BE\u099A\u09A8 \u0995\u09B0\u09C1\u09A8\u0964"
+        });
+      }
+      let receiptUrl = "";
+      let receiptStoragePath = "";
+      if (receiptDataUrl) {
+        if (/^data:image\/(jpeg|jpg|png|webp);base64,/i.test(receiptDataUrl)) {
+          const uploaded = await uploadFeeReceiptImageToSupabase(receiptDataUrl);
+          if (!uploaded.url) {
+            return res.status(400).json({
+              ok: false,
+              message: "\u09AE\u09BE\u09A8\u09BF \u09B0\u09BF\u09B8\u09BF\u099F \u099B\u09AC\u09BF \u09B8\u0982\u09B0\u0995\u09CD\u09B7\u09A3 \u0995\u09B0\u09BE \u09AF\u09BE\u09AF\u09BC\u09A8\u09BF \u2014 \u0985\u09AA\u09C7\u0995\u09CD\u09B7\u09BE\u0995\u09C3\u09A4 \u099B\u09CB\u099F \u09B8\u09CD\u09AA\u09B7\u09CD\u099F \u099B\u09AC\u09BF \u09A6\u09BF\u09A8\u0964"
+            });
+          }
+          receiptUrl = uploaded.url;
+          receiptStoragePath = uploaded.storagePath;
+        } else if (/^https?:\/\//i.test(receiptDataUrl)) {
+          receiptUrl = receiptDataUrl.slice(0, 1e3);
+        } else {
+          return res.status(400).json({
+            ok: false,
+            message: "\u09AE\u09BE\u09A8\u09BF \u09B0\u09BF\u09B8\u09BF\u099F\u09C7\u09B0 \u09B8\u09A0\u09BF\u0995 \u099B\u09AC\u09BF (JPG / PNG / WebP) \u09A8\u09BF\u09B0\u09CD\u09AC\u09BE\u099A\u09A8 \u0995\u09B0\u09C1\u09A8\u0964"
+          });
+        }
+      }
+      const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+      const newEntry = {
+        id: `fp-${Date.now()}-${crypto2.randomUUID().slice(0, 6)}`,
+        studentId: typeof b.studentId === "string" ? b.studentId.trim().slice(0, 120) : "",
+        admissionId: typeof b.admissionId === "string" ? b.admissionId.trim().slice(0, 120) : "",
+        studentUserId: typeof b.studentUserId === "string" ? b.studentUserId.trim().toUpperCase().slice(0, 64) : "",
+        studentName: typeof b.studentName === "string" ? b.studentName.trim().slice(0, 140) : "",
+        year: typeof b.year === "string" && b.year.trim() ? b.year.trim().slice(0, 16) : "2026",
+        cls: typeof b.cls === "string" ? b.cls.trim().slice(0, 64) : "",
+        section: typeof b.section === "string" && b.section.trim() ? b.section.trim().slice(0, 64) : "\u0995",
+        roll: Math.max(0, Math.round(Number(b.roll || 0))),
+        feeHead,
+        costItemId,
+        month,
+        paymentDate,
+        amount,
+        paymentMethod,
+        paymentAccount,
+        paymentTxId,
+        note,
+        receiptUrl,
+        receiptStoragePath,
+        status: "approved",
+        submittedAt: nowIso,
+        reviewedAt: nowIso,
+        reviewedBy: u.id
+      };
+      const curList = await resolveStudentFeePayments();
+      const nextList = [newEntry, ...curList];
+      await persistStudentFeePayments(nextList);
+      broadcastSchoolUpdate("student-payment-decision", ["office_docs"]);
+      return res.json({
+        ok: true,
+        payment: newEntry
       });
     }
   );

@@ -507,12 +507,17 @@ export function exportStudentsFullInfoExcel({
   clsFilter = "সব",
   secFilter = "সব",
   lang = getAppLang(),
+  studentPasswords = {},
 }) {
   const isEn = lang === "en";
   const yr = normalizeYearId(year || "2026");
   const yrLabel = fmtYear(yr, lang);
   const safeList = Array.isArray(records) ? records.filter(Boolean) : [];
   const wb = XLSX.utils.book_new();
+  const pwOf = r => {
+    const suid = String((r && r.studentUserId) || "").trim().toUpperCase();
+    return (r && r.studentPassword) || (suid && studentPasswords && studentPasswords[suid]) || "—";
+  };
 
   if (mode === "single" && safeList.length > 0) {
     const r = safeList[0];
@@ -526,6 +531,7 @@ export function exportStudentsFullInfoExcel({
       [isEn ? "Field" : "তথ্যের বিবরণ", isEn ? "Details" : "বিস্তারিত"],
       [isEn ? "Academic Year" : "শিক্ষাবর্ষ / সাল", yrLabel],
       [isEn ? "Student User ID" : "শিক্ষার্থী ইউজার আইডি", r.studentUserId || "—"],
+      [isEn ? "Student Password" : "শিক্ষার্থী পাসওয়ার্ড", pwOf(r)],
       [isEn ? "Class" : "শ্রেণি", clsLabel],
       [isEn ? "Section / Group" : "শাখা / বিভাগ", secLabel],
       [isEn ? "Roll No." : "রোল নম্বর", rollLabel],
@@ -568,7 +574,7 @@ export function exportStudentsFullInfoExcel({
 
   const headers = isEn
     ? [
-        "SL", "Year", "User ID", "Class", "Section", "Roll",
+        "SL", "Year", "User ID", "Password", "Class", "Section", "Roll",
         "Name (Bangla)", "Name (English)", "Date of Birth", "Gender", "Nationality",
         "Birth Place", "Father's Name (Bn)", "Father's Name (En)",
         "Mother's Name (Bn)", "Mother's Name (En)", "Guardian", "Phone",
@@ -576,7 +582,7 @@ export function exportStudentsFullInfoExcel({
         "Admission Date", "Payment Method", "Payment Account", "TxID", "Adm Paid",
       ]
     : [
-        "ক্রমিক", "সাল", "ইউজার আইডি", "শ্রেণি", "শাখা", "রোল",
+        "ক্রমিক", "সাল", "ইউজার আইডি", "পাসওয়ার্ড", "শ্রেণি", "শাখা", "রোল",
         "নাম (বাংলা)", "নাম (ইংরেজি)", "জন্ম তারিখ", "লিঙ্গ", "জাতীয়তা",
         "জন্মস্থান", "পিতার নাম (বাংলা)", "পিতার নাম (ইংরেজি)",
         "মাতার নাম (বাংলা)", "মাতার নাম (ইংরেজি)", "অভিভাবক", "মোবাইল",
@@ -593,6 +599,7 @@ export function exportStudentsFullInfoExcel({
       fmtNum(idx + 1, lang),
       yrLabel,
       r.studentUserId || "—",
+      pwOf(r),
       tClass(r.cls, lang),
       tSection(r.section || "ক", lang),
       r.roll ? fmtNum(r.roll, lang) : "—",
@@ -623,7 +630,7 @@ export function exportStudentsFullInfoExcel({
 
   const ws = XLSX.utils.aoa_to_sheet(aoa);
   ws["!cols"] = [
-    { wch: 7 }, { wch: 9 }, { wch: 15 }, { wch: 12 }, { wch: 12 }, { wch: 8 },
+    { wch: 7 }, { wch: 9 }, { wch: 15 }, { wch: 14 }, { wch: 12 }, { wch: 12 }, { wch: 8 },
     { wch: 24 }, { wch: 24 }, { wch: 14 }, { wch: 10 }, { wch: 14 },
     { wch: 18 }, { wch: 22 }, { wch: 22 },
     { wch: 22 }, { wch: 22 }, { wch: 20 }, { wch: 15 },

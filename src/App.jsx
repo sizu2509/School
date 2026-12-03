@@ -3164,9 +3164,10 @@ function readAndCompressImage(file, maxSide, quality) {
 }
 
 const FEE_PAYMENT_METHODS = [
-  { id: "বিকাশ", bn: "বিকাশ (bKash)", en: "bKash" },
   { id: "নগদ", bn: "নগদ (Nagad)", en: "Nagad" },
-  { id: "ব্যাংক অ্যাকাউন্ট", bn: "ব্যাংক অ্যাকাউন্ট", en: "Bank Account" },
+  { id: "বিকাশ", bn: "বিকাশ (bKash)", en: "bKash" },
+  { id: "ব্যাংক", bn: "ব্যাংক (Bank)", en: "Bank" },
+  { id: "সরাসরি", bn: "সরাসরি (Cash / Office)", en: "Direct / Cash" },
 ];
 
 const BD_MONTHS = [
@@ -3682,7 +3683,7 @@ function AdmissionModal({ close, submit, showCost, costTypes, classList, classes
             <div className="adm-upload-head">
               <div>
                 <h3>💳 {L("ধাপ ৩: ভর্তি ফি পেমেন্ট ও মানি রিসিট আপলোড", "Step 3: Admission Payment & Money Receipt Upload")}</h3>
-                <p>{L("বিকাশ, নগদ অথবা যেকোনো ব্যাংক অ্যাকাউন্টের মাধ্যমে ফি পরিশোধ করে পেমেন্ট রিসিটের ছবি আপলোড করুন।", "Select bKash, Nagad, or Bank Account and upload your payment money receipt image.")}</p>
+                <p>{L("নগদ, বিকাশ, ব্যাংক অথবা সরাসরি অফিসে ফি পরিশোধ করে পেমেন্ট রিসিটের ছবি আপলোড করুন।", "Select Nagad, bKash, Bank, or Direct Cash and upload your payment money receipt image.")}</p>
               </div>
             </div>
             <div>
@@ -3703,14 +3704,20 @@ function AdmissionModal({ close, submit, showCost, costTypes, classList, classes
             <div className="form-grid" style={{ gap: 10 }}>
               <div>
                 <label>
-                  {f.paymentMethod === "ব্যাংক অ্যাকাউন্ট"
+                  {(f.paymentMethod === "ব্যাংক" || f.paymentMethod === "ব্যাংক অ্যাকাউন্ট")
                     ? L("ব্যাংকের নাম ও অ্যাকাউন্ট নম্বর", "Bank Name & Account No.")
+                    : f.paymentMethod === "সরাসরি"
+                    ? L("গ্রহণকারীর নাম / অফিস রিসিট নং", "Receiver Name / Counter")
                     : L(`${f.paymentMethod} নম্বর / অ্যাকাউন্ট`, `${f.paymentMethod} Account Number`)}
                 </label>
                 <input
                   value={f.paymentAccount}
                   onChange={set("paymentAccount")}
-                  placeholder={f.paymentMethod === "ব্যাংক অ্যাকাউন্ট" ? L("যেমন: সোনালী ব্যাংক · 1234567890", "e.g. Sonali Bank · 1234567890") : "01XXXXXXXXX"}
+                  placeholder={(f.paymentMethod === "ব্যাংক" || f.paymentMethod === "ব্যাংক অ্যাকাউন্ট")
+                    ? L("যেমন: সোনালী ব্যাংক · 1234567890", "e.g. Sonali Bank · 1234567890")
+                    : f.paymentMethod === "সরাসরি"
+                    ? L("যেমন: অফিস ক্যাশিয়ার", "e.g. Office Cashier")
+                    : "01XXXXXXXXX"}
                 />
               </div>
               <div>
@@ -3826,7 +3833,7 @@ function AdmissionModal({ close, submit, showCost, costTypes, classList, classes
   );
 }
 
-function AdmissionEditModal({ admission, classes, availableYears, activeYear, onPhoto, photoErr, close, save }) {
+function AdmissionEditModal({ admission, classes, availableYears, activeYear, onPhoto, photoErr, currentPassword = "", close, save }) {
   const { lang, L } = useLang();
   const yrList = sortYearList(availableYears);
   const clsOpts = classOptionsOf({ classes });
@@ -3863,6 +3870,7 @@ function AdmissionEditModal({ admission, classes, availableYears, activeYear, on
     paymentAccount: admission?.paymentAccount || "",
     paymentTxId: admission?.paymentTxId || "",
     paymentAmount: admission?.paymentAmount || "",
+    newStudentPassword: "",
   });
   const set = k => e => setF(prev => ({ ...prev, [k]: e.target.value }));
   const secOpts = Array.from(new Set([...sectionsFor(f.cls), f.section].filter(Boolean)));
@@ -3894,6 +3902,7 @@ function AdmissionEditModal({ admission, classes, availableYears, activeYear, on
       paymentAmount: f.paymentAmount ? Number(f.paymentAmount) || 0 : 0,
       photo: f.studentPhotoUrl || "",
       studentPhotoUrl: f.studentPhotoUrl || "",
+      newStudentPassword: f.newStudentPassword ? String(f.newStudentPassword) : "",
     });
   };
 
@@ -3906,10 +3915,13 @@ function AdmissionEditModal({ admission, classes, availableYears, activeYear, on
         </div>
         <p className="sub">{L("সকল তথ্য যাচাই ও সংশোধন করে সংরক্ষণ করুন — অনুমোদিত শিক্ষার্থীর ক্ষেত্রে শিক্ষার্থী ব্যবস্থাপনা তালিকায়ও আপডেট হবে।", "Review and update any detail — approved students will also update in Student Management.")}</p>
         {f.studentUserId && (
-          <div className="stu-id-box" style={{ marginBottom: 12 }}>
+          <div className="stu-id-box" style={{ marginBottom: 12, flexWrap: "wrap", gap: 10 }}>
             <div>
-              <small style={{ display: "block", fontSize: 11.5, color: "var(--muted)", fontWeight: 700 }}>{L("শিক্ষার্থী ইউজার আইডি", "Student User ID")}</small>
-              <span className="stu-id-code">{f.studentUserId}</span>
+              <small style={{ display: "block", fontSize: 11.5, color: "var(--muted)", fontWeight: 700 }}>{L("শিক্ষার্থী ইউজার আইডি ও পাসওয়ার্ড", "Student User ID & Password")}</small>
+              <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", marginTop: 2 }}>
+                <span className="stu-id-code">🆔 {f.studentUserId}</span>
+                <span className="stu-id-code" style={{ background: "#fef3c7", color: "#92400e", borderColor: "#f59e0b" }}>🔑 {currentPassword || "—"}</span>
+              </div>
             </div>
             <span className="pill pill-info">{f.status === "approved" ? L("সক্রিয় অ্যাকাউন্ট", "Active Account") : L("অপেক্ষমাণ", "Pending Approval")}</span>
           </div>
@@ -4034,6 +4046,12 @@ function AdmissionEditModal({ admission, classes, availableYears, activeYear, on
             <label>{L("ট্রানজেকশন আইডি (TxID)", "Transaction ID (TxID)")}</label>
             <input value={f.paymentTxId} onChange={set("paymentTxId")} />
           </div>
+          {f.studentUserId && (
+            <div className="full">
+              <label>{L("নতুন পাসওয়ার্ড (পরিবর্তন করতে চাইলে কমপক্ষে ৪ অক্ষর লিখুন)", "Reset Student Password (Optional, min 4 chars)")}</label>
+              <input type="text" value={f.newStudentPassword} onChange={set("newStudentPassword")} placeholder={L("অপরিবর্তিত রাখতে ফাঁকা রাখুন", "Leave blank to keep existing password")} />
+            </div>
+          )}
 
           {certImg && (
             <div className="full">
@@ -4114,7 +4132,8 @@ function Console({
   data, setData, user, authToken, logout, goLanding, toast, initialSecKey, clearInitialSecKey,
   syncStatus, onForceSync, onFlushSyncNow, onRefreshFromDb, onTeachersCleared,
   activeYear, availableYears, yearSnapshots, onChangeYear, onAddYear, onCarryForwardYear,
-  onPromoteStudents, onCopyTeachersToYear, onCopySubjectsToYear, onAdminAddStudent
+  onPromoteStudents, onCopyTeachersToYear, onCopySubjectsToYear, onAdminAddStudent,
+  studentPasswords = {}, onUpdateStudentPassword
 }) {
   const { lang, L } = useLang();
   const curYr = normalizeYearId(activeYear || data.activeYear || DEFAULT_ACTIVE_YEAR);
@@ -4183,6 +4202,7 @@ function Console({
   const [editStudent, setEditStudent] = useState(null);
   const [showStudentForm, setShowStudentForm] = useState(false);
   const [viewAdm, setViewAdm] = useState(null);
+  const [viewAdmTab, setViewAdmTab] = useState("profile");
   const [editAdm, setEditAdm] = useState(null);
   const [confirmDelAdmId, setConfirmDelAdmId] = useState(null);
   const [selectedFullInfoIds, setSelectedFullInfoIds] = useState([]);
@@ -4319,8 +4339,9 @@ function Console({
     feeHead: "মাসিক বেতন",
     costItemId: "",
     month: BD_MONTHS[new Date().getMonth()] || "জানুয়ারি",
+    paymentDate: todayStr(curYr),
     amount: "",
-    paymentMethod: "বিকাশ",
+    paymentMethod: "নগদ",
     paymentAccount: "",
     paymentTxId: "",
     note: "",
@@ -4328,6 +4349,47 @@ function Console({
   }));
   const [stuPayBusy, setStuPayBusy] = useState(false);
   const [stuPayMsg, setStuPayMsg] = useState({ status: "idle", text: "" });
+  const [admPayForm, setAdmPayForm] = useState(() => ({
+    feeHead: "মাসিক বেতন",
+    costItemId: "",
+    month: BD_MONTHS[new Date().getMonth()] || "জানুয়ারি",
+    paymentDate: todayStr(curYr),
+    amount: "",
+    paymentMethod: "নগদ",
+    paymentAccount: "",
+    paymentTxId: "",
+    note: "",
+    receiptDataUrl: "",
+  }));
+  const [admPayBusy, setAdmPayBusy] = useState(false);
+  const [admPayMsg, setAdmPayMsg] = useState({ status: "idle", text: "" });
+  const passwordOfUser = uidStr => (uidStr && studentPasswords ? studentPasswords[String(uidStr).trim().toUpperCase()] || "" : "");
+  const resetAdmPayForm = (overrides = {}) => {
+    setAdmPayMsg({ status: "idle", text: "" });
+    setAdmPayForm({
+      feeHead: "মাসিক বেতন",
+      costItemId: "",
+      month: BD_MONTHS[new Date().getMonth()] || "জানুয়ারি",
+      paymentDate: todayStr(curYr),
+      amount: "",
+      paymentMethod: "নগদ",
+      paymentAccount: "",
+      paymentTxId: "",
+      note: "",
+      receiptDataUrl: "",
+      ...overrides,
+    });
+  };
+  const openViewAdmModal = (admObj, tab = "profile") => {
+    setViewAdmTab(tab);
+    resetAdmPayForm();
+    setViewAdm(admObj);
+  };
+  const openCollectFeeModal = stuObj => {
+    resetAdmPayForm();
+    setPayFor(stuObj);
+    setPayAmt("");
+  };
 
   const loadStudentPortal = async (silent = false) => {
     if (!isStudent || !authToken) return;
@@ -4782,9 +4844,228 @@ function Console({
     }
   };
 
-  const saveEditedAdmission = updated => {
+  const recordAdminFeePayment = async ({ studentObj = null, admissionObj = null, form, onSuccess }) => {
+    if (admPayBusy) return false;
+    setAdmPayMsg({ status: "idle", text: "" });
+    const amt = Math.round(Number(form?.amount || 0));
+    if (!amt || amt <= 0) {
+      const m = L("সঠিক টাকার পরিমাণ লিখুন।", "Please enter a valid payment amount.");
+      setAdmPayMsg({ status: "err", text: m });
+      toast(m, true);
+      return false;
+    }
+    const method = (form?.paymentMethod || "নগদ").trim();
+    const payDate = form?.paymentDate && /^\d{4}-\d{2}-\d{2}$/.test(form.paymentDate) ? form.paymentDate : todayStr(curYr);
+    const feeHead = form?.feeHead || "মাসিক বেতন";
+    const costItemId = form?.costItemId || "";
+    const month = form?.month || "";
+    const paymentAccount = form?.paymentAccount || "";
+    const paymentTxId = form?.paymentTxId || "";
+    const note = form?.note || "";
+    const receiptDataUrl = form?.receiptDataUrl || "";
+
+    const targetStu = studentObj || (data.students || []).find(s =>
+      (admissionObj?._studentId && s.id === admissionObj._studentId) ||
+      (admissionObj?.linkedStudentId && s.id === admissionObj.linkedStudentId) ||
+      (admissionObj?.id && s.admissionId === admissionObj.id) ||
+      (admissionObj?.studentUserId && s.studentUserId === admissionObj.studentUserId)
+    ) || null;
+    const sid = targetStu?.id || admissionObj?._studentId || admissionObj?.linkedStudentId || "";
+    const aid = admissionObj?.id && !String(admissionObj.id).startsWith("adm-") ? admissionObj.id : (targetStu?.admissionId || admissionObj?.admissionId || "");
+    const suid = targetStu?.studentUserId || admissionObj?.studentUserId || "";
+    const stuName = targetStu?.name || admissionObj?.name || "";
+    const stuCls = targetStu?.cls || admissionObj?.cls || "";
+    const stuSec = targetStu?.section || admissionObj?.section || "ক";
+    const stuRoll = Number(targetStu?.roll || admissionObj?.assignedRoll || 0);
+
+    setAdmPayBusy(true);
+    try {
+      let savedEntry = null;
+      if (authToken) {
+        const res = await fetch("/api/school/admin-payments", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: "Bearer " + authToken,
+          },
+          body: JSON.stringify({
+            studentId: sid,
+            admissionId: aid,
+            studentUserId: suid,
+            studentName: stuName,
+            year: curYr,
+            cls: stuCls,
+            section: stuSec,
+            roll: stuRoll,
+            feeHead,
+            costItemId,
+            month,
+            paymentDate: payDate,
+            amount: amt,
+            paymentMethod: method,
+            paymentAccount,
+            paymentTxId,
+            note,
+            receiptDataUrl,
+          }),
+        });
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok || !json.ok || !json.payment) {
+          const m = json.message || L("পেমেন্ট সংরক্ষণ করা যায়নি।", "Failed to save payment.");
+          setAdmPayMsg({ status: "err", text: m });
+          toast(m, true);
+          return false;
+        }
+        savedEntry = json.payment;
+      } else {
+        savedEntry = {
+          id: "fp-" + uid(),
+          studentId: sid,
+          admissionId: aid,
+          studentUserId: suid,
+          studentName: stuName,
+          year: curYr,
+          cls: stuCls,
+          section: stuSec,
+          roll: stuRoll,
+          feeHead,
+          costItemId,
+          month,
+          paymentDate: payDate,
+          amount: amt,
+          paymentMethod: method,
+          paymentAccount,
+          paymentTxId,
+          note,
+          receiptUrl: receiptDataUrl,
+          status: "approved",
+          submittedAt: new Date().toISOString(),
+        };
+      }
+
+      setData(prev => {
+        const allStu = prev.students || [];
+        let nextStudentCosts = prev.studentCosts || [];
+        let nextStudents = allStu;
+        let nextHistory = prev.paymentHistory || [];
+
+        if (sid) {
+          const own = nextStudentCosts.filter(c => c.studentId === sid);
+          const curCosts = own.length > 0
+            ? own.map(c => ({ ...c }))
+            : costTypes.map(t => ({ id: sid + "-" + t.id, studentId: sid, costTypeId: t.id, name: t.name, amount: +t.amount || 0, paid: 0 }));
+
+          let rem = amt;
+          const primaryIdx = curCosts.findIndex(
+            c => (costItemId && c.id === costItemId) || (feeHead && c.name === feeHead)
+          );
+          if (primaryIdx >= 0 && rem > 0) {
+            const c = curCosts[primaryIdx];
+            const dueHere = Math.max(0, (+c.amount || 0) - (+c.paid || 0));
+            const addHere = dueHere > 0 ? Math.min(dueHere, rem) : 0;
+            if (addHere > 0) {
+              curCosts[primaryIdx] = { ...c, paid: (+c.paid || 0) + addHere };
+              rem -= addHere;
+            }
+          }
+          for (let i = 0; i < curCosts.length && rem > 0; i++) {
+            const c = curCosts[i];
+            const dueHere = Math.max(0, (+c.amount || 0) - (+c.paid || 0));
+            if (dueHere <= 0) continue;
+            const addHere = Math.min(dueHere, rem);
+            curCosts[i] = { ...c, paid: (+c.paid || 0) + addHere };
+            rem -= addHere;
+          }
+          if (rem > 0) {
+            if (curCosts.length > 0) {
+              const idx = primaryIdx >= 0 ? primaryIdx : 0;
+              curCosts[idx] = {
+                ...curCosts[idx],
+                amount: (+curCosts[idx].amount || 0) + rem,
+                paid: (+curCosts[idx].paid || 0) + rem,
+              };
+            } else {
+              curCosts.push({
+                id: sid + "-" + uid(),
+                studentId: sid,
+                costTypeId: "custom",
+                name: feeHead,
+                amount: rem,
+                paid: rem,
+              });
+            }
+          }
+
+          const tot = costTotalsOf(curCosts);
+          nextStudentCosts = [...nextStudentCosts.filter(c => c.studentId !== sid), ...curCosts];
+          nextStudents = allStu.map(s => (s.id === sid ? { ...s, payable: tot.total, paid: tot.paid } : s));
+          const noteParts = [method];
+          if (paymentAccount) noteParts.push(paymentAccount);
+          if (paymentTxId) noteParts.push(`TxID: ${paymentTxId}`);
+          if (note) noteParts.push(note);
+          nextHistory = [{
+            id: uid(),
+            studentId: sid,
+            date: payDate,
+            time: nowTimeBn(),
+            head: feeHead + (month ? ` (${month})` : ""),
+            amount: amt,
+            note: noteParts.join(" · "),
+            receiptUrl: savedEntry.receiptUrl || "",
+          }, ...nextHistory];
+        }
+
+        if (onFlushSyncNow) onFlushSyncNow();
+        return {
+          ...prev,
+          studentFeePayments: [savedEntry, ...(prev.studentFeePayments || []).filter(x => x.id !== savedEntry.id)],
+          studentCosts: nextStudentCosts,
+          students: nextStudents,
+          paymentHistory: nextHistory,
+        };
+      });
+
+      const okMsg = L(
+        `${stuName || "শিক্ষার্থী"}-এর ${taka(amt)} (${method}) পেমেন্ট ও মানি রিসিট সংরক্ষিত হয়েছে`,
+        `Saved ${taka(amt)} (${method}) payment & receipt for ${stuName || "student"}`
+      );
+      setAdmPayMsg({ status: "ok", text: okMsg });
+      toast(okMsg);
+      if (onSuccess) onSuccess(savedEntry);
+      return true;
+    } catch {
+      const m = L("সার্ভারের সাথে সংযোগ করা যায়নি।", "Unable to connect to server.");
+      setAdmPayMsg({ status: "err", text: m });
+      toast(m, true);
+      return false;
+    } finally {
+      setAdmPayBusy(false);
+    }
+  };
+
+  const saveEditedAdmission = async updated => {
     if (!updated || !updated.id) return;
-    const { _studentId, ...cleanUpdated } = updated;
+    const { _studentId, newStudentPassword = "", ...cleanUpdated } = updated;
+    if (newStudentPassword && cleanUpdated.studentUserId && onUpdateStudentPassword) {
+      if (String(newStudentPassword).length < 4) {
+        toast(L("পাসওয়ার্ড কমপক্ষে ৪ অক্ষরের হতে হবে।", "Password must be at least 4 characters."), true);
+        return;
+      }
+      const pwRes = await onUpdateStudentPassword({
+        studentUserId: cleanUpdated.studentUserId,
+        newPassword: String(newStudentPassword),
+        admissionId: cleanUpdated.id,
+        linkedStudentId: cleanUpdated.linkedStudentId || _studentId || "",
+        name: cleanUpdated.name,
+        cls: cleanUpdated.cls,
+        section: cleanUpdated.section,
+        year: cleanUpdated.year || curYr,
+      });
+      if (!pwRes?.ok) {
+        toast(pwRes?.message || L("পাসওয়ার্ড আপডেট করা যায়নি।", "Failed to update password."), true);
+        return;
+      }
+    }
     const prevAdm = (data.admissions || []).find(x => x.id === cleanUpdated.id);
     const nextAdmissions = prevAdm
       ? (data.admissions || []).map(x => (x.id === cleanUpdated.id ? { ...x, ...cleanUpdated } : x))
@@ -6462,8 +6743,9 @@ function Console({
                   feeHead: stuPayForm.feeHead || "মাসিক বেতন",
                   costItemId: stuPayForm.costItemId || "",
                   month: stuPayForm.month || "",
+                  paymentDate: stuPayForm.paymentDate || todayStr(curYr),
                   amount: amt,
-                  paymentMethod: stuPayForm.paymentMethod || "বিকাশ",
+                  paymentMethod: stuPayForm.paymentMethod || "নগদ",
                   paymentAccount: stuPayForm.paymentAccount || "",
                   paymentTxId: stuPayForm.paymentTxId || "",
                   note: stuPayForm.note || "",
@@ -6636,6 +6918,15 @@ function Console({
 
                       <div className="form-grid" style={{ gap: 10 }}>
                         <div>
+                          <label>{L("পেমেন্ট তারিখ *", "Payment Date *")}</label>
+                          <input
+                            type="date"
+                            required
+                            value={stuPayForm.paymentDate || todayStr(curYr)}
+                            onChange={e => setStuPayForm(prev => ({ ...prev, paymentDate: e.target.value }))}
+                          />
+                        </div>
+                        <div>
                           <label>{L("পরিশোধিত টাকার পরিমাণ (৳) *", "Payment Amount (৳) *")}</label>
                           <input
                             type="number"
@@ -6648,14 +6939,16 @@ function Console({
                         </div>
                         <div>
                           <label>
-                            {stuPayForm.paymentMethod === "ব্যাংক অ্যাকাউন্ট"
+                            {(stuPayForm.paymentMethod === "ব্যাংক" || stuPayForm.paymentMethod === "ব্যাংক অ্যাকাউন্ট")
                               ? L("ব্যাংক ও অ্যাকাউন্ট নম্বর", "Bank & Account No.")
+                              : stuPayForm.paymentMethod === "সরাসরি"
+                              ? L("গ্রহণকারীর নাম / রিসিট নং", "Receiver Name / Counter")
                               : L(`${stuPayForm.paymentMethod} নম্বর`, `${stuPayForm.paymentMethod} Number`)}
                           </label>
                           <input
                             value={stuPayForm.paymentAccount}
                             onChange={e => setStuPayForm(prev => ({ ...prev, paymentAccount: e.target.value }))}
-                            placeholder={stuPayForm.paymentMethod === "ব্যাংক অ্যাকাউন্ট" ? L("ব্যাংক ও অ্যাকাউন্ট", "Bank & Account") : "01XXXXXXXXX"}
+                            placeholder={(stuPayForm.paymentMethod === "ব্যাংক" || stuPayForm.paymentMethod === "ব্যাংক অ্যাকাউন্ট") ? L("ব্যাংক ও অ্যাকাউন্ট", "Bank & Account") : stuPayForm.paymentMethod === "সরাসরি" ? L("যেমন: অফিস ক্যাশিয়ার", "Office Cashier") : "01XXXXXXXXX"}
                           />
                         </div>
                         <div>
@@ -6666,7 +6959,7 @@ function Console({
                             placeholder="TxID / Ref"
                           />
                         </div>
-                        <div>
+                        <div className="full">
                           <label>{L("মন্তব্য (ঐচ্ছিক)", "Note (Optional)")}</label>
                           <input
                             value={stuPayForm.note}
@@ -6780,7 +7073,7 @@ function Console({
                                 {sub.paymentTxId && <div style={{ fontSize: 12, color: "var(--muted)" }}>TxID: {sub.paymentTxId}</div>}
                               </td>
                               <td><b>{taka(sub.amount)}</b></td>
-                              <td style={{ fontSize: 12.5 }}>{sub.submittedAt ? fmtDate(String(sub.submittedAt).slice(0, 10), lang) : "—"}</td>
+                              <td style={{ fontSize: 12.5 }}>{(sub.paymentDate || sub.submittedAt) ? fmtDate(String(sub.paymentDate || sub.submittedAt).slice(0, 10), lang) : "—"}</td>
                               <td>
                                 {sub.status === "approved"
                                   ? <span className="pill pill-ok">{L("অনুমোদিত", "Approved")}</span>
@@ -7476,7 +7769,7 @@ function Console({
                         <td><span className="pill pill-warn">{L("পেন্ডিং", "Pending")}</span></td>
                         <td>
                           <div className="row-actions">
-                            <button type="button" className="mini-btn" onClick={() => setViewAdm(a)}>{L("সকল তথ্য", "View All")}</button>
+                            <button type="button" className="mini-btn" onClick={() => openViewAdmModal(a, "profile")}>{L("সকল তথ্য", "View All")}</button>
                             <button type="button" className="mini-btn" style={{ background: "var(--accent-soft)", color: "var(--ink)", borderColor: "var(--accent)" }} onClick={() => setEditAdm(a)}>{L("এডিট", "Edit")}</button>
                             <button type="button" className="mini-btn" style={{ background: "var(--brand)", color: "#fff", borderColor: "var(--brand)" }} onClick={() => approveAdmission(a)}>{L("অ্যাপ্রুভ", "Approve")}</button>
                             {isConfirmDel ? (
@@ -7649,7 +7942,12 @@ function Console({
                             <div>
                               <b>{entry.name}</b>
                               {entry.nameEn && <div style={{ fontSize: "12px", color: "var(--muted)" }}>{entry.nameEn}</div>}
-                              {entry.studentUserId && <div style={{ fontSize: "11.5px", fontWeight: 700, color: "var(--brand-dark)" }}>🆔 {entry.studentUserId}</div>}
+                              {entry.studentUserId && (
+                                <div style={{ marginTop: 2 }}>
+                                  <div style={{ fontSize: "11.5px", fontWeight: 700, color: "var(--brand-dark)" }}>🆔 {entry.studentUserId}</div>
+                                  <div style={{ fontSize: "11.5px", fontWeight: 700, color: "#92400e" }}>🔑 {L("পাসওয়ার্ড:", "PW:")} {passwordOfUser(entry.studentUserId) || "—"}</div>
+                                </div>
+                              )}
                             </div>
                           </div>
                         </td>
@@ -7679,7 +7977,7 @@ function Console({
                                   borderColor: pendingCount > 0 ? "var(--accent)" : "var(--brand)",
                                   color: "var(--ink)",
                                 }}
-                                onClick={() => setViewAdm({ ...entry.editableAdmission, _entryId: entry.id })}
+                                onClick={() => openViewAdmModal({ ...entry.editableAdmission, _entryId: entry.id }, "payment")}
                               >
                                 💳 {L("রিসিট", "Receipts")} ({fmtNum(stuReceipts.length, lang)}){pendingCount > 0 ? ` · ${fmtNum(pendingCount, lang)} ${L("পেন্ডিং", "Pending")}` : ""}
                               </button>
@@ -7692,7 +7990,8 @@ function Console({
                         </td>
                         <td>
                           <div className="row-actions">
-                            <button type="button" className="mini-btn" onClick={() => setViewAdm({ ...entry.editableAdmission, _entryId: entry.id })}>{L("ফুল তথ্য দেখুন", "Full View")}</button>
+                            <button type="button" className="mini-btn" onClick={() => openViewAdmModal({ ...entry.editableAdmission, _entryId: entry.id }, "profile")}>{L("ফুল তথ্য দেখুন", "Full View")}</button>
+                            <button type="button" className="mini-btn" style={{ background: "var(--brand-soft)", color: "var(--brand-dark)", borderColor: "var(--brand)" }} onClick={() => openViewAdmModal({ ...entry.editableAdmission, _entryId: entry.id }, "payment")}>💳 {L("পেমেন্ট", "Pay")}</button>
                             <button type="button" className="mini-btn" style={{ background: "var(--accent-soft)", color: "var(--ink)", borderColor: "var(--accent)" }} onClick={() => setEditAdm(entry.editableAdmission)}>{L("এডিট", "Edit")}</button>
                             <button type="button" className="mini-btn" style={{ background: "var(--brand-soft)", color: "var(--brand-dark)", borderColor: "var(--brand)" }} title={L("একক শিক্ষার্থীর তথ্য ডাউনলোড", "Download student full info")} onClick={() => { setFullInfoDownloadTargetId(entry.id); setFullInfoDownloadOpen(true); }}>⬇</button>
                             {isConfirmDel ? (
@@ -9550,7 +9849,7 @@ function Console({
                 <tr key={x.id}><td><b>{x.name}</b></td><td>{tClass(x.cls, lang)}</td><td>{tSection(x.section, lang)}</td><td>{taka(x.payable)}</td><td>{taka(x.paid)}</td>
                 <td>{due > 0 ? <span className="pill pill-warn">{taka(due)}</span> : <span className="pill pill-ok">{L("পরিশোধিত", "Paid")}</span>}</td>
                 <td><div className="row-actions">
-                  <button className="mini-btn" onClick={() => { setPayFor(x); setPayAmt(""); }}>{L("ফি জমা নিন", "Collect Fee")}</button>
+                  <button className="mini-btn" onClick={() => openCollectFeeModal(x)}>{L("ফি জমা নিন", "Collect Fee")}</button>
                   <button className="mini-btn" onClick={() => setHistoryStudentId(x.id)}>{L("হিস্টোরি", "History")}</button>
                 </div></td></tr>); })}
               </tbody></table></div>}
@@ -9727,7 +10026,7 @@ function Console({
                   <td>{a.status === "pending" ? <span className="pill pill-warn">{L("অপেক্ষমাণ", "Pending")}</span> : a.status === "approved" ? <span className="pill pill-ok">{L("অনুমোদিত", "Approved")}</span> : <span className="pill pill-bad">{L("বাতিল", "Rejected")}</span>}</td>
                   <td>
                     <div className="row-actions">
-                      <button className="mini-btn" onClick={() => setViewAdm(a)}>{L("বিস্তারিত", "Details")}</button>
+                      <button className="mini-btn" onClick={() => openViewAdmModal(a, "profile")}>{L("বিস্তারিত", "Details")}</button>
                       <button className="mini-btn" style={{ background: "var(--accent-soft)", color: "var(--ink)", borderColor: "var(--accent)" }} onClick={() => setEditAdm(a)}>{L("এডিট", "Edit")}</button>
                       {a.status === "pending" && <>
                         <button className="mini-btn" style={{ background: "var(--brand)", color: "#fff", borderColor: "var(--brand)" }} onClick={() => approveAdmission(a)}>{L("অনুমোদন", "Approve")}</button>
@@ -10051,9 +10350,65 @@ function Console({
         const stuPhoto = a.studentPhotoUrl || a.studentPhotoDataUrl || a.photo || "";
         const certImg = a.birthCertificateUrl || a.birthCertificateDataUrl || "";
         const payReceiptImg = a.paymentReceiptUrl || a.paymentReceiptDataUrl || "";
+        const stuPasswordVal = passwordOfUser(a.studentUserId);
+        const linkedStuObj = (data.students || []).find(s =>
+          (a._studentId && s.id === a._studentId) ||
+          (a.linkedStudentId && s.id === a.linkedStudentId) ||
+          (a.id && !String(a.id).startsWith("adm-") && s.admissionId === a.id) ||
+          (a.studentUserId && s.studentUserId === a.studentUserId)
+        ) || null;
+        const effStuId = linkedStuObj ? linkedStuObj.id : (a._studentId || a.linkedStudentId || "");
+        const stuCostsList = effStuId ? costsOf(effStuId) : [];
+        const stuFeeTotals = stuCostsList.length
+          ? costTotalsOf(stuCostsList)
+          : {
+              total: Number(linkedStuObj?.payable || 0),
+              paid: Number(linkedStuObj?.paid || 0),
+              due: Math.max(0, Number(linkedStuObj?.payable || 0) - Number(linkedStuObj?.paid || 0)),
+            };
+        const stuProfileReceipts = feeReceiptsFor({
+          studentId: effStuId,
+          admissionId: a.id && !String(a.id).startsWith("adm-") ? a.id : (a.admissionId || ""),
+          studentUserId: a.studentUserId || "",
+          year: admYearOf(a),
+        });
+        const stuPendingCnt = stuProfileReceipts.filter(p => p.status === "pending").length;
+        const stuPayHistList = effStuId
+          ? (data.paymentHistory || []).filter(p => p.studentId === effStuId)
+          : [];
+        const onAdmPayReceiptFile = async e => {
+          const file = e.target.files && e.target.files[0];
+          if (!file) return;
+          if (!/^image\/(jpeg|jpg|png|webp)$/i.test(file.type)) {
+            setAdmPayMsg({ status: "err", text: L("শুধু JPG, PNG অথবা WebP ছবি আপলোড করুন।", "Please upload JPG, PNG, or WebP image.") });
+            e.target.value = "";
+            return;
+          }
+          const compressed = await compressImageFile(file, 1100, 0.78);
+          setAdmPayForm(prev => ({ ...prev, receiptDataUrl: compressed }));
+          e.target.value = "";
+        };
+        const handleAdmProfilePaymentSubmit = async e => {
+          e.preventDefault();
+          await recordAdminFeePayment({
+            studentObj: linkedStuObj,
+            admissionObj: a,
+            form: admPayForm,
+            onSuccess: () => {
+              setAdmPayForm(prev => ({
+                ...prev,
+                amount: "",
+                paymentTxId: "",
+                note: "",
+                receiptDataUrl: "",
+              }));
+            },
+          });
+        };
+
         return (
           <div className="modal-bg" onClick={e => { if (e.target === e.currentTarget) setViewAdm(null); }}>
-            <div className="modal wide">
+            <div className="modal wide" style={{ maxWidth: 880 }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, flexWrap: "wrap" }}>
                 <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
                   {stuPhoto && <img src={stuPhoto} alt={a.name} className="adm-photo-preview" />}
@@ -10064,8 +10419,11 @@ function Console({
                       {fmtYear(admYearOf(a), lang)} · {tClass(a.cls, lang)}{a.section ? ` (${tSection(a.section, lang)})` : ""}{a.assignedRoll ? ` · ${L("রোল:", "Roll:")} ${fmtNum(a.assignedRoll, lang)}` : ""} · {a.date ? fmtDate(a.date, lang) : "—"}
                     </div>
                     {a.studentUserId && (
-                      <div style={{ marginTop: 4 }}>
+                      <div style={{ marginTop: 5, display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
                         <span className="pill pill-info">🆔 {a.studentUserId}</span>
+                        <span className="pill" style={{ background: "#fef3c7", color: "#92400e", border: "1px solid #f59e0b", fontWeight: 700 }}>
+                          🔑 {L("পাসওয়ার্ড:", "PW:")} {stuPasswordVal || "—"}
+                        </span>
                       </div>
                     )}
                   </div>
@@ -10092,65 +10450,263 @@ function Console({
                 </div>
               </div>
 
-              <div className="adm-detail-grid">
-                <div className="adm-detail-item"><small>{L("জন্ম তারিখ", "Date of Birth")}</small><b>{a.dob ? fmtDate(a.dob, lang) : "—"}</b></div>
-                <div className="adm-detail-item"><small>{L("লিঙ্গ", "Sex")}</small><b>{a.gender || "—"}</b></div>
-                <div className="adm-detail-item"><small>{L("মাতার নাম (বাংলা)", "Mother's Name (Bangla)")}</small><b>{a.motherName || "—"}</b></div>
-                <div className="adm-detail-item"><small>{L("মাতার নাম (ইংরেজি)", "Mother (English)")}</small><b>{a.motherNameEn || "—"}</b></div>
-                <div className="adm-detail-item" style={{ gridColumn: "1 / -1" }}><small>{L("জাতীয়তা (Nationality)", "Nationality")}</small><b>{a.nationality || a.fatherNationality || a.motherNationality || "—"}</b></div>
-                <div className="adm-detail-item"><small>{L("পিতার নাম (বাংলা)", "Father's Name (Bangla)")}</small><b>{a.fatherName || "—"}</b></div>
-                <div className="adm-detail-item"><small>{L("পিতার নাম (ইংরেজি)", "Father (English)")}</small><b>{a.fatherNameEn || "—"}</b></div>
-                <div className="adm-detail-item"><small>{L("জন্মস্থান (বাংলা)", "Place of Birth (Bangla)")}</small><b>{a.birthPlace || "—"}</b></div>
-                <div className="adm-detail-item"><small>{L("জন্মস্থান (ইংরেজি)", "Place of Birth (English)")}</small><b>{a.birthPlaceEn || "—"}</b></div>
-                <div className="adm-detail-item" style={{ gridColumn: "1 / -1" }}><small>{L("বর্তমান ঠিকানা", "Present Address")}</small><b>{a.presentAddress || a.address || a.permanentAddress || "—"}</b></div>
-                <div className="adm-detail-item" style={{ gridColumn: "1 / -1" }}><small>{L("স্থায়ী ঠিকানা (ইংরেজি)", "Permanent Address (English)")}</small><b>{a.permanentAddressEn || a.permanentAddress || "—"}</b></div>
-                <div className="adm-detail-item"><small>{L("অভিভাবকের নাম", "Guardian Name")}</small><b>{a.guardian || a.fatherName || "—"}</b></div>
-                <div className="adm-detail-item"><small>{L("মোবাইল নম্বর", "Phone Number")}</small><b>{fmtNum(a.phone || "—", lang)}</b></div>
-                {(a.paymentMethod || a.paymentAccount || a.paymentTxId || a.paymentAmount > 0) && (
-                  <>
-                    <div className="adm-detail-item"><small>{L("ভর্তি পেমেন্ট মাধ্যম ও অ্যাকাউন্ট", "Admission Payment Method & Account")}</small><b>{a.paymentMethod || "—"}{a.paymentAccount ? ` · ${a.paymentAccount}` : ""}</b></div>
-                    <div className="adm-detail-item"><small>{L("ট্রানজেকশন আইডি ও পরিমাণ", "Transaction ID & Amount")}</small><b>{a.paymentTxId || "—"}{a.paymentAmount ? ` · ${taka(a.paymentAmount)}` : ""}</b></div>
-                  </>
-                )}
+              <div className="role-tabs" style={{ marginTop: 14, marginBottom: 14 }}>
+                <button
+                  type="button"
+                  className={viewAdmTab === "profile" ? "on" : ""}
+                  onClick={() => setViewAdmTab("profile")}
+                >
+                  👤 {L("প্রোফাইল ও তথ্য", "Profile & Info")}
+                </button>
+                <button
+                  type="button"
+                  className={viewAdmTab === "payment" ? "on" : ""}
+                  onClick={() => setViewAdmTab("payment")}
+                >
+                  💳 {L("পেমেন্ট অপশন", "Payment Options")} {stuProfileReceipts.length > 0 ? `(${fmtNum(stuProfileReceipts.length, lang)})` : ""}
+                </button>
               </div>
 
-              {certImg && (
-                <div style={{ marginTop: 14 }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
-                    <b style={{ fontSize: "13.5px" }}>{L("সংযুক্ত জন্ম নিবন্ধন সনদ", "Attached Birth Certificate")}</b>
-                    <a href={certImg} download={`birth-certificate-${a.id}.jpg`} className="mini-btn" style={{ textDecoration: "none" }}>
-                      ↓ {L("ডাউনলোড", "Download")}
-                    </a>
+              {viewAdmTab === "profile" && (
+                <>
+                  <div className="adm-detail-grid">
+                    <div className="adm-detail-item"><small>{L("জন্ম তারিখ", "Date of Birth")}</small><b>{a.dob ? fmtDate(a.dob, lang) : "—"}</b></div>
+                    <div className="adm-detail-item"><small>{L("লিঙ্গ", "Sex")}</small><b>{a.gender || "—"}</b></div>
+                    <div className="adm-detail-item"><small>{L("মাতার নাম (বাংলা)", "Mother's Name (Bangla)")}</small><b>{a.motherName || "—"}</b></div>
+                    <div className="adm-detail-item"><small>{L("মাতার নাম (ইংরেজি)", "Mother (English)")}</small><b>{a.motherNameEn || "—"}</b></div>
+                    <div className="adm-detail-item" style={{ gridColumn: "1 / -1" }}><small>{L("জাতীয়তা (Nationality)", "Nationality")}</small><b>{a.nationality || a.fatherNationality || a.motherNationality || "—"}</b></div>
+                    <div className="adm-detail-item"><small>{L("পিতার নাম (বাংলা)", "Father's Name (Bangla)")}</small><b>{a.fatherName || "—"}</b></div>
+                    <div className="adm-detail-item"><small>{L("পিতার নাম (ইংরেজি)", "Father (English)")}</small><b>{a.fatherNameEn || "—"}</b></div>
+                    <div className="adm-detail-item"><small>{L("জন্মস্থান (বাংলা)", "Place of Birth (Bangla)")}</small><b>{a.birthPlace || "—"}</b></div>
+                    <div className="adm-detail-item"><small>{L("জন্মস্থান (ইংরেজি)", "Place of Birth (English)")}</small><b>{a.birthPlaceEn || "—"}</b></div>
+                    <div className="adm-detail-item" style={{ gridColumn: "1 / -1" }}><small>{L("বর্তমান ঠিকানা", "Present Address")}</small><b>{a.presentAddress || a.address || a.permanentAddress || "—"}</b></div>
+                    <div className="adm-detail-item" style={{ gridColumn: "1 / -1" }}><small>{L("স্থায়ী ঠিকানা (ইংরেজি)", "Permanent Address (English)")}</small><b>{a.permanentAddressEn || a.permanentAddress || "—"}</b></div>
+                    <div className="adm-detail-item"><small>{L("অভিভাবকের নাম", "Guardian Name")}</small><b>{a.guardian || a.fatherName || "—"}</b></div>
+                    <div className="adm-detail-item"><small>{L("মোবাইল নম্বর", "Phone Number")}</small><b>{fmtNum(a.phone || "—", lang)}</b></div>
+                    {(a.paymentMethod || a.paymentAccount || a.paymentTxId || a.paymentAmount > 0) && (
+                      <>
+                        <div className="adm-detail-item"><small>{L("ভর্তি পেমেন্ট মাধ্যম ও অ্যাকাউন্ট", "Admission Payment Method & Account")}</small><b>{a.paymentMethod || "—"}{a.paymentAccount ? ` · ${a.paymentAccount}` : ""}</b></div>
+                        <div className="adm-detail-item"><small>{L("ট্রানজেকশন আইডি ও পরিমাণ", "Transaction ID & Amount")}</small><b>{a.paymentTxId || "—"}{a.paymentAmount ? ` · ${taka(a.paymentAmount)}` : ""}</b></div>
+                      </>
+                    )}
                   </div>
-                  <img src={certImg} alt={L("জন্ম নিবন্ধন সনদ", "Birth Certificate")} style={{ width: "100%", maxHeight: 340, objectFit: "contain", borderRadius: 10, border: "1px solid var(--line)", background: "#fff" }} />
-                </div>
+
+                  {certImg && (
+                    <div style={{ marginTop: 14 }}>
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
+                        <b style={{ fontSize: "13.5px" }}>{L("সংযুক্ত জন্ম নিবন্ধন সনদ", "Attached Birth Certificate")}</b>
+                        <a href={certImg} download={`birth-certificate-${a.id}.jpg`} className="mini-btn" style={{ textDecoration: "none" }}>
+                          ↓ {L("ডাউনলোড", "Download")}
+                        </a>
+                      </div>
+                      <img src={certImg} alt={L("জন্ম নিবন্ধন সনদ", "Birth Certificate")} style={{ width: "100%", maxHeight: 340, objectFit: "contain", borderRadius: 10, border: "1px solid var(--line)", background: "#fff" }} />
+                    </div>
+                  )}
+
+                  {payReceiptImg && (
+                    <div style={{ marginTop: 14 }}>
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
+                        <b style={{ fontSize: "13.5px" }}>{L("সংযুক্ত ভর্তি পেমেন্ট মানি রিসিট", "Attached Admission Payment Receipt")}</b>
+                        <a href={payReceiptImg} download={`payment-receipt-${a.id}.jpg`} className="mini-btn" style={{ textDecoration: "none" }}>
+                          ↓ {L("ডাউনলোড", "Download")}
+                        </a>
+                      </div>
+                      <img src={payReceiptImg} alt={L("পেমেন্ট রিসিট", "Payment Receipt")} style={{ width: "100%", maxHeight: 340, objectFit: "contain", borderRadius: 10, border: "1px solid var(--line)", background: "#fff", cursor: "pointer" }} onClick={() => setPreviewReceiptModal({ url: payReceiptImg, title: `${a.name} · ${L("ভর্তির মানি রিসিট", "Admission Payment Receipt")}` })} />
+                    </div>
+                  )}
+                </>
               )}
 
-              {payReceiptImg && (
-                <div style={{ marginTop: 14 }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
-                    <b style={{ fontSize: "13.5px" }}>{L("সংযুক্ত ভর্তি পেমেন্ট মানি রিসিট", "Attached Admission Payment Receipt")}</b>
-                    <a href={payReceiptImg} download={`payment-receipt-${a.id}.jpg`} className="mini-btn" style={{ textDecoration: "none" }}>
-                      ↓ {L("ডাউনলোড", "Download")}
-                    </a>
+              {viewAdmTab === "payment" && (
+                <div style={{ display: "grid", gap: 14 }}>
+                  <div className="hist-stats" style={{ marginBottom: 0 }}>
+                    <div className="hist-stat">
+                      <span>{L("মোট বার্ষিক ফি", "Total Fee")}</span>
+                      <b>{taka(stuFeeTotals.total)}</b>
+                    </div>
+                    <div className="hist-stat">
+                      <span>{L("মোট পরিশোধিত", "Total Paid")}</span>
+                      <b style={{ color: "var(--brand)" }}>{taka(stuFeeTotals.paid)}</b>
+                    </div>
+                    <div className="hist-stat">
+                      <span>{L("অবশিষ্ট বকেয়া", "Current Due")}</span>
+                      <b style={{ color: stuFeeTotals.due > 0 ? "var(--danger)" : "var(--brand)" }}>{taka(stuFeeTotals.due)}</b>
+                    </div>
                   </div>
-                  <img src={payReceiptImg} alt={L("পেমেন্ট রিসিট", "Payment Receipt")} style={{ width: "100%", maxHeight: 340, objectFit: "contain", borderRadius: 10, border: "1px solid var(--line)", background: "#fff", cursor: "pointer" }} onClick={() => setPreviewReceiptModal({ url: payReceiptImg, title: `${a.name} · ${L("ভর্তির মানি রিসিট", "Admission Payment Receipt")}` })} />
-                </div>
-              )}
 
-              {(() => {
-                const stuProfileReceipts = feeReceiptsFor({
-                  studentId: a._studentId || a.linkedStudentId || "",
-                  admissionId: a.id && !String(a.id).startsWith("adm-") ? a.id : (a.admissionId || ""),
-                  studentUserId: a.studentUserId || "",
-                  year: admYearOf(a),
-                });
-                const stuPendingCnt = stuProfileReceipts.filter(p => p.status === "pending").length;
-                return (
-                  <div style={{ marginTop: 16, paddingTop: 14, borderTop: "1px solid var(--line)" }}>
+                  {!isStudent && (
+                    <div className="card" style={{ margin: 0, background: "var(--bg2)" }}>
+                      <h3 style={{ marginTop: 0, fontSize: 15.5 }}>💳 {L("নতুন পেমেন্ট ও মানি রিসিট যোগ করুন", "Add Payment & Upload Money Receipt")}</h3>
+                      <form onSubmit={handleAdmProfilePaymentSubmit} style={{ display: "grid", gap: 10 }}>
+                        <div className="form-grid" style={{ gap: 10 }}>
+                          <div>
+                            <label>{L("পেমেন্ট তারিখ *", "Payment Date *")}</label>
+                            <input
+                              type="date"
+                              required
+                              value={admPayForm.paymentDate}
+                              onChange={e => setAdmPayForm(prev => ({ ...prev, paymentDate: e.target.value }))}
+                            />
+                          </div>
+                          <div>
+                            <label>{L("পরিমাণ (৳) *", "Amount (৳) *")}</label>
+                            <input
+                              type="number"
+                              min="1"
+                              required
+                              value={admPayForm.amount}
+                              onChange={e => setAdmPayForm(prev => ({ ...prev, amount: e.target.value }))}
+                              placeholder={L("যেমন: 1000", "e.g. 1000")}
+                            />
+                          </div>
+                          <div>
+                            <label>{L("বেতন / ফি-এর খাত", "Fee Head")}</label>
+                            <select
+                              value={admPayForm.costItemId || admPayForm.feeHead}
+                              onChange={e => {
+                                const val = e.target.value;
+                                const matchedCost = stuCostsList.find(c => c.id === val);
+                                if (matchedCost) {
+                                  const remDue = Math.max(0, (+matchedCost.amount || 0) - (+matchedCost.paid || 0));
+                                  setAdmPayForm(prev => ({
+                                    ...prev,
+                                    costItemId: matchedCost.id,
+                                    feeHead: matchedCost.name,
+                                    amount: remDue > 0 ? String(remDue) : prev.amount,
+                                  }));
+                                } else {
+                                  setAdmPayForm(prev => ({ ...prev, costItemId: "", feeHead: val }));
+                                }
+                              }}
+                            >
+                              <option value="মাসিক বেতন">{L("মাসিক বেতন", "Monthly Tuition Fee")}</option>
+                              <option value="অন্যান্য বকেয়া">{L("অন্যান্য বকেয়া", "Other Dues")}</option>
+                              {stuCostsList.map(c => {
+                                const remDue = Math.max(0, (+c.amount || 0) - (+c.paid || 0));
+                                return (
+                                  <option key={c.id} value={c.id}>
+                                    {tCostHead(c.name, lang)} ({L("বকেয়া:", "Due:")} {taka(remDue)})
+                                  </option>
+                                );
+                              })}
+                            </select>
+                          </div>
+                          <div>
+                            <label>{L("মাস", "Month")}</label>
+                            <select value={admPayForm.month} onChange={e => setAdmPayForm(prev => ({ ...prev, month: e.target.value }))}>
+                              {BD_MONTHS.map(m => <option key={m} value={m}>{m}</option>)}
+                            </select>
+                          </div>
+                        </div>
+
+                        <div>
+                          <label>{L("পেমেন্ট মাধ্যম *", "Payment Method *")}</label>
+                          <div className="adm-pay-methods">
+                            {FEE_PAYMENT_METHODS.map(pm => (
+                              <button
+                                key={pm.id}
+                                type="button"
+                                className={`adm-pay-method-btn ${admPayForm.paymentMethod === pm.id ? "on" : ""}`}
+                                onClick={() => setAdmPayForm(prev => ({ ...prev, paymentMethod: pm.id }))}
+                              >
+                                <span>{lang === "en" ? pm.en : pm.bn}</span>
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div className="form-grid" style={{ gap: 10 }}>
+                          <div>
+                            <label>
+                              {(admPayForm.paymentMethod === "ব্যাংক" || admPayForm.paymentMethod === "ব্যাংক অ্যাকাউন্ট")
+                                ? L("ব্যাংক ও অ্যাকাউন্ট নম্বর", "Bank & Account No.")
+                                : admPayForm.paymentMethod === "সরাসরি"
+                                ? L("গ্রহণকারীর নাম / রিসিট নং", "Receiver Name / Counter")
+                                : L(`${admPayForm.paymentMethod} নম্বর`, `${admPayForm.paymentMethod} Number`)}
+                            </label>
+                            <input
+                              value={admPayForm.paymentAccount}
+                              onChange={e => setAdmPayForm(prev => ({ ...prev, paymentAccount: e.target.value }))}
+                              placeholder={(admPayForm.paymentMethod === "ব্যাংক" || admPayForm.paymentMethod === "ব্যাংক অ্যাকাউন্ট") ? L("ব্যাংক ও অ্যাকাউন্ট", "Bank & Account") : admPayForm.paymentMethod === "সরাসরি" ? L("যেমন: অফিস ক্যাশিয়ার", "Office Cashier") : "01XXXXXXXXX"}
+                            />
+                          </div>
+                          <div>
+                            <label>{L("ট্রানজেকশন আইডি / রিসিট নং", "TxID / Receipt No.")}</label>
+                            <input
+                              value={admPayForm.paymentTxId}
+                              onChange={e => setAdmPayForm(prev => ({ ...prev, paymentTxId: e.target.value }))}
+                              placeholder="TxID / Ref"
+                            />
+                          </div>
+                          <div className="full">
+                            <label>{L("মন্তব্য (ঐচ্ছিক)", "Note (Optional)")}</label>
+                            <input
+                              value={admPayForm.note}
+                              onChange={e => setAdmPayForm(prev => ({ ...prev, note: e.target.value }))}
+                              placeholder={L("সংক্ষিপ্ত তথ্য", "Optional note")}
+                            />
+                          </div>
+                        </div>
+
+                        <div>
+                          <label>{L("মানি রিসিট আপলোড (JPG / PNG / WebP)", "Upload Money Receipt (JPG / PNG / WebP)")}</label>
+                          <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+                            <input type="file" accept="image/jpeg,image/jpg,image/png,image/webp" onChange={onAdmPayReceiptFile} style={{ flex: 1 }} />
+                            {admPayForm.receiptDataUrl && (
+                              <>
+                                <img
+                                  src={admPayForm.receiptDataUrl}
+                                  alt={L("মানি রিসিট", "Money Receipt")}
+                                  className="receipt-thumb"
+                                  onClick={() => setPreviewReceiptModal({ url: admPayForm.receiptDataUrl, title: L("মানি রিসিট প্রিভিউ", "Money Receipt Preview") })}
+                                />
+                                <button type="button" className="mini-btn red" onClick={() => setAdmPayForm(prev => ({ ...prev, receiptDataUrl: "" }))}>
+                                  {L("সরান", "Remove")}
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        </div>
+
+                        {admPayMsg.status !== "idle" && (
+                          <div className={`adm-scan-msg ${admPayMsg.status === "ok" ? "ok" : "err"}`}>{admPayMsg.text}</div>
+                        )}
+
+                        <button type="submit" className="btn btn-brand" disabled={admPayBusy}>
+                          {admPayBusy ? L("সংরক্ষণ হচ্ছে…", "Saving Payment…") : L("✓ পেমেন্ট সংরক্ষণ করুন", "✓ Save Payment")}
+                        </button>
+                      </form>
+                    </div>
+                  )}
+
+                  {stuCostsList.length > 0 && (
+                    <div>
+                      <b style={{ fontSize: "13.5px", display: "block", marginBottom: 6 }}>{L("খাতভিত্তিক ফি ও বকেয়া", "Head-wise Fee & Due")}</b>
+                      <div className="table-wrap">
+                        <table>
+                          <thead><tr><th>{L("খাত", "Head")}</th><th>{L("নির্ধারিত", "Payable")}</th><th>{L("জমা", "Paid")}</th><th>{L("বকেয়া", "Due")}</th></tr></thead>
+                          <tbody>
+                            {stuCostsList.map(c => {
+                              const rem = Math.max(0, (+c.amount || 0) - (+c.paid || 0));
+                              return (
+                                <tr key={c.id}>
+                                  <td><b>{tCostHead(c.name, lang)}</b></td>
+                                  <td>{taka(c.amount)}</td>
+                                  <td style={{ color: "var(--brand)", fontWeight: 700 }}>{taka(c.paid)}</td>
+                                  <td>{rem > 0 ? <span style={{ color: "var(--danger)", fontWeight: 700 }}>{taka(rem)}</span> : <span className="pill pill-ok">{L("পূর্ণ", "Paid")}</span>}</td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )}
+
+                  <div style={{ paddingTop: 6 }}>
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
                       <b style={{ fontSize: "14px", color: "var(--brand-dark)" }}>
-                        💳 {L("জমাকৃত ফি ও মানি রিসিটসমূহ", "Submitted Fee Receipts")} ({fmtNum(stuProfileReceipts.length, lang)})
+                        🧾 {L("জমাকৃত ফি ও মানি রিসিটসমূহ", "Submitted Fee Receipts")} ({fmtNum(stuProfileReceipts.length, lang)})
                       </b>
                       {stuPendingCnt > 0 && (
                         <span style={{ fontSize: 12.5, fontWeight: 700, color: "var(--danger)" }}>
@@ -10160,7 +10716,7 @@ function Console({
                     </div>
                     {stuProfileReceipts.length === 0 ? (
                       <div style={{ fontSize: 13, color: "var(--muted)" }}>
-                        {L("এই শিক্ষার্থী এখনো কোনো ফি রিসিট জমা দেয়নি।", "No fee receipts submitted by this student yet.")}
+                        {L("এই শিক্ষার্থীর এখনো কোনো মানি রিসিট সংরক্ষিত নেই।", "No fee receipts saved for this student yet.")}
                       </div>
                     ) : (
                       <div style={{ display: "grid", gap: 10 }}>
@@ -10195,7 +10751,7 @@ function Console({
                                   {p.paymentTxId ? ` · TxID: ${p.paymentTxId}` : ""}
                                 </div>
                                 <div style={{ fontSize: 12, color: "var(--muted)", marginTop: 2 }}>
-                                  {p.submittedAt ? fmtDate(String(p.submittedAt).slice(0, 10), lang) : "—"}
+                                  📅 {(p.paymentDate || p.submittedAt) ? fmtDate(String(p.paymentDate || p.submittedAt).slice(0, 10), lang) : "—"}
                                   {p.note ? ` · ${p.note}` : ""}
                                 </div>
                               </div>
@@ -10238,8 +10794,36 @@ function Console({
                       </div>
                     )}
                   </div>
-                );
-              })()}
+
+                  {stuPayHistList.length > 0 && (
+                    <div>
+                      <b style={{ fontSize: "13.5px", display: "block", marginBottom: 6 }}>{L("লেনদেনের ইতিহাস", "Payment Transaction History")} ({fmtNum(stuPayHistList.length, lang)})</b>
+                      <div className="table-wrap" style={{ maxHeight: 220, overflowY: "auto" }}>
+                        <table>
+                          <thead><tr><th>{L("তারিখ", "Date")}</th><th>{L("খাত", "Head")}</th><th>{L("পরিমাণ", "Amount")}</th><th>{L("বিবরণ", "Details")}</th></tr></thead>
+                          <tbody>
+                            {stuPayHistList.map(h => (
+                              <tr key={h.id}>
+                                <td>{fmtDate(h.date, lang)}</td>
+                                <td><b>{tCostHead(h.head, lang)}</b></td>
+                                <td style={{ color: "var(--brand)", fontWeight: 700 }}>{taka(h.amount)}</td>
+                                <td style={{ fontSize: 12, color: "var(--muted)" }}>
+                                  {h.note || "—"}
+                                  {h.receiptUrl && (
+                                    <button type="button" className="mini-btn" style={{ marginLeft: 6 }} onClick={() => setPreviewReceiptModal({ url: h.receiptUrl, title: `${a.name} · ${h.head}` })}>
+                                      🧾 {L("রিসিট", "Receipt")}
+                                    </button>
+                                  )}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           </div>
         );
@@ -10270,6 +10854,7 @@ function Console({
           activeYear={curYr}
           onPhoto={onPhoto}
           photoErr={photoErr}
+          currentPassword={passwordOfUser(editAdm.studentUserId)}
           close={() => setEditAdm(null)}
           save={saveEditedAdmission}
         />
@@ -10331,7 +10916,7 @@ function Console({
             onPreviewReceipt={(url, title) => setPreviewReceiptModal({ url, title })}
             isStudent={isStudent}
             close={() => setHistoryStudentId(null)}
-            onCollectFee={() => { setHistoryStudentId(null); setPayFor(st); setPayAmt(""); }}
+            onCollectFee={() => { setHistoryStudentId(null); openCollectFeeModal(st); }}
             onOpenIdCard={() => { setHistoryStudentId(null); setIdCardStudentId(st.id); }}
             toast={toast}
           />
@@ -10437,6 +11022,7 @@ function Console({
           activeYear={curYr}
           availableYears={yearList}
           yearSnapshots={yearSnapshots}
+          studentPasswords={studentPasswords}
           initialClass={fullInfoClassFilter}
           initialSection={fullInfoSectionFilter}
           initialStudentId={fullInfoDownloadTargetId}
@@ -10621,20 +11207,115 @@ function Console({
         save={f => { patch({ routes: [...data.routes, { ...f, id: uid() }] }); setRouteForm(false); toast(L("রুট যোগ হয়েছে", "Route added")); }} />}
       {loanForm && <LoanForm data={data} close={() => setLoanForm(false)}
         save={(bookId, studentId) => { patch({ loans: [...data.loans, { id: uid(), bookId, studentId, date: todayStr(curYr), returned: false }] }); setLoanForm(false); toast(L("বই ধার দেওয়া হয়েছে", "Book issued")); }} />}
-      {payFor && (
-        <div className="modal-bg" onClick={e => { if (e.target === e.currentTarget) setPayFor(null); }}>
-          <form className="modal" onSubmit={e => { e.preventDefault(); savePay(); }}>
-            <h2>{L("ফি জমা নিন", "Collect Fee")}</h2>
-            <p className="sub">{payFor.name} · {L("বকেয়া", "Due")} {taka((+payFor.payable || 0) - (+payFor.paid || 0))}</p>
-            <label>{L("জমার পরিমাণ (৳)", "Payment Amount (৳)")}</label>
-            <input type="number" min="1" value={payAmt} onChange={e => setPayAmt(e.target.value)} autoFocus />
-            <div style={{ display: "flex", gap: 9, marginTop: 16, flexWrap: "wrap" }}>
-              <button type="submit" className="btn btn-brand" style={{ flex: 1 }}>{L("জমা নিশ্চিত করুন", "Confirm Payment")}</button>
-              <button type="button" className="btn btn-ghost" onClick={() => setPayFor(null)}>{L("বাতিল", "Cancel")}</button>
-            </div>
-          </form>
-        </div>
-      )}
+      {payFor && (() => {
+        const payStuCosts = costsOf(payFor.id);
+        const onCollectReceiptFile = async e => {
+          const file = e.target.files && e.target.files[0];
+          if (!file) return;
+          if (!/^image\/(jpeg|jpg|png|webp)$/i.test(file.type)) {
+            toast(L("শুধু JPG, PNG অথবা WebP ছবি আপলোড করুন।", "Please upload JPG, PNG, or WebP image."), true);
+            e.target.value = "";
+            return;
+          }
+          const compressed = await compressImageFile(file, 1100, 0.78);
+          setAdmPayForm(prev => ({ ...prev, receiptDataUrl: compressed }));
+          e.target.value = "";
+        };
+        const submitCollectFee = async e => {
+          e.preventDefault();
+          const ok = await recordAdminFeePayment({
+            studentObj: payFor,
+            form: admPayForm,
+            onSuccess: () => {
+              setPayFor(null);
+              setPayAmt("");
+            },
+          });
+          return ok;
+        };
+        return (
+          <div className="modal-bg" onClick={e => { if (e.target === e.currentTarget) setPayFor(null); }}>
+            <form className="modal wide" style={{ maxWidth: 660 }} onSubmit={submitCollectFee}>
+              <h2 style={{ margin: "0 0 4px" }}>{L("ফি জমা নিন", "Collect Fee")}</h2>
+              <p className="sub">{payFor.name} · {tClass(payFor.cls, lang)} ({tSection(payFor.section, lang)}) · {L("বকেয়া", "Due")} {taka((+payFor.payable || 0) - (+payFor.paid || 0))}</p>
+              <div className="form-grid" style={{ gap: 10 }}>
+                <div>
+                  <label>{L("পেমেন্ট তারিখ *", "Payment Date *")}</label>
+                  <input type="date" required value={admPayForm.paymentDate} onChange={e => setAdmPayForm(prev => ({ ...prev, paymentDate: e.target.value }))} />
+                </div>
+                <div>
+                  <label>{L("জমার পরিমাণ (৳) *", "Payment Amount (৳) *")}</label>
+                  <input type="number" min="1" required value={admPayForm.amount} onChange={e => setAdmPayForm(prev => ({ ...prev, amount: e.target.value }))} autoFocus />
+                </div>
+                <div>
+                  <label>{L("ফি-এর খাত", "Fee Head")}</label>
+                  <select
+                    value={admPayForm.costItemId || admPayForm.feeHead}
+                    onChange={e => {
+                      const val = e.target.value;
+                      const matched = payStuCosts.find(c => c.id === val);
+                      if (matched) {
+                        const remDue = Math.max(0, (+matched.amount || 0) - (+matched.paid || 0));
+                        setAdmPayForm(prev => ({ ...prev, costItemId: matched.id, feeHead: matched.name, amount: remDue > 0 ? String(remDue) : prev.amount }));
+                      } else {
+                        setAdmPayForm(prev => ({ ...prev, costItemId: "", feeHead: val }));
+                      }
+                    }}
+                  >
+                    <option value="মাসিক বেতন">{L("মাসিক বেতন", "Monthly Tuition Fee")}</option>
+                    <option value="অন্যান্য বকেয়া">{L("অন্যান্য বকেয়া", "Other Dues")}</option>
+                    {payStuCosts.map(c => (
+                      <option key={c.id} value={c.id}>{tCostHead(c.name, lang)} ({L("বকেয়া:", "Due:")} {taka(Math.max(0, (+c.amount || 0) - (+c.paid || 0)))})</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label>{L("মাস", "Month")}</label>
+                  <select value={admPayForm.month} onChange={e => setAdmPayForm(prev => ({ ...prev, month: e.target.value }))}>
+                    {BD_MONTHS.map(m => <option key={m} value={m}>{m}</option>)}
+                  </select>
+                </div>
+              </div>
+              <div style={{ marginTop: 10 }}>
+                <label>{L("পেমেন্ট মাধ্যম *", "Payment Method *")}</label>
+                <div className="adm-pay-methods">
+                  {FEE_PAYMENT_METHODS.map(pm => (
+                    <button key={pm.id} type="button" className={`adm-pay-method-btn ${admPayForm.paymentMethod === pm.id ? "on" : ""}`} onClick={() => setAdmPayForm(prev => ({ ...prev, paymentMethod: pm.id }))}>
+                      <span>{lang === "en" ? pm.en : pm.bn}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="form-grid" style={{ gap: 10, marginTop: 10 }}>
+                <div>
+                  <label>{L("নম্বর / অ্যাকাউন্ট / মাধ্যম তথ্য", "Account / Receiver")}</label>
+                  <input value={admPayForm.paymentAccount} onChange={e => setAdmPayForm(prev => ({ ...prev, paymentAccount: e.target.value }))} placeholder={admPayForm.paymentMethod === "সরাসরি" ? L("অফিস ক্যাশিয়ার", "Office Cashier") : "01XXXXXXXXX / Account"} />
+                </div>
+                <div>
+                  <label>{L("ট্রানজেকশন আইডি / রিসিট নং", "TxID / Receipt No.")}</label>
+                  <input value={admPayForm.paymentTxId} onChange={e => setAdmPayForm(prev => ({ ...prev, paymentTxId: e.target.value }))} placeholder="TxID / Ref" />
+                </div>
+                <div className="full">
+                  <label>{L("মানি রিসিট আপলোড (ঐচ্ছিক, JPG / PNG)", "Upload Money Receipt (Optional)")}</label>
+                  <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+                    <input type="file" accept="image/jpeg,image/jpg,image/png,image/webp" onChange={onCollectReceiptFile} style={{ flex: 1 }} />
+                    {admPayForm.receiptDataUrl && (
+                      <>
+                        <img src={admPayForm.receiptDataUrl} alt={L("রিসিট", "Receipt")} className="receipt-thumb" />
+                        <button type="button" className="mini-btn red" onClick={() => setAdmPayForm(prev => ({ ...prev, receiptDataUrl: "" }))}>{L("সরান", "Remove")}</button>
+                      </>
+                    )}
+                  </div>
+                </div>
+              </div>
+              <div style={{ display: "flex", gap: 9, marginTop: 16, flexWrap: "wrap" }}>
+                <button type="submit" className="btn btn-brand" style={{ flex: 1 }} disabled={admPayBusy}>{admPayBusy ? L("সংরক্ষণ হচ্ছে…", "Saving…") : L("জমা নিশ্চিত করুন", "Confirm Payment")}</button>
+                <button type="button" className="btn btn-ghost" onClick={() => setPayFor(null)}>{L("বাতিল", "Cancel")}</button>
+              </div>
+            </form>
+          </div>
+        );
+      })()}
       {empForm && <SimpleForm title={editEmp ? L("কর্মী সম্পাদনা", "Edit Staff") : L("নতুন অফিস কর্মী", "New Office Staff")} close={() => { setEmpForm(false); setEditEmp(null); }}
         fields={[
           { k: "name", l: L("নাম *", "Name *"), def: editEmp ? editEmp.name : "" },
@@ -12848,7 +13529,7 @@ function StudentIdCardModal({ student, settings, onUpdateStudent, onUpdateSettin
 }
 
 function FullInfoDownloadModal({
-  data, settings, activeYear, availableYears, yearSnapshots,
+  data, settings, activeYear, availableYears, yearSnapshots, studentPasswords = {},
   initialClass = "সব", initialSection = "সব", initialStudentId = "", close, toast
 }) {
   const { lang, L } = useLang();
@@ -12859,6 +13540,7 @@ function FullInfoDownloadModal({
   const [clsFilter, setClsFilter] = useState(initialClass || "সব");
   const [secFilter, setSecFilter] = useState(initialSection || "সব");
   const [selectedStudentId, setSelectedStudentId] = useState(initialStudentId || "");
+  const pwOfUser = uidStr => (uidStr && studentPasswords ? studentPasswords[String(uidStr).trim().toUpperCase()] || "" : "");
 
   const targetDataset = useMemo(() => {
     const yr = normalizeYearId(selectedYear);
@@ -12932,6 +13614,7 @@ function FullInfoDownloadModal({
       clsFilter,
       secFilter,
       lang,
+      studentPasswords,
     });
     toast(
       downloadMode === "single"
@@ -13065,7 +13748,7 @@ function FullInfoDownloadModal({
                 <div className="full-info-single-item"><small>{L("শিক্ষার্থীর নাম (বাংলা)", "Student Name (Bangla)")}</small><b>{activeSingleEntry.name || "—"}</b></div>
                 <div className="full-info-single-item"><small>{L("শিক্ষার্থীর নাম (ইংরেজি)", "Student Name (English)")}</small><b>{activeSingleEntry.nameEn || "—"}</b></div>
                 <div className="full-info-single-item"><small>{L("শ্রেণি ও শাখা", "Class & Section")}</small><b>{tClass(activeSingleEntry.cls, lang)} ({tSection(activeSingleEntry.section || "ক", lang)})</b></div>
-                <div className="full-info-single-item"><small>{L("রোল ও ইউজার আইডি", "Roll & User ID")}</small><b>{activeSingleEntry.roll ? fmtNum(activeSingleEntry.roll, lang) : "—"}{activeSingleEntry.studentUserId ? ` · ${activeSingleEntry.studentUserId}` : ""}</b></div>
+                <div className="full-info-single-item"><small>{L("রোল, ইউজার আইডি ও পাসওয়ার্ড", "Roll, User ID & Password")}</small><b>{activeSingleEntry.roll ? fmtNum(activeSingleEntry.roll, lang) : "—"}{activeSingleEntry.studentUserId ? ` · ${activeSingleEntry.studentUserId}` : ""}{pwOfUser(activeSingleEntry.studentUserId) ? ` · PW: ${pwOfUser(activeSingleEntry.studentUserId)}` : ""}</b></div>
                 <div className="full-info-single-item"><small>{L("জন্ম তারিখ", "Date of Birth")}</small><b>{activeSingleEntry.dob ? fmtDate(activeSingleEntry.dob, lang) : "—"}</b></div>
                 <div className="full-info-single-item"><small>{L("লিঙ্গ ও জাতীয়তা", "Sex & Nationality")}</small><b>{activeSingleEntry.gender || "—"}{activeSingleEntry.nationality ? ` · ${activeSingleEntry.nationality}` : ""}</b></div>
                 <div className="full-info-single-item"><small>{L("জন্মস্থান (বাংলা)", "Place of Birth (Bangla)")}</small><b>{activeSingleEntry.birthPlace || "—"}</b></div>
@@ -13134,7 +13817,7 @@ function FullInfoDownloadModal({
                       <td>
                         <div><b>{e.name}</b></div>
                         {e.nameEn && <div style={{ fontSize: 10.5, color: "#46543f" }}>{e.nameEn}</div>}
-                        {e.studentUserId && <div style={{ fontSize: 10.5, fontWeight: 700 }}>{e.studentUserId}</div>}
+                        {e.studentUserId && <div style={{ fontSize: 10.5, fontWeight: 700 }}>{e.studentUserId}{pwOfUser(e.studentUserId) ? ` / ${pwOfUser(e.studentUserId)}` : ""}</div>}
                       </td>
                       <td>
                         <div>{e.dob ? fmtDate(e.dob, lang) : "—"}</div>
@@ -14095,6 +14778,7 @@ function AppInner() {
   const [consoleInitSec, setConsoleInitSec] = useState(null);
   const [user, setUser] = useState(null);
   const [authToken, setAuthToken] = useState("");
+  const [studentPasswords, setStudentPasswords] = useState({});
   const [loginOpen, setLoginOpen] = useState(false);
   const [admissionOpen, setAdmissionOpen] = useState(false);
   const [admConfirmInfo, setAdmConfirmInfo] = useState(null);
@@ -14321,6 +15005,9 @@ function AppInner() {
   const applyFullSnapshot = snapData => {
     if (!snapData) return;
     const isAdminReader = Boolean(userRef.current && userRef.current.role !== "student");
+    if (isAdminReader && snapData.studentPasswords && typeof snapData.studentPasswords === "object") {
+      setStudentPasswords(prev => ({ ...prev, ...snapData.studentPasswords }));
+    }
     setPublicStats({
       fromServer: true,
       studentCount: Array.isArray(snapData.students) ? snapData.students.length : Number(snapData.studentCount || 0),
@@ -15228,8 +15915,34 @@ function AppInner() {
     }
     setAuthToken("");
     setUser(null);
+    setStudentPasswords({});
     setView("landing");
     toast(L("লগআউট হয়েছে", "Logged out"));
+  };
+
+  const updateStudentPassword = async ({ studentUserId, newPassword, admissionId = "", linkedStudentId = "", name = "", cls = "", section = "", year = "2026" }) => {
+    if (!authTokenRef.current) return { ok: false, message: L("অনুগ্রহ করে পুনরায় লগইন করুন।", "Please log in again.") };
+    try {
+      const res = await fetch("/api/school/student-credentials", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer " + authTokenRef.current,
+        },
+        body: JSON.stringify({ studentUserId, newPassword, admissionId, linkedStudentId, name, cls, section, year }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.ok) {
+        return { ok: false, message: json.message || L("পাসওয়ার্ড সংরক্ষণ করা যায়নি।", "Failed to save password.") };
+      }
+      const suid = String(json.userId || studentUserId || "").trim().toUpperCase();
+      if (suid) {
+        setStudentPasswords(prev => ({ ...prev, [suid]: newPassword }));
+      }
+      return { ok: true };
+    } catch {
+      return { ok: false, message: L("সার্ভারের সাথে সংযোগ করা যায়নি।", "Server connection failed.") };
+    }
   };
 
   const submitAdmission = async f => {
@@ -15370,6 +16083,12 @@ function AppInner() {
       if (json.admission && json.admission.id) {
         finalAdm = { ...basePayload, ...json.admission };
       }
+      if (finalAdm.studentUserId && studentPassword) {
+        setStudentPasswords(prev => ({
+          ...prev,
+          [String(finalAdm.studentUserId).trim().toUpperCase()]: studentPassword,
+        }));
+      }
     } catch {
       toast(L("সার্ভারের সাথে সংযোগ ব্যর্থ হয়েছে — অনুগ্রহ করে আবার চেষ্টা করুন।", "Could not connect to server — please try again."), true);
       return false;
@@ -15501,7 +16220,9 @@ function AppInner() {
             onPromoteStudents={promoteStudentsToYear}
             onCopyTeachersToYear={copyTeachersToYear}
             onCopySubjectsToYear={copySubjectsToYear}
-            onAdminAddStudent={submitAdminStudent} />
+            onAdminAddStudent={submitAdminStudent}
+            studentPasswords={studentPasswords}
+            onUpdateStudentPassword={updateStudentPassword} />
         : <Landing data={data} user={user} goConsole={goConsole} openLogin={() => setLoginOpen(true)} logout={logout} openAdmission={() => setAdmissionOpen(true)} toast={toast} publicStats={publicStats}
             activeYear={activeYear}
             availableYears={availableYears}

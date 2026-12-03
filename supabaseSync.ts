@@ -2795,6 +2795,7 @@ export interface StudentAuthEntry {
   userId: string;
   salt: string;
   hash: string;
+  encPassword?: string;
   admissionId: string;
   linkedStudentId?: string;
   name?: string;
@@ -2817,6 +2818,7 @@ export interface StudentFeePaymentEntry {
   feeHead: string;
   costItemId?: string;
   month: string;
+  paymentDate?: string;
   amount: number;
   paymentMethod: string;
   paymentAccount: string;
