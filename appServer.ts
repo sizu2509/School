@@ -25,10 +25,17 @@ import {
   saveStudentFeePaymentsToSupabase,
   uploadFeeReceiptImageToSupabase,
   loadStudentScopedBundleFromSupabase,
+  loadRecruitmentApplicationsFromSupabase,
+  saveRecruitmentApplicationsToSupabase,
+  uploadRecruitmentAssetToSupabase,
+  deleteRecruitmentStorageFilesFromSupabase,
   broadcastSchoolUpdate,
   ensure2026TenFullInfoSeedInSupabase,
   type StudentAuthEntry,
   type StudentFeePaymentEntry,
+  type RecruitmentEducationItem,
+  type RecruitmentExperienceItem,
+  type RecruitmentApplicationEntry,
 } from "./supabaseSync.ts";
 import {
   buildTenFullInfoStudentsData,
@@ -54,6 +61,7 @@ const ALL_MODULES = [
   "library",
   "transport",
   "admissions",
+  "recruitment",
   "media",
   "achievements",
   "employees",
@@ -109,6 +117,7 @@ const AUTH_DATA_DIR = path.resolve(process.cwd(), ".data");
 const AUTH_STORE_FILE = path.join(AUTH_DATA_DIR, "master-auth.json");
 const STUDENT_AUTH_FILE = path.join(AUTH_DATA_DIR, "student-auth.json");
 const STUDENT_FEE_PAYMENTS_FILE = path.join(AUTH_DATA_DIR, "student-fee-payments.json");
+const RECRUITMENT_FILE = path.join(AUTH_DATA_DIR, "recruitment-applications.json");
 const LOCAL_ADMISSIONS_FILE = path.join(AUTH_DATA_DIR, "local-admissions.json");
 
 interface ClaimedMaster {
@@ -783,6 +792,58 @@ async function persistStudentFeePayments(list: StudentFeePaymentEntry[]): Promis
   if (getSupabaseConfig().configured) {
     await saveStudentFeePaymentsToSupabase(list);
   }
+}
+
+async function resolveRecruitmentApplications(): Promise<RecruitmentApplicationEntry[]> {
+  const localList = readJsonFile<RecruitmentApplicationEntry[]>(RECRUITMENT_FILE, []);
+  if (getSupabaseConfig().configured) {
+    const dbList = await loadRecruitmentApplicationsFromSupabase();
+    if (dbList.length > 0) return dbList;
+  }
+  return Array.isArray(localList) ? localList : [];
+}
+
+async function persistRecruitmentApplications(list: RecruitmentApplicationEntry[]): Promise<void> {
+  writeJsonFile(RECRUITMENT_FILE, list);
+  if (getSupabaseConfig().configured) {
+    await saveRecruitmentApplicationsToSupabase(list);
+  }
+}
+
+function canManageRecruitment(u: AuthUser | undefined): boolean {
+  if (!u || u.role === "student") return false;
+  if (u.isMasterAdmin || u.role === "master" || u.role === "admin") return true;
+  return Array.isArray(u.allowedModules) && u.allowedModules.includes("recruitment");
+}
+
+function safeRecruitmentUrl(raw: unknown): string {
+  if (typeof raw !== "string") return "";
+  const s = raw.trim();
+  if (!s) return "";
+  if (/^https?:\/\//i.test(s)) {
+    try {
+      const u = new URL(s);
+      return u.protocol === "https:" || u.protocol === "http:" ? u.toString().slice(0, 1500) : "";
+    } catch {
+      return "";
+    }
+  }
+  if (/^data:(?:image\/(?:jpeg|jpg|png|webp)|application\/pdf);base64,[A-Za-z0-9+/=\r\n]+$/i.test(s)) {
+    return s;
+  }
+  return "";
+}
+
+function collectRecruitmentStoragePaths(app: RecruitmentApplicationEntry): string[] {
+  const paths: string[] = [];
+  if (app.photoStoragePath) paths.push(app.photoStoragePath);
+  if (app.signatureStoragePath) paths.push(app.signatureStoragePath);
+  if (Array.isArray(app.educations)) {
+    for (const ed of app.educations) {
+      if (ed?.certificateStoragePath) paths.push(ed.certificateStoragePath);
+    }
+  }
+  return Array.from(new Set(paths.filter(Boolean)));
 }
 
 function signToken(user: AuthUser): string {
@@ -1929,6 +1990,7 @@ export function createApiApp(): express.Express {
               attendanceTimes: {},
               admissions: [],
               studentFeePayments: [],
+              recruitmentApplications: [],
             },
           });
         }
@@ -1941,11 +2003,25 @@ export function createApiApp(): express.Express {
           });
           const authMap = await resolveStudentAuthMap();
           const studentPasswords = buildAdminStudentPasswordsMap(authMap);
+          const dbRecs = Array.isArray(d.recruitmentApplications) ? d.recruitmentApplications : [];
+          const resolvedRecs = dbRecs.length > 0 ? dbRecs : await resolveRecruitmentApplications();
           return res.json({
             ...snap,
             data: {
               ...d,
               studentPasswords,
+              recruitmentApplications: resolvedRecs,
+            },
+          });
+        }
+        if (canManageRecruitment(u)) {
+          const d = snap.data as Record<string, unknown>;
+          const recList = await resolveRecruitmentApplications();
+          return res.json({
+            ...snap,
+            data: {
+              ...d,
+              recruitmentApplications: recList,
             },
           });
         }
@@ -1970,11 +2046,13 @@ export function createApiApp(): express.Express {
             attendanceTimes: {},
             admissions: [],
             studentFeePayments: [],
+            recruitmentApplications: [],
           },
         });
       }
 
       const feePayments = includeOfficeSensitive ? await resolveStudentFeePayments() : [];
+      const recruitmentApplications = canManageRecruitment(u) ? await resolveRecruitmentApplications() : [];
       let adminStudentPasswords: Record<string, string> | undefined;
       if (includeOfficeSensitive) {
         await ensureSeededStudentAuthEntriesOnce({
@@ -1995,6 +2073,7 @@ export function createApiApp(): express.Express {
           studentCosts: localStore.studentCosts,
           paymentHistory: localStore.paymentHistory,
           studentFeePayments: feePayments,
+          ...(canManageRecruitment(u) ? { recruitmentApplications } : {}),
           ...(adminStudentPasswords ? { studentPasswords: adminStudentPasswords } : {}),
           ...(localStore.yearState ? { yearState: localStore.yearState } : {}),
         },
@@ -2641,6 +2720,404 @@ export function createApiApp(): express.Express {
         return res.status(500).json(result);
       }
       return res.json(result);
+    }
+  );
+
+  // ============================================================
+  // নিয়োগ (Recruitment) আবেদন — পাবলিক আবেদন ও অ্যাডমিন প্যানেল ব্যবস্থাপনা
+  // ============================================================
+
+  app.post(
+    "/api/school/recruitment",
+    express.json({ limit: "30mb" }),
+    async (req: Request, res: Response) => {
+      const b = (req.body || {}) as Record<string, unknown>;
+      const designation = typeof b.designation === "string" ? b.designation.trim().slice(0, 120) : "";
+      const nameBn = typeof b.nameBn === "string" ? b.nameBn.trim().slice(0, 140) : "";
+      const nameEn = typeof b.nameEn === "string" ? b.nameEn.trim().slice(0, 140) : "";
+      const fatherName = typeof b.fatherName === "string" ? b.fatherName.trim().slice(0, 140) : "";
+      const motherName = typeof b.motherName === "string" ? b.motherName.trim().slice(0, 140) : "";
+      const phone = typeof b.phone === "string" ? b.phone.trim().slice(0, 40) : "";
+      const presentAddress = typeof b.presentAddress === "string" ? b.presentAddress.trim().slice(0, 300) : "";
+      const sameAddress = Boolean(b.sameAddress);
+      const rawPermanent = typeof b.permanentAddress === "string" ? b.permanentAddress.trim().slice(0, 300) : "";
+      const permanentAddress = sameAddress ? presentAddress : rawPermanent;
+
+      if (!designation || !nameBn || !nameEn || !fatherName || !motherName || !phone || !presentAddress || !permanentAddress) {
+        return res.status(400).json({
+          ok: false,
+          message: "পদবী, নাম (বাংলা ও ইংরেজি), পিতা-মাতার নাম, মোবাইল ও বর্তমান/স্থায়ী ঠিকানা আবশ্যক।",
+        });
+      }
+
+      const rawEdus = Array.isArray(b.educations) ? b.educations.slice(0, 15) : [];
+      if (rawEdus.length === 0) {
+        return res.status(400).json({
+          ok: false,
+          message: "কমপক্ষে একটি শিক্ষাগত যোগ্যতা যোগ করুন।",
+        });
+      }
+
+      const educations: RecruitmentEducationItem[] = [];
+      for (const rawItem of rawEdus) {
+        if (!rawItem || typeof rawItem !== "object") continue;
+        const item = rawItem as Record<string, unknown>;
+        const level = typeof item.level === "string" ? item.level.trim().slice(0, 80) : "";
+        const institution = typeof item.institution === "string" ? item.institution.trim().slice(0, 180) : "";
+        const board = typeof item.board === "string" ? item.board.trim().slice(0, 120) : "";
+        const result = typeof item.result === "string" ? item.result.trim().slice(0, 80) : "";
+        const year = typeof item.year === "string" ? item.year.trim().slice(0, 20) : "";
+        if (!level || !institution || !result || !year) {
+          return res.status(400).json({
+            ok: false,
+            message: "প্রতিটি শিক্ষাগত যোগ্যতার স্তর, প্রতিষ্ঠান, ফলাফল ও সাল পূরণ করুন।",
+          });
+        }
+        const rawCert = safeRecruitmentUrl(item.certificateDataUrl || item.certificateUrl || "");
+        let certificateUrl = "";
+        let certificateStoragePath = "";
+        if (rawCert) {
+          const uploaded = await uploadRecruitmentAssetToSupabase(rawCert, "certificates", true);
+          certificateUrl = uploaded.url;
+          certificateStoragePath = uploaded.storagePath;
+        }
+        educations.push({
+          id: typeof item.id === "string" && item.id.trim() ? item.id.trim().slice(0, 64) : `edu-${crypto.randomUUID().slice(0, 8)}`,
+          level,
+          institution,
+          board,
+          result,
+          year,
+          certificateUrl,
+          certificateStoragePath,
+          certificateName: typeof item.certificateName === "string" ? item.certificateName.trim().slice(0, 140) : "",
+          certificateMimeType: typeof item.certificateMimeType === "string" ? item.certificateMimeType.trim().slice(0, 64) : "",
+        });
+      }
+
+      if (educations.length === 0) {
+        return res.status(400).json({
+          ok: false,
+          message: "সঠিক শিক্ষাগত যোগ্যতার তথ্য দিন।",
+        });
+      }
+
+      const rawExps = Array.isArray(b.experiences) ? b.experiences.slice(0, 15) : [];
+      const experiences: RecruitmentExperienceItem[] = [];
+      for (const rawExp of rawExps) {
+        if (!rawExp || typeof rawExp !== "object") continue;
+        const exp = rawExp as Record<string, unknown>;
+        const organization = typeof exp.organization === "string" ? exp.organization.trim().slice(0, 160) : "";
+        const expDesig = typeof exp.designation === "string" ? exp.designation.trim().slice(0, 120) : "";
+        const duration = typeof exp.duration === "string" ? exp.duration.trim().slice(0, 80) : "";
+        const details = typeof exp.details === "string" ? exp.details.trim().slice(0, 280) : "";
+        if (!organization && !expDesig && !duration) continue;
+        experiences.push({
+          id: typeof exp.id === "string" && exp.id.trim() ? exp.id.trim().slice(0, 64) : `exp-${crypto.randomUUID().slice(0, 8)}`,
+          organization,
+          designation: expDesig,
+          duration,
+          details,
+        });
+      }
+
+      const rawPhoto = safeRecruitmentUrl(b.photoDataUrl || b.photoUrl || "");
+      const rawSignature = safeRecruitmentUrl(b.signatureDataUrl || b.signatureUrl || "");
+      if (!rawPhoto || !rawSignature) {
+        return res.status(400).json({
+          ok: false,
+          message: "আবেদনকারীর ছবি ও স্বাক্ষর (JPG / PNG / WebP) উভয়ই আপলোড করুন।",
+        });
+      }
+
+      const uploadedPhoto = await uploadRecruitmentAssetToSupabase(rawPhoto, "photos", false);
+      const uploadedSignature = await uploadRecruitmentAssetToSupabase(rawSignature, "signatures", false);
+      if (!uploadedPhoto.url || !uploadedSignature.url) {
+        return res.status(400).json({
+          ok: false,
+          message: "ছবি বা স্বাক্ষর সংরক্ষণ করা যায়নি — অপেক্ষাকৃত ছোট JPG/PNG ফাইল দিন।",
+        });
+      }
+
+      const now = new Date();
+      const curList = await resolveRecruitmentApplications();
+      const seqNum = 1001 + curList.length;
+      const newEntry: RecruitmentApplicationEntry = {
+        id: `rec-${Date.now()}-${crypto.randomUUID().slice(0, 6)}`,
+        applicationNo: `REC-${now.getFullYear()}-${seqNum}`,
+        designation,
+        nameBn,
+        nameEn,
+        fatherName,
+        motherName,
+        phone,
+        presentAddress,
+        permanentAddress,
+        sameAddress,
+        educations,
+        experiences,
+        photoUrl: uploadedPhoto.url,
+        photoStoragePath: uploadedPhoto.storagePath,
+        signatureUrl: uploadedSignature.url,
+        signatureStoragePath: uploadedSignature.storagePath,
+        status: "pending",
+        submittedAt: now.toISOString(),
+        routedTo: "",
+        linkedRecordId: "",
+      };
+
+      const nextList = [newEntry, ...curList];
+      await persistRecruitmentApplications(nextList);
+      broadcastSchoolUpdate("recruitment", ["office_docs"]);
+
+      return res.json({
+        ok: true,
+        application: newEntry,
+      });
+    }
+  );
+
+  app.get(
+    "/api/school/recruitment",
+    requireAuth,
+    async (req: AuthedRequest, res: Response) => {
+      const u = req.authUser!;
+      if (!canManageRecruitment(u)) {
+        return res.status(403).json({
+          ok: false,
+          message: "নিয়োগ আবেদন দেখার অনুমতি নেই।",
+        });
+      }
+      const list = await resolveRecruitmentApplications();
+      return res.json({ ok: true, applications: list });
+    }
+  );
+
+  app.patch(
+    "/api/school/recruitment/:id",
+    requireAuth,
+    express.json({ limit: "30mb" }),
+    async (req: AuthedRequest, res: Response) => {
+      const u = req.authUser!;
+      if (!canManageRecruitment(u)) {
+        return res.status(403).json({
+          ok: false,
+          message: "নিয়োগ আবেদন সম্পাদনার অনুমতি নেই।",
+        });
+      }
+      const id = String(req.params.id || "").trim();
+      if (!id) {
+        return res.status(400).json({ ok: false, message: "আবেদন আইডি আবশ্যক।" });
+      }
+      const curList = await resolveRecruitmentApplications();
+      const existing = curList.find((x) => x.id === id);
+      if (!existing) {
+        return res.status(404).json({ ok: false, message: "নিয়োগ আবেদনটি পাওয়া যায়নি।" });
+      }
+
+      const b = (req.body || {}) as Record<string, unknown>;
+      const designation =
+        typeof b.designation === "string" && b.designation.trim()
+          ? b.designation.trim().slice(0, 120)
+          : existing.designation;
+      const nameBn =
+        typeof b.nameBn === "string" && b.nameBn.trim()
+          ? b.nameBn.trim().slice(0, 140)
+          : existing.nameBn;
+      const nameEn =
+        typeof b.nameEn === "string" && b.nameEn.trim()
+          ? b.nameEn.trim().slice(0, 140)
+          : existing.nameEn;
+      const fatherName =
+        typeof b.fatherName === "string" && b.fatherName.trim()
+          ? b.fatherName.trim().slice(0, 140)
+          : existing.fatherName;
+      const motherName =
+        typeof b.motherName === "string" && b.motherName.trim()
+          ? b.motherName.trim().slice(0, 140)
+          : existing.motherName;
+      const phone =
+        typeof b.phone === "string" && b.phone.trim()
+          ? b.phone.trim().slice(0, 40)
+          : existing.phone;
+      const presentAddress =
+        typeof b.presentAddress === "string" && b.presentAddress.trim()
+          ? b.presentAddress.trim().slice(0, 300)
+          : existing.presentAddress;
+      const sameAddress = b.sameAddress !== undefined ? Boolean(b.sameAddress) : existing.sameAddress;
+      const rawPermanent =
+        typeof b.permanentAddress === "string" && b.permanentAddress.trim()
+          ? b.permanentAddress.trim().slice(0, 300)
+          : existing.permanentAddress;
+      const permanentAddress = sameAddress ? presentAddress : rawPermanent;
+
+      let educations = existing.educations || [];
+      if (Array.isArray(b.educations)) {
+        const nextEdus: RecruitmentEducationItem[] = [];
+        for (const rawItem of b.educations.slice(0, 15)) {
+          if (!rawItem || typeof rawItem !== "object") continue;
+          const item = rawItem as Record<string, unknown>;
+          const level = typeof item.level === "string" ? item.level.trim().slice(0, 80) : "";
+          const institution = typeof item.institution === "string" ? item.institution.trim().slice(0, 180) : "";
+          const board = typeof item.board === "string" ? item.board.trim().slice(0, 120) : "";
+          const result = typeof item.result === "string" ? item.result.trim().slice(0, 80) : "";
+          const year = typeof item.year === "string" ? item.year.trim().slice(0, 20) : "";
+          if (!level || !institution) continue;
+
+          const newCertRaw = safeRecruitmentUrl(item.certificateDataUrl || "");
+          let certificateUrl = safeRecruitmentUrl(item.certificateUrl || "");
+          let certificateStoragePath = typeof item.certificateStoragePath === "string" ? item.certificateStoragePath : "";
+          if (newCertRaw && newCertRaw.startsWith("data:")) {
+            const uploaded = await uploadRecruitmentAssetToSupabase(newCertRaw, "certificates", true);
+            if (uploaded.url) {
+              certificateUrl = uploaded.url;
+              certificateStoragePath = uploaded.storagePath;
+            }
+          }
+          nextEdus.push({
+            id: typeof item.id === "string" && item.id.trim() ? item.id.trim().slice(0, 64) : `edu-${crypto.randomUUID().slice(0, 8)}`,
+            level,
+            institution,
+            board,
+            result,
+            year,
+            certificateUrl,
+            certificateStoragePath,
+            certificateName: typeof item.certificateName === "string" ? item.certificateName.trim().slice(0, 140) : "",
+            certificateMimeType: typeof item.certificateMimeType === "string" ? item.certificateMimeType.trim().slice(0, 64) : "",
+          });
+        }
+        educations = nextEdus;
+      }
+
+      let experiences = existing.experiences || [];
+      if (Array.isArray(b.experiences)) {
+        experiences = (b.experiences as unknown[])
+          .slice(0, 15)
+          .filter((x): x is Record<string, unknown> => Boolean(x && typeof x === "object"))
+          .map((exp) => ({
+            id: typeof exp.id === "string" && exp.id.trim() ? exp.id.trim().slice(0, 64) : `exp-${crypto.randomUUID().slice(0, 8)}`,
+            organization: typeof exp.organization === "string" ? exp.organization.trim().slice(0, 160) : "",
+            designation: typeof exp.designation === "string" ? exp.designation.trim().slice(0, 120) : "",
+            duration: typeof exp.duration === "string" ? exp.duration.trim().slice(0, 80) : "",
+            details: typeof exp.details === "string" ? exp.details.trim().slice(0, 280) : "",
+          }))
+          .filter((e) => e.organization || e.designation || e.duration);
+      }
+
+      let photoUrl = existing.photoUrl;
+      let photoStoragePath = existing.photoStoragePath;
+      const newPhotoRaw = safeRecruitmentUrl(b.photoDataUrl || "");
+      if (newPhotoRaw && newPhotoRaw.startsWith("data:image/")) {
+        const uploaded = await uploadRecruitmentAssetToSupabase(newPhotoRaw, "photos", false);
+        if (uploaded.url) {
+          photoUrl = uploaded.url;
+          photoStoragePath = uploaded.storagePath;
+        }
+      }
+
+      let signatureUrl = existing.signatureUrl;
+      let signatureStoragePath = existing.signatureStoragePath;
+      const newSigRaw = safeRecruitmentUrl(b.signatureDataUrl || "");
+      if (newSigRaw && newSigRaw.startsWith("data:image/")) {
+        const uploaded = await uploadRecruitmentAssetToSupabase(newSigRaw, "signatures", false);
+        if (uploaded.url) {
+          signatureUrl = uploaded.url;
+          signatureStoragePath = uploaded.storagePath;
+        }
+      }
+
+      let nextStatus = existing.status;
+      if (b.status === "pending" || b.status === "provisional" || b.status === "approved") {
+        nextStatus = b.status;
+      }
+
+      const nowIso = new Date().toISOString();
+      const updated: RecruitmentApplicationEntry = {
+        ...existing,
+        designation,
+        nameBn,
+        nameEn,
+        fatherName,
+        motherName,
+        phone,
+        presentAddress,
+        permanentAddress,
+        sameAddress,
+        educations,
+        experiences,
+        photoUrl,
+        photoStoragePath,
+        signatureUrl,
+        signatureStoragePath,
+        status: nextStatus,
+        provisionalApprovedAt:
+          nextStatus === "provisional" && !existing.provisionalApprovedAt
+            ? nowIso
+            : existing.provisionalApprovedAt,
+        provisionalApprovedBy:
+          nextStatus === "provisional" && !existing.provisionalApprovedBy
+            ? u.id
+            : existing.provisionalApprovedBy,
+        finalApprovedAt:
+          nextStatus === "approved" && !existing.finalApprovedAt
+            ? nowIso
+            : existing.finalApprovedAt,
+        finalApprovedBy:
+          nextStatus === "approved" && !existing.finalApprovedBy
+            ? u.id
+            : existing.finalApprovedBy,
+        routedTo:
+          b.routedTo === "teachers" || b.routedTo === "employees" || b.routedTo === ""
+            ? b.routedTo
+            : existing.routedTo,
+        linkedRecordId:
+          typeof b.linkedRecordId === "string"
+            ? b.linkedRecordId.trim().slice(0, 120)
+            : existing.linkedRecordId,
+      };
+
+      const oldPaths = collectRecruitmentStoragePaths(existing);
+      const newPaths = new Set(collectRecruitmentStoragePaths(updated));
+      const removedPaths = oldPaths.filter((p) => !newPaths.has(p));
+      if (removedPaths.length > 0) {
+        await deleteRecruitmentStorageFilesFromSupabase(removedPaths);
+      }
+
+      const nextList = curList.map((x) => (x.id === id ? updated : x));
+      await persistRecruitmentApplications(nextList);
+      broadcastSchoolUpdate("recruitment", ["office_docs"]);
+
+      return res.json({ ok: true, application: updated });
+    }
+  );
+
+  app.delete(
+    "/api/school/recruitment/:id",
+    requireAuth,
+    async (req: AuthedRequest, res: Response) => {
+      const u = req.authUser!;
+      if (!canManageRecruitment(u)) {
+        return res.status(403).json({
+          ok: false,
+          message: "নিয়োগ আবেদন মুছে ফেলার অনুমতি নেই।",
+        });
+      }
+      const id = String(req.params.id || "").trim();
+      const curList = await resolveRecruitmentApplications();
+      const target = curList.find((x) => x.id === id);
+      if (!target) {
+        return res.status(404).json({ ok: false, message: "নিয়োগ আবেদনটি পাওয়া যায়নি।" });
+      }
+      const paths = collectRecruitmentStoragePaths(target);
+      if (paths.length > 0) {
+        await deleteRecruitmentStorageFilesFromSupabase(paths);
+      }
+      const nextList = curList.filter((x) => x.id !== id);
+      await persistRecruitmentApplications(nextList);
+      broadcastSchoolUpdate("recruitment", ["office_docs"]);
+
+      return res.json({ ok: true });
     }
   );
 

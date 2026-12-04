@@ -280,7 +280,7 @@ function useCircularPreview() {
 /* ================================================================
    পাবলিক ল্যান্ডিং পেজ — হেডারের "সার্কুলার" বাটন ভিউ
 ================================================================ */
-export function CircularsPublicSection({ circulars, onBackHome, canManage, onOpenConsoleCirculars }) {
+export function CircularsPublicSection({ circulars, onBackHome, canManage, onOpenConsoleCirculars, onOpenRecruitmentForm }) {
   const { lang, L } = useLang();
   const [catFilter, setCatFilter] = useState("all");
   const [search, setSearch] = useState("");
@@ -325,6 +325,11 @@ export function CircularsPublicSection({ circulars, onBackHome, canManage, onOpe
           <p>{L("প্রতিষ্ঠান কর্তৃক প্রকাশিত ও আপলোডকৃত অফিস আদেশ, ভর্তি ও পরীক্ষার সার্কুলার এবং বিজ্ঞপ্তি", "Official circulars, office orders, admission & exam notifications uploaded by the institution")}</p>
         </div>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          {onOpenRecruitmentForm && (
+            <button type="button" className="btn btn-accent btn-sm" onClick={onOpenRecruitmentForm}>
+              🧑‍🏫 {L("নিয়োগ আবেদন ফর্ম (Recruitment)", "Recruitment Application Form")}
+            </button>
+          )}
           {canManage && onOpenConsoleCirculars && (
             <button type="button" className="btn btn-brand btn-sm" onClick={onOpenConsoleCirculars}>
               {L("+ সার্কুলার আপলোড / পরিচালনা", "+ Upload / Manage Circulars")}
@@ -355,13 +360,39 @@ export function CircularsPublicSection({ circulars, onBackHome, canManage, onOpe
               role="tab"
               aria-selected={catFilter === cat.id}
               className={`edu-filter-btn${catFilter === cat.id ? " on" : ""}`}
-              onClick={() => setCatFilter(cat.id)}
+              onClick={() => {
+                setCatFilter(cat.id);
+                if (cat.id === "নিয়োগ" && onOpenRecruitmentForm) {
+                  onOpenRecruitmentForm();
+                }
+              }}
             >
               {lang === "en" ? cat.en : cat.bn} ({fmtNum(cnt, lang)})
             </button>
           );
         })}
       </div>
+
+      {catFilter === "নিয়োগ" && onOpenRecruitmentForm && (
+        <div className="card" style={{ marginBottom: 14, border: "1.5px solid var(--brand)", background: "var(--brand-soft)" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+            <div>
+              <b style={{ color: "var(--brand-dark)", fontSize: 15 }}>
+                🧑‍🏫 {L("নিয়োগ সার্কুলার — অনলাইন চাকরির আবেদন ফর্ম", "Recruitment Circular — Online Job Application Form")}
+              </b>
+              <div style={{ fontSize: 13.5, color: "var(--ink2)", marginTop: 2 }}>
+                {L(
+                  "শিক্ষক বা অফিস স্টাফ পদের জন্য আবেদন করতে ফর্মটি পূরণ করে ছবি, স্বাক্ষর ও সনদপত্র আপলোড করুন।",
+                  "Click to open the recruitment application form for Teaching or Office Staff positions."
+                )}
+              </div>
+            </div>
+            <button type="button" className="btn btn-brand" onClick={onOpenRecruitmentForm}>
+              📝 {L("নিয়োগ আবেদন ফর্ম খুলুন", "Open Recruitment Form")}
+            </button>
+          </div>
+        </div>
+      )}
 
       <div className="card">
         <div className="toolbar" style={{ marginBottom: 8 }}>

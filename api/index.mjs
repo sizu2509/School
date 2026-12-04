@@ -1100,6 +1100,7 @@ async function loadFullSnapshot(includeOfficeSensitive) {
       admissionDetailsMap = await loadAdmissionDetailsMapFromSupabase(client);
     }
     let studentFeePayments = [];
+    let recruitmentApplications = [];
     if (includeOfficeSensitive) {
       const fpDocRow = docsRes.rows.find((r) => String(r.id || "") === "__student_fee_payments_v1__");
       if (fpDocRow && fpDocRow.note) {
@@ -1112,6 +1113,17 @@ async function loadFullSnapshot(includeOfficeSensitive) {
       } else {
         studentFeePayments = await loadStudentFeePaymentsFromSupabase();
       }
+      const recDocRow = docsRes.rows.find((r) => String(r.id || "") === "__school_recruitment_v1__");
+      if (recDocRow && recDocRow.note) {
+        try {
+          const parsed = JSON.parse(String(recDocRow.note || "[]"));
+          if (Array.isArray(parsed)) recruitmentApplications = parsed;
+        } catch {
+          recruitmentApplications = [];
+        }
+      } else {
+        recruitmentApplications = await loadRecruitmentApplicationsFromSupabase();
+      }
     }
     return {
       ok: true,
@@ -1120,7 +1132,7 @@ async function loadFullSnapshot(includeOfficeSensitive) {
       data: {
         ...pub.data,
         yearState: includeOfficeSensitive ? fullYearState : pub.data.yearState,
-        ...includeOfficeSensitive ? { questionBank, studentFeePayments } : {},
+        ...includeOfficeSensitive ? { questionBank, studentFeePayments, recruitmentApplications } : {},
         teachers: teachersWithDetails,
         students: studentsRes.rows.map((r) => ({
           id: String(r.id || ""),
@@ -1233,7 +1245,7 @@ async function loadFullSnapshot(includeOfficeSensitive) {
           (r) => {
             const id = String(r.id || "");
             const cat = String(r.category || "");
-            return id !== "__master_auth_v1__" && cat !== "__system_auth__" && id !== "__teacher_profiles_v1__" && cat !== "__system_teacher_meta__" && id !== "__class_routine_v1__" && cat !== "__system_routine__" && id !== "__exam_seat_plans_v1__" && cat !== "__system_exam_seat_plans__" && id !== "__question_bank_v1__" && cat !== "__system_question_bank__" && id !== "__school_circulars_v1__" && cat !== "__system_circulars__" && id !== "__school_homework_v1__" && cat !== "__system_homework__" && id !== "__school_achievements_v1__" && cat !== "__system_achievements__" && id !== "__admission_details_v1__" && cat !== "__system_admission_details__" && id !== "__student_auth_v1__" && cat !== "__system_student_auth__" && id !== "__student_fee_payments_v1__" && cat !== "__system_student_fee_payments__" && id !== "__school_years_v1__" && cat !== "__system_years__" && id !== "__seed_2026_full10_v1__" && cat !== "__system_seed__";
+            return id !== "__master_auth_v1__" && cat !== "__system_auth__" && id !== "__teacher_profiles_v1__" && cat !== "__system_teacher_meta__" && id !== "__class_routine_v1__" && cat !== "__system_routine__" && id !== "__exam_seat_plans_v1__" && cat !== "__system_exam_seat_plans__" && id !== "__question_bank_v1__" && cat !== "__system_question_bank__" && id !== "__school_circulars_v1__" && cat !== "__system_circulars__" && id !== "__school_homework_v1__" && cat !== "__system_homework__" && id !== "__school_achievements_v1__" && cat !== "__system_achievements__" && id !== "__admission_details_v1__" && cat !== "__system_admission_details__" && id !== "__student_auth_v1__" && cat !== "__system_student_auth__" && id !== "__student_fee_payments_v1__" && cat !== "__system_student_fee_payments__" && id !== "__school_recruitment_v1__" && cat !== "__system_recruitment__" && id !== "__school_years_v1__" && cat !== "__system_years__" && id !== "__seed_2026_full10_v1__" && cat !== "__system_seed__";
           }
         ).map((r) => ({
           id: String(r.id || ""),
@@ -1750,6 +1762,12 @@ async function syncSlicesToSupabase(changes, removals, options) {
         });
       }
       await saveAchievementsToSupabase(client, nextAch);
+      touchedTables.push("office_docs");
+    }
+    if (Array.isArray(changes.recruitmentApplications)) {
+      await saveRecruitmentApplicationsToSupabase(
+        changes.recruitmentApplications
+      );
       touchedTables.push("office_docs");
     }
     if (changes.attendance && typeof changes.attendance === "object") {
@@ -2862,6 +2880,91 @@ async function uploadFeeReceiptImageToSupabase(receiptDataUrl) {
   if (!client) return { url: s.length <= 75e4 ? s : "", storagePath: "" };
   return uploadPublicAdmissionImage(client, s, "fee-receipts");
 }
+async function loadRecruitmentApplicationsFromSupabase() {
+  const client = getSupabaseClient();
+  if (!client) return [];
+  try {
+    const { data, error } = await client.from("office_docs").select("id, category, note").eq("id", "__school_recruitment_v1__").maybeSingle();
+    if (error || !data || String(data.category || "") !== "__system_recruitment__") return [];
+    const parsed = JSON.parse(String(data.note || "[]"));
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+async function saveRecruitmentApplicationsToSupabase(list) {
+  const client = getSupabaseClient();
+  if (!client) return false;
+  try {
+    const now = (/* @__PURE__ */ new Date()).toISOString();
+    const { error } = await client.from("office_docs").upsert(
+      {
+        id: "__school_recruitment_v1__",
+        title: "Recruitment Applications Archive",
+        category: "__system_recruitment__",
+        doc_date: now.slice(0, 10),
+        note: JSON.stringify(list),
+        updated_at: now
+      },
+      { onConflict: "id" }
+    );
+    return !error;
+  } catch {
+    return false;
+  }
+}
+async function uploadRecruitmentAssetToSupabase(source, subFolder, allowPdf = false) {
+  const s = String(source || "").trim();
+  if (!s) return { url: "", storagePath: "" };
+  if (/^https?:\/\//i.test(s)) {
+    try {
+      const parsed = new URL(s);
+      if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+        return { url: parsed.toString(), storagePath: "" };
+      }
+    } catch {
+      return { url: "", storagePath: "" };
+    }
+  }
+  const match = s.match(/^data:((?:image\/(?:jpeg|jpg|png|webp))|(?:application\/pdf));base64,([A-Za-z0-9+/=\r\n]+)$/i);
+  if (!match) return { url: "", storagePath: "" };
+  const rawMime = match[1].toLowerCase();
+  const mime = rawMime === "image/jpg" ? "image/jpeg" : rawMime;
+  if (mime === "application/pdf" && !allowPdf) {
+    return { url: "", storagePath: "" };
+  }
+  const ext = mime === "application/pdf" ? "pdf" : mime === "image/png" ? "png" : mime === "image/webp" ? "webp" : "jpg";
+  const buffer = Buffer.from(match[2].replace(/\s+/g, ""), "base64");
+  const maxBytes = mime === "application/pdf" ? 8 * 1024 * 1024 : 5 * 1024 * 1024;
+  if (!buffer.length || buffer.length > maxBytes) {
+    return { url: "", storagePath: "" };
+  }
+  const client = getSupabaseClient();
+  if (client) {
+    const storagePath = `recruitment/${subFolder}/${Date.now()}-${crypto.randomUUID().slice(0, 8)}.${ext}`;
+    try {
+      const { error: uploadErr } = await client.storage.from(STORAGE_BUCKET).upload(storagePath, buffer, {
+        contentType: mime,
+        upsert: false
+      });
+      if (!uploadErr) {
+        const { data: urlData } = client.storage.from(STORAGE_BUCKET).getPublicUrl(storagePath);
+        if (urlData?.publicUrl) {
+          return { url: urlData.publicUrl, storagePath };
+        }
+      }
+    } catch {
+    }
+  }
+  return { url: s.length <= 3e6 ? s : "", storagePath: "" };
+}
+async function deleteRecruitmentStorageFilesFromSupabase(paths) {
+  const client = getSupabaseClient();
+  const cleanPaths = (paths || []).map((p) => String(p || "").trim()).filter(Boolean);
+  if (!client || cleanPaths.length === 0) return;
+  await client.storage.from(STORAGE_BUCKET).remove(cleanPaths).catch(() => {
+  });
+}
 async function loadStudentScopedBundleFromSupabase(params) {
   const client = getSupabaseClient();
   if (!client) return null;
@@ -3136,6 +3239,7 @@ var ALL_MODULES = [
   "library",
   "transport",
   "admissions",
+  "recruitment",
   "media",
   "achievements",
   "employees",
@@ -3183,6 +3287,7 @@ var AUTH_DATA_DIR = path.resolve(process.cwd(), ".data");
 var AUTH_STORE_FILE = path.join(AUTH_DATA_DIR, "master-auth.json");
 var STUDENT_AUTH_FILE = path.join(AUTH_DATA_DIR, "student-auth.json");
 var STUDENT_FEE_PAYMENTS_FILE = path.join(AUTH_DATA_DIR, "student-fee-payments.json");
+var RECRUITMENT_FILE = path.join(AUTH_DATA_DIR, "recruitment-applications.json");
 var LOCAL_ADMISSIONS_FILE = path.join(AUTH_DATA_DIR, "local-admissions.json");
 function readAuthStore() {
   try {
@@ -3636,6 +3741,53 @@ async function persistStudentFeePayments(list) {
   if (getSupabaseConfig().configured) {
     await saveStudentFeePaymentsToSupabase(list);
   }
+}
+async function resolveRecruitmentApplications() {
+  const localList = readJsonFile(RECRUITMENT_FILE, []);
+  if (getSupabaseConfig().configured) {
+    const dbList = await loadRecruitmentApplicationsFromSupabase();
+    if (dbList.length > 0) return dbList;
+  }
+  return Array.isArray(localList) ? localList : [];
+}
+async function persistRecruitmentApplications(list) {
+  writeJsonFile(RECRUITMENT_FILE, list);
+  if (getSupabaseConfig().configured) {
+    await saveRecruitmentApplicationsToSupabase(list);
+  }
+}
+function canManageRecruitment(u) {
+  if (!u || u.role === "student") return false;
+  if (u.isMasterAdmin || u.role === "master" || u.role === "admin") return true;
+  return Array.isArray(u.allowedModules) && u.allowedModules.includes("recruitment");
+}
+function safeRecruitmentUrl(raw) {
+  if (typeof raw !== "string") return "";
+  const s = raw.trim();
+  if (!s) return "";
+  if (/^https?:\/\//i.test(s)) {
+    try {
+      const u = new URL(s);
+      return u.protocol === "https:" || u.protocol === "http:" ? u.toString().slice(0, 1500) : "";
+    } catch {
+      return "";
+    }
+  }
+  if (/^data:(?:image\/(?:jpeg|jpg|png|webp)|application\/pdf);base64,[A-Za-z0-9+/=\r\n]+$/i.test(s)) {
+    return s;
+  }
+  return "";
+}
+function collectRecruitmentStoragePaths(app2) {
+  const paths = [];
+  if (app2.photoStoragePath) paths.push(app2.photoStoragePath);
+  if (app2.signatureStoragePath) paths.push(app2.signatureStoragePath);
+  if (Array.isArray(app2.educations)) {
+    for (const ed of app2.educations) {
+      if (ed?.certificateStoragePath) paths.push(ed.certificateStoragePath);
+    }
+  }
+  return Array.from(new Set(paths.filter(Boolean)));
 }
 function signToken(user) {
   const payload = {
@@ -4546,7 +4698,8 @@ function createApiApp() {
               attendance: {},
               attendanceTimes: {},
               admissions: [],
-              studentFeePayments: []
+              studentFeePayments: [],
+              recruitmentApplications: []
             }
           });
         }
@@ -4559,11 +4712,25 @@ function createApiApp() {
           });
           const authMap = await resolveStudentAuthMap();
           const studentPasswords = buildAdminStudentPasswordsMap(authMap);
+          const dbRecs = Array.isArray(d.recruitmentApplications) ? d.recruitmentApplications : [];
+          const resolvedRecs = dbRecs.length > 0 ? dbRecs : await resolveRecruitmentApplications();
           return res.json({
             ...snap,
             data: {
               ...d,
-              studentPasswords
+              studentPasswords,
+              recruitmentApplications: resolvedRecs
+            }
+          });
+        }
+        if (canManageRecruitment(u)) {
+          const d = snap.data;
+          const recList = await resolveRecruitmentApplications();
+          return res.json({
+            ...snap,
+            data: {
+              ...d,
+              recruitmentApplications: recList
             }
           });
         }
@@ -4585,11 +4752,13 @@ function createApiApp() {
             attendance: {},
             attendanceTimes: {},
             admissions: [],
-            studentFeePayments: []
+            studentFeePayments: [],
+            recruitmentApplications: []
           }
         });
       }
       const feePayments = includeOfficeSensitive ? await resolveStudentFeePayments() : [];
+      const recruitmentApplications = canManageRecruitment(u) ? await resolveRecruitmentApplications() : [];
       let adminStudentPasswords;
       if (includeOfficeSensitive) {
         await ensureSeededStudentAuthEntriesOnce({
@@ -4610,6 +4779,7 @@ function createApiApp() {
           studentCosts: localStore.studentCosts,
           paymentHistory: localStore.paymentHistory,
           studentFeePayments: feePayments,
+          ...canManageRecruitment(u) ? { recruitmentApplications } : {},
           ...adminStudentPasswords ? { studentPasswords: adminStudentPasswords } : {},
           ...localStore.yearState ? { yearState: localStore.yearState } : {}
         }
@@ -5153,6 +5323,328 @@ function createApiApp() {
         return res.status(500).json(result);
       }
       return res.json(result);
+    }
+  );
+  app2.post(
+    "/api/school/recruitment",
+    express.json({ limit: "30mb" }),
+    async (req, res) => {
+      const b = req.body || {};
+      const designation = typeof b.designation === "string" ? b.designation.trim().slice(0, 120) : "";
+      const nameBn = typeof b.nameBn === "string" ? b.nameBn.trim().slice(0, 140) : "";
+      const nameEn = typeof b.nameEn === "string" ? b.nameEn.trim().slice(0, 140) : "";
+      const fatherName = typeof b.fatherName === "string" ? b.fatherName.trim().slice(0, 140) : "";
+      const motherName = typeof b.motherName === "string" ? b.motherName.trim().slice(0, 140) : "";
+      const phone = typeof b.phone === "string" ? b.phone.trim().slice(0, 40) : "";
+      const presentAddress = typeof b.presentAddress === "string" ? b.presentAddress.trim().slice(0, 300) : "";
+      const sameAddress = Boolean(b.sameAddress);
+      const rawPermanent = typeof b.permanentAddress === "string" ? b.permanentAddress.trim().slice(0, 300) : "";
+      const permanentAddress = sameAddress ? presentAddress : rawPermanent;
+      if (!designation || !nameBn || !nameEn || !fatherName || !motherName || !phone || !presentAddress || !permanentAddress) {
+        return res.status(400).json({
+          ok: false,
+          message: "\u09AA\u09A6\u09AC\u09C0, \u09A8\u09BE\u09AE (\u09AC\u09BE\u0982\u09B2\u09BE \u0993 \u0987\u0982\u09B0\u09C7\u099C\u09BF), \u09AA\u09BF\u09A4\u09BE-\u09AE\u09BE\u09A4\u09BE\u09B0 \u09A8\u09BE\u09AE, \u09AE\u09CB\u09AC\u09BE\u0987\u09B2 \u0993 \u09AC\u09B0\u09CD\u09A4\u09AE\u09BE\u09A8/\u09B8\u09CD\u09A5\u09BE\u09AF\u09BC\u09C0 \u09A0\u09BF\u0995\u09BE\u09A8\u09BE \u0986\u09AC\u09B6\u09CD\u09AF\u0995\u0964"
+        });
+      }
+      const rawEdus = Array.isArray(b.educations) ? b.educations.slice(0, 15) : [];
+      if (rawEdus.length === 0) {
+        return res.status(400).json({
+          ok: false,
+          message: "\u0995\u09AE\u09AA\u0995\u09CD\u09B7\u09C7 \u098F\u0995\u099F\u09BF \u09B6\u09BF\u0995\u09CD\u09B7\u09BE\u0997\u09A4 \u09AF\u09CB\u0997\u09CD\u09AF\u09A4\u09BE \u09AF\u09CB\u0997 \u0995\u09B0\u09C1\u09A8\u0964"
+        });
+      }
+      const educations = [];
+      for (const rawItem of rawEdus) {
+        if (!rawItem || typeof rawItem !== "object") continue;
+        const item = rawItem;
+        const level = typeof item.level === "string" ? item.level.trim().slice(0, 80) : "";
+        const institution = typeof item.institution === "string" ? item.institution.trim().slice(0, 180) : "";
+        const board = typeof item.board === "string" ? item.board.trim().slice(0, 120) : "";
+        const result = typeof item.result === "string" ? item.result.trim().slice(0, 80) : "";
+        const year = typeof item.year === "string" ? item.year.trim().slice(0, 20) : "";
+        if (!level || !institution || !result || !year) {
+          return res.status(400).json({
+            ok: false,
+            message: "\u09AA\u09CD\u09B0\u09A4\u09BF\u099F\u09BF \u09B6\u09BF\u0995\u09CD\u09B7\u09BE\u0997\u09A4 \u09AF\u09CB\u0997\u09CD\u09AF\u09A4\u09BE\u09B0 \u09B8\u09CD\u09A4\u09B0, \u09AA\u09CD\u09B0\u09A4\u09BF\u09B7\u09CD\u09A0\u09BE\u09A8, \u09AB\u09B2\u09BE\u09AB\u09B2 \u0993 \u09B8\u09BE\u09B2 \u09AA\u09C2\u09B0\u09A3 \u0995\u09B0\u09C1\u09A8\u0964"
+          });
+        }
+        const rawCert = safeRecruitmentUrl(item.certificateDataUrl || item.certificateUrl || "");
+        let certificateUrl = "";
+        let certificateStoragePath = "";
+        if (rawCert) {
+          const uploaded = await uploadRecruitmentAssetToSupabase(rawCert, "certificates", true);
+          certificateUrl = uploaded.url;
+          certificateStoragePath = uploaded.storagePath;
+        }
+        educations.push({
+          id: typeof item.id === "string" && item.id.trim() ? item.id.trim().slice(0, 64) : `edu-${crypto2.randomUUID().slice(0, 8)}`,
+          level,
+          institution,
+          board,
+          result,
+          year,
+          certificateUrl,
+          certificateStoragePath,
+          certificateName: typeof item.certificateName === "string" ? item.certificateName.trim().slice(0, 140) : "",
+          certificateMimeType: typeof item.certificateMimeType === "string" ? item.certificateMimeType.trim().slice(0, 64) : ""
+        });
+      }
+      if (educations.length === 0) {
+        return res.status(400).json({
+          ok: false,
+          message: "\u09B8\u09A0\u09BF\u0995 \u09B6\u09BF\u0995\u09CD\u09B7\u09BE\u0997\u09A4 \u09AF\u09CB\u0997\u09CD\u09AF\u09A4\u09BE\u09B0 \u09A4\u09A5\u09CD\u09AF \u09A6\u09BF\u09A8\u0964"
+        });
+      }
+      const rawExps = Array.isArray(b.experiences) ? b.experiences.slice(0, 15) : [];
+      const experiences = [];
+      for (const rawExp of rawExps) {
+        if (!rawExp || typeof rawExp !== "object") continue;
+        const exp = rawExp;
+        const organization = typeof exp.organization === "string" ? exp.organization.trim().slice(0, 160) : "";
+        const expDesig = typeof exp.designation === "string" ? exp.designation.trim().slice(0, 120) : "";
+        const duration = typeof exp.duration === "string" ? exp.duration.trim().slice(0, 80) : "";
+        const details = typeof exp.details === "string" ? exp.details.trim().slice(0, 280) : "";
+        if (!organization && !expDesig && !duration) continue;
+        experiences.push({
+          id: typeof exp.id === "string" && exp.id.trim() ? exp.id.trim().slice(0, 64) : `exp-${crypto2.randomUUID().slice(0, 8)}`,
+          organization,
+          designation: expDesig,
+          duration,
+          details
+        });
+      }
+      const rawPhoto = safeRecruitmentUrl(b.photoDataUrl || b.photoUrl || "");
+      const rawSignature = safeRecruitmentUrl(b.signatureDataUrl || b.signatureUrl || "");
+      if (!rawPhoto || !rawSignature) {
+        return res.status(400).json({
+          ok: false,
+          message: "\u0986\u09AC\u09C7\u09A6\u09A8\u0995\u09BE\u09B0\u09C0\u09B0 \u099B\u09AC\u09BF \u0993 \u09B8\u09CD\u09AC\u09BE\u0995\u09CD\u09B7\u09B0 (JPG / PNG / WebP) \u0989\u09AD\u09AF\u09BC\u0987 \u0986\u09AA\u09B2\u09CB\u09A1 \u0995\u09B0\u09C1\u09A8\u0964"
+        });
+      }
+      const uploadedPhoto = await uploadRecruitmentAssetToSupabase(rawPhoto, "photos", false);
+      const uploadedSignature = await uploadRecruitmentAssetToSupabase(rawSignature, "signatures", false);
+      if (!uploadedPhoto.url || !uploadedSignature.url) {
+        return res.status(400).json({
+          ok: false,
+          message: "\u099B\u09AC\u09BF \u09AC\u09BE \u09B8\u09CD\u09AC\u09BE\u0995\u09CD\u09B7\u09B0 \u09B8\u0982\u09B0\u0995\u09CD\u09B7\u09A3 \u0995\u09B0\u09BE \u09AF\u09BE\u09AF\u09BC\u09A8\u09BF \u2014 \u0985\u09AA\u09C7\u0995\u09CD\u09B7\u09BE\u0995\u09C3\u09A4 \u099B\u09CB\u099F JPG/PNG \u09AB\u09BE\u0987\u09B2 \u09A6\u09BF\u09A8\u0964"
+        });
+      }
+      const now = /* @__PURE__ */ new Date();
+      const curList = await resolveRecruitmentApplications();
+      const seqNum = 1001 + curList.length;
+      const newEntry = {
+        id: `rec-${Date.now()}-${crypto2.randomUUID().slice(0, 6)}`,
+        applicationNo: `REC-${now.getFullYear()}-${seqNum}`,
+        designation,
+        nameBn,
+        nameEn,
+        fatherName,
+        motherName,
+        phone,
+        presentAddress,
+        permanentAddress,
+        sameAddress,
+        educations,
+        experiences,
+        photoUrl: uploadedPhoto.url,
+        photoStoragePath: uploadedPhoto.storagePath,
+        signatureUrl: uploadedSignature.url,
+        signatureStoragePath: uploadedSignature.storagePath,
+        status: "pending",
+        submittedAt: now.toISOString(),
+        routedTo: "",
+        linkedRecordId: ""
+      };
+      const nextList = [newEntry, ...curList];
+      await persistRecruitmentApplications(nextList);
+      broadcastSchoolUpdate("recruitment", ["office_docs"]);
+      return res.json({
+        ok: true,
+        application: newEntry
+      });
+    }
+  );
+  app2.get(
+    "/api/school/recruitment",
+    requireAuth,
+    async (req, res) => {
+      const u = req.authUser;
+      if (!canManageRecruitment(u)) {
+        return res.status(403).json({
+          ok: false,
+          message: "\u09A8\u09BF\u09AF\u09BC\u09CB\u0997 \u0986\u09AC\u09C7\u09A6\u09A8 \u09A6\u09C7\u0996\u09BE\u09B0 \u0985\u09A8\u09C1\u09AE\u09A4\u09BF \u09A8\u09C7\u0987\u0964"
+        });
+      }
+      const list = await resolveRecruitmentApplications();
+      return res.json({ ok: true, applications: list });
+    }
+  );
+  app2.patch(
+    "/api/school/recruitment/:id",
+    requireAuth,
+    express.json({ limit: "30mb" }),
+    async (req, res) => {
+      const u = req.authUser;
+      if (!canManageRecruitment(u)) {
+        return res.status(403).json({
+          ok: false,
+          message: "\u09A8\u09BF\u09AF\u09BC\u09CB\u0997 \u0986\u09AC\u09C7\u09A6\u09A8 \u09B8\u09AE\u09CD\u09AA\u09BE\u09A6\u09A8\u09BE\u09B0 \u0985\u09A8\u09C1\u09AE\u09A4\u09BF \u09A8\u09C7\u0987\u0964"
+        });
+      }
+      const id = String(req.params.id || "").trim();
+      if (!id) {
+        return res.status(400).json({ ok: false, message: "\u0986\u09AC\u09C7\u09A6\u09A8 \u0986\u0987\u09A1\u09BF \u0986\u09AC\u09B6\u09CD\u09AF\u0995\u0964" });
+      }
+      const curList = await resolveRecruitmentApplications();
+      const existing = curList.find((x) => x.id === id);
+      if (!existing) {
+        return res.status(404).json({ ok: false, message: "\u09A8\u09BF\u09AF\u09BC\u09CB\u0997 \u0986\u09AC\u09C7\u09A6\u09A8\u099F\u09BF \u09AA\u09BE\u0993\u09AF\u09BC\u09BE \u09AF\u09BE\u09AF\u09BC\u09A8\u09BF\u0964" });
+      }
+      const b = req.body || {};
+      const designation = typeof b.designation === "string" && b.designation.trim() ? b.designation.trim().slice(0, 120) : existing.designation;
+      const nameBn = typeof b.nameBn === "string" && b.nameBn.trim() ? b.nameBn.trim().slice(0, 140) : existing.nameBn;
+      const nameEn = typeof b.nameEn === "string" && b.nameEn.trim() ? b.nameEn.trim().slice(0, 140) : existing.nameEn;
+      const fatherName = typeof b.fatherName === "string" && b.fatherName.trim() ? b.fatherName.trim().slice(0, 140) : existing.fatherName;
+      const motherName = typeof b.motherName === "string" && b.motherName.trim() ? b.motherName.trim().slice(0, 140) : existing.motherName;
+      const phone = typeof b.phone === "string" && b.phone.trim() ? b.phone.trim().slice(0, 40) : existing.phone;
+      const presentAddress = typeof b.presentAddress === "string" && b.presentAddress.trim() ? b.presentAddress.trim().slice(0, 300) : existing.presentAddress;
+      const sameAddress = b.sameAddress !== void 0 ? Boolean(b.sameAddress) : existing.sameAddress;
+      const rawPermanent = typeof b.permanentAddress === "string" && b.permanentAddress.trim() ? b.permanentAddress.trim().slice(0, 300) : existing.permanentAddress;
+      const permanentAddress = sameAddress ? presentAddress : rawPermanent;
+      let educations = existing.educations || [];
+      if (Array.isArray(b.educations)) {
+        const nextEdus = [];
+        for (const rawItem of b.educations.slice(0, 15)) {
+          if (!rawItem || typeof rawItem !== "object") continue;
+          const item = rawItem;
+          const level = typeof item.level === "string" ? item.level.trim().slice(0, 80) : "";
+          const institution = typeof item.institution === "string" ? item.institution.trim().slice(0, 180) : "";
+          const board = typeof item.board === "string" ? item.board.trim().slice(0, 120) : "";
+          const result = typeof item.result === "string" ? item.result.trim().slice(0, 80) : "";
+          const year = typeof item.year === "string" ? item.year.trim().slice(0, 20) : "";
+          if (!level || !institution) continue;
+          const newCertRaw = safeRecruitmentUrl(item.certificateDataUrl || "");
+          let certificateUrl = safeRecruitmentUrl(item.certificateUrl || "");
+          let certificateStoragePath = typeof item.certificateStoragePath === "string" ? item.certificateStoragePath : "";
+          if (newCertRaw && newCertRaw.startsWith("data:")) {
+            const uploaded = await uploadRecruitmentAssetToSupabase(newCertRaw, "certificates", true);
+            if (uploaded.url) {
+              certificateUrl = uploaded.url;
+              certificateStoragePath = uploaded.storagePath;
+            }
+          }
+          nextEdus.push({
+            id: typeof item.id === "string" && item.id.trim() ? item.id.trim().slice(0, 64) : `edu-${crypto2.randomUUID().slice(0, 8)}`,
+            level,
+            institution,
+            board,
+            result,
+            year,
+            certificateUrl,
+            certificateStoragePath,
+            certificateName: typeof item.certificateName === "string" ? item.certificateName.trim().slice(0, 140) : "",
+            certificateMimeType: typeof item.certificateMimeType === "string" ? item.certificateMimeType.trim().slice(0, 64) : ""
+          });
+        }
+        educations = nextEdus;
+      }
+      let experiences = existing.experiences || [];
+      if (Array.isArray(b.experiences)) {
+        experiences = b.experiences.slice(0, 15).filter((x) => Boolean(x && typeof x === "object")).map((exp) => ({
+          id: typeof exp.id === "string" && exp.id.trim() ? exp.id.trim().slice(0, 64) : `exp-${crypto2.randomUUID().slice(0, 8)}`,
+          organization: typeof exp.organization === "string" ? exp.organization.trim().slice(0, 160) : "",
+          designation: typeof exp.designation === "string" ? exp.designation.trim().slice(0, 120) : "",
+          duration: typeof exp.duration === "string" ? exp.duration.trim().slice(0, 80) : "",
+          details: typeof exp.details === "string" ? exp.details.trim().slice(0, 280) : ""
+        })).filter((e) => e.organization || e.designation || e.duration);
+      }
+      let photoUrl = existing.photoUrl;
+      let photoStoragePath = existing.photoStoragePath;
+      const newPhotoRaw = safeRecruitmentUrl(b.photoDataUrl || "");
+      if (newPhotoRaw && newPhotoRaw.startsWith("data:image/")) {
+        const uploaded = await uploadRecruitmentAssetToSupabase(newPhotoRaw, "photos", false);
+        if (uploaded.url) {
+          photoUrl = uploaded.url;
+          photoStoragePath = uploaded.storagePath;
+        }
+      }
+      let signatureUrl = existing.signatureUrl;
+      let signatureStoragePath = existing.signatureStoragePath;
+      const newSigRaw = safeRecruitmentUrl(b.signatureDataUrl || "");
+      if (newSigRaw && newSigRaw.startsWith("data:image/")) {
+        const uploaded = await uploadRecruitmentAssetToSupabase(newSigRaw, "signatures", false);
+        if (uploaded.url) {
+          signatureUrl = uploaded.url;
+          signatureStoragePath = uploaded.storagePath;
+        }
+      }
+      let nextStatus = existing.status;
+      if (b.status === "pending" || b.status === "provisional" || b.status === "approved") {
+        nextStatus = b.status;
+      }
+      const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+      const updated = {
+        ...existing,
+        designation,
+        nameBn,
+        nameEn,
+        fatherName,
+        motherName,
+        phone,
+        presentAddress,
+        permanentAddress,
+        sameAddress,
+        educations,
+        experiences,
+        photoUrl,
+        photoStoragePath,
+        signatureUrl,
+        signatureStoragePath,
+        status: nextStatus,
+        provisionalApprovedAt: nextStatus === "provisional" && !existing.provisionalApprovedAt ? nowIso : existing.provisionalApprovedAt,
+        provisionalApprovedBy: nextStatus === "provisional" && !existing.provisionalApprovedBy ? u.id : existing.provisionalApprovedBy,
+        finalApprovedAt: nextStatus === "approved" && !existing.finalApprovedAt ? nowIso : existing.finalApprovedAt,
+        finalApprovedBy: nextStatus === "approved" && !existing.finalApprovedBy ? u.id : existing.finalApprovedBy,
+        routedTo: b.routedTo === "teachers" || b.routedTo === "employees" || b.routedTo === "" ? b.routedTo : existing.routedTo,
+        linkedRecordId: typeof b.linkedRecordId === "string" ? b.linkedRecordId.trim().slice(0, 120) : existing.linkedRecordId
+      };
+      const oldPaths = collectRecruitmentStoragePaths(existing);
+      const newPaths = new Set(collectRecruitmentStoragePaths(updated));
+      const removedPaths = oldPaths.filter((p) => !newPaths.has(p));
+      if (removedPaths.length > 0) {
+        await deleteRecruitmentStorageFilesFromSupabase(removedPaths);
+      }
+      const nextList = curList.map((x) => x.id === id ? updated : x);
+      await persistRecruitmentApplications(nextList);
+      broadcastSchoolUpdate("recruitment", ["office_docs"]);
+      return res.json({ ok: true, application: updated });
+    }
+  );
+  app2.delete(
+    "/api/school/recruitment/:id",
+    requireAuth,
+    async (req, res) => {
+      const u = req.authUser;
+      if (!canManageRecruitment(u)) {
+        return res.status(403).json({
+          ok: false,
+          message: "\u09A8\u09BF\u09AF\u09BC\u09CB\u0997 \u0986\u09AC\u09C7\u09A6\u09A8 \u09AE\u09C1\u099B\u09C7 \u09AB\u09C7\u09B2\u09BE\u09B0 \u0985\u09A8\u09C1\u09AE\u09A4\u09BF \u09A8\u09C7\u0987\u0964"
+        });
+      }
+      const id = String(req.params.id || "").trim();
+      const curList = await resolveRecruitmentApplications();
+      const target = curList.find((x) => x.id === id);
+      if (!target) {
+        return res.status(404).json({ ok: false, message: "\u09A8\u09BF\u09AF\u09BC\u09CB\u0997 \u0986\u09AC\u09C7\u09A6\u09A8\u099F\u09BF \u09AA\u09BE\u0993\u09AF\u09BC\u09BE \u09AF\u09BE\u09AF\u09BC\u09A8\u09BF\u0964" });
+      }
+      const paths = collectRecruitmentStoragePaths(target);
+      if (paths.length > 0) {
+        await deleteRecruitmentStorageFilesFromSupabase(paths);
+      }
+      const nextList = curList.filter((x) => x.id !== id);
+      await persistRecruitmentApplications(nextList);
+      broadcastSchoolUpdate("recruitment", ["office_docs"]);
+      return res.json({ ok: true });
     }
   );
   app2.get("/api/school/events", (_req, res) => {

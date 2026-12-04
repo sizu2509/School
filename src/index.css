@@ -858,3 +858,45 @@ code.inline{font-family:var(--mono);background:var(--surface2);padding:1px 6px;b
   body.printing-full-info .full-info-pdf-table th,
   body.printing-full-info .full-info-pdf-table td{padding:4px 5px}
 }
+
+/* ---------- নিয়োগ আবেদন ফর্ম (Recruitment Form) ও রিকুইটমেন্ট অ্যাডমিন শীট ---------- */
+.rec-step-bar{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:14px}
+.rec-step-item{display:flex;align-items:center;gap:8px;padding:8px 11px;border-radius:10px;border:1px solid var(--line);background:var(--surface2);font-size:12.5px;font-weight:700;color:var(--muted)}
+.rec-step-item b{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50%;background:var(--line);color:var(--ink);font-size:12px;flex:none}
+.rec-step-item.active{border-color:var(--brand);background:var(--brand-soft);color:var(--brand-dark)}
+.rec-step-item.active b{background:var(--brand);color:#fff}
+.rec-step-item.done{border-color:#16a34a;color:#14532d;background:#ecfdf5}
+.rec-step-item.done b{background:#16a34a;color:#fff}
+.rec-section-box{border:1px solid var(--line);border-radius:12px;padding:14px;background:var(--surface);margin-bottom:14px}
+.rec-section-head{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+.rec-section-title{margin:0 0 10px;font-size:15px;font-weight:700;color:var(--brand-dark)}
+.rec-section-head .rec-section-title{margin:0}
+.rec-subform-card{border:1.5px dashed var(--brand);border-radius:10px;padding:12px;background:var(--brand-soft)}
+.rec-added-list{display:grid;gap:8px;margin-bottom:10px}
+.rec-added-card{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:9px 12px;border-radius:9px;border:1px solid var(--line);background:var(--surface2)}
+.rec-upload-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:12px}
+.rec-upload-box{border:1.5px dashed var(--brand);border-radius:12px;padding:14px;background:var(--surface)}
+.rec-summary-strip{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 13px;border-radius:10px;border:1px solid var(--line);background:var(--brand-soft)}
+.rec-route-hint{width:100%;padding:9px 11px;border-radius:8px;border:1px solid var(--line);background:var(--brand-soft);font-size:12.5px;font-weight:700;color:var(--brand-dark)}
+.rec-admin-card{padding:14px 16px}
+.rec-admin-top{display:flex;justify-content:space-between;align-items:flex-start;gap:14px;flex-wrap:wrap}
+.rec-admin-photo{width:76px;height:88px;border-radius:10px;border:2px solid var(--brand);background:var(--brand-soft);color:var(--brand-dark);display:flex;align-items:center;justify-content:center;font-size:28px;font-weight:800;overflow:hidden;flex:none}
+.rec-admin-photo img{width:100%;height:100%;object-fit:cover;display:block}
+.rec-admin-actions-col{display:flex;flex-direction:column;align-items:flex-end;gap:8px}
+.rec-sig-thumb-wrap{padding:4px 8px;border-radius:8px;border:1px solid var(--line);background:#fff;text-align:center}
+.rec-sig-thumb-wrap img{display:block;max-width:130px;max-height:42px;object-fit:contain;margin:0 auto}
+.rec-sig-thumb-wrap small{display:block;font-size:10px;color:var(--muted);margin-top:2px}
+.rec-admin-subgrid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}
+.rec-mini-edu{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding:6px 9px;border-radius:8px;border:1px solid var(--line);background:var(--surface2);font-size:12.5px}
+@media (max-width:760px){
+  .rec-step-bar,.rec-upload-grid,.rec-admin-subgrid{grid-template-columns:1fr}
+  .rec-admin-actions-col{align-items:flex-start}
+}
+@media print{
+  body.printing-recruitment *{visibility:hidden}
+  body.printing-recruitment .rec-pdf-print-area,
+  body.printing-recruitment .rec-pdf-print-area *{visibility:visible}
+  body.printing-recruitment .rec-pdf-print-area{position:fixed;inset:0;padding:8px;background:#ffffff!important;color:#111111!important;overflow:visible!important;max-height:none!important;border:none!important}
+  body.printing-recruitment .no-print{display:none!important}
+  body.printing-recruitment .full-info-pdf-sheet{box-shadow:none;border:none;padding:4px;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+}

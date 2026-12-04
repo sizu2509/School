@@ -7,6 +7,7 @@ import QuestionBankModule from "./QuestionBankModule.jsx";
 import CircularsModule, { CircularsPublicSection } from "./CircularsModule.jsx";
 import HomeworkModule, { HomeworkPublicSection } from "./HomeworkModule.jsx";
 import AchievementsModule, { AchievementsPublicSection } from "./AchievementsModule.jsx";
+import RecruitmentAdminModule, { RecruitmentPublicModal, isTeacherDesignation } from "./RecruitmentModule.jsx";
 import { createDefaultRoutineData, normalizeRoutineState } from "./routineUtils.js";
 import { parseSpreadsheetFile, parseStudentsFromRows, parseTeachersFromRows, downloadBulkTemplate, exportStudentsFullInfoExcel } from "./bulkImportUtils.js";
 import { scanBirthCertificateLocally } from "./birthCertOcr.js";
@@ -1031,7 +1032,11 @@ function normalizeTeacherRecord(t, includeSalary) {
     id: base.id || uid(),
     teacherCode: base.teacherCode || ("TCH-" + String(base.id || "100").replace(/\D/g, "").padStart(3, "0") || "TCH-100"),
     shortCode: String(base.shortCode || "").trim(),
-    name: base.name || "শিক্ষক",
+    name: base.name || base.nameBn || "শিক্ষক",
+    nameBn: base.nameBn || base.name || "",
+    nameEn: base.nameEn || "",
+    fatherName: base.fatherName || "",
+    motherName: base.motherName || "",
     designation: base.designation || "সহকারী শিক্ষক",
     subject: base.subject || "সাধারণ",
     additionalSubjects: Array.isArray(base.additionalSubjects) ? base.additionalSubjects : [],
@@ -1039,8 +1044,14 @@ function normalizeTeacherRecord(t, includeSalary) {
     phone: base.phone || "—",
     email: base.email || "",
     bloodGroup: base.bloodGroup || "",
-    address: base.address || "",
+    address: base.address || base.presentAddress || "",
+    presentAddress: base.presentAddress || base.address || "",
+    permanentAddress: base.permanentAddress || "",
+    sameAddress: Boolean(base.sameAddress),
+    educations: Array.isArray(base.educations) ? base.educations : [],
+    experiences: Array.isArray(base.experiences) ? base.experiences : [],
     photo: base.photo || "",
+    signature: base.signature || "",
     joinDate,
     classTeacherClass: base.classTeacherClass || "",
     classTeacherSection: base.classTeacherSection || "",
@@ -1764,7 +1775,7 @@ function emptyData(activeYear = DEFAULT_ACTIVE_YEAR) {
     notices: [], admissions, attendance: {}, attendanceTimes: {}, results: {},
     books: [], loans: [], routes: [],
     employees: [], departments: [], officeAttendance: {}, leaves: [], payroll: [], tasks: [], expenses: [], officeDocs: [],
-    costTypes, studentCosts, paymentHistory, studentFeePayments: [], media: [], questionBank: [], circulars: [], homework: [], achievements: []
+    costTypes, studentCosts, paymentHistory, studentFeePayments: [], media: [], questionBank: [], circulars: [], homework: [], achievements: [], recruitmentApplications: []
   };
 }
 
@@ -1961,7 +1972,7 @@ function safeHttpUrl(raw) {
 /* ================================================================
    ল্যান্ডিং পেজ — হেডার, স্লাইডশো বডি, ফুটার
 ================================================================ */
-function Landing({ data, user, goConsole, openLogin, logout, openAdmission, toast, publicStats, activeYear, availableYears, onChangeYear }) {
+function Landing({ data, user, goConsole, openLogin, logout, openAdmission, openRecruitment, toast, publicStats, activeYear, availableYears, onChangeYear }) {
   const { lang, L } = useLang();
   const s = data.settings;
   const yrList = sortYearList(availableYears);
@@ -2801,6 +2812,7 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, toas
             onBackHome={() => navTo("home")}
             canManage={Boolean(user && user.role !== "student")}
             onOpenConsoleCirculars={() => goConsole("mod:circulars")}
+            onOpenRecruitmentForm={openRecruitment}
           />
         </div>
       )}
@@ -4096,6 +4108,7 @@ const MODULES = [
   { id: "library", label: "লাইব্রেরি", labelEn: "Library", icon: "📚" },
   { id: "transport", label: "পরিবহন", labelEn: "Transport", icon: "🚌" },
   { id: "admissions", label: "ভর্তি আবেদন", labelEn: "Admissions", icon: "📝" },
+  { id: "recruitment", label: "রিকুইটমেন্ট", labelEn: "Recruitment", icon: "🧑‍🏫" },
   { id: "media", label: "ফটো ও ভিডিও", labelEn: "Photos & Videos", icon: "🎬" },
   { id: "employees", label: "অফিস কর্মী", labelEn: "Office Staff", icon: "🧑‍💼", office: true },
   { id: "departments", label: "বিভাগসমূহ", labelEn: "Departments", icon: "🏢", office: true },
@@ -4133,7 +4146,8 @@ function Console({
   syncStatus, onForceSync, onFlushSyncNow, onRefreshFromDb, onTeachersCleared,
   activeYear, availableYears, yearSnapshots, onChangeYear, onAddYear, onCarryForwardYear,
   onPromoteStudents, onCopyTeachersToYear, onCopySubjectsToYear, onAdminAddStudent,
-  studentPasswords = {}, onUpdateStudentPassword
+  studentPasswords = {}, onUpdateStudentPassword,
+  onUpdateRecruitmentApplication, onDeleteRecruitmentApplication, onFinalApproveRecruitmentApplication, onRefreshRecruitmentApplications
 }) {
   const { lang, L } = useLang();
   const curYr = normalizeYearId(activeYear || data.activeYear || DEFAULT_ACTIVE_YEAR);
@@ -4468,6 +4482,7 @@ function Console({
     return curYr;
   };
   const pendingAdm = (data.admissions || []).filter(a => a.status === "pending");
+  const pendingRecruitment = (data.recruitmentApplications || []).filter(r => r.status === "pending");
   const curYrPendingAdm = pendingAdm.filter(a => admYearOf(a) === curYr);
   const curYrApprovedAdm = (data.admissions || []).filter(a => a.status === "approved" && admYearOf(a) === curYr);
   const allFeePayments = Array.isArray(data.studentFeePayments) ? data.studentFeePayments : [];
@@ -4486,7 +4501,7 @@ function Console({
   const empList = data.employees.filter(x => !search || x.name.toLowerCase().includes(search.toLowerCase()) || (x.dept || "").toLowerCase().includes(search.toLowerCase()));
   const saveEmp = f => {
     const rec = { ...f, salary: +f.salary || 0 };
-    if (editEmp) { patch({ employees: data.employees.map(x => x.id === editEmp.id ? { ...rec, id: editEmp.id } : x) }); toast(L("কর্মীর তথ্য আপডেট হয়েছে", "Employee record updated")); }
+    if (editEmp) { patch({ employees: data.employees.map(x => x.id === editEmp.id ? { ...editEmp, ...rec, id: editEmp.id } : x) }); toast(L("কর্মীর তথ্য আপডেট হয়েছে", "Employee record updated")); }
     else { patch({ employees: [...data.employees, { ...rec, id: uid() }] }); toast(L("নতুন অফিস কর্মী যোগ হয়েছে", "New office staff added")); }
     setEmpForm(false); setEditEmp(null);
   };
@@ -6590,6 +6605,7 @@ function Console({
                 <span className="ic">{m.icon}</span>{L(m.label, m.labelEn || m.label)}
                 {m.id === "students" && (curYrPendingAdm.length + curYrPendingFeePayments.length) > 0 && <span className="pill pill-warn" style={{ marginLeft: "auto" }}>{fmtNum(curYrPendingAdm.length + curYrPendingFeePayments.length, lang)}</span>}
                 {m.id === "admissions" && pendingAdm.length > 0 && <span className="pill pill-warn" style={{ marginLeft: "auto" }}>{fmtNum(pendingAdm.length, lang)}</span>}
+                {m.id === "recruitment" && pendingRecruitment.length > 0 && <span className="pill pill-warn" style={{ marginLeft: "auto" }}>{fmtNum(pendingRecruitment.length, lang)}</span>}
                 {m.id === "leaves" && pendingLeaves.length > 0 && <span className="pill pill-warn" style={{ marginLeft: "auto" }}>{fmtNum(pendingLeaves.length, lang)}</span>}
               </button>
             </React.Fragment>
@@ -10202,6 +10218,18 @@ function Console({
               </tbody></table></div>}
         </div>}
 
+        {mod === "recruitment" && !isStudent && (
+          <RecruitmentAdminModule
+            applications={data.recruitmentApplications || []}
+            settings={S}
+            onUpdateApplication={onUpdateRecruitmentApplication}
+            onDeleteApplication={onDeleteRecruitmentApplication}
+            onFinalApproveApplication={onFinalApproveRecruitmentApplication}
+            onRefresh={onRefreshRecruitmentApplications}
+            toast={toast}
+          />
+        )}
+
         {mod === "employees" && <div>
           <h1>{L("অফিস কর্মী", "Office Staff")}</h1>
           <div className="toolbar">
@@ -10213,7 +10241,17 @@ function Console({
             ? <div className="card empty"><b>{L("কোনো অফিস কর্মী নেই", "No Office Staff")}</b></div>
             : <div className="table-wrap"><table><thead><tr><th>{L("নাম", "Name")}</th><th>{L("বিভাগ", "Department")}</th><th>{L("পদবি", "Designation")}</th><th>{L("মোবাইল", "Phone")}</th><th>{L("মাসিক বেতন", "Monthly Salary")}</th><th>{L("অবস্থা", "Status")}</th><th>{L("অ্যাকশন", "Action")}</th></tr></thead><tbody>
               {empList.map(x => (
-                <tr key={x.id}><td><b>{x.name}</b></td><td>{x.dept || "—"}</td><td>{tDesignation(x.designation, lang) || "—"}</td><td>{fmtNum(x.phone || "—", lang)}</td><td>{taka(x.salary)}</td>
+                <tr key={x.id}>
+                  <td>
+                    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                      {x.photo && <img src={x.photo} alt={x.name} style={{ width: 34, height: 38, borderRadius: 6, objectFit: "cover", border: "1px solid var(--line)", flex: "none" }} />}
+                      <div>
+                        <b>{x.name}</b>
+                        {x.nameEn && <div style={{ fontSize: "12px", color: "var(--muted)" }}>{x.nameEn}</div>}
+                      </div>
+                    </div>
+                  </td>
+                  <td>{x.dept || "—"}</td><td>{tDesignation(x.designation, lang) || "—"}</td><td>{fmtNum(x.phone || "—", lang)}</td><td>{taka(x.salary)}</td>
                 <td>{x.status === "ছুটিতে" ? <span className="pill pill-warn">{tStatus("ছুটিতে", lang)}</span> : <span className="pill pill-ok">{tStatus(x.status || "সক্রিয়", lang)}</span>}</td>
                 <td><div className="row-actions">
                   <button className="mini-btn" onClick={() => { setEditEmp(x); setEmpForm(true); }}>{L("সম্পাদনা", "Edit")}</button>
@@ -11132,7 +11170,56 @@ function Console({
           />
         );
       })()}
-      {teacherForm && <TeacherForm
+      {teacherForm && !editTeacher && (
+        <RecruitmentPublicModal
+          mode="teacher"
+          schoolName={S.name}
+          onClose={() => { setTeacherForm(false); setEditTeacher(null); setTeacherPresetSubject(""); }}
+          toast={toast}
+          onSaveRecord={payload => {
+            const curTeachers = (data.teachers || []).map(t => normalizeTeacherRecord(t, true));
+            const maxNum = curTeachers.reduce((mx, t) => {
+              const n = parseInt(String(t?.teacherCode || "").replace(/\D/g, ""), 10);
+              return Number.isFinite(n) && n > mx ? n : mx;
+            }, 100);
+            const nextCode = `TCH-${String(maxNum + 1).padStart(3, "0")}`;
+            const highestEdu = Array.isArray(payload.educations) && payload.educations.length > 0
+              ? payload.educations.map(e => `${e.level}${e.result ? ` (${e.result})` : ""}`).join(", ")
+              : "স্নাতকোত্তর";
+            const savedRec = normalizeTeacherRecord({
+              id: uid(),
+              teacherCode: nextCode,
+              name: payload.nameBn || payload.nameEn || "শিক্ষক",
+              nameBn: payload.nameBn,
+              nameEn: payload.nameEn,
+              fatherName: payload.fatherName,
+              motherName: payload.motherName,
+              designation: payload.designation || "সহকারী শিক্ষক",
+              subject: teacherPresetSubject || "সাধারণ",
+              additionalSubjects: [],
+              qualification: highestEdu,
+              phone: payload.phone || "—",
+              presentAddress: payload.presentAddress,
+              permanentAddress: payload.permanentAddress,
+              sameAddress: payload.sameAddress,
+              address: payload.presentAddress || payload.permanentAddress || "",
+              educations: payload.educations || [],
+              experiences: payload.experiences || [],
+              photo: payload.photoDataUrl || "",
+              signature: payload.signatureDataUrl || "",
+              joinDate: todayStr(curYr),
+              teachingClasses: [],
+              teachingAssignments: [],
+              status: "সক্রিয়"
+            }, true);
+            patch({ teachers: [...curTeachers, savedRec] });
+            toast(L("নতুন শিক্ষক ও প্রোফাইল যোগ হয়েছে", "New teacher & profile added"));
+            setTeacherForm(false); setEditTeacher(null); setTeacherPresetSubject("");
+            return true;
+          }}
+        />
+      )}
+      {teacherForm && editTeacher && <TeacherForm
         initial={editTeacher}
         presetSubject={teacherPresetSubject}
         classes={data.classes}
@@ -11478,10 +11565,51 @@ function Console({
           </div>
         );
       })()}
-      {empForm && <SimpleForm title={editEmp ? L("কর্মী সম্পাদনা", "Edit Staff") : L("নতুন অফিস কর্মী", "New Office Staff")} close={() => { setEmpForm(false); setEditEmp(null); }}
+      {empForm && !editEmp && (
+        <RecruitmentPublicModal
+          mode="staff"
+          schoolName={S.name}
+          onClose={() => { setEmpForm(false); setEditEmp(null); }}
+          toast={toast}
+          onSaveRecord={payload => {
+            const highestEdu = Array.isArray(payload.educations) && payload.educations.length > 0
+              ? payload.educations.map(e => `${e.level}${e.result ? ` (${e.result})` : ""}`).join(", ")
+              : "";
+            const newStaff = {
+              id: uid(),
+              name: payload.nameBn || payload.nameEn || "অফিস কর্মী",
+              nameBn: payload.nameBn,
+              nameEn: payload.nameEn,
+              fatherName: payload.fatherName,
+              motherName: payload.motherName,
+              dept: "প্রশাসন",
+              designation: payload.designation || "অফিস সহকারী",
+              phone: payload.phone || "—",
+              presentAddress: payload.presentAddress,
+              permanentAddress: payload.permanentAddress,
+              sameAddress: payload.sameAddress,
+              address: payload.presentAddress || payload.permanentAddress || "",
+              educations: payload.educations || [],
+              experiences: payload.experiences || [],
+              qualification: highestEdu,
+              photo: payload.photoDataUrl || "",
+              signature: payload.signatureDataUrl || "",
+              email: "",
+              salary: 0,
+              joinDate: todayStr(curYr),
+              status: "সক্রিয়"
+            };
+            patch({ employees: [...data.employees, newStaff] });
+            toast(L("নতুন অফিস কর্মী যোগ হয়েছে", "New office staff added"));
+            setEmpForm(false); setEditEmp(null);
+            return true;
+          }}
+        />
+      )}
+      {empForm && editEmp && <SimpleForm title={L("কর্মী সম্পাদনা", "Edit Staff")} close={() => { setEmpForm(false); setEditEmp(null); }}
         fields={[
           { k: "name", l: L("নাম *", "Name *"), def: editEmp ? editEmp.name : "" },
-          { k: "dept", l: L("বিভাগ", "Department"), options: Array.from(new Set([...data.departments.map(d => d.name), editEmp ? editEmp.dept : ""].filter(Boolean))).map(d => ({ v: d, l: tStatus(d, lang) })), def: editEmp ? editEmp.dept : "" },
+          { k: "dept", l: L("বিভাগ", "Department"), options: Array.from(new Set(["প্রশাসন", ...data.departments.map(d => d.name), editEmp ? editEmp.dept : ""].filter(Boolean))).map(d => ({ v: d, l: tStatus(d, lang) })), def: editEmp ? editEmp.dept : "" },
           { k: "designation", l: L("পদবি", "Designation"), def: editEmp ? editEmp.designation : "" },
           { k: "phone", l: L("মোবাইল", "Phone"), def: editEmp ? editEmp.phone : "" },
           { k: "email", l: L("ইমেইল", "Email"), def: editEmp ? editEmp.email : "" },
@@ -12210,6 +12338,10 @@ function TeacherForm({ initial, presetSubject, classes, activeYear, allTeachers,
       teacherCode: f.teacherCode.trim() || "TCH-100",
       shortCode: (f.shortCode || "").trim().slice(0, 12),
       name: f.name.trim(),
+      nameBn: f.name.trim(),
+      nameEn: (initial && initial.nameEn) || "",
+      fatherName: (initial && initial.fatherName) || "",
+      motherName: (initial && initial.motherName) || "",
       designation: f.designation.trim() || "সহকারী শিক্ষক",
       subject: primarySub,
       additionalSubjects: addSubs,
@@ -12218,7 +12350,13 @@ function TeacherForm({ initial, presetSubject, classes, activeYear, allTeachers,
       email: f.email.trim(),
       bloodGroup: f.bloodGroup,
       address: f.address.trim(),
+      presentAddress: (initial && initial.presentAddress) || f.address.trim(),
+      permanentAddress: (initial && initial.permanentAddress) || "",
+      sameAddress: Boolean(initial && initial.sameAddress),
+      educations: (initial && Array.isArray(initial.educations)) ? initial.educations : [],
+      experiences: (initial && Array.isArray(initial.experiences)) ? initial.experiences : [],
       photo: f.photo || "",
+      signature: (initial && initial.signature) || "",
       joinDate,
       monthlySalary: mSal,
       monthlyAllowance: mAllow,
@@ -12235,12 +12373,6 @@ function TeacherForm({ initial, presetSubject, classes, activeYear, allTeachers,
     });
   };
 
-  const desigList = [
-    "প্রধান শিক্ষক", "সহকারী প্রধান শিক্ষক", "জ্যেষ্ঠ প্রভাষক",
-    "সহকারী অধ্যাপক", "প্রভাষক", "সিনিয়র শিক্ষক",
-    "সহকারী শিক্ষক", "ধর্মীয় শিক্ষক", "ক্রীড়া শিক্ষক", "প্রশিক্ষক"
-  ];
-
   return (
     <ModalForm
       title={initial ? L("শিক্ষকের তথ্য সম্পাদনা", "Edit Teacher Profile") : L("নতুন শিক্ষক যোগ করুন", "Add New Teacher")}
@@ -12252,10 +12384,7 @@ function TeacherForm({ initial, presetSubject, classes, activeYear, allTeachers,
       <Field label={L("শিক্ষক আইডি / কোড", "Teacher ID / Code")}><input value={f.teacherCode} onChange={set("teacherCode")} placeholder={L("যেমন: TCH-123", "e.g. TCH-123")} /></Field>
       <Field label={L("রুটিন শর্ট কোড (ঐচ্ছিক)", "Routine Short Code (Optional)")}><input value={f.shortCode || ""} onChange={set("shortCode")} maxLength={12} placeholder={L("যেমন: LR, HK, নু.আ", "e.g. LR, HK")} /></Field>
       <Field label={L("পদবি", "Designation")}>
-        <input list="t-desig-opts" value={f.designation} onChange={set("designation")} />
-        <datalist id="t-desig-opts">
-          {desigList.map(d => <option key={d} value={d}>{tDesignation(d, lang)}</option>)}
-        </datalist>
+        <input type="text" value={f.designation} onChange={set("designation")} placeholder={L("পদবি লিখুন (যেমন: সহকারী শিক্ষক)", "Enter designation")} />
       </Field>
       <Field label={L("প্রধান বিষয় *", "Primary Subject *")}>
         {!customPrimaryMode ? (
@@ -12653,17 +12782,29 @@ function TeacherProfileModal({ teacher, settings, classes, activeYear, allTeache
               <code className="inline">{teacher.teacherCode}</code>
               <span style={{ fontSize: "13px", color: "var(--muted)" }}>{tDesignation(teacher.designation, lang)}</span>
             </div>
-            <h3 style={{ margin: "4px 0 3px", fontSize: 20 }}>{teacher.name}</h3>
+            <h3 style={{ margin: "4px 0 3px", fontSize: 20 }}>
+              {teacher.name}
+              {teacher.nameEn ? <span style={{ fontSize: 13.5, fontWeight: 500, color: "var(--muted)", marginLeft: 8 }}>({teacher.nameEn})</span> : null}
+            </h3>
             <div style={{ fontSize: "14px", color: "var(--ink2)" }}>
               <b>{L("যোগদানের তারিখ:", "Joined:")}</b> {fmtDate(teacher.joinDate, lang)} (<b style={{ color: "var(--brand)" }}>{tDuration(serviceDurationBn(teacher.joinDate), lang)}</b>)
               {" · "}<b>{L("প্রধান বিষয়:", "Primary Subject:")}</b> {tSubject(teacher.subject, lang)}
             </div>
             <div style={{ fontSize: "13.5px", color: "var(--muted)", marginTop: 3 }}>
               {L("যোগ্যতা:", "Qualification:")} <b>{teacher.qualification || "—"}</b> · {L("মোবাইল:", "Phone:")} <b>{teacher.phone || "—"}</b>
+              {teacher.fatherName ? ` · ${L("পিতা:", "Father:")} ${teacher.fatherName}` : ""}
+              {teacher.motherName ? ` · ${L("মাতা:", "Mother:")} ${teacher.motherName}` : ""}
               {teacher.email ? ` · ${teacher.email}` : ""}
               {teacher.bloodGroup ? ` · ${L("রক্ত:", "Blood:")} ${teacher.bloodGroup}` : ""}
-              {teacher.address ? ` · ${L("ঠিকানা:", "Address:")} ${teacher.address}` : ""}
+              {teacher.presentAddress || teacher.address ? ` · ${L("বর্তমান ঠিকানা:", "Present:")} ${teacher.presentAddress || teacher.address}` : ""}
+              {teacher.permanentAddress ? ` · ${L("স্থায়ী ঠিকানা:", "Permanent:")} ${teacher.permanentAddress}` : ""}
             </div>
+            {teacher.signature && (
+              <div style={{ marginTop: 6, display: "inline-flex", alignItems: "center", gap: 8, padding: "4px 8px", borderRadius: 6, border: "1px solid var(--line)", background: "#fff" }}>
+                <span style={{ fontSize: 11.5, color: "var(--muted)", fontWeight: 600 }}>{L("স্বাক্ষর:", "Signature:")}</span>
+                <img src={teacher.signature} alt={L("স্বাক্ষর", "Signature")} style={{ maxHeight: 30, maxWidth: 110, objectFit: "contain" }} />
+              </div>
+            )}
           </div>
         </div>
 
@@ -14897,7 +15038,7 @@ function AppInner() {
         yr,
         av,
         snaps,
-        initData: { ...built, questionBank: qbLocal, circulars: circLocal, homework: hwLocal, achievements: achLocal },
+        initData: { ...built, questionBank: qbLocal, circulars: circLocal, homework: hwLocal, achievements: achLocal, recruitmentApplications: [] },
       };
     }
     const base = emptyData(yr);
@@ -14922,6 +15063,7 @@ function AppInner() {
         circulars: circLocal,
         homework: hwLocal,
         achievements: achLocal,
+        recruitmentApplications: [],
         settings: {
           ...base.settings,
           activeYear: yr,
@@ -14943,6 +15085,7 @@ function AppInner() {
   const [studentPasswords, setStudentPasswords] = useState({});
   const [loginOpen, setLoginOpen] = useState(false);
   const [admissionOpen, setAdmissionOpen] = useState(false);
+  const [recruitmentOpen, setRecruitmentOpen] = useState(false);
   const [admConfirmInfo, setAdmConfirmInfo] = useState(null);
   const [toastMsg, setToastMsg] = useState(null);
   const [publicStats, setPublicStats] = useState({ fromServer: false, studentCount: 0, classStudentCounts: {}, issuedLoansCount: 0 });
@@ -15138,6 +15281,7 @@ function AppInner() {
         circulars: nextCirc,
         homework: nextHw,
         achievements: nextAch,
+        recruitmentApplications: authTokenRef.current && Array.isArray(prev.recruitmentApplications) ? prev.recruitmentApplications : [],
       };
 
       if (!authTokenRef.current) {
@@ -15400,6 +15544,7 @@ function AppInner() {
         homework: nextHw,
         achievements: nextAch,
         studentFeePayments: Array.isArray(snapData.studentFeePayments) ? snapData.studentFeePayments : (prev.studentFeePayments || []),
+        recruitmentApplications: Array.isArray(snapData.recruitmentApplications) ? snapData.recruitmentApplications : (prev.recruitmentApplications || []),
       };
 
       let syncBaseline = next;
@@ -15654,6 +15799,7 @@ function AppInner() {
       circulars: Array.isArray(dataRef.current?.circulars) ? dataRef.current.circulars : [],
       homework: Array.isArray(dataRef.current?.homework) ? dataRef.current.homework : [],
       achievements: Array.isArray(dataRef.current?.achievements) ? dataRef.current.achievements : [],
+      recruitmentApplications: Array.isArray(dataRef.current?.recruitmentApplications) ? dataRef.current.recruitmentApplications : [],
     };
     if (!existingTarget) {
       nextSnaps[targetYr] = snapshotOfData(targetData);
@@ -16360,6 +16506,176 @@ function AppInner() {
     return true;
   };
 
+  const refreshRecruitmentApplications = async () => {
+    const token = authTokenRef.current;
+    if (!token || !userRef.current || userRef.current.role === "student") return;
+    try {
+      const res = await fetch("/api/school/recruitment", {
+        headers: { Authorization: "Bearer " + token },
+      });
+      const json = await res.json().catch(() => ({}));
+      if (res.ok && json.ok && Array.isArray(json.applications)) {
+        setData(prev => ({ ...prev, recruitmentApplications: json.applications }));
+        toast(L("নিয়োগ আবেদন তালিকা আপডেট হয়েছে", "Recruitment applications refreshed"));
+      }
+    } catch {
+      toast(L("নিয়োগ আবেদন লোড করা যায়নি", "Failed to load recruitment applications"), true);
+    }
+  };
+
+  const updateRecruitmentApplication = async (id, body) => {
+    const token = authTokenRef.current;
+    if (!token || !id) return false;
+    try {
+      const res = await fetch("/api/school/recruitment/" + encodeURIComponent(id), {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer " + token,
+        },
+        body: JSON.stringify(body || {}),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.ok || !json.application) {
+        toast(json.message || L("নিয়োগ আবেদন আপডেট করা যায়নি", "Failed to update recruitment application"), true);
+        return false;
+      }
+      setData(prev => ({
+        ...prev,
+        recruitmentApplications: (prev.recruitmentApplications || []).map(r => (r.id === id ? json.application : r)),
+      }));
+      return true;
+    } catch {
+      toast(L("সার্ভারের সাথে সংযোগ ব্যর্থ হয়েছে", "Server connection failed"), true);
+      return false;
+    }
+  };
+
+  const deleteRecruitmentApplication = async id => {
+    const token = authTokenRef.current;
+    if (!token || !id) return false;
+    try {
+      const res = await fetch("/api/school/recruitment/" + encodeURIComponent(id), {
+        method: "DELETE",
+        headers: { Authorization: "Bearer " + token },
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.ok) {
+        toast(json.message || L("নিয়োগ আবেদন মুছে ফেলা যায়নি", "Failed to delete recruitment application"), true);
+        return false;
+      }
+      setData(prev => ({
+        ...prev,
+        recruitmentApplications: (prev.recruitmentApplications || []).filter(r => r.id !== id),
+      }));
+      toast(L("নিয়োগ আবেদন মুছে ফেলা হয়েছে", "Recruitment application deleted"));
+      return true;
+    } catch {
+      toast(L("সার্ভারের সাথে সংযোগ ব্যর্থ হয়েছে", "Server connection failed"), true);
+      return false;
+    }
+  };
+
+  const finalApproveRecruitmentApplication = async app => {
+    const token = authTokenRef.current;
+    if (!token || !app || !app.id) return false;
+    const isTeacher = isTeacherDesignation(app.designation);
+    const curYr = activeYearRef.current || DEFAULT_ACTIVE_YEAR;
+    const joinDate = todayStr(curYr);
+    const highestEdu = Array.isArray(app.educations) && app.educations.length > 0
+      ? app.educations.map(e => `${e.level}${e.result ? ` (${e.result})` : ""}`).join(", ")
+      : "স্নাতকোত্তর";
+    const linkedRecordId = uid();
+
+    let createdTeacherRecord = null;
+    let createdEmployeeRecord = null;
+
+    if (isTeacher) {
+      const curTeachers = Array.isArray(dataRef.current?.teachers) ? dataRef.current.teachers : [];
+      const maxNum = curTeachers.reduce((mx, t) => {
+        const n = parseInt(String(t?.teacherCode || "").replace(/\D/g, ""), 10);
+        return Number.isFinite(n) && n > mx ? n : mx;
+      }, 100);
+      const nextCode = `TCH-${String(maxNum + 1).padStart(3, "0")}`;
+      createdTeacherRecord = normalizeTeacherRecord({
+        id: linkedRecordId,
+        teacherCode: nextCode,
+        name: app.nameBn || app.nameEn || "শিক্ষক",
+        nameBn: app.nameBn || "",
+        nameEn: app.nameEn || "",
+        fatherName: app.fatherName || "",
+        motherName: app.motherName || "",
+        designation: app.designation || "সহকারী শিক্ষক",
+        subject: "সাধারণ",
+        qualification: highestEdu,
+        phone: app.phone || "—",
+        presentAddress: app.presentAddress || "",
+        permanentAddress: app.permanentAddress || "",
+        sameAddress: Boolean(app.sameAddress),
+        address: app.presentAddress || app.permanentAddress || "",
+        educations: Array.isArray(app.educations) ? app.educations : [],
+        experiences: Array.isArray(app.experiences) ? app.experiences : [],
+        photo: app.photoUrl || "",
+        signature: app.signatureUrl || "",
+        joinDate,
+        status: "সক্রিয়",
+        teachingClasses: [],
+        teachingAssignments: [],
+      }, true);
+    } else {
+      createdEmployeeRecord = {
+        id: linkedRecordId,
+        name: app.nameBn || app.nameEn || "অফিস কর্মী",
+        nameBn: app.nameBn || "",
+        nameEn: app.nameEn || "",
+        fatherName: app.fatherName || "",
+        motherName: app.motherName || "",
+        dept: "প্রশাসন",
+        designation: app.designation || "অফিস সহকারী",
+        phone: app.phone || "—",
+        email: "",
+        salary: 0,
+        joinDate,
+        status: "সক্রিয়",
+        presentAddress: app.presentAddress || "",
+        permanentAddress: app.permanentAddress || "",
+        sameAddress: Boolean(app.sameAddress),
+        address: app.presentAddress || app.permanentAddress || "",
+        educations: Array.isArray(app.educations) ? app.educations : [],
+        experiences: Array.isArray(app.experiences) ? app.experiences : [],
+        qualification: highestEdu,
+        photo: app.photoUrl || "",
+        signature: app.signatureUrl || "",
+      };
+    }
+
+    const ok = await updateRecruitmentApplication(app.id, {
+      status: "approved",
+      routedTo: isTeacher ? "teachers" : "employees",
+      linkedRecordId,
+    });
+    if (!ok) return false;
+
+    flushSyncRef.current = true;
+    lastLocalWriteAtRef.current = Date.now();
+    setData(prev => ({
+      ...prev,
+      teachers: isTeacher
+        ? [...(prev.teachers || []), createdTeacherRecord]
+        : prev.teachers,
+      employees: !isTeacher
+        ? [...(prev.employees || []), createdEmployeeRecord]
+        : prev.employees,
+    }));
+
+    toast(
+      isTeacher
+        ? L(`${app.nameBn}-কে চূড়ান্ত অনুমোদন দিয়ে “Teachers” শীটে যুক্ত করা হয়েছে!`, `${app.nameBn} finalized & added to Teachers sheet!`)
+        : L(`${app.nameBn}-কে চূড়ান্ত অনুমোদন দিয়ে “Office Staff” শীটে যুক্ত করা হয়েছে!`, `${app.nameBn} finalized & added to Office Staff sheet!`)
+    );
+    return true;
+  };
+
   return (
     <div>
       {view === "console" && user && authToken
@@ -16384,13 +16700,32 @@ function AppInner() {
             onCopySubjectsToYear={copySubjectsToYear}
             onAdminAddStudent={submitAdminStudent}
             studentPasswords={studentPasswords}
-            onUpdateStudentPassword={updateStudentPassword} />
-        : <Landing data={data} user={user} goConsole={goConsole} openLogin={() => setLoginOpen(true)} logout={logout} openAdmission={() => setAdmissionOpen(true)} toast={toast} publicStats={publicStats}
+            onUpdateStudentPassword={updateStudentPassword}
+            onUpdateRecruitmentApplication={updateRecruitmentApplication}
+            onDeleteRecruitmentApplication={deleteRecruitmentApplication}
+            onFinalApproveRecruitmentApplication={finalApproveRecruitmentApplication}
+            onRefreshRecruitmentApplications={refreshRecruitmentApplications} />
+        : <Landing data={data} user={user} goConsole={goConsole} openLogin={() => setLoginOpen(true)} logout={logout} openAdmission={() => setAdmissionOpen(true)} openRecruitment={() => setRecruitmentOpen(true)} toast={toast} publicStats={publicStats}
             activeYear={activeYear}
             availableYears={availableYears}
             onChangeYear={switchYear} />}
       {loginOpen && <LoginModal close={() => setLoginOpen(false)} onLogin={onLogin} activeYear={activeYear} availableYears={availableYears} />}
       {admissionOpen && <AdmissionModal close={() => setAdmissionOpen(false)} submit={submitAdmission} showCost={data.settings.showYearlyCostAtAdmission !== false} costTypes={costTypesOf(data)} classList={classOptionsOf(data)} classes={data.classes} activeYear={activeYear} availableYears={availableYears} />}
+      {recruitmentOpen && (
+        <RecruitmentPublicModal
+          schoolName={data.settings?.name}
+          onClose={() => setRecruitmentOpen(false)}
+          onSubmitted={newApp => {
+            if (newApp && authTokenRef.current && userRef.current && userRef.current.role !== "student") {
+              setData(prev => ({
+                ...prev,
+                recruitmentApplications: [newApp, ...(prev.recruitmentApplications || []).filter(r => r.id !== newApp.id)],
+              }));
+            }
+          }}
+          toast={toast}
+        />
+      )}
       {admConfirmInfo && (
         <div className="modal-bg" onClick={e => { if (e.target === e.currentTarget) setAdmConfirmInfo(null); }}>
           <div className="modal" style={{ maxWidth: 460 }}>

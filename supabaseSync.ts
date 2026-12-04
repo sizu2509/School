@@ -701,6 +701,7 @@ export async function loadFullSnapshot(includeOfficeSensitive: boolean) {
     }
 
     let studentFeePayments: Record<string, unknown>[] = [];
+    let recruitmentApplications: Record<string, unknown>[] = [];
     if (includeOfficeSensitive) {
       const fpDocRow = docsRes.rows.find((r) => String(r.id || "") === "__student_fee_payments_v1__");
       if (fpDocRow && fpDocRow.note) {
@@ -713,6 +714,18 @@ export async function loadFullSnapshot(includeOfficeSensitive: boolean) {
       } else {
         studentFeePayments = await loadStudentFeePaymentsFromSupabase();
       }
+
+      const recDocRow = docsRes.rows.find((r) => String(r.id || "") === "__school_recruitment_v1__");
+      if (recDocRow && recDocRow.note) {
+        try {
+          const parsed = JSON.parse(String(recDocRow.note || "[]"));
+          if (Array.isArray(parsed)) recruitmentApplications = parsed as Record<string, unknown>[];
+        } catch {
+          recruitmentApplications = [];
+        }
+      } else {
+        recruitmentApplications = await loadRecruitmentApplicationsFromSupabase();
+      }
     }
 
     return {
@@ -722,7 +735,7 @@ export async function loadFullSnapshot(includeOfficeSensitive: boolean) {
       data: {
         ...pub.data,
         yearState: includeOfficeSensitive ? fullYearState : pub.data.yearState,
-        ...(includeOfficeSensitive ? { questionBank, studentFeePayments } : {}),
+        ...(includeOfficeSensitive ? { questionBank, studentFeePayments, recruitmentApplications } : {}),
         teachers: teachersWithDetails,
         students: studentsRes.rows
           .map((r) => ({
@@ -863,6 +876,8 @@ export async function loadFullSnapshot(includeOfficeSensitive: boolean) {
                 cat !== "__system_student_auth__" &&
                 id !== "__student_fee_payments_v1__" &&
                 cat !== "__system_student_fee_payments__" &&
+                id !== "__school_recruitment_v1__" &&
+                cat !== "__system_recruitment__" &&
                 id !== "__school_years_v1__" &&
                 cat !== "__system_years__" &&
                 id !== "__seed_2026_full10_v1__" &&
@@ -1466,6 +1481,13 @@ export async function syncSlicesToSupabase(
         await client.storage.from(STORAGE_BUCKET).remove(deletedPaths).catch(() => {});
       }
       await saveAchievementsToSupabase(client, nextAch);
+      touchedTables.push("office_docs");
+    }
+
+    if (Array.isArray(changes.recruitmentApplications)) {
+      await saveRecruitmentApplicationsToSupabase(
+        changes.recruitmentApplications as RecruitmentApplicationEntry[]
+      );
       touchedTables.push("office_docs");
     }
 
@@ -2832,6 +2854,57 @@ export interface StudentFeePaymentEntry {
   reviewedBy?: string;
 }
 
+export interface RecruitmentEducationItem {
+  id: string;
+  level: string;
+  institution: string;
+  board: string;
+  result: string;
+  year: string;
+  certificateUrl?: string;
+  certificateName?: string;
+  certificateMime?: string;
+  certificateStoragePath?: string;
+}
+
+export interface RecruitmentExperienceItem {
+  id: string;
+  organization: string;
+  designation: string;
+  duration: string;
+  details?: string;
+}
+
+export interface RecruitmentApplicationEntry {
+  id: string;
+  applicationNo: string;
+  designation: string;
+  nameBn: string;
+  nameEn: string;
+  fatherName: string;
+  motherName: string;
+  phone: string;
+  presentAddress: string;
+  permanentAddress: string;
+  sameAsPresent: boolean;
+  educations: RecruitmentEducationItem[];
+  experiences: RecruitmentExperienceItem[];
+  photoUrl: string;
+  photoStoragePath?: string;
+  signatureUrl: string;
+  signatureStoragePath?: string;
+  status: "pending" | "provisional" | "approved";
+  routedTo?: "" | "teachers" | "employees";
+  linkedRecordId?: string;
+  year?: string;
+  submittedAt: string;
+  provisionalAt?: string;
+  provisionalBy?: string;
+  approvedAt?: string;
+  approvedBy?: string;
+  updatedAt?: string;
+}
+
 export async function loadStudentAuthMapFromSupabase(): Promise<Record<string, StudentAuthEntry>> {
   const client = getSupabaseClient();
   if (!client) return {};
@@ -2954,6 +3027,115 @@ export async function uploadFeeReceiptImageToSupabase(
   if (/^https?:\/\//i.test(s)) return { url: s, storagePath: "" };
   if (!client) return { url: s.length <= 750000 ? s : "", storagePath: "" };
   return uploadPublicAdmissionImage(client, s, "fee-receipts");
+}
+
+export async function loadRecruitmentApplicationsFromSupabase(): Promise<RecruitmentApplicationEntry[]> {
+  const client = getSupabaseClient();
+  if (!client) return [];
+  try {
+    const { data, error } = await client
+      .from("office_docs")
+      .select("id, category, note")
+      .eq("id", "__school_recruitment_v1__")
+      .maybeSingle();
+    if (error || !data || String(data.category || "") !== "__system_recruitment__") return [];
+    const parsed = JSON.parse(String(data.note || "[]"));
+    return Array.isArray(parsed) ? (parsed as RecruitmentApplicationEntry[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function saveRecruitmentApplicationsToSupabase(
+  list: RecruitmentApplicationEntry[]
+): Promise<boolean> {
+  const client = getSupabaseClient();
+  if (!client) return false;
+  try {
+    const now = new Date().toISOString();
+    const { error } = await client.from("office_docs").upsert(
+      {
+        id: "__school_recruitment_v1__",
+        title: "Recruitment Applications Archive",
+        category: "__system_recruitment__",
+        doc_date: now.slice(0, 10),
+        note: JSON.stringify(list),
+        updated_at: now,
+      },
+      { onConflict: "id" }
+    );
+    return !error;
+  } catch {
+    return false;
+  }
+}
+
+export async function uploadRecruitmentAssetToSupabase(
+  source: string,
+  subFolder: "photos" | "signatures" | "certificates",
+  allowPdf = false
+): Promise<{ url: string; storagePath: string }> {
+  const s = String(source || "").trim();
+  if (!s) return { url: "", storagePath: "" };
+  if (/^https?:\/\//i.test(s)) {
+    try {
+      const parsed = new URL(s);
+      if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+        return { url: parsed.toString(), storagePath: "" };
+      }
+    } catch {
+      return { url: "", storagePath: "" };
+    }
+  }
+  const match = s.match(/^data:((?:image\/(?:jpeg|jpg|png|webp))|(?:application\/pdf));base64,([A-Za-z0-9+/=\r\n]+)$/i);
+  if (!match) return { url: "", storagePath: "" };
+  const rawMime = match[1].toLowerCase();
+  const mime = rawMime === "image/jpg" ? "image/jpeg" : rawMime;
+  if (mime === "application/pdf" && !allowPdf) {
+    return { url: "", storagePath: "" };
+  }
+  const ext =
+    mime === "application/pdf"
+      ? "pdf"
+      : mime === "image/png"
+      ? "png"
+      : mime === "image/webp"
+      ? "webp"
+      : "jpg";
+  const buffer = Buffer.from(match[2].replace(/\s+/g, ""), "base64");
+  const maxBytes = mime === "application/pdf" ? 8 * 1024 * 1024 : 5 * 1024 * 1024;
+  if (!buffer.length || buffer.length > maxBytes) {
+    return { url: "", storagePath: "" };
+  }
+
+  const client = getSupabaseClient();
+  if (client) {
+    const storagePath = `recruitment/${subFolder}/${Date.now()}-${crypto.randomUUID().slice(0, 8)}.${ext}`;
+    try {
+      const { error: uploadErr } = await client.storage
+        .from(STORAGE_BUCKET)
+        .upload(storagePath, buffer, {
+          contentType: mime,
+          upsert: false,
+        });
+      if (!uploadErr) {
+        const { data: urlData } = client.storage.from(STORAGE_BUCKET).getPublicUrl(storagePath);
+        if (urlData?.publicUrl) {
+          return { url: urlData.publicUrl, storagePath };
+        }
+      }
+    } catch {
+      // Fallback below
+    }
+  }
+  return { url: s.length <= 3_000_000 ? s : "", storagePath: "" };
+}
+
+export async function deleteRecruitmentStorageFilesFromSupabase(paths: string[]): Promise<void> {
+  const client = getSupabaseClient();
+  const cleanPaths = (paths || []).map((p) => String(p || "").trim()).filter(Boolean);
+  if (!client || cleanPaths.length === 0) return;
+  await client.storage.from(STORAGE_BUCKET).remove(cleanPaths).catch(() => {});
 }
 
 export async function loadStudentScopedBundleFromSupabase(params: {
