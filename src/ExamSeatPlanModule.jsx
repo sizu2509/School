@@ -258,6 +258,14 @@ export default function ExamSeatPlanModule({
   const [attClsFilter, setAttClsFilter] = useState("সব");
   const [attSecFilter, setAttSecFilter] = useState("সব");
 
+  // Admit Card Builder filters
+  const [admitCls, setAdmitCls] = useState(firstClass || "সব");
+  const [admitSec, setAdmitSec] = useState("সব শাখা");
+  const [admitScope, setAdmitScope] = useState("all"); // all | seated
+  const [admitSearch, setAdmitSearch] = useState("");
+  const [admitPerPage, setAdmitPerPage] = useState("2"); // 1 | 2
+  const [singlePrintAdmitId, setSinglePrintAdmitId] = useState("");
+
   // Keep selCls valid when classes change
   useEffect(() => {
     if (classOptions.length > 0 && !classOptions.includes(selCls)) {
@@ -280,6 +288,24 @@ export default function ExamSeatPlanModule({
 
   const rtSections = useMemo(() => getSectionsForClass(rtCls), [rtCls, data?.classes, data?.students]);
   const selSections = useMemo(() => getSectionsForClass(selCls), [selCls, data?.classes, data?.students]);
+  const admitSections = useMemo(() => {
+    if (!admitCls || admitCls === "সব") {
+      return Array.from(new Set(classOptions.flatMap(c => getSectionsForClass(c))));
+    }
+    return getSectionsForClass(admitCls);
+  }, [admitCls, classOptions, data?.classes, data?.students]);
+
+  useEffect(() => {
+    if (admitCls !== "সব" && classOptions.length > 0 && !classOptions.includes(admitCls)) {
+      setAdmitCls(classOptions[0]);
+    }
+  }, [classOptions, admitCls]);
+
+  useEffect(() => {
+    if (admitSec !== "সব শাখা" && !admitSections.includes(admitSec)) {
+      setAdmitSec("সব শাখা");
+    }
+  }, [admitCls, admitSections, admitSec]);
 
   // Helper: subjects configured for any class (+ school fallback)
   const getSubjectsForClass = (clsName, secFilter = "সব শাখা") => {
@@ -1077,13 +1103,68 @@ export default function ExamSeatPlanModule({
     return groups;
   }, [allocations, viewRoomFilter, attClsFilter, attSecFilter, attGroupBy, examRoutineItems]);
 
+  // Admit Card students filtered by Class, Section, Scope & Search
+  const admitStudents = useMemo(() => {
+    const q = admitSearch.trim().toLowerCase();
+    return (data?.students || [])
+      .filter(s => {
+        if (admitCls && admitCls !== "সব" && s.cls !== admitCls) return false;
+        const sec = s.section || "ক";
+        if (admitSec && admitSec !== "সব শাখা" && sec !== admitSec) return false;
+        if (admitScope === "seated" && !allocByStudentId.has(s.id)) return false;
+        if (q) {
+          return (
+            (s.name || "").toLowerCase().includes(q) ||
+            (s.nameEn || "").toLowerCase().includes(q) ||
+            String(s.roll || "").toLowerCase().includes(q) ||
+            String(s.studentUserId || "").toLowerCase().includes(q)
+          );
+        }
+        return true;
+      })
+      .slice()
+      .sort((a, b) => {
+        const clsA = classOptions.indexOf(a.cls);
+        const clsB = classOptions.indexOf(b.cls);
+        if (clsA !== clsB) {
+          if (clsA === -1) return 1;
+          if (clsB === -1) return -1;
+          return clsA - clsB;
+        }
+        const secCmp = String(a.section || "").localeCompare(String(b.section || ""), "bn");
+        if (secCmp !== 0) return secCmp;
+        return (+a.roll || 0) - (+b.roll || 0);
+      });
+  }, [data?.students, admitCls, admitSec, admitScope, admitSearch, allocByStudentId, classOptions]);
+
   // Print & Download HTML helpers
   const triggerPrint = () => {
+    setSinglePrintAdmitId("");
     document.body.classList.add("printing-seatplan");
+    const cleanup = () => {
+      document.body.classList.remove("printing-seatplan");
+      window.removeEventListener("afterprint", cleanup);
+    };
+    window.addEventListener("afterprint", cleanup);
     setTimeout(() => {
       window.print();
-      setTimeout(() => document.body.classList.remove("printing-seatplan"), 400);
+      setTimeout(cleanup, 1200);
     }, 80);
+  };
+
+  const triggerSingleAdmitPrint = studentId => {
+    setSinglePrintAdmitId(studentId);
+    document.body.classList.add("printing-seatplan");
+    const cleanup = () => {
+      document.body.classList.remove("printing-seatplan");
+      setSinglePrintAdmitId("");
+      window.removeEventListener("afterprint", cleanup);
+    };
+    window.addEventListener("afterprint", cleanup);
+    setTimeout(() => {
+      window.print();
+      setTimeout(cleanup, 1200);
+    }, 90);
   };
 
   const downloadSectionHtml = (selector, filenameSlug, landscape = false) => {
@@ -1091,7 +1172,8 @@ export default function ExamSeatPlanModule({
     if (!area) return;
     const schoolName = (settings && settings.name) || L("আমার স্কুল", "My School");
     const examTitle = activePlan?.name || L("পরীক্ষা", "Exam");
-    const bodyHtml = translateHtmlFragment(area.innerHTML, lang);
+    const rawContent = selector.startsWith("#esp-admit-") ? area.outerHTML : area.innerHTML;
+    const bodyHtml = translateHtmlFragment(rawContent, lang);
     const html = `<!doctype html>
 <html lang="${lang}">
 <head>
@@ -1127,7 +1209,35 @@ export default function ExamSeatPlanModule({
   .esp-sheet-foot{display:flex;justify-content:space-between;margin-top:18px;padding-top:8px;font-size:11.5px;font-weight:700}
   .esp-sig-line{border-top:1.5px solid #0f172a;padding-top:3px;min-width:150px;text-align:center}
   .pill{display:inline-block;padding:1px 6px;border-radius:4px;background:#e2efe3;color:#123f24;font-weight:700;font-size:10.5px}
-  @media print{.esp-sheet-card{page-break-after:always}.esp-sheet-card:last-child{page-break-after:auto}}
+  .esp-admit-list{display:grid;gap:14px}
+  .esp-admit-card{border:2px solid #123f24;border-radius:10px;background:#fff;color:#18261a;padding:13px 15px;page-break-inside:avoid;break-inside:avoid}
+  .esp-admit-head{display:flex;justify-content:space-between;align-items:center;gap:10px;border-bottom:2px solid #123f24;padding-bottom:8px;margin-bottom:10px}
+  .esp-admit-brand{display:flex;align-items:center;gap:10px;flex:1}
+  .esp-admit-logo{width:46px;height:46px;border-radius:8px;border:1.5px solid #1d6b3c;background:#f4f6f1;display:flex;align-items:center;justify-content:center;font-size:22px;overflow:hidden;flex:none}
+  .esp-admit-logo img{width:100%;height:100%;object-fit:contain;display:block}
+  .esp-admit-badge{display:inline-block;padding:3px 12px;border-radius:5px;background:#123f24;color:#fff;font-weight:800;font-size:12px;margin-top:3px;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  .esp-admit-profile{display:flex;gap:12px;align-items:flex-start;margin-bottom:10px}
+  .esp-admit-photo{width:76px;height:88px;border-radius:8px;border:1.8px solid #1d6b3c;background:#edf1e6;color:#123f24;display:flex;align-items:center;justify-content:center;font-size:26px;font-weight:800;flex:none;overflow:hidden}
+  .esp-admit-photo img{width:100%;height:100%;object-fit:cover;display:block}
+  .esp-admit-info-grid{flex:1;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+  .esp-admit-field{border:1px solid #d8dfd0;border-radius:6px;padding:4px 8px;background:#fafbf8}
+  .esp-admit-field.wide{grid-column:span 2}
+  .esp-admit-field small{display:block;font-size:10px;font-weight:700;color:#53634e;margin-bottom:1px}
+  .esp-admit-field b{font-size:12px;color:#123f24}
+  .esp-admit-routine-title{font-size:12px;font-weight:700;color:#123f24;margin:6px 0 4px;display:flex;justify-content:space-between;align-items:center}
+  .esp-admit-table th{background:#e2efe3;color:#123f24;border:1px solid #94a3b8;padding:4px 6px;font-size:11px;text-align:left;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  .esp-admit-table td{border:1px solid #cbd5e1;padding:4px 6px;font-size:11px}
+  .esp-admit-note{margin-top:7px;padding:5px 8px;border-radius:5px;background:#f4f6f1;border:1px dashed #94a3b8;font-size:10.5px;color:#334155}
+  .esp-admit-foot{display:flex;justify-content:space-between;align-items:flex-end;gap:14px;margin-top:20px;padding-top:4px;font-size:11px;font-weight:700}
+  .esp-admit-sig-box{text-align:center;min-width:135px}
+  .esp-admit-sig-img{max-height:28px;max-width:100px;object-fit:contain;display:block;margin:0 auto 2px}
+  @media print{
+    .esp-sheet-card{page-break-after:always}.esp-sheet-card:last-child{page-break-after:auto}
+    .esp-admit-list.per-page-1 .esp-admit-card{page-break-after:always;break-after:page}
+    .esp-admit-list.per-page-1 .esp-admit-card:last-child{page-break-after:auto;break-after:auto}
+    .esp-admit-list.per-page-2 .esp-admit-card:nth-child(2n){page-break-after:always;break-after:page}
+    .esp-admit-list.per-page-2 .esp-admit-card:last-child{page-break-after:auto;break-after:auto}
+  }
 </style>
 </head>
 <body>
@@ -1211,6 +1321,13 @@ export default function ExamSeatPlanModule({
               <option key={p.id} value={p.id}>{p.name}</option>
             ))}
           </select>
+          <button
+            type="button"
+            className={`btn btn-sm ${subTab === "admit" ? "btn-brand" : "btn-accent"}`}
+            onClick={() => setSubTab("admit")}
+          >
+            🎫 {L("অ্যাডমিট কার্ড", "Admit Card")}
+          </button>
           {!isStudent && (
             <>
               <button type="button" className="btn btn-brand btn-sm" onClick={() => setNewExamModal(true)}>
@@ -1265,6 +1382,9 @@ export default function ExamSeatPlanModule({
           </button>
           <button type="button" className={`routine-tab-btn${subTab === "attendance" ? " on" : ""}`} onClick={() => setSubTab("attendance")}>
             📋 {L("৫. পরীক্ষা হাজিরা শীট", "5. Exam Attendance Sheet")}
+          </button>
+          <button type="button" className={`routine-tab-btn${subTab === "admit" ? " on" : ""}`} onClick={() => setSubTab("admit")}>
+            🎫 {L("৬. অ্যাডমিট কার্ড", "6. Admit Card")}
           </button>
         </div>
       </div>
@@ -2297,6 +2417,9 @@ export default function ExamSeatPlanModule({
             <button type="button" className="btn btn-ghost btn-sm" onClick={() => setSubTab("attendance")}>
               📋 {L("হাজিরা শীট দেখুন", "View Attendance Sheet")}
             </button>
+            <button type="button" className="btn btn-accent btn-sm" onClick={() => setSubTab("admit")}>
+              🎫 {L("অ্যাডমিট কার্ড", "Admit Card")}
+            </button>
             <button type="button" className="btn btn-ghost btn-sm" onClick={triggerPrint}>
               🖨 {L("প্রিন্ট করুন", "Print")}
             </button>
@@ -2706,6 +2829,295 @@ export default function ExamSeatPlanModule({
                   </div>
                 );
               })
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ================================================================
+          TAB 6: শ্রেণি ও শাখা অনুযায়ী পরীক্ষার রুটিনসহ অ্যাডমিট কার্ড (ADMIT CARDS)
+      ================================================================ */}
+      {subTab === "admit" && (
+        <div style={{ display: "grid", gap: 14 }}>
+          {examRoutineItems.length === 0 && (
+            <div className="note-box no-print" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+              <span>
+                <b>{L("পরীক্ষার রুটিন এখনো যুক্ত করা হয়নি।", "Exam routine has not been added yet.")}</b>{" "}
+                {L("রুটিন যুক্ত করলে প্রতিটি অ্যাডমিট কার্ডে শ্রেণি ও শাখা অনুযায়ী পরীক্ষার রুটিন স্বয়ংক্রিয়ভাবে যুক্ত হবে।", "Adding the routine will automatically attach the section-wise exam schedule onto every Admit Card.")}
+              </span>
+              <button type="button" className="btn btn-accent btn-sm" onClick={() => setSubTab("routine")}>
+                📅 {L("রুটিন তৈরি করুন", "Build Exam Routine")}
+              </button>
+            </div>
+          )}
+
+          <div className="card no-print">
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 10 }}>
+              <div>
+                <h3 style={{ margin: 0 }}>🎫 {L("শ্রেণি ও শাখা অনুযায়ী অ্যাডমিট কার্ড (পরীক্ষার রুটিনসহ)", "Class & Section Admit Cards (With Exam Routine)")}</h3>
+                <p className="sub" style={{ margin: "2px 0 0" }}>
+                  {L("শ্রেণি ও শাখা নির্বাচন করলেই সেই শাখার পরীক্ষার রুটিনসহ ছবি, নাম, রোল, শ্রেণি ও শাখাসহ অ্যাডমিট কার্ড তৈরি ও ডাউনলোড করা যাবে।", "Select Class & Section to automatically generate & download Admit Cards with Student Photo, Name, Roll, Class, Section and that section's Exam Routine.")}
+                </p>
+              </div>
+              <span className="pill pill-ok" style={{ fontSize: 13 }}>
+                {L(`মোট অ্যাডমিট কার্ড: ${fmtNum(admitStudents.length, "bn")}টি`, `Admit Cards: ${admitStudents.length}`)}
+              </span>
+            </div>
+
+            <div className="toolbar" style={{ marginBottom: 0 }}>
+              <select style={{ maxWidth: 165 }} value={admitCls} onChange={e => setAdmitCls(e.target.value)}>
+                <option value="সব">{L("সকল শ্রেণি", "All Classes")}</option>
+                {classOptions.map(c => (
+                  <option key={c} value={c}>{tClass(c, lang)}</option>
+                ))}
+              </select>
+              <select style={{ maxWidth: 155 }} value={admitSec} onChange={e => setAdmitSec(e.target.value)}>
+                <option value="সব শাখা">{L("সকল শাখা", "All Sections")}</option>
+                {admitSections.map(s => (
+                  <option key={s} value={s}>{tSection(s, lang)}</option>
+                ))}
+              </select>
+              <select style={{ maxWidth: 195 }} value={admitScope} onChange={e => setAdmitScope(e.target.value)}>
+                <option value="all">{L("শ্রেণি ও শাখার সকল শিক্ষার্থী", "All Students in Class/Sec")}</option>
+                <option value="seated">{L("শুধু সীট বরাদ্দকৃত শিক্ষার্থী", "Seated Students Only")}</option>
+              </select>
+              <select style={{ maxWidth: 190 }} value={admitPerPage} onChange={e => setAdmitPerPage(e.target.value)}>
+                <option value="2">{L("প্রতি পেজে ২টি কার্ড (A4)", "2 Cards / Page (A4)")}</option>
+                <option value="1">{L("প্রতি পেজে ১টি পূর্ণ কার্ড (A4)", "1 Full Card / Page (A4)")}</option>
+              </select>
+              <input
+                type="search"
+                style={{ maxWidth: 205 }}
+                value={admitSearch}
+                onChange={e => setAdmitSearch(e.target.value)}
+                placeholder={L("নাম বা রোল খুঁজুন…", "Search name or roll…")}
+              />
+              <span className="sp" />
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                disabled={admitStudents.length === 0}
+                onClick={triggerPrint}
+              >
+                🖨 {L("সকল প্রিন্ট / PDF সেভ", "Print All / Save PDF")}
+              </button>
+              <button
+                type="button"
+                className="btn btn-brand btn-sm"
+                disabled={admitStudents.length === 0}
+                onClick={() => downloadSectionHtml(".esp-print-area", `admit-cards-${admitCls}-${admitSec}`, false)}
+              >
+                ⬇ {L("সকল ডাউনলোড (HTML)", "Download All (HTML)")}
+              </button>
+            </div>
+          </div>
+
+          <div className="esp-print-area">
+            {admitStudents.length === 0 ? (
+              <div className="card empty">
+                <b>{L("নির্বাচিত শ্রেণি ও শাখায় কোনো শিক্ষার্থী পাওয়া যায়নি", "No Students Found for Selected Class & Section")}</b>
+                {admitScope === "seated"
+                  ? L("এই শ্রেণি/শাখার কোনো শিক্ষার্থীকে এখনো সীট বরাদ্দ দেওয়া হয়নি — উপরের ফিল্টার থেকে 'সকল শিক্ষার্থী' নির্বাচন করুন।", "No students are seated yet — switch scope to 'All Students' above.")
+                  : L("অন্য শ্রেণি বা শাখা নির্বাচন করুন অথবা শিক্ষার্থী যোগ করুন।", "Try selecting another class/section or add students.")}
+              </div>
+            ) : (
+              <div className={`esp-admit-list per-page-${admitPerPage}${singlePrintAdmitId ? " single-only" : ""}`}>
+                {admitStudents.map(st => {
+                  const secName = st.section || "ক";
+                  const stRoutine = getRoutineForClassSection(st.cls, secName);
+                  const alloc = allocByStudentId.get(st.id);
+                  const cardId = `esp-admit-${st.id}`;
+                  const isSingleTarget = singlePrintAdmitId === st.id;
+                  const schoolName = settings?.name || L("আমার স্কুল", "My School");
+                  const schoolAddr = settings?.address || "";
+
+                  return (
+                    <div
+                      id={cardId}
+                      key={st.id}
+                      className={`esp-admit-card${isSingleTarget ? " is-single-target" : ""}`}
+                    >
+                      {/* Individual Admit Card Action Strip */}
+                      <div className="esp-admit-topbar no-print">
+                        <span style={{ fontSize: 12.5, fontWeight: 700, color: "var(--brand-dark)" }}>
+                          {tClass(st.cls, lang)} ({tSection(secName, lang)}) · {L("রোল", "Roll")} {fmtNum(st.roll, lang)} — <b>{st.name}</b>
+                        </span>
+                        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                          <button
+                            type="button"
+                            className="mini-btn"
+                            onClick={() => triggerSingleAdmitPrint(st.id)}
+                          >
+                            🖨 {L("প্রিন্ট / PDF", "Print / PDF")}
+                          </button>
+                          <button
+                            type="button"
+                            className="mini-btn"
+                            style={{ background: "var(--brand)", color: "#fff", borderColor: "var(--brand)" }}
+                            onClick={() =>
+                              downloadSectionHtml(
+                                `#${cardId}`,
+                                `admit-card-${st.cls}-${secName}-roll-${st.roll}`,
+                                false
+                              )
+                            }
+                          >
+                            ⬇ {L("ডাউনলোড", "Download")}
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Official Institution & Exam Header */}
+                      <div className="esp-admit-head">
+                        <div className="esp-admit-brand">
+                          <div className="esp-admit-logo">
+                            {settings?.idLogo ? <img src={settings.idLogo} alt={schoolName} /> : "🏫"}
+                          </div>
+                          <div>
+                            <h2 style={{ margin: 0, fontSize: 18, color: "#123f24", lineHeight: 1.2 }}>{schoolName}</h2>
+                            {schoolAddr && (
+                              <div style={{ fontSize: 12, color: "#46543f", fontWeight: 600 }}>{schoolAddr}</div>
+                            )}
+                            <div style={{ fontSize: 13, fontWeight: 700, color: "#1d6b3c", marginTop: 2 }}>
+                              {activePlan?.name} ({fmtYear(curYr, lang)})
+                            </div>
+                          </div>
+                        </div>
+                        <div style={{ textAlign: "right" }}>
+                          <div className="esp-admit-badge">
+                            {L("প্রবেশপত্র · ADMIT CARD", "ADMIT CARD")}
+                          </div>
+                          {st.studentUserId && (
+                            <div style={{ fontSize: 11, fontWeight: 700, color: "#46543f", marginTop: 4 }}>
+                              {L("আইডি:", "ID:")} {st.studentUserId}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Student Photo, Name, Roll, Class & Section (+ Seat if allocated) */}
+                      <div className="esp-admit-profile">
+                        <div className="esp-admit-photo">
+                          {st.photo
+                            ? <img src={st.photo} alt={st.name} />
+                            : (st.name || "S").trim().charAt(0)}
+                        </div>
+                        <div className="esp-admit-info-grid">
+                          <div className="esp-admit-field wide">
+                            <small>{L("শিক্ষার্থীর নাম", "Student Name")}</small>
+                            <b>
+                              {st.name}
+                              {st.nameEn ? <span style={{ fontWeight: 600, color: "#46543f", marginLeft: 6 }}>({st.nameEn})</span> : ""}
+                            </b>
+                          </div>
+                          <div className="esp-admit-field">
+                            <small>{L("রোল নং", "Roll No")}</small>
+                            <b style={{ fontSize: 15 }}>{fmtNum(st.roll, lang)}</b>
+                          </div>
+                          <div className="esp-admit-field">
+                            <small>{L("শ্রেণি", "Class")}</small>
+                            <b>{tClass(st.cls, lang)}</b>
+                          </div>
+                          <div className="esp-admit-field">
+                            <small>{L("শাখা", "Section")}</small>
+                            <b>{tSection(secName, lang)}</b>
+                          </div>
+                          <div className="esp-admit-field">
+                            <small>{alloc ? L("রুম ও সীট নং", "Room & Seat") : L("পিতা / অভিভাবক", "Father / Guardian")}</small>
+                            <b>
+                              {alloc
+                                ? `${L("রুম", "Room")} ${alloc.roomNo} · ${L("সীট", "Seat")} ${fmtNum(alloc.seatNo, lang)}`
+                                : (st.fatherName || st.guardian || "—")}
+                            </b>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Class & Section Exam Routine Table */}
+                      <div className="esp-admit-routine-title">
+                        <span>
+                          📅 {L(
+                            `পরীক্ষার সময়সূচি (${tClass(st.cls, lang)} — ${tSection(secName, lang)} শাখা)`,
+                            `Exam Routine (${tClass(st.cls, lang)} — Section ${tSection(secName, lang)})`
+                          )}
+                        </span>
+                        <span style={{ fontSize: 11.5, color: "#46543f" }}>
+                          {L(`মোট পরীক্ষা: ${fmtNum(stRoutine.length, "bn")}টি`, `Total Exams: ${stRoutine.length}`)}
+                        </span>
+                      </div>
+
+                      {stRoutine.length === 0 ? (
+                        <div className="esp-admit-note" style={{ textAlign: "center", fontWeight: 600 }}>
+                          {L(
+                            `${tClass(st.cls, lang)} (${tSection(secName, lang)}) শ্রেণির পরীক্ষার রুটিন এখনো যুক্ত করা হয়নি।`,
+                            `No exam routine found yet for ${tClass(st.cls, lang)} (${tSection(secName, lang)}).`
+                          )}
+                        </div>
+                      ) : (
+                        <table className="esp-admit-table">
+                          <thead>
+                            <tr>
+                              <th style={{ width: 42, textAlign: "center" }}>{L("ক্রম", "SL")}</th>
+                              <th>{L("তারিখ ও বার", "Date & Day")}</th>
+                              <th>{L("সময়", "Time")}</th>
+                              <th>{L("বিষয়ের নাম", "Subject")}</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {stRoutine.map((ex, idx) => (
+                              <tr key={ex.id || idx}>
+                                <td style={{ textAlign: "center" }}>{fmtNum(idx + 1, lang)}</td>
+                                <td>
+                                  <b>{fmtDate(ex.date, lang)}</b>{" "}
+                                  <span style={{ color: "#46543f" }}>({tDay(weekdayBnFromIso(ex.date), lang)})</span>
+                                </td>
+                                <td style={{ whiteSpace: "nowrap" }}>
+                                  {formatTime12h(ex.startTime, lang)} — {formatTime12h(ex.endTime, lang)}
+                                </td>
+                                <td>
+                                  <b>{tSubject(ex.subject, lang)}</b>
+                                  {ex.note ? <span style={{ color: "#53634e", marginLeft: 5 }}>({ex.note})</span> : ""}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      )}
+
+                      <div className="esp-admit-note">
+                        <b>{L("নির্দেশাবলি:", "Instructions:")}</b>{" "}
+                        {L(
+                          "পরীক্ষা শুরু হওয়ার অন্তত ১৫ মিনিট পূর্বে নির্ধারিত আসনে উপস্থিত থাকতে হবে এবং প্রতিটি পরীক্ষার দিন এই প্রবেশপত্র অবশ্যই সাথে আনতে হবে।",
+                          "Examinees must take their seat at least 15 minutes before the exam starts and carry this Admit Card on every exam day."
+                        )}
+                      </div>
+
+                      <div className="esp-admit-foot">
+                        <div className="esp-admit-sig-box">
+                          <div style={{ height: 28 }} />
+                          <div style={{ borderTop: "1.5px solid #18261a", paddingTop: 3 }}>
+                            {L("শ্রেণি শিক্ষক", "Class Teacher")}
+                          </div>
+                        </div>
+                        <div className="esp-admit-sig-box">
+                          <div style={{ height: 28 }} />
+                          <div style={{ borderTop: "1.5px solid #18261a", paddingTop: 3 }}>
+                            {L("পরীক্ষা নিয়ন্ত্রক", "Exam Controller")}
+                          </div>
+                        </div>
+                        <div className="esp-admit-sig-box">
+                          {settings?.principalSignature
+                            ? <img src={settings.principalSignature} alt={L("প্রধান শিক্ষকের স্বাক্ষর", "Principal Signature")} className="esp-admit-sig-img" />
+                            : <div style={{ height: 28 }} />}
+                          <div style={{ borderTop: "1.5px solid #18261a", paddingTop: 3 }}>
+                            {L("প্রধান শিক্ষক / অধ্যক্ষ", "Principal / Head Teacher")}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
             )}
           </div>
         </div>

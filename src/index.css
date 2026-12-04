@@ -717,11 +717,39 @@ code.inline{font-family:var(--mono);background:var(--surface2);padding:1px 6px;b
 .esp-sheet-foot{display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap;margin-top:24px;padding-top:10px;font-size:12.5px;font-weight:700}
 .esp-sig-line{border-top:1.5px solid var(--ink);padding-top:4px;min-width:165px;text-align:center}
 
+.esp-admit-list{display:grid;gap:16px}
+.esp-admit-card{border:2px solid #123f24;border-radius:12px;background:#ffffff;color:#18261a;padding:16px 18px;box-shadow:0 4px 16px rgba(18,63,36,.08);page-break-inside:avoid;break-inside:avoid}
+.esp-admit-topbar{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;padding-bottom:8px;border-bottom:1px dashed #cbd5e1}
+.esp-admit-head{display:flex;justify-content:space-between;align-items:center;gap:12px;border-bottom:2px solid #123f24;padding-bottom:10px;margin-bottom:12px;flex-wrap:wrap}
+.esp-admit-brand{display:flex;align-items:center;gap:11px;min-width:0;flex:1}
+.esp-admit-logo{width:50px;height:50px;border-radius:9px;border:1.5px solid #1d6b3c;background:#f4f6f1;display:flex;align-items:center;justify-content:center;font-size:24px;overflow:hidden;flex:none}
+.esp-admit-logo img{width:100%;height:100%;object-fit:contain;display:block}
+.esp-admit-badge{display:inline-block;padding:4px 14px;border-radius:6px;background:#123f24;color:#ffffff;font-weight:800;font-size:13px;letter-spacing:.4px;margin-top:4px}
+.esp-admit-profile{display:flex;gap:14px;align-items:flex-start;margin-bottom:12px;flex-wrap:wrap}
+.esp-admit-photo{width:82px;height:96px;border-radius:9px;border:2px solid #1d6b3c;background:#edf1e6;color:#123f24;display:flex;align-items:center;justify-content:center;font-size:30px;font-weight:800;flex:none;overflow:hidden}
+.esp-admit-photo img{width:100%;height:100%;object-fit:cover;display:block}
+.esp-admit-info-grid{flex:1;min-width:220px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+.esp-admit-field{border:1px solid #d8dfd0;border-radius:7px;padding:5px 9px;background:#fafbf8}
+.esp-admit-field.wide{grid-column:span 2}
+.esp-admit-field small{display:block;font-size:11px;font-weight:700;color:#53634e;margin-bottom:1px}
+.esp-admit-field b{font-size:13px;color:#123f24;word-break:break-word}
+.esp-admit-routine-title{font-size:13px;font-weight:700;color:#123f24;margin:8px 0 6px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.esp-admit-table{width:100%;border-collapse:collapse;font-size:12px;color:#18261a}
+.esp-admit-table th{background:#e2efe3;color:#123f24;border:1px solid #94a3b8;padding:5px 7px;font-weight:700;text-align:left}
+.esp-admit-table td{border:1px solid #cbd5e1;padding:5px 7px;background:#ffffff;vertical-align:middle}
+.esp-admit-table tr:nth-child(even) td{background:#f8faf7}
+.esp-admit-note{margin-top:9px;padding:6px 10px;border-radius:6px;background:#f4f6f1;border:1px dashed #94a3b8;font-size:11.5px;color:#334155}
+.esp-admit-foot{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap;margin-top:24px;padding-top:6px;font-size:12px;font-weight:700;color:#18261a}
+.esp-admit-sig-box{text-align:center;min-width:145px}
+.esp-admit-sig-img{max-height:30px;max-width:110px;object-fit:contain;display:block;margin:0 auto 2px}
+
 @media (max-width:900px){
   .esp-desk-grid,.esp-tag-grid{grid-template-columns:1fr 1fr}
+  .esp-admit-info-grid{grid-template-columns:1fr 1fr}
 }
 @media (max-width:560px){
-  .esp-desk-grid,.esp-tag-grid{grid-template-columns:1fr}
+  .esp-desk-grid,.esp-tag-grid,.esp-admit-info-grid{grid-template-columns:1fr}
+  .esp-admit-field.wide{grid-column:span 1}
 }
 
 @media print{
@@ -733,7 +761,17 @@ code.inline{font-family:var(--mono);background:var(--surface2);padding:1px 6px;b
   body.printing-seatplan .esp-sheet-card{box-shadow:none;page-break-after:always;break-after:page;border-color:#1e293b}
   body.printing-seatplan .esp-sheet-card:last-child{page-break-after:auto;break-after:auto}
   body.printing-seatplan .esp-seat-tag{-webkit-print-color-adjust:exact;print-color-adjust:exact;box-shadow:none}
-  body.printing-seatplan .esp-tag-top{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  body.printing-seatplan .esp-tag-top,
+  body.printing-seatplan .esp-admit-badge,
+  body.printing-seatplan .esp-admit-table th{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  body.printing-seatplan .esp-admit-card{box-shadow:none;padding:12px 14px;margin-bottom:12px;border-color:#123f24;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  body.printing-seatplan .esp-admit-list.per-page-1 .esp-admit-card{page-break-after:always;break-after:page}
+  body.printing-seatplan .esp-admit-list.per-page-1 .esp-admit-card:last-child{page-break-after:auto;break-after:auto}
+  body.printing-seatplan .esp-admit-list.per-page-2 .esp-admit-card:nth-child(2n){page-break-after:always;break-after:page}
+  body.printing-seatplan .esp-admit-list.per-page-2 .esp-admit-card:last-child{page-break-after:auto;break-after:auto}
+  body.printing-seatplan .esp-admit-list.single-only .esp-admit-card:not(.is-single-target),
+  body.printing-seatplan .esp-admit-list.single-only .esp-admit-card:not(.is-single-target) *{display:none!important}
+  body.printing-seatplan .esp-admit-list.single-only .esp-admit-card.is-single-target{page-break-after:auto;break-after:auto}
 }
 
 /* ---------- অনলাইন ভর্তি — জন্ম নিবন্ধন স্ক্যান ও শিক্ষার্থীর ছবি ---------- */
