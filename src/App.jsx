@@ -7,7 +7,7 @@ import QuestionBankModule from "./QuestionBankModule.jsx";
 import CircularsModule, { CircularsPublicSection } from "./CircularsModule.jsx";
 import HomeworkModule, { HomeworkPublicSection } from "./HomeworkModule.jsx";
 import AchievementsModule, { AchievementsPublicSection } from "./AchievementsModule.jsx";
-import RecruitmentAdminModule, { RecruitmentPublicModal, isTeacherDesignation } from "./RecruitmentModule.jsx";
+import RecruitmentAdminModule, { RecruitmentPublicModal, CertificateViewerModal, safeAssetUrl, isTeacherDesignation } from "./RecruitmentModule.jsx";
 import { createDefaultRoutineData, normalizeRoutineState } from "./routineUtils.js";
 import { parseSpreadsheetFile, parseStudentsFromRows, parseTeachersFromRows, downloadBulkTemplate, exportStudentsFullInfoExcel } from "./bulkImportUtils.js";
 import { scanBirthCertificateLocally } from "./birthCertOcr.js";
@@ -4325,6 +4325,7 @@ function Console({
   const [loanForm, setLoanForm] = useState(false);
   const [editEmp, setEditEmp] = useState(null);
   const [empForm, setEmpForm] = useState(false);
+  const [profileEmpId, setProfileEmpId] = useState(null);
   const [deptForm, setDeptForm] = useState(false);
   const [leaveForm, setLeaveForm] = useState(false);
   const [payrollForm, setPayrollForm] = useState(false);
@@ -10254,6 +10255,7 @@ function Console({
                   <td>{x.dept || "—"}</td><td>{tDesignation(x.designation, lang) || "—"}</td><td>{fmtNum(x.phone || "—", lang)}</td><td>{taka(x.salary)}</td>
                 <td>{x.status === "ছুটিতে" ? <span className="pill pill-warn">{tStatus("ছুটিতে", lang)}</span> : <span className="pill pill-ok">{tStatus(x.status || "সক্রিয়", lang)}</span>}</td>
                 <td><div className="row-actions">
+                  <button className="mini-btn" style={{ background: "var(--brand-soft)", color: "var(--brand-dark)", borderColor: "var(--brand)" }} onClick={() => setProfileEmpId(x.id)}>{L("প্রোফাইল", "Profile")}</button>
                   <button className="mini-btn" onClick={() => { setEditEmp(x); setEmpForm(true); }}>{L("সম্পাদনা", "Edit")}</button>
                   <button className="mini-btn red" onClick={() => patch({ employees: data.employees.filter(e2 => e2.id !== x.id) })}>{L("মুছুন", "Delete")}</button>
                 </div></td></tr>))}
@@ -11184,7 +11186,7 @@ function Console({
             }, 100);
             const nextCode = `TCH-${String(maxNum + 1).padStart(3, "0")}`;
             const highestEdu = Array.isArray(payload.educations) && payload.educations.length > 0
-              ? payload.educations.map(e => `${e.level}${e.result ? ` (${e.result})` : ""}`).join(", ")
+              ? payload.educations.map(e => `${e.level}${e.department ? ` - ${e.department}` : ""}${e.result ? ` (${e.result})` : ""}`).join(", ")
               : "স্নাতকোত্তর";
             const savedRec = normalizeTeacherRecord({
               id: uid(),
@@ -11300,6 +11302,18 @@ function Console({
             onOpenIdCard={() => { setProfileTeacherId(null); setIdCardTeacherId(tch.id); }}
             close={() => setProfileTeacherId(null)}
             toast={toast}
+          />
+        );
+      })()}
+      {profileEmpId && (() => {
+        const emp = (data.employees || []).find(e => e.id === profileEmpId);
+        if (!emp) return null;
+        return (
+          <StaffProfileModal
+            staff={emp}
+            settings={S}
+            onEdit={() => { setProfileEmpId(null); setEditEmp(emp); setEmpForm(true); }}
+            close={() => setProfileEmpId(null)}
           />
         );
       })()}
@@ -11573,7 +11587,7 @@ function Console({
           toast={toast}
           onSaveRecord={payload => {
             const highestEdu = Array.isArray(payload.educations) && payload.educations.length > 0
-              ? payload.educations.map(e => `${e.level}${e.result ? ` (${e.result})` : ""}`).join(", ")
+              ? payload.educations.map(e => `${e.level}${e.department ? ` - ${e.department}` : ""}${e.result ? ` (${e.result})` : ""}`).join(", ")
               : "";
             const newStaff = {
               id: uid(),
@@ -12616,6 +12630,7 @@ function TeacherProfileModal({ teacher, settings, classes, activeYear, allTeache
   const [teachClasses, setTeachClasses] = useState(() => Array.isArray(teacher.teachingClasses) ? teacher.teachingClasses : []);
   const [subFilterQ, setSubFilterQ] = useState("");
   const [customExtraSub, setCustomExtraSub] = useState("");
+  const [certPreview, setCertPreview] = useState(null);
 
   useEffect(() => {
     setCtCls(teacher.classTeacherClass || "");
@@ -13065,7 +13080,172 @@ function TeacherProfileModal({ teacher, settings, classes, activeYear, allTeache
             </table>
           </div>
         </div>
+        {((Array.isArray(teacher.educations) && teacher.educations.length > 0) || (Array.isArray(teacher.experiences) && teacher.experiences.length > 0)) && (
+          <div className="grid2" style={{ marginTop: 14 }}>
+            {Array.isArray(teacher.educations) && teacher.educations.length > 0 && (
+              <div className="card">
+                <h3 style={{ margin: "0 0 8px", fontSize: 16 }}>🎓 {L("শিক্ষাগত যোগ্যতা ও সনদ", "Educational Qualifications & Certificates")}</h3>
+                <div style={{ display: "grid", gap: 7 }}>
+                  {teacher.educations.map((ed, idx) => {
+                    const certUrl = safeAssetUrl(ed.certificateUrl || ed.certificateDataUrl || "");
+                    return (
+                      <div key={ed.id || idx} className="rec-mini-edu">
+                        <span>
+                          <b>{ed.level}</b>{ed.department ? ` [${ed.department}]` : ""} — {ed.institution}
+                          {ed.board ? ` (${ed.board})` : ""} · {L("ফলাফল:", "Res:")} <b>{ed.result || "—"}</b> · {fmtNum(ed.year || "—", lang)}
+                        </span>
+                        {certUrl && (
+                          <button
+                            type="button"
+                            className="mini-btn no-print"
+                            onClick={() => setCertPreview({
+                              title: `${teacher.name} — ${ed.level} ${L("সনদ", "Certificate")}`,
+                              url: certUrl,
+                              name: ed.certificateName,
+                              mimeType: ed.certificateMimeType,
+                            })}
+                          >
+                            📎 {L("সনদ দেখুন", "View Cert")}
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+            {Array.isArray(teacher.experiences) && teacher.experiences.length > 0 && (
+              <div className="card">
+                <h3 style={{ margin: "0 0 8px", fontSize: 16 }}>💼 {L("কর্মঅভিজ্ঞতা", "Work Experience")}</h3>
+                <div style={{ display: "grid", gap: 7 }}>
+                  {teacher.experiences.map((ex, idx) => (
+                    <div key={ex.id || idx} className="rec-mini-edu">
+                      <span>
+                        <b>{ex.designation}</b> — {ex.organization}
+                        {ex.duration ? ` (${ex.duration})` : ""}
+                        {ex.details ? ` · ${ex.details}` : ""}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
       </div>
+      {certPreview && <CertificateViewerModal cert={certPreview} onClose={() => setCertPreview(null)} />}
+    </div>
+  );
+}
+
+function StaffProfileModal({ staff, settings, onEdit, close }) {
+  const { lang, L } = useLang();
+  const [certPreview, setCertPreview] = useState(null);
+  const educations = Array.isArray(staff.educations) ? staff.educations : [];
+  const experiences = Array.isArray(staff.experiences) ? staff.experiences : [];
+  return (
+    <div className="modal-bg" onClick={e => { if (e.target === e.currentTarget) close(); }}>
+      <div className="modal xl">
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10, flexWrap: "wrap", marginBottom: 12 }}>
+          <div>
+            <h2>{L("অফিস কর্মীর পূর্ণ প্রোফাইল", "Office Staff Full Profile")}</h2>
+            <p className="sub" style={{ margin: 0 }}>{settings.name} · {tStatus(staff.dept || "প্রশাসন", lang)} · {tDesignation(staff.designation || "অফিস কর্মী", lang)}</p>
+          </div>
+          <div style={{ display: "flex", gap: 7, flexWrap: "wrap" }}>
+            <button type="button" className="btn btn-brand btn-sm" onClick={onEdit}>✏ {L("সম্পাদনা", "Edit")}</button>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={close}>{L("বন্ধ করুন", "Close")}</button>
+          </div>
+        </div>
+
+        <div className="hist-head">
+          {staff.photo
+            ? <img src={staff.photo} alt={staff.name} className="stu-ava" />
+            : <div className="stu-ava">{(staff.name || L("ক", "S")).trim().charAt(0)}</div>}
+          <div style={{ flex: 1, minWidth: 220 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+              <span className="pill pill-ok">{tStatus(staff.status || "সক্রিয়", lang)}</span>
+              <span style={{ fontSize: "13px", color: "var(--muted)" }}>{tDesignation(staff.designation, lang)}</span>
+            </div>
+            <h3 style={{ margin: "4px 0 3px", fontSize: 20 }}>
+              {staff.name}
+              {staff.nameEn ? <span style={{ fontSize: 13.5, fontWeight: 500, color: "var(--muted)", marginLeft: 8 }}>({staff.nameEn})</span> : null}
+            </h3>
+            <div style={{ fontSize: "14px", color: "var(--ink2)" }}>
+              <b>{L("বিভাগ:", "Department:")}</b> {tStatus(staff.dept || "প্রশাসন", lang)}
+              {" · "}<b>{L("মোবাইল:", "Phone:")}</b> {fmtNum(staff.phone || "—", lang)}
+              {staff.joinDate ? <>{" · "}<b>{L("যোগদান:", "Joined:")}</b> {fmtDate(staff.joinDate, lang)}</> : null}
+              {Number(staff.salary) > 0 ? <>{" · "}<b>{L("মাসিক বেতন:", "Salary:")}</b> {taka(staff.salary)}</> : null}
+            </div>
+            <div style={{ fontSize: "13.5px", color: "var(--muted)", marginTop: 3 }}>
+              {staff.qualification ? `${L("যোগ্যতা:", "Qualification:")} ${staff.qualification}` : ""}
+              {staff.fatherName ? ` · ${L("পিতা:", "Father:")} ${staff.fatherName}` : ""}
+              {staff.motherName ? ` · ${L("মাতা:", "Mother:")} ${staff.motherName}` : ""}
+              {staff.presentAddress || staff.address ? ` · ${L("বর্তমান ঠিকানা:", "Present:")} ${staff.presentAddress || staff.address}` : ""}
+              {staff.permanentAddress ? ` · ${L("স্থায়ী ঠিকানা:", "Permanent:")} ${staff.permanentAddress}` : ""}
+            </div>
+            {staff.signature && (
+              <div style={{ marginTop: 6, display: "inline-flex", alignItems: "center", gap: 8, padding: "4px 8px", borderRadius: 6, border: "1px solid var(--line)", background: "#fff" }}>
+                <span style={{ fontSize: 11.5, color: "var(--muted)", fontWeight: 600 }}>{L("স্বাক্ষর:", "Signature:")}</span>
+                <img src={staff.signature} alt={L("স্বাক্ষর", "Signature")} style={{ maxHeight: 30, maxWidth: 110, objectFit: "contain" }} />
+              </div>
+            )}
+          </div>
+        </div>
+
+        {(educations.length > 0 || experiences.length > 0) && (
+          <div className="grid2" style={{ marginTop: 14 }}>
+            {educations.length > 0 && (
+              <div className="card">
+                <h3 style={{ margin: "0 0 8px", fontSize: 16 }}>🎓 {L("শিক্ষাগত যোগ্যতা ও সনদ", "Educational Qualifications & Certificates")}</h3>
+                <div style={{ display: "grid", gap: 7 }}>
+                  {educations.map((ed, idx) => {
+                    const certUrl = safeAssetUrl(ed.certificateUrl || ed.certificateDataUrl || "");
+                    return (
+                      <div key={ed.id || idx} className="rec-mini-edu">
+                        <span>
+                          <b>{ed.level}</b>{ed.department ? ` [${ed.department}]` : ""} — {ed.institution}
+                          {ed.board ? ` (${ed.board})` : ""} · {L("ফলাফল:", "Res:")} <b>{ed.result || "—"}</b> · {fmtNum(ed.year || "—", lang)}
+                        </span>
+                        {certUrl && (
+                          <button
+                            type="button"
+                            className="mini-btn"
+                            onClick={() => setCertPreview({
+                              title: `${staff.name} — ${ed.level} ${L("সনদ", "Certificate")}`,
+                              url: certUrl,
+                              name: ed.certificateName,
+                              mimeType: ed.certificateMimeType,
+                            })}
+                          >
+                            📎 {L("সনদ দেখুন", "View Cert")}
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+            {experiences.length > 0 && (
+              <div className="card">
+                <h3 style={{ margin: "0 0 8px", fontSize: 16 }}>💼 {L("কর্মঅভিজ্ঞতা", "Work Experience")}</h3>
+                <div style={{ display: "grid", gap: 7 }}>
+                  {experiences.map((ex, idx) => (
+                    <div key={ex.id || idx} className="rec-mini-edu">
+                      <span>
+                        <b>{ex.designation}</b> — {ex.organization}
+                        {ex.duration ? ` (${ex.duration})` : ""}
+                        {ex.details ? ` · ${ex.details}` : ""}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+      {certPreview && <CertificateViewerModal cert={certPreview} onClose={() => setCertPreview(null)} />}
     </div>
   );
 }
@@ -16583,7 +16763,7 @@ function AppInner() {
     const curYr = activeYearRef.current || DEFAULT_ACTIVE_YEAR;
     const joinDate = todayStr(curYr);
     const highestEdu = Array.isArray(app.educations) && app.educations.length > 0
-      ? app.educations.map(e => `${e.level}${e.result ? ` (${e.result})` : ""}`).join(", ")
+      ? app.educations.map(e => `${e.level}${e.department ? ` - ${e.department}` : ""}${e.result ? ` (${e.result})` : ""}`).join(", ")
       : "স্নাতকোত্তর";
     const linkedRecordId = uid();
 

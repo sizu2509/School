@@ -2763,6 +2763,7 @@ export function createApiApp(): express.Express {
         if (!rawItem || typeof rawItem !== "object") continue;
         const item = rawItem as Record<string, unknown>;
         const level = typeof item.level === "string" ? item.level.trim().slice(0, 80) : "";
+        const department = typeof item.department === "string" ? item.department.trim().slice(0, 120) : "";
         const institution = typeof item.institution === "string" ? item.institution.trim().slice(0, 180) : "";
         const board = typeof item.board === "string" ? item.board.trim().slice(0, 120) : "";
         const result = typeof item.result === "string" ? item.result.trim().slice(0, 80) : "";
@@ -2784,6 +2785,7 @@ export function createApiApp(): express.Express {
         educations.push({
           id: typeof item.id === "string" && item.id.trim() ? item.id.trim().slice(0, 64) : `edu-${crypto.randomUUID().slice(0, 8)}`,
           level,
+          department,
           institution,
           board,
           result,
@@ -2958,6 +2960,7 @@ export function createApiApp(): express.Express {
           if (!rawItem || typeof rawItem !== "object") continue;
           const item = rawItem as Record<string, unknown>;
           const level = typeof item.level === "string" ? item.level.trim().slice(0, 80) : "";
+          const department = typeof item.department === "string" ? item.department.trim().slice(0, 120) : "";
           const institution = typeof item.institution === "string" ? item.institution.trim().slice(0, 180) : "";
           const board = typeof item.board === "string" ? item.board.trim().slice(0, 120) : "";
           const result = typeof item.result === "string" ? item.result.trim().slice(0, 80) : "";
@@ -2977,6 +2980,7 @@ export function createApiApp(): express.Express {
           nextEdus.push({
             id: typeof item.id === "string" && item.id.trim() ? item.id.trim().slice(0, 64) : `edu-${crypto.randomUUID().slice(0, 8)}`,
             level,
+            department,
             institution,
             board,
             result,

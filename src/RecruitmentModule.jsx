@@ -72,7 +72,7 @@ function makeRecUid(prefix = "item") {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
 }
 
-function safeAssetUrl(raw) {
+export function safeAssetUrl(raw) {
   if (typeof raw !== "string") return "";
   const s = raw.trim();
   if (!s) return "";
@@ -202,6 +202,7 @@ function emptyEduDraft(existingList) {
   return {
     level: suggestNextEducationLevel(existingList),
     customLevel: "",
+    department: "",
     institution: "",
     board: "",
     result: "",
@@ -224,7 +225,7 @@ function emptyExpDraft() {
 /* ================================================================
    সনদ / সংযুক্ত ফাইল প্রিভিউ মোডাল
 ================================================================ */
-function CertificateViewerModal({ cert, onClose }) {
+export function CertificateViewerModal({ cert, onClose }) {
   const { L } = useLang();
   const safeUrl = useMemo(() => {
     const raw = safeAssetUrl(cert?.url || cert?.certificateUrl || cert?.certificateDataUrl || "");
@@ -339,7 +340,7 @@ export function RecruitmentPublicModal({
     d.level === "অন্যান্য (Other)" && d.customLevel.trim() ? d.customLevel.trim() : d.level;
 
   const hasTypedEdu = (d) =>
-    Boolean(d.institution.trim() || d.board.trim() || d.result.trim() || d.year.trim() || d.certificateDataUrl);
+    Boolean(d.department.trim() || d.institution.trim() || d.board.trim() || d.result.trim() || d.year.trim() || d.certificateDataUrl);
 
   const hasTypedExp = (d) =>
     Boolean(d.organization.trim() || d.designation.trim() || d.duration.trim() || d.details.trim());
@@ -383,6 +384,7 @@ export function RecruitmentPublicModal({
     const newEdu = {
       id: makeRecUid("edu"),
       level: levelLabel,
+      department: eduDraft.department.trim(),
       institution: eduDraft.institution.trim(),
       board: eduDraft.board.trim(),
       result: eduDraft.result.trim(),
@@ -445,6 +447,7 @@ export function RecruitmentPublicModal({
       finalEdus.push({
         id: makeRecUid("edu"),
         level: lvl,
+        department: eduDraft.department.trim(),
         institution: eduDraft.institution.trim(),
         board: eduDraft.board.trim(),
         result: eduDraft.result.trim(),
@@ -751,9 +754,10 @@ export function RecruitmentPublicModal({
                     <div className="rec-added-card" key={ed.id || idx}>
                       <div style={{ flex: 1, minWidth: 200 }}>
                         <div style={{ fontWeight: 700, color: "var(--brand-dark)", fontSize: 14 }}>
-                          {fmtNum(idx + 1, lang)}. {ed.level} — {ed.institution}
+                          {fmtNum(idx + 1, lang)}. {ed.level}{ed.department ? ` (${ed.department})` : ""} — {ed.institution}
                         </div>
                         <div style={{ fontSize: 13, color: "var(--ink2)", marginTop: 2 }}>
+                          {ed.department ? `${L("বিভাগ / বিষয়:", "Dept / Subject:")} ${ed.department} · ` : ""}
                           {ed.board ? `${L("বোর্ড/বিশ্ববিদ্যালয়:", "Board:")} ${ed.board} · ` : ""}
                           {L("ফলাফল:", "Result:")} <b>{ed.result}</b> · {L("সাল:", "Year:")} <b>{fmtNum(ed.year, lang)}</b>
                           {ed.certificateName && (
@@ -797,6 +801,14 @@ export function RecruitmentPublicModal({
                         />
                       </div>
                     )}
+                    <div>
+                      <label>{L("বিভাগ / বিষয়", "Department / Subject")}</label>
+                      <input
+                        value={eduDraft.department}
+                        onChange={(e) => setEduDraft((prev) => ({ ...prev, department: e.target.value }))}
+                        placeholder={L("যেমন: বিজ্ঞান / মানবিক / বাংলা / গণিত", "e.g. Science / Bangla / Mathematics")}
+                      />
+                    </div>
                     <div>
                       <label>{L("শিক্ষা প্রতিষ্ঠানের নাম *", "Institution Name *")}</label>
                       <input
@@ -1228,6 +1240,7 @@ function RecruitmentPdfModal({ app, settings, onClose }) {
                 <tr>
                   <th>{L("ক্রম", "#")}</th>
                   <th>{L("স্তর", "Level")}</th>
+                  <th>{L("বিভাগ / বিষয়", "Dept / Subject")}</th>
                   <th>{L("শিক্ষা প্রতিষ্ঠান", "Institution")}</th>
                   <th>{L("বোর্ড / বিশ্ববিদ্যালয়", "Board")}</th>
                   <th>{L("ফলাফল", "Result")}</th>
@@ -1240,6 +1253,7 @@ function RecruitmentPdfModal({ app, settings, onClose }) {
                   <tr key={ed.id || idx}>
                     <td>{fmtNum(idx + 1, lang)}</td>
                     <td><b>{ed.level}</b></td>
+                    <td>{ed.department || "—"}</td>
                     <td>{ed.institution}</td>
                     <td>{ed.board || "—"}</td>
                     <td><b>{ed.result}</b></td>
@@ -1432,7 +1446,7 @@ function RecruitmentEditModal({ app, onSave, onClose }) {
                   ...p,
                   educations: [
                     ...p.educations,
-                    { id: makeRecUid("edu"), level: "অন্যান্য (Other)", institution: "", board: "", result: "", year: "" },
+                    { id: makeRecUid("edu"), level: "অন্যান্য (Other)", department: "", institution: "", board: "", result: "", year: "" },
                   ],
                 }))
               }
@@ -1446,6 +1460,10 @@ function RecruitmentEditModal({ app, onSave, onClose }) {
                 <div>
                   <label>{L("স্তর", "Level")}</label>
                   <input value={ed.level} onChange={(e) => updateEdu(idx, "level", e.target.value)} required />
+                </div>
+                <div>
+                  <label>{L("বিভাগ / বিষয়", "Department / Subject")}</label>
+                  <input value={ed.department || ""} onChange={(e) => updateEdu(idx, "department", e.target.value)} placeholder={L("যেমন: বিজ্ঞান / বাংলা / হিসাববিজ্ঞান", "e.g. Science / Bangla")} />
                 </div>
                 <div>
                   <label>{L("শিক্ষা প্রতিষ্ঠান", "Institution")}</label>
@@ -1865,7 +1883,7 @@ export function RecruitmentAdminModule({
                       {(app.educations || []).map((ed, idx) => (
                         <div className="rec-mini-edu" key={ed.id || idx}>
                           <span>
-                            <b>{ed.level}</b> — {ed.institution}
+                            <b>{ed.level}</b>{ed.department ? ` [${ed.department}]` : ""} — {ed.institution}
                             {ed.board ? ` (${ed.board})` : ""} · {L("ফলাফল:", "Res:")} <b>{ed.result}</b> · {fmtNum(ed.year, lang)}
                           </span>
                           {safeAssetUrl(ed.certificateUrl) && (

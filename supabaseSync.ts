@@ -2857,6 +2857,7 @@ export interface StudentFeePaymentEntry {
 export interface RecruitmentEducationItem {
   id: string;
   level: string;
+  department?: string;
   institution: string;
   board: string;
   result: string;
