@@ -101,10 +101,19 @@ export function promoteStudentsToSnapshot({
   const cleanTargetYear = normalizeAsciiYear(targetYear);
   const cleanTargetClass = String(targetClass || "").trim();
   const cleanTargetSection = String(targetSection || "ক").trim() || "ক";
+  const orderList = Array.isArray(selectedIds) ? selectedIds : Array.from(idSet);
+  const orderMap = new Map(orderList.map((id, idx) => [String(id), idx]));
   const selected = (Array.isArray(sourceStudents) ? sourceStudents : [])
     .filter(s => s && idSet.has(s.id))
     .slice()
-    .sort((a, b) => (Number(a.roll) || 0) - (Number(b.roll) || 0));
+    .sort((a, b) => {
+      if (rollMode === "merit") {
+        const ia = orderMap.has(String(a.id)) ? orderMap.get(String(a.id)) : 999999;
+        const ib = orderMap.has(String(b.id)) ? orderMap.get(String(b.id)) : 999999;
+        if (ia !== ib) return ia - ib;
+      }
+      return (Number(a.roll) || 0) - (Number(b.roll) || 0);
+    });
 
   const targetBase = targetBaseSnapshot && typeof targetBaseSnapshot === "object" ? targetBaseSnapshot : {};
   const existingStudents = Array.isArray(targetBase.students) ? [...targetBase.students] : [];

@@ -796,6 +796,12 @@ code.inline{font-family:var(--mono);background:var(--surface2);padding:1px 6px;b
 
 /* ---------- শ্রেণি প্রোমোশন এবং শিক্ষক/বিষয় নতুন সালে কপি-পেস্ট ---------- */
 .promo-panel{display:grid;gap:14px}
+.promo-mode-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.promo-mode-card{display:flex;align-items:center;justify-content:space-between;text-align:left;padding:11px 14px;border-radius:11px;border:1.5px solid var(--line);background:var(--surface);cursor:pointer;transition:border-color .15s,box-shadow .15s,background .15s}
+.promo-mode-card:hover{border-color:var(--brand);background:#f9fcf8}
+.promo-mode-card.active{border:2px solid var(--brand);background:var(--brand-soft);box-shadow:0 3px 10px rgba(18,63,36,.10)}
+.promo-mode-head{width:100%;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.promo-mode-title{font-size:14.5px;font-weight:700;color:var(--brand-dark)}
 .promo-step-card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:14px 16px}
 .promo-step-head{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px}
 .promo-step-head h3{margin:0;font-size:15.5px;color:var(--brand-dark);display:flex;align-items:center;gap:7px}
@@ -811,6 +817,7 @@ code.inline{font-family:var(--mono);background:var(--surface2);padding:1px 6px;b
 .sub-row-selected{background:var(--brand-soft);border-radius:8px;padding-left:8px;padding-right:8px}
 @media (max-width:900px){
   .promo-target-grid{grid-template-columns:1fr 1fr}
+  .promo-mode-grid{grid-template-columns:1fr}
 }
 @media (max-width:600px){
   .promo-target-grid{grid-template-columns:1fr}

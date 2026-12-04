@@ -4219,6 +4219,7 @@ function Console({
   const [teacherSearch, setTeacherSearch] = useState("");
   const [teacherSubFilter, setTeacherSubFilter] = useState("সব");
   const [teacherClassFilter, setTeacherClassFilter] = useState("সব");
+  const [promoMode, setPromoMode] = useState("previous");
   const [promoFromClass, setPromoFromClass] = useState(() => {
     const firstStuCls = data.students && data.students[0] && data.students[0].cls;
     return firstStuCls || CLASS_NAMES[0] || "প্লে";
@@ -7328,10 +7329,55 @@ function Console({
             </>}
 
             {!isStudent && studentSheetTab === "promote" && (() => {
+              const allStudentsList = data.students || [];
+              const classOrderMap = new Map(allClassOpts.map((c, idx) => [c, idx]));
+
+              const classifiedAll = allStudentsList.map(s => {
+                const annSum = annualFinalSummaryOf(s.id, annualConfig);
+                const merit = annualMeritMap.get(s.id) || null;
+                const items = (annSum && Array.isArray(annSum.items)) ? annSum.items : [];
+                const failedCount = items.filter(it => it.gpa === 0 || it.grade === "F").length;
+                const didNotParticipate = !annSum || items.length === 0 || (annSum.totalMarks === 0 && items.every(it => Number(it.marks) === 0));
+                const notInMeritList = !(merit && Number(merit.rank) > 0 && annSum && annSum.gpa > 0);
+                const failedOver6 = failedCount > 6;
+                const isMeritEligible = !didNotParticipate && !notInMeritList && !failedOver6;
+
+                let prevReasonBn = "মেরিট লিস্টে নেই";
+                let prevReasonEn = "Not in Merit List";
+                if (!annSum || items.length === 0) {
+                  prevReasonBn = "বার্ষিক রেজাল্ট আসেনি / পরীক্ষায় অংশগ্রহণ করেনি";
+                  prevReasonEn = "No Annual Result / Did Not Participate";
+                } else if (didNotParticipate) {
+                  prevReasonBn = "পরীক্ষায় অংশগ্রহণ করেনি / ০ নম্বর";
+                  prevReasonEn = "Absent / 0 Marks";
+                } else if (failedOver6) {
+                  prevReasonBn = `${fmtNum(failedCount, "bn")} বিষয়ে অকৃতকার্য (৬টির অধিক)`;
+                  prevReasonEn = `Failed ${failedCount} Subjects (>6)`;
+                } else if (failedCount > 0) {
+                  prevReasonBn = `মেরিট লিস্টে নেই (${fmtNum(failedCount, "bn")} বিষয়ে অকৃতকার্য)`;
+                  prevReasonEn = `Not in Merit List (${failedCount} Failed)`;
+                }
+
+                return {
+                  student: s,
+                  annSum,
+                  merit,
+                  failedCount,
+                  isMeritEligible,
+                  prevReasonBn,
+                  prevReasonEn,
+                };
+              });
+
+              const previousPool = classifiedAll.filter(entry => !entry.isMeritEligible);
+              const meritPool = classifiedAll.filter(entry => entry.isMeritEligible);
+              const activePool = promoMode === "merit" ? meritPool : previousPool;
+
               const promoSourceSecs = sectionsForCls(promoFromClass);
               const promoQ = promoSearch.trim().toLowerCase();
-              const promoCandidates = (data.students || [])
-                .filter(s => {
+              const promoCandidateEntries = activePool
+                .filter(entry => {
+                  const s = entry.student;
                   if (promoFromClass !== "সব" && s.cls !== promoFromClass) return false;
                   if (promoFromSection !== "সব" && (s.section || "ক") !== promoFromSection) return false;
                   if (promoQ) {
@@ -7345,8 +7391,27 @@ function Console({
                   return true;
                 })
                 .slice()
-                .sort((a, b) => (Number(a.roll) || 0) - (Number(b.roll) || 0));
+                .sort((a, b) => {
+                  if (promoMode === "merit") {
+                    if (promoFromClass === "সব") {
+                      const ca = classOrderMap.has(a.student.cls) ? classOrderMap.get(a.student.cls) : 999;
+                      const cb = classOrderMap.has(b.student.cls) ? classOrderMap.get(b.student.cls) : 999;
+                      if (ca !== cb) return ca - cb;
+                    }
+                    const ra = (a.merit && Number(a.merit.rank)) ? Number(a.merit.rank) : 999999;
+                    const rb = (b.merit && Number(b.merit.rank)) ? Number(b.merit.rank) : 999999;
+                    if (ra !== rb) return ra - rb;
+                    const sra = (a.merit && Number(a.merit.sectionRank)) ? Number(a.merit.sectionRank) : 999999;
+                    const srb = (b.merit && Number(b.merit.sectionRank)) ? Number(b.merit.sectionRank) : 999999;
+                    if (sra !== srb) return sra - srb;
+                    const ma = (a.annSum && Number(a.annSum.totalMarks)) || 0;
+                    const mb = (b.annSum && Number(b.annSum.totalMarks)) || 0;
+                    if (mb !== ma) return mb - ma;
+                  }
+                  return (Number(a.student.roll) || 0) - (Number(b.student.roll) || 0);
+                });
 
+              const promoCandidates = promoCandidateEntries.map(e => e.student);
               const selectedSet = new Set(promoSelectedIds);
               const candidateSelectedCount = promoCandidates.filter(s => selectedSet.has(s.id)).length;
               const allVisibleSelected = promoCandidates.length > 0 && candidateSelectedCount === promoCandidates.length;
@@ -7380,6 +7445,14 @@ function Console({
 
               const promoYearDropdownOpts = Array.from(new Set([...yearList, suggestNextYear(curYr, yearList)])).sort((a, b) => Number(a) - Number(b));
 
+              const switchPromoMode = (nextMode) => {
+                setPromoMode(nextMode);
+                setPromoSelectedIds([]);
+                setConfirmBulkDelPromo(false);
+                setPromoBanner(null);
+                setPromoRollMode(nextMode === "merit" ? "merit" : "auto");
+              };
+
               const toggleSelectAllVisible = () => {
                 if (allVisibleSelected) {
                   const visSet = new Set(promoCandidates.map(s => s.id));
@@ -7409,16 +7482,18 @@ function Console({
                 }
                 const visibleChosenIds = promoCandidates.filter(s => selectedSet.has(s.id)).map(s => s.id);
                 const idsToPromote = visibleChosenIds.length > 0 ? visibleChosenIds : promoSelectedIds;
+                const effectiveRollMode = promoMode === "previous" && promoRollMode === "merit" ? "auto" : promoRollMode;
                 const res = await onPromoteStudents({
                   sourceStudentIds: idsToPromote,
                   targetYearRaw: resolvedPromoTargetYr,
                   targetClass: promoToClass,
                   targetSection: effectiveTargetSection,
-                  rollMode: promoRollMode,
+                  rollMode: effectiveRollMode,
                 });
                 if (res && res.ok) {
                   setPromoSelectedIds([]);
                   setPromoBanner({
+                    mode: promoMode,
                     fromYear: curYr,
                     fromClass: promoFromClass,
                     fromSection: promoFromSection,
@@ -7435,8 +7510,42 @@ function Console({
                 <div className="promo-panel">
                   <div className="promo-step-card">
                     <div className="promo-step-head">
-                      <h3>🎓 {L("ধাপ ১ · বর্তমান শ্রেণি ও শাখা", "Step 1 · Current Class & Section")}</h3>
-                      <span className="pill pill-info">{L("সাল:", "Year:")} {fmtYear(curYr, lang)}</span>
+                      <h3>🎓 {L("প্রোমোশনের ধরন নির্বাচন করুন", "Select Class Promotion Mode")}</h3>
+                      <span className="pill pill-info">{L("সাল:", "Year:")} {fmtYear(curYr, lang)} · {L("মোট শিক্ষার্থী:", "Total:")} {fmtNum(allStudentsList.length, lang)}</span>
+                    </div>
+                    <div className="promo-mode-grid">
+                      <button
+                        type="button"
+                        className={"promo-mode-card" + (promoMode === "previous" ? " active" : "")}
+                        onClick={() => switchPromoMode("previous")}
+                      >
+                        <div className="promo-mode-head">
+                          <span className="promo-mode-title">{L("১. পূর্বের শ্রেণি থেকে প্রমোশন", "1. Promotion from Previous Class")}</span>
+                          <span className={"pill " + (promoMode === "previous" ? "pill-ok" : "pill-info")}>{fmtNum(previousPool.length, lang)}</span>
+                        </div>
+                      </button>
+
+                      <button
+                        type="button"
+                        className={"promo-mode-card" + (promoMode === "merit" ? " active" : "")}
+                        onClick={() => switchPromoMode("merit")}
+                      >
+                        <div className="promo-mode-head">
+                          <span className="promo-mode-title">{L("২. মেরিট লিস্ট থেকে প্রমোশন", "2. Promotion from Merit List")}</span>
+                          <span className={"pill " + (promoMode === "merit" ? "pill-ok" : "pill-info")}>{fmtNum(meritPool.length, lang)}</span>
+                        </div>
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="promo-step-card">
+                    <div className="promo-step-head">
+                      <h3>
+                        {promoMode === "merit"
+                          ? `🏆 ${L("ধাপ ১ · মেরিট লিস্ট অনুযায়ী শ্রেণি ও শাখা নির্বাচন", "Step 1 · Merit List Class & Section Filter")}`
+                          : `📋 ${L("ধাপ ১ · পূর্বের শ্রেণি ও শাখা নির্বাচন", "Step 1 · Previous Class & Section Filter")}`}
+                      </h3>
+                      <span className="pill pill-info">{L("সাল:", "Year:")} {fmtYear(curYr, lang)} · {L("তালিকায়:", "Listed:")} {fmtNum(promoCandidates.length, lang)}</span>
                     </div>
                     <div className="stu-cascade-bar" style={{ marginBottom: 0, padding: 0, border: "none", background: "transparent" }}>
                       <div className="stu-cascade-field">
@@ -7451,7 +7560,7 @@ function Console({
                           value={promoFromClass}
                           onChange={e => {
                             const nextFrom = e.target.value;
-                            const nextSuggested = suggestNextClass(nextFrom, targetClassOpts);
+                            const nextSuggested = nextFrom === "সব" ? promoToClass : suggestNextClass(nextFrom, targetClassOpts);
                             setPromoFromClass(nextFrom);
                             setPromoFromSection("সব");
                             setPromoToClass(nextSuggested);
@@ -7460,9 +7569,9 @@ function Console({
                             setPromoBanner(null);
                           }}
                         >
-                          <option value="সব">{L("সকল শ্রেণি", "All Classes")}</option>
+                          <option value="সব">{L("সকল শ্রেণি", "All Classes")} ({fmtNum(activePool.length, lang)})</option>
                           {allClassOpts.map(c => {
-                            const cnt = (data.students || []).filter(s => s.cls === c).length;
+                            const cnt = activePool.filter(entry => entry.student.cls === c).length;
                             return <option key={c} value={c}>{tClass(c, lang)} ({fmtNum(cnt, lang)})</option>;
                           })}
                         </select>
@@ -7481,7 +7590,7 @@ function Console({
                         >
                           <option value="সব">{L("সকল শাখা", "All Sections")}</option>
                           {promoSourceSecs.map(s => {
-                            const cnt = (data.students || []).filter(st => (promoFromClass === "সব" || st.cls === promoFromClass) && (st.section || "ক") === s).length;
+                            const cnt = activePool.filter(entry => (promoFromClass === "সব" || entry.student.cls === promoFromClass) && (entry.student.section || "ক") === s).length;
                             return <option key={s} value={s}>{tSection(s, lang)} ({fmtNum(cnt, lang)})</option>;
                           })}
                         </select>
@@ -7495,12 +7604,12 @@ function Console({
 
                   <div className="promo-step-card">
                     <div className="promo-step-head">
-                      <h3>🎯 {L("ধাপ ২ · গন্তব্য সাল, শ্রেণি ও শাখা", "Step 2 · Target Year, Class & Section")}</h3>
+                      <h3>🎯 {L("ধাপ ২ · পরবর্তী সালের নতুন শ্রেণি ও শাখা", "Step 2 · Next Year, New Class & Section")}</h3>
                       <span className="pill pill-ok">{L("নির্বাচিত:", "Selected:")} {fmtNum(candidateSelectedCount, lang)} / {fmtNum(promoCandidates.length, lang)}</span>
                     </div>
                     <div className="promo-target-grid">
                       <div>
-                        <label>{L("নতুন / গন্তব্য সাল", "Target Academic Year")}</label>
+                        <label>{L("পরবর্তী / গন্তব্য সাল", "Target Academic Year")}</label>
                         <select value={promoToYear} onChange={e => setPromoToYear(e.target.value)}>
                           {promoYearDropdownOpts.map(y => <option key={y} value={y}>{fmtYear(y, lang)}</option>)}
                           <option value="__CUSTOM__">+ {L("নতুন সাল লিখুন…", "Enter custom year…")}</option>
@@ -7529,7 +7638,13 @@ function Console({
                       </div>
                       <div>
                         <label>{L("নতুন শ্রেণির রোল নম্বর", "Target Roll Assignment")}</label>
-                        <select value={promoRollMode} onChange={e => setPromoRollMode(e.target.value)}>
+                        <select
+                          value={promoMode === "previous" && promoRollMode === "merit" ? "auto" : promoRollMode}
+                          onChange={e => setPromoRollMode(e.target.value)}
+                        >
+                          {promoMode === "merit" && (
+                            <option value="merit">{L("মেধাক্রম অনুযায়ী নতুন রোল দিন (১, ২, ৩…)", "Assign rolls by Merit Rank (1, 2, 3…)")}</option>
+                          )}
                           <option value="auto">{L("নতুন ক্রমানুসারে রোল দিন (১, ২, ৩…)", "Assign sequential rolls (1, 2, 3…)")}</option>
                           <option value="keep">{L("আগের রোল নম্বরই রাখুন", "Keep previous roll numbers")}</option>
                         </select>
@@ -7547,10 +7662,9 @@ function Console({
                         disabled={candidateSelectedCount === 0 || !resolvedPromoTargetYr}
                         onClick={handlePromoteNow}
                       >
-                        🎓 {L(
-                          `${fmtNum(candidateSelectedCount, "bn")} জন প্রোমোশন করুন`,
-                          `Promote ${candidateSelectedCount} Selected`
-                        )}
+                        {promoMode === "merit"
+                          ? `📋 ${L(`মেরিট লিস্ট থেকে ${fmtNum(candidateSelectedCount, "bn")} জন কপি-পেস্ট করুন`, `Copy-Paste & Promote ${candidateSelectedCount} Selected`)}`
+                          : `🎓 ${L(`${fmtNum(candidateSelectedCount, "bn")} জন প্রোমোশন করুন`, `Promote ${candidateSelectedCount} Selected`)}`}
                       </button>
                     </div>
                   </div>
@@ -7559,8 +7673,8 @@ function Console({
                     <div className="promo-result-banner">
                       <div>
                         ✅ {L(
-                          `${fmtNum(promoBanner.promotedCount, "bn")} জন শিক্ষার্থী ${fmtYear(promoBanner.targetYear, "bn")} সালের ${tClass(promoBanner.targetClass, "bn")} শ্রেণির ${tSection(promoBanner.targetSection, "bn")} শাখায় কপি ও পেস্ট হয়েছে!${promoBanner.skippedCount > 0 ? ` (${fmtNum(promoBanner.skippedCount, "bn")} জন আগে থেকেই যুক্ত ছিলেন)` : ""}`,
-                          `Promoted & pasted ${promoBanner.promotedCount} student(s) to ${promoBanner.targetYear} — ${tClass(promoBanner.targetClass, "en")} (${tSection(promoBanner.targetSection, "en")})${promoBanner.skippedCount > 0 ? ` (${promoBanner.skippedCount} already present)` : ""}`
+                          `${promoBanner.mode === "merit" ? "মেরিট লিস্ট থেকে " : ""}${fmtNum(promoBanner.promotedCount, "bn")} জন শিক্ষার্থী ${fmtYear(promoBanner.targetYear, "bn")} সালের ${tClass(promoBanner.targetClass, "bn")} শ্রেণির ${tSection(promoBanner.targetSection, "bn")} শাখায় কপি ও পেস্ট হয়েছে!${promoBanner.skippedCount > 0 ? ` (${fmtNum(promoBanner.skippedCount, "bn")} জন আগে থেকেই যুক্ত ছিলেন)` : ""}`,
+                          `Promoted & pasted ${promoBanner.promotedCount} student(s)${promoBanner.mode === "merit" ? " from Merit List" : ""} to ${promoBanner.targetYear} — ${tClass(promoBanner.targetClass, "en")} (${tSection(promoBanner.targetSection, "en")})${promoBanner.skippedCount > 0 ? ` (${promoBanner.skippedCount} already present)` : ""}`
                         )}
                       </div>
                       {promoBanner.targetYear !== curYr && onChangeYear && (
@@ -7573,10 +7687,14 @@ function Console({
 
                   <div className="promo-step-card">
                     <div className="promo-step-head">
-                      <h3>☑ {L("ধাপ ৩ · শিক্ষার্থী নির্বাচন", "Step 3 · Select Students")}</h3>
+                      <h3>
+                        ☑ {promoMode === "merit"
+                          ? L("ধাপ ৩ · মেরিট লিস্টের শিক্ষার্থী নির্বাচন", "Step 3 · Select Students from Merit List")
+                          : L("ধাপ ৩ · পূর্বের শ্রেণির শিক্ষার্থী নির্বাচন", "Step 3 · Select Students from Previous Class")}
+                      </h3>
                       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
                         <button type="button" className="mini-btn" style={{ background: allVisibleSelected ? "var(--brand)" : "var(--surface2)", color: allVisibleSelected ? "#fff" : "var(--ink)", borderColor: "var(--brand)" }} onClick={() => { setConfirmBulkDelPromo(false); toggleSelectAllVisible(); }}>
-                          {allVisibleSelected ? L("☑ সব সিলেকশন বাতিল", "☑ Deselect All") : L("☐ এই শাখার সব শিক্ষার্থী সিলেক্ট করুন", "☐ Select All in Section")} ({fmtNum(promoCandidates.length, lang)})
+                          {allVisibleSelected ? L("☑ সব সিলেকশন বাতিল", "☑ Deselect All") : L("☐ অল সিলেক্ট করুন", "☐ Select All")} ({fmtNum(promoCandidates.length, lang)})
                         </button>
                         {promoSelectedIds.length > 0 && (
                           <button type="button" className="mini-btn" onClick={() => { setPromoSelectedIds([]); setConfirmBulkDelPromo(false); }}>
@@ -7613,7 +7731,15 @@ function Console({
                     {promoCandidates.length === 0 ? (
                       <div className="empty" style={{ padding: "22px 12px" }}>
                         <b>{L("কোনো শিক্ষার্থী পাওয়া যায়নি", "No Students Found")}</b>
-                        {L("নির্বাচিত শ্রেণি ও শাখায় কোনো শিক্ষার্থী নেই।", "No students in the selected class and section.")}
+                        {promoMode === "merit"
+                          ? L(
+                              "নির্বাচিত শ্রেণি ও শাখায় বার্ষিক রেজাল্টের মেরিট লিস্টে কোনো উত্তীর্ণ শিক্ষার্থী পাওয়া যায়নি। বার্ষিক রেজাল্ট প্রকাশ হলে মেরিট লিস্ট এখানে দেখা যাবে।",
+                              "No passed students found in the Annual Merit List for the selected class and section."
+                            )
+                          : L(
+                              "নির্বাচিত শ্রেণি ও শাখায় এই ক্যাটাগরির (রেজাল্টহীন / অনুপস্থিত / মেরিট তালিকার বাইরে / ৬+ বিষয়ে অকৃতকার্য) কোনো শিক্ষার্থী নেই।",
+                              "No eligible students found in the selected class and section for previous-class promotion."
+                            )}
                       </div>
                     ) : (
                       <div className="table-wrap">
@@ -7629,21 +7755,31 @@ function Console({
                                   onChange={toggleSelectAllVisible}
                                 />
                               </th>
+                              {promoMode === "merit" && <th>{L("মেধাক্রম", "Merit")}</th>}
                               <th>{L("রোল", "Roll")}</th>
                               <th>{L("শিক্ষার্থীর নাম", "Student Name")}</th>
                               <th>{L("শ্রেণি ও শাখা", "Class & Section")}</th>
                               <th>{L("অভিভাবক ও মোবাইল", "Guardian & Phone")}</th>
+                              <th>
+                                {promoMode === "merit"
+                                  ? L("বার্ষিক ফলাফল", "Annual Result")
+                                  : L("তালিকাভুক্তির কারণ", "Eligibility Reason")}
+                              </th>
                               <th>{L("প্রোমোশন অবস্থা", "Status")}</th>
                             </tr>
                           </thead>
                           <tbody>
-                            {promoCandidates.map(s => {
+                            {promoCandidateEntries.map(entry => {
+                              const s = entry.student;
                               const isChecked = selectedSet.has(s.id);
                               const uidKey = String(s.studentUserId || "").trim().toUpperCase();
                               const isAlreadyInTarget = alreadyPromotedIds.has(String(s.id)) || (uidKey && alreadyTargetUserIds.has(uidKey));
                               const toggleOne = () => {
                                 setPromoSelectedIds(prev => (prev.includes(s.id) ? prev.filter(id => id !== s.id) : [...prev, s.id]));
                               };
+                              const rankClass = entry.merit && entry.merit.rank
+                                ? (entry.merit.rank === 1 ? " top1" : entry.merit.rank === 2 ? " top2" : entry.merit.rank === 3 ? " top3" : "")
+                                : "";
                               return (
                                 <tr
                                   key={s.id}
@@ -7659,6 +7795,18 @@ function Console({
                                       aria-label={s.name}
                                     />
                                   </td>
+                                  {promoMode === "merit" && (
+                                    <td>
+                                      <span className={"merit-badge" + rankClass}>
+                                        🏆 {fmtOrdinal(entry.merit.rank, lang)}
+                                      </span>
+                                      {entry.merit.sectionRank && (
+                                        <div style={{ fontSize: 11, color: "var(--muted)", marginTop: 2 }}>
+                                          {L(`শাখায় ${fmtOrdinal(entry.merit.sectionRank, lang)}`, `Sec #${entry.merit.sectionRank}`)}
+                                        </div>
+                                      )}
+                                    </td>
+                                  )}
                                   <td><b>{fmtNum(s.roll, lang)}</b></td>
                                   <td>
                                     <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
@@ -7673,6 +7821,20 @@ function Console({
                                   <td>
                                     <div>{s.guardian || "—"}</div>
                                     <div style={{ fontSize: 12, color: "var(--muted)" }}>{s.phone || "—"}</div>
+                                  </td>
+                                  <td>
+                                    {promoMode === "merit" ? (
+                                      <div style={{ fontSize: 12.5 }}>
+                                        <div><b>GPA: {entry.annSum ? entry.annSum.gpa.toFixed(2) : "—"}</b> ({entry.annSum ? entry.annSum.grade : "—"})</div>
+                                        <div style={{ color: "var(--muted)", fontSize: 11.5 }}>
+                                          {L("মোট:", "Total:")} {entry.annSum ? `${fmtNum(entry.annSum.totalMarks, lang)}/${fmtNum(entry.annSum.maxMarks, lang)}` : "—"}
+                                        </div>
+                                      </div>
+                                    ) : (
+                                      <span className={"pill " + (entry.failedCount > 6 ? "pill-bad" : "pill-warn")}>
+                                        {L(entry.prevReasonBn, entry.prevReasonEn)}
+                                      </span>
+                                    )}
                                   </td>
                                   <td>
                                     {isAlreadyInTarget
