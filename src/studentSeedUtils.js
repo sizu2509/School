@@ -236,8 +236,6 @@ const VILLAGES = [
 ];
 
 const PHONE_PREFIXES = ["017", "018", "019", "016", "015", "013"];
-const PAYMENT_METHODS = ["বিকাশ", "নগদ", "ব্যাংক অ্যাকাউন্ট"];
-const SEED_PAID_AMOUNTS = [33500, 28500, 25000, 22000, 18500, 15000, 12000, 8500, 5000, 3500];
 
 const CLASS_BIRTH_YEAR_BY_NAME = {
   "প্লে": 2021,
@@ -330,12 +328,10 @@ function buildAdmissionSeedEntry({
   const phTail = String(100000 + ((seq * 7919 + slotIdx * 131 + cIdx * 97) % 899999)).padStart(6, "0");
   const phone = `${phPrefix}${phMid}-${phTail}`;
 
-  const paymentMethod = PAYMENT_METHODS[(cIdx + sIdx + slotIdx) % PAYMENT_METHODS.length];
-  const paymentAccount = paymentMethod === "ব্যাংক অ্যাকাউন্ট"
-    ? `Sonali Bank · 44010${String(100000 + ((seq * 439) % 899999)).padStart(6, "0")}`
-    : phone;
-  const paymentTxId = `TXN${year.slice(-2)}${String(cIdx + 1).padStart(2, "0")}${String(sIdx + 1)}${String(slotIdx + 1).padStart(2, "0")}`;
-  const paidRaw = SEED_PAID_AMOUNTS[(cIdx + sIdx + slotIdx) % SEED_PAID_AMOUNTS.length];
+  const paymentMethod = "";
+  const paymentAccount = "";
+  const paymentTxId = "";
+  const paidRaw = 0;
 
   const admDay = String(5 + ((cIdx + sIdx + slotIdx * 2) % 21)).padStart(2, "0");
   const admDate = `${year}-01-${admDay}`;
@@ -359,17 +355,7 @@ function buildAdmissionSeedEntry({
   const costItems = makeSeedCostItems(sid, costTypes, paidRaw);
   const tot = sumCostItems(costItems);
 
-  const paymentLogs = costItems
-    .filter(c => (+c.paid || 0) > 0)
-    .map((c, idx) => ({
-      id: `ph-${sid}-${idx + 1}`,
-      studentId: sid,
-      date: admDate,
-      time: "১০:৩০",
-      head: c.name,
-      amount: +c.paid,
-      note: `${paymentMethod} · TxID: ${paymentTxId}`,
-    }));
+  const paymentLogs = [];
 
   const admission = {
     id: admId,

@@ -229,8 +229,6 @@ var VILLAGES = [
   "Sonapur"
 ];
 var PHONE_PREFIXES = ["017", "018", "019", "016", "015", "013"];
-var PAYMENT_METHODS = ["\u09AC\u09BF\u0995\u09BE\u09B6", "\u09A8\u0997\u09A6", "\u09AC\u09CD\u09AF\u09BE\u0982\u0995 \u0985\u09CD\u09AF\u09BE\u0995\u09BE\u0989\u09A8\u09CD\u099F"];
-var SEED_PAID_AMOUNTS = [33500, 28500, 25e3, 22e3, 18500, 15e3, 12e3, 8500, 5e3, 3500];
 var CLASS_BIRTH_YEAR_BY_NAME = {
   "\u09AA\u09CD\u09B2\u09C7": 2021,
   "\u09A8\u09BE\u09B0\u09CD\u09B8\u09BE\u09B0\u09BF": 2020,
@@ -310,10 +308,10 @@ function buildAdmissionSeedEntry({
   const phMid = String(11 + (cIdx * 7 + sIdx * 13 + slotIdx * 3) % 88).padStart(2, "0");
   const phTail = String(1e5 + (seq * 7919 + slotIdx * 131 + cIdx * 97) % 899999).padStart(6, "0");
   const phone = `${phPrefix}${phMid}-${phTail}`;
-  const paymentMethod = PAYMENT_METHODS[(cIdx + sIdx + slotIdx) % PAYMENT_METHODS.length];
-  const paymentAccount = paymentMethod === "\u09AC\u09CD\u09AF\u09BE\u0982\u0995 \u0985\u09CD\u09AF\u09BE\u0995\u09BE\u0989\u09A8\u09CD\u099F" ? `Sonali Bank \xB7 44010${String(1e5 + seq * 439 % 899999).padStart(6, "0")}` : phone;
-  const paymentTxId = `TXN${year.slice(-2)}${String(cIdx + 1).padStart(2, "0")}${String(sIdx + 1)}${String(slotIdx + 1).padStart(2, "0")}`;
-  const paidRaw = SEED_PAID_AMOUNTS[(cIdx + sIdx + slotIdx) % SEED_PAID_AMOUNTS.length];
+  const paymentMethod = "";
+  const paymentAccount = "";
+  const paymentTxId = "";
+  const paidRaw = 0;
   const admDay = String(5 + (cIdx + sIdx + slotIdx * 2) % 21).padStart(2, "0");
   const admDate = `${year}-01-${admDay}`;
   let sid = `stu-${year}-${cIdx + 1}-${sIdx + 1}-${roll}`;
@@ -331,15 +329,7 @@ function buildAdmissionSeedEntry({
   existingUserIds.add(studentUserId);
   const costItems = makeSeedCostItems(sid, costTypes, paidRaw);
   const tot = sumCostItems(costItems);
-  const paymentLogs = costItems.filter((c) => (+c.paid || 0) > 0).map((c, idx) => ({
-    id: `ph-${sid}-${idx + 1}`,
-    studentId: sid,
-    date: admDate,
-    time: "\u09E7\u09E6:\u09E9\u09E6",
-    head: c.name,
-    amount: +c.paid,
-    note: `${paymentMethod} \xB7 TxID: ${paymentTxId}`
-  }));
+  const paymentLogs = [];
   const admission = {
     id: admId,
     year,
@@ -1099,20 +1089,22 @@ async function loadFullSnapshot(includeOfficeSensitive) {
     } else if (includeOfficeSensitive) {
       admissionDetailsMap = await loadAdmissionDetailsMapFromSupabase(client);
     }
+    let allFeePaymentsForJoin = [];
+    const fpDocRow = docsRes.rows.find((r) => String(r.id || "") === "__student_fee_payments_v1__");
+    if (fpDocRow && fpDocRow.note) {
+      try {
+        const parsed = JSON.parse(String(fpDocRow.note || "[]"));
+        if (Array.isArray(parsed)) allFeePaymentsForJoin = parsed;
+      } catch {
+        allFeePaymentsForJoin = [];
+      }
+    } else {
+      allFeePaymentsForJoin = await loadStudentFeePaymentsFromSupabase();
+    }
     let studentFeePayments = [];
     let recruitmentApplications = [];
     if (includeOfficeSensitive) {
-      const fpDocRow = docsRes.rows.find((r) => String(r.id || "") === "__student_fee_payments_v1__");
-      if (fpDocRow && fpDocRow.note) {
-        try {
-          const parsed = JSON.parse(String(fpDocRow.note || "[]"));
-          if (Array.isArray(parsed)) studentFeePayments = parsed;
-        } catch {
-          studentFeePayments = [];
-        }
-      } else {
-        studentFeePayments = await loadStudentFeePaymentsFromSupabase();
-      }
+      studentFeePayments = allFeePaymentsForJoin;
       const recDocRow = docsRes.rows.find((r) => String(r.id || "") === "__school_recruitment_v1__");
       if (recDocRow && recDocRow.note) {
         try {
@@ -1155,15 +1147,18 @@ async function loadFullSnapshot(includeOfficeSensitive) {
           amount: Number(r.amount || 0),
           paid: Number(r.paid || 0)
         })),
-        paymentHistory: payHistoryRes.rows.map((r) => ({
-          id: String(r.id || ""),
-          studentId: String(r.student_id || ""),
-          date: String(r.pay_date || ""),
-          time: String(r.pay_time || ""),
-          head: String(r.head || ""),
-          amount: Number(r.amount || 0),
-          note: String(r.note || "")
-        })).reverse(),
+        paymentHistory: enrichPaymentHistoryWithReceipts(
+          payHistoryRes.rows.map((r) => ({
+            id: String(r.id || ""),
+            studentId: String(r.student_id || ""),
+            date: String(r.pay_date || ""),
+            time: String(r.pay_time || ""),
+            head: String(r.head || ""),
+            amount: Number(r.amount || 0),
+            note: String(r.note || "")
+          })).reverse(),
+          allFeePaymentsForJoin
+        ),
         attendance,
         attendanceTimes,
         results,
@@ -2872,6 +2867,50 @@ async function saveStudentFeePaymentsToSupabase(list) {
     return false;
   }
 }
+function enrichPaymentHistoryWithReceipts(historyRows, feePayments) {
+  if (!Array.isArray(historyRows) || !historyRows.length) return [];
+  const validPays = (Array.isArray(feePayments) ? feePayments : []).filter(
+    (p) => p && String(p.receiptUrl || "").trim() && String(p.status || "") !== "rejected"
+  );
+  if (!validPays.length) return historyRows;
+  return historyRows.map((h) => {
+    if (!h || String(h.receiptUrl || "").trim()) return h;
+    const hPid = String(h.paymentId || "").trim();
+    const hSid = String(h.studentId || "").trim();
+    const hAmt = Math.round(Number(h.amount || 0));
+    const hDate = String(h.date || "").slice(0, 10);
+    const hHead = String(h.head || "").trim();
+    const hNote = String(h.note || "");
+    const matched = (hPid ? validPays.find((p) => String(p.id || "") === hPid) : void 0) || validPays.find((p) => {
+      const pSid = String(p.studentId || "").trim();
+      if (hSid && pSid && pSid !== hSid) return false;
+      if (!hSid && !pSid) return false;
+      if (hSid && !pSid) return false;
+      const pAmt = Math.round(Number(p.amount || 0));
+      if (pAmt !== hAmt) return false;
+      const pTx = String(p.paymentTxId || "").trim();
+      if (pTx && hNote.includes(pTx)) return true;
+      const pDate = String(p.paymentDate || p.submittedAt || "").slice(0, 10);
+      const pHead = String(p.feeHead || "").trim();
+      const sameDate = Boolean(hDate && pDate && hDate === pDate);
+      const sameHead = Boolean(hHead && pHead && (hHead === pHead || hHead.startsWith(pHead)));
+      return sameDate && sameHead;
+    }) || validPays.find((p) => {
+      const pSid = String(p.studentId || "").trim();
+      if (!hSid || pSid !== hSid) return false;
+      const pAmt = Math.round(Number(p.amount || 0));
+      if (pAmt !== hAmt) return false;
+      const pDate = String(p.paymentDate || p.submittedAt || "").slice(0, 10);
+      return Boolean(hDate && pDate && hDate === pDate);
+    });
+    if (!matched) return h;
+    return {
+      ...h,
+      receiptUrl: String(matched.receiptUrl || ""),
+      paymentId: hPid || String(matched.id || "")
+    };
+  });
+}
 async function uploadFeeReceiptImageToSupabase(receiptDataUrl) {
   const client = getSupabaseClient();
   const s = String(receiptDataUrl || "").trim();
@@ -3046,21 +3085,30 @@ async function loadStudentScopedBundleFromSupabase(params) {
       amount: Number(r.amount || 0),
       paid: Number(r.paid || 0)
     })) : [];
-    const paymentHistory = sid ? payHistRes.rows.filter((r) => String(r.student_id || "") === sid).map((r) => ({
-      id: String(r.id || ""),
-      studentId: sid,
-      date: String(r.pay_date || ""),
-      time: String(r.pay_time || ""),
-      head: String(r.head || ""),
-      amount: Number(r.amount || 0),
-      note: String(r.note || "")
-    })).reverse() : [];
+    const paymentHistory = sid ? enrichPaymentHistoryWithReceipts(
+      payHistRes.rows.filter((r) => String(r.student_id || "") === sid).map((r) => ({
+        id: String(r.id || ""),
+        studentId: sid,
+        date: String(r.pay_date || ""),
+        time: String(r.pay_time || ""),
+        head: String(r.head || ""),
+        amount: Number(r.amount || 0),
+        note: String(r.note || "")
+      })).reverse(),
+      feeSubs
+    ) : [];
     const resultRow = sid ? resultsRes.rows.find((r) => String(r.student_id || "") === sid) : void 0;
     const resolvedAdmId = admObj ? String(admObj.id || admissionId) : admissionId;
     const resolvedYear = admObj && admObj.year ? String(admObj.year) : "";
-    const ownSubmissions = feeSubs.filter(
-      (f) => (!resolvedYear || !f.year || String(f.year) === resolvedYear) && (resolvedAdmId && f.admissionId === resolvedAdmId || studentUserId && f.studentUserId.toUpperCase() === studentUserId || sid && f.studentId === sid)
-    );
+    const ownSubmissions = feeSubs.filter((f) => {
+      const fYr = String(
+        f.year || (typeof f.paymentDate === "string" && /^\d{4}/.test(f.paymentDate) ? f.paymentDate.slice(0, 4) : "") || (typeof f.submittedAt === "string" && /^\d{4}/.test(f.submittedAt) ? f.submittedAt.slice(0, 4) : "")
+      ).trim();
+      if (resolvedYear && fYr !== resolvedYear) return false;
+      return Boolean(
+        resolvedAdmId && f.admissionId === resolvedAdmId || studentUserId && f.studentUserId.toUpperCase() === studentUserId || sid && f.studentId === sid
+      );
+    });
     return {
       admission: admObj,
       student,
@@ -4737,8 +4785,13 @@ function createApiApp() {
         return res.json(snap);
       }
       const localStore = readLocalSchoolStore();
+      const feePaymentsAll = await resolveStudentFeePayments();
       if (isStudentUser) {
         const sid = String(u.linkedStudentId || "").trim();
+        const ownHist = sid ? enrichPaymentHistoryWithReceipts(
+          localStore.paymentHistory.filter((p) => String(p.studentId || "") === sid),
+          feePaymentsAll
+        ) : [];
         return res.json({
           ok: true,
           configured: snap.configured,
@@ -4746,7 +4799,7 @@ function createApiApp() {
           data: {
             students: sid ? localStore.students.filter((s) => String(s.id || "") === sid) : [],
             studentCosts: sid ? localStore.studentCosts.filter((c) => String(c.studentId || "") === sid) : [],
-            paymentHistory: sid ? localStore.paymentHistory.filter((p) => String(p.studentId || "") === sid) : [],
+            paymentHistory: ownHist,
             loans: [],
             results: {},
             attendance: {},
@@ -4757,7 +4810,7 @@ function createApiApp() {
           }
         });
       }
-      const feePayments = includeOfficeSensitive ? await resolveStudentFeePayments() : [];
+      const feePayments = includeOfficeSensitive ? feePaymentsAll : [];
       const recruitmentApplications = canManageRecruitment(u) ? await resolveRecruitmentApplications() : [];
       let adminStudentPasswords;
       if (includeOfficeSensitive) {
@@ -4769,6 +4822,10 @@ function createApiApp() {
         const authMap = await resolveStudentAuthMap();
         adminStudentPasswords = buildAdminStudentPasswordsMap(authMap);
       }
+      const enrichedLocalHistory = enrichPaymentHistoryWithReceipts(
+        localStore.paymentHistory,
+        feePaymentsAll
+      );
       return res.json({
         ok: true,
         configured: snap.configured,
@@ -4777,7 +4834,7 @@ function createApiApp() {
           admissions: localStore.admissions,
           students: localStore.students,
           studentCosts: localStore.studentCosts,
-          paymentHistory: localStore.paymentHistory,
+          paymentHistory: enrichedLocalHistory,
           studentFeePayments: feePayments,
           ...canManageRecruitment(u) ? { recruitmentApplications } : {},
           ...adminStudentPasswords ? { studentPasswords: adminStudentPasswords } : {},
@@ -4908,6 +4965,10 @@ function createApiApp() {
         const remSet = new Set(removals.students.map(String));
         localStore.students = localStore.students.filter((s) => !remSet.has(String(s.id || "")));
       }
+      if (Array.isArray(removals.studentCosts) && removals.studentCosts.length) {
+        const remSet = new Set(removals.studentCosts.map(String));
+        localStore.studentCosts = localStore.studentCosts.filter((c) => !remSet.has(String(c.id || "")));
+      }
       if (Array.isArray(changes.studentCosts)) {
         const byId = /* @__PURE__ */ new Map();
         for (const c of localStore.studentCosts) {
@@ -4917,6 +4978,10 @@ function createApiApp() {
           if (c && c.id) byId.set(String(c.id), { ...byId.get(String(c.id)) || {}, ...c });
         }
         localStore.studentCosts = Array.from(byId.values());
+      }
+      if (Array.isArray(removals.paymentHistory) && removals.paymentHistory.length) {
+        const remSet = new Set(removals.paymentHistory.map(String));
+        localStore.paymentHistory = localStore.paymentHistory.filter((p) => !remSet.has(String(p.id || "")));
       }
       if (Array.isArray(changes.paymentHistory)) {
         const byId = /* @__PURE__ */ new Map();
@@ -4929,7 +4994,18 @@ function createApiApp() {
         localStore.paymentHistory = Array.from(byId.values());
       }
       if (changes.yearState && typeof changes.yearState === "object") {
-        localStore.yearState = changes.yearState;
+        const ys = changes.yearState;
+        localStore.yearState = ys;
+        const activeYr = String(ys.activeYear || "").trim();
+        const snaps = ys.yearSnapshots && typeof ys.yearSnapshots === "object" ? ys.yearSnapshots : {};
+        const activeSnap = activeYr ? snaps[activeYr] : void 0;
+        if (activeSnap && Array.isArray(activeSnap.paymentHistory) && activeSnap.paymentHistory.length === 0 && !Array.isArray(changes.paymentHistory)) {
+          localStore.paymentHistory = [];
+        }
+        if (activeSnap && Array.isArray(activeSnap.students) && activeSnap.students.length === 0 && !Array.isArray(changes.students)) {
+          localStore.students = [];
+          localStore.studentCosts = [];
+        }
       }
       writeLocalSchoolStore(localStore);
       const sbCfg = getSupabaseConfig();
@@ -4990,17 +5066,29 @@ function createApiApp() {
         });
       }
       const sid = String(adm.linkedStudentId || linkedStudentId || "");
-      const student = localStore.students.find(
-        (s) => sid && String(s.id || "") === sid || String(s.admissionId || "") === String(adm.id || "")
-      ) || null;
+      const suidNorm = u.id.trim().toUpperCase();
+      const student = localStore.students.find((s) => sid && String(s.id || "") === sid) || localStore.students.find((s) => String(s.admissionId || "") === String(adm.id || "")) || localStore.students.find((s) => suidNorm && String(s.studentUserId || "").trim().toUpperCase() === suidNorm) || null;
       const effSid = student ? String(student.id || "") : sid;
       const costs = effSid ? localStore.studentCosts.filter((c) => String(c.studentId || "") === effSid) : [];
-      const paymentHistory = effSid ? localStore.paymentHistory.filter((p) => String(p.studentId || "") === effSid) : [];
+      const rawPaymentHistory = effSid ? localStore.paymentHistory.filter((p) => String(p.studentId || "") === effSid) : [];
       const resolvedAdmId = String(adm.id || admissionId || "");
-      const resolvedYr = adm.year ? String(adm.year) : "";
+      const ysActive = localStore.yearState && typeof localStore.yearState === "object" ? String(localStore.yearState.activeYear || "") : "";
+      const isPromotedActiveStu = Boolean(student && String(student.id || "") !== String(adm.linkedStudentId || ""));
+      const resolvedYr = isPromotedActiveStu && ysActive ? ysActive : adm.year ? String(adm.year) : ysActive;
       const allSubs = await resolveStudentFeePayments();
-      const feeSubmissions = allSubs.filter(
-        (f) => (!resolvedYr || !f.year || String(f.year) === resolvedYr) && (resolvedAdmId && f.admissionId === resolvedAdmId || f.studentUserId.toUpperCase() === u.id.trim().toUpperCase() || effSid && f.studentId === effSid)
+      const feeSubmissions = allSubs.filter((f) => {
+        const fYr = String(
+          f.year || (typeof f.paymentDate === "string" && /^\d{4}/.test(f.paymentDate) ? f.paymentDate.slice(0, 4) : "") || (typeof f.submittedAt === "string" && /^\d{4}/.test(f.submittedAt) ? f.submittedAt.slice(0, 4) : "")
+        ).trim();
+        if (resolvedYr && fYr && fYr !== resolvedYr) return false;
+        if (resolvedYr && !fYr) return false;
+        return Boolean(
+          resolvedAdmId && f.admissionId === resolvedAdmId || f.studentUserId.toUpperCase() === suidNorm || effSid && f.studentId === effSid
+        );
+      });
+      const paymentHistory = enrichPaymentHistoryWithReceipts(
+        rawPaymentHistory,
+        feeSubmissions
       );
       return res.json({
         ok: true,

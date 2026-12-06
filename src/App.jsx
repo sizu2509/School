@@ -529,7 +529,49 @@ const nowTimeBn = () => fmtTime(new Date(), getAppLang());
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 const BN_MONTHS = ["জানুয়ারি", "ফেব্রুয়ারি", "মার্চ", "এপ্রিল", "মে", "জুন", "জুলাই", "আগস্ট", "সেপ্টেম্বর", "অক্টোবর", "নভেম্বর", "ডিসেম্বর"];
 
-function computeStudentHistory(student, costs, paymentHistory, attendanceObj, attendanceTimes) {
+function resolveHistoryReceiptUrl(histItem, feeReceipts = []) {
+  if (!histItem || typeof histItem !== "object") return "";
+  if (typeof histItem.receiptUrl === "string" && histItem.receiptUrl.trim()) {
+    return histItem.receiptUrl.trim();
+  }
+  const receipts = (Array.isArray(feeReceipts) ? feeReceipts : []).filter(
+    p => p && typeof p.receiptUrl === "string" && p.receiptUrl.trim() && p.status !== "rejected"
+  );
+  if (!receipts.length) return "";
+  const hPid = String(histItem.paymentId || "").trim();
+  if (hPid) {
+    const byPid = receipts.find(p => String(p.id || "") === hPid);
+    if (byPid) return byPid.receiptUrl.trim();
+  }
+  const hSid = String(histItem.studentId || "").trim();
+  const hAmt = Math.round(Number(histItem.amount || 0));
+  const hDate = String(histItem.date || "").slice(0, 10);
+  const hHead = String(histItem.head || "").trim();
+  const hNote = String(histItem.note || "");
+
+  const byTxOrHeadDate = receipts.find(p => {
+    const pSid = String(p.studentId || "").trim();
+    if (hSid && pSid && pSid !== hSid) return false;
+    if (Math.round(Number(p.amount || 0)) !== hAmt) return false;
+    const pTx = String(p.paymentTxId || "").trim();
+    if (pTx && hNote.includes(pTx)) return true;
+    const pDate = String(p.paymentDate || p.submittedAt || "").slice(0, 10);
+    const pHead = String(p.feeHead || "").trim();
+    return Boolean(hDate && pDate && hDate === pDate && hHead && pHead && (hHead === pHead || hHead.startsWith(pHead)));
+  });
+  if (byTxOrHeadDate) return byTxOrHeadDate.receiptUrl.trim();
+
+  const byDateAmt = receipts.find(p => {
+    const pSid = String(p.studentId || "").trim();
+    if (hSid && pSid && pSid !== hSid) return false;
+    if (Math.round(Number(p.amount || 0)) !== hAmt) return false;
+    const pDate = String(p.paymentDate || p.submittedAt || "").slice(0, 10);
+    return Boolean(hDate && pDate && hDate === pDate);
+  });
+  return byDateAmt ? byDateAmt.receiptUrl.trim() : "";
+}
+
+function computeStudentHistory(student, costs, paymentHistory, attendanceObj, attendanceTimes, feeReceipts = []) {
   const curLang = getAppLang();
   const list = costs || [];
   const totals = costTotalsOf(list);
@@ -558,7 +600,11 @@ function computeStudentHistory(student, costs, paymentHistory, attendanceObj, at
   const explicitLedger = (paymentHistory || [])
     .filter(p => p.studentId === student.id)
     .slice()
-    .sort((a, b) => ((b.date || "") + (b.time || "")).localeCompare((a.date || "") + (a.time || "")));
+    .sort((a, b) => ((b.date || "") + (b.time || "")).localeCompare((a.date || "") + (a.time || "")))
+    .map(p => {
+      const resolvedUrl = resolveHistoryReceiptUrl(p, feeReceipts);
+      return resolvedUrl && resolvedUrl !== p.receiptUrl ? { ...p, receiptUrl: resolvedUrl } : p;
+    });
   const explicitSum = explicitLedger.reduce((s, p) => s + (+p.amount || 0), 0);
   const ledger = [...explicitLedger];
   if (totals.paid > explicitSum) {
@@ -1676,6 +1722,47 @@ function loadLocalYearArchive() {
       snaps[yr] = curSnap;
     }
     parsed.yearSnapshots = snaps;
+  }
+  try {
+    if (typeof window !== "undefined" && window.localStorage && window.localStorage.getItem("school_payments_cleared_v1") !== "done") {
+      if (parsed && parsed.yearSnapshots && typeof parsed.yearSnapshots === "object") {
+        const cleanedSnaps = {};
+        for (const [yr, snap] of Object.entries(parsed.yearSnapshots)) {
+          if (!snap || typeof snap !== "object") continue;
+          cleanedSnaps[yr] = {
+            ...snap,
+            students: Array.isArray(snap.students)
+              ? snap.students.map(s => (s ? { ...s, paid: 0, due: Number(s.payable) || 0 } : s))
+              : [],
+            studentCosts: Array.isArray(snap.studentCosts)
+              ? snap.studentCosts.map(c => (c ? { ...c, paid: 0 } : c))
+              : [],
+            paymentHistory: [],
+            studentFeePayments: [],
+            admissions: Array.isArray(snap.admissions)
+              ? snap.admissions.map(a =>
+                  a
+                    ? {
+                        ...a,
+                        paymentMethod: "",
+                        paymentAccount: "",
+                        paymentTxId: "",
+                        paymentAmount: 0,
+                        paymentReceiptUrl: "",
+                        paymentReceiptDataUrl: "",
+                      }
+                    : a
+                )
+              : [],
+          };
+        }
+        parsed.yearSnapshots = cleanedSnaps;
+        window.localStorage.setItem(YEAR_ARCHIVE_STORAGE_KEY, JSON.stringify(parsed));
+      }
+      window.localStorage.setItem("school_payments_cleared_v1", "done");
+    }
+  } catch {
+    // Ignore one-time local payment cleanup error
   }
   return parsed;
 }
@@ -3174,6 +3261,7 @@ function readAndCompressImage(file, maxSide, quality) {
     r.readAsDataURL(file);
   });
 }
+const compressImageFile = readAndCompressImage;
 
 const FEE_PAYMENT_METHODS = [
   { id: "নগদ", bn: "নগদ (Nagad)", en: "Nagad" },
@@ -4487,7 +4575,14 @@ function Console({
   const curYrPendingAdm = pendingAdm.filter(a => admYearOf(a) === curYr);
   const curYrApprovedAdm = (data.admissions || []).filter(a => a.status === "approved" && admYearOf(a) === curYr);
   const allFeePayments = Array.isArray(data.studentFeePayments) ? data.studentFeePayments : [];
-  const curYrFeePayments = allFeePayments.filter(p => normalizeYearId(p.year || DEFAULT_ACTIVE_YEAR) === curYr);
+  const feePaymentYearOf = p => {
+    const raw =
+      (p && p.year) ||
+      (p && p.paymentDate && /^\d{4}/.test(String(p.paymentDate)) ? String(p.paymentDate).slice(0, 4) : "") ||
+      (p && p.submittedAt && /^\d{4}/.test(String(p.submittedAt)) ? String(p.submittedAt).slice(0, 4) : "");
+    return raw ? normalizeYearId(raw) : DEFAULT_ACTIVE_YEAR;
+  };
+  const curYrFeePayments = allFeePayments.filter(p => feePaymentYearOf(p) === curYr);
   const curYrPendingFeePayments = curYrFeePayments.filter(p => p.status === "pending");
   const pendingOtherYears = Array.from(new Set(pendingAdm.map(admYearOf))).filter(y => y !== curYr);
   const issuedLoans = data.loans.filter(l => !l.returned);
@@ -4821,13 +4916,14 @@ function Console({
             nextStudents = allStu.map(s => (s.id === sid ? { ...s, payable: tot.total, paid: tot.paid } : s));
             const histEntry = {
               id: uid(),
+              paymentId: updatedPay.id || p.id,
               studentId: sid,
-              date: todayStr(curYr),
+              date: updatedPay.paymentDate || todayStr(curYr),
               time: nowTimeBn(),
               head: p.feeHead + (p.month ? ` (${p.month})` : ""),
               amount: +p.amount || 0,
               note: `${p.paymentMethod || ""}${p.paymentTxId ? " · TxID: " + p.paymentTxId : ""} · অনলাইন রিসিট অনুমোদিত`,
-              receiptUrl: p.receiptUrl || "",
+              receiptUrl: updatedPay.receiptUrl || p.receiptUrl || "",
             };
             nextHistory = [histEntry, ...nextHistory];
           }
@@ -4884,8 +4980,9 @@ function Console({
     const targetStu = studentObj || (data.students || []).find(s =>
       (admissionObj?._studentId && s.id === admissionObj._studentId) ||
       (admissionObj?.linkedStudentId && s.id === admissionObj.linkedStudentId) ||
-      (admissionObj?.id && s.admissionId === admissionObj.id) ||
-      (admissionObj?.studentUserId && s.studentUserId === admissionObj.studentUserId)
+      (admissionObj?.id && !String(admissionObj.id).startsWith("adm-") && s.admissionId === admissionObj.id) ||
+      (admissionObj?.studentUserId && s.studentUserId === admissionObj.studentUserId) ||
+      (admissionObj?.name && admissionObj?.cls && s.name === admissionObj.name && s.cls === admissionObj.cls && (s.phone || "") === (admissionObj.phone || ""))
     ) || null;
     const sid = targetStu?.id || admissionObj?._studentId || admissionObj?.linkedStudentId || "";
     const aid = admissionObj?.id && !String(admissionObj.id).startsWith("adm-") ? admissionObj.id : (targetStu?.admissionId || admissionObj?.admissionId || "");
@@ -5022,13 +5119,14 @@ function Console({
           if (note) noteParts.push(note);
           nextHistory = [{
             id: uid(),
+            paymentId: savedEntry.id,
             studentId: sid,
             date: payDate,
             time: nowTimeBn(),
             head: feeHead + (month ? ` (${month})` : ""),
             amount: amt,
             note: noteParts.join(" · "),
-            receiptUrl: savedEntry.receiptUrl || "",
+            receiptUrl: savedEntry.receiptUrl || receiptDataUrl || "",
           }, ...nextHistory];
         }
 
@@ -5183,7 +5281,7 @@ function Console({
     const suid = String(studentUserId || "").trim().toUpperCase();
     const yr = year ? normalizeYearId(year) : "";
     return allFeePayments.filter(p => {
-      if (yr && p.year && normalizeYearId(p.year) !== yr) return false;
+      if (yr && feePaymentYearOf(p) !== yr) return false;
       return Boolean(
         (sid && String(p.studentId || "").trim() === sid) ||
         (aid && String(p.admissionId || "").trim() === aid) ||
@@ -7112,17 +7210,35 @@ function Console({
                   <div className="table-wrap">
                     <table>
                       <thead>
-                        <tr><th>{L("তারিখ", "Date")}</th><th>{L("খাত", "Head")}</th><th>{L("পরিমাণ", "Amount")}</th><th>{L("মন্তব্য", "Note")}</th></tr>
+                        <tr><th>{L("তারিখ", "Date")}</th><th>{L("খাত", "Head")}</th><th>{L("পরিমাণ", "Amount")}</th><th>{L("মন্তব্য", "Note")}</th><th>{L("মানি রিসিট", "Receipt")}</th></tr>
                       </thead>
                       <tbody>
-                        {pHistory.map(h => (
-                          <tr key={h.id}>
-                            <td>{h.date ? fmtDate(h.date, lang) : "—"} {h.time || ""}</td>
-                            <td><b>{h.head}</b></td>
-                            <td><b>{taka(h.amount)}</b></td>
-                            <td>{h.note || "—"}</td>
-                          </tr>
-                        ))}
+                        {pHistory.map(h => {
+                          const recUrl = resolveHistoryReceiptUrl(h, pSubmissions);
+                          return (
+                            <tr key={h.id}>
+                              <td>{h.date ? fmtDate(h.date, lang) : "—"} {h.time || ""}</td>
+                              <td><b>{h.head}</b></td>
+                              <td><b>{taka(h.amount)}</b></td>
+                              <td>{h.note || "—"}</td>
+                              <td>
+                                {recUrl ? (
+                                  <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                                    <img
+                                      src={recUrl}
+                                      alt={h.head}
+                                      className="receipt-thumb-sm"
+                                      onClick={() => setPreviewReceiptModal({ url: recUrl, title: `${h.head} (${taka(h.amount)})` })}
+                                    />
+                                    <button type="button" className="mini-btn" onClick={() => setPreviewReceiptModal({ url: recUrl, title: `${h.head} (${taka(h.amount)})` })}>
+                                      🔍 {L("দেখুন", "View")}
+                                    </button>
+                                  </div>
+                                ) : "—"}
+                              </td>
+                            </tr>
+                          );
+                        })}
                       </tbody>
                     </table>
                   </div>
@@ -10572,23 +10688,37 @@ function Console({
           studentId: effStuId,
           admissionId: a.id && !String(a.id).startsWith("adm-") ? a.id : (a.admissionId || ""),
           studentUserId: a.studentUserId || "",
-          year: admYearOf(a),
+          year: a.year ? normalizeYearId(a.year) : curYr,
         });
         const stuPendingCnt = stuProfileReceipts.filter(p => p.status === "pending").length;
         const stuPayHistList = effStuId
-          ? (data.paymentHistory || []).filter(p => p.studentId === effStuId)
+          ? (data.paymentHistory || []).filter(p => p && p.studentId === effStuId && (!p.year || normalizeYearId(p.year) === curYr))
           : [];
         const onAdmPayReceiptFile = async e => {
           const file = e.target.files && e.target.files[0];
+          e.target.value = "";
           if (!file) return;
-          if (!/^image\/(jpeg|jpg|png|webp)$/i.test(file.type)) {
-            setAdmPayMsg({ status: "err", text: L("শুধু JPG, PNG অথবা WebP ছবি আপলোড করুন।", "Please upload JPG, PNG, or WebP image.") });
-            e.target.value = "";
+          if (!/^image\/(jpeg|jpg|png|webp)$/i.test(file.type || "")) {
+            const m = L("শুধু JPG, PNG অথবা WebP ছবি আপলোড করুন।", "Please upload JPG, PNG, or WebP image.");
+            setAdmPayMsg({ status: "err", text: m });
+            toast(m, true);
             return;
           }
-          const compressed = await compressImageFile(file, 1100, 0.78);
-          setAdmPayForm(prev => ({ ...prev, receiptDataUrl: compressed }));
-          e.target.value = "";
+          if (file.size > 8 * 1024 * 1024) {
+            const m = L("ছবির আকার ৮MB-এর বেশি হতে পারবে না।", "Receipt image must be under 8MB.");
+            setAdmPayMsg({ status: "err", text: m });
+            toast(m, true);
+            return;
+          }
+          try {
+            const compressed = await readAndCompressImage(file, 1100, 0.8);
+            setAdmPayForm(prev => ({ ...prev, receiptDataUrl: compressed }));
+            setAdmPayMsg({ status: "idle", text: "" });
+          } catch {
+            const m = L("রিসিট ছবি পড়া যায়নি — অন্য ছবি দিয়ে চেষ্টা করুন।", "Could not read receipt image.");
+            setAdmPayMsg({ status: "err", text: m });
+            toast(m, true);
+          }
         };
         const handleAdmProfilePaymentSubmit = async e => {
           e.preventDefault();
@@ -10862,6 +10992,9 @@ function Console({
                                   className="receipt-thumb"
                                   onClick={() => setPreviewReceiptModal({ url: admPayForm.receiptDataUrl, title: L("মানি রিসিট প্রিভিউ", "Money Receipt Preview") })}
                                 />
+                                <span style={{ fontSize: 12, fontWeight: 700, color: "var(--brand)" }}>
+                                  ✓ {L("রিসিট সংযুক্ত হয়েছে", "Receipt attached")}
+                                </span>
                                 <button type="button" className="mini-btn red" onClick={() => setAdmPayForm(prev => ({ ...prev, receiptDataUrl: "" }))}>
                                   {L("সরান", "Remove")}
                                 </button>
@@ -11000,25 +11133,40 @@ function Console({
                   {stuPayHistList.length > 0 && (
                     <div>
                       <b style={{ fontSize: "13.5px", display: "block", marginBottom: 6 }}>{L("লেনদেনের ইতিহাস", "Payment Transaction History")} ({fmtNum(stuPayHistList.length, lang)})</b>
-                      <div className="table-wrap" style={{ maxHeight: 220, overflowY: "auto" }}>
+                      <div className="table-wrap" style={{ maxHeight: 260, overflowY: "auto" }}>
                         <table>
-                          <thead><tr><th>{L("তারিখ", "Date")}</th><th>{L("খাত", "Head")}</th><th>{L("পরিমাণ", "Amount")}</th><th>{L("বিবরণ", "Details")}</th></tr></thead>
+                          <thead><tr><th>{L("তারিখ", "Date")}</th><th>{L("খাত", "Head")}</th><th>{L("পরিমাণ", "Amount")}</th><th>{L("বিবরণ", "Details")}</th><th>{L("মানি রিসিট", "Receipt")}</th></tr></thead>
                           <tbody>
-                            {stuPayHistList.map(h => (
-                              <tr key={h.id}>
-                                <td>{fmtDate(h.date, lang)}</td>
-                                <td><b>{tCostHead(h.head, lang)}</b></td>
-                                <td style={{ color: "var(--brand)", fontWeight: 700 }}>{taka(h.amount)}</td>
-                                <td style={{ fontSize: 12, color: "var(--muted)" }}>
-                                  {h.note || "—"}
-                                  {h.receiptUrl && (
-                                    <button type="button" className="mini-btn" style={{ marginLeft: 6 }} onClick={() => setPreviewReceiptModal({ url: h.receiptUrl, title: `${a.name} · ${h.head}` })}>
-                                      🧾 {L("রিসিট", "Receipt")}
-                                    </button>
-                                  )}
-                                </td>
-                              </tr>
-                            ))}
+                            {stuPayHistList.map(h => {
+                              const recUrl = resolveHistoryReceiptUrl(h, stuProfileReceipts);
+                              return (
+                                <tr key={h.id}>
+                                  <td>{fmtDate(h.date, lang)}</td>
+                                  <td><b>{tCostHead(h.head, lang)}</b></td>
+                                  <td style={{ color: "var(--brand)", fontWeight: 700 }}>{taka(h.amount)}</td>
+                                  <td style={{ fontSize: 12, color: "var(--muted)" }}>{h.note || "—"}</td>
+                                  <td>
+                                    {recUrl ? (
+                                      <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                                        <img
+                                          src={recUrl}
+                                          alt={h.head}
+                                          className="receipt-thumb-sm"
+                                          title={L("বড় করে দেখতে ক্লিক করুন", "Click to view receipt")}
+                                          onClick={() => setPreviewReceiptModal({ url: recUrl, title: `${a.name} · ${h.head}` })}
+                                        />
+                                        <button type="button" className="mini-btn" onClick={() => setPreviewReceiptModal({ url: recUrl, title: `${a.name} · ${h.head}` })}>
+                                          🔍 {L("দেখুন", "View")}
+                                        </button>
+                                        <a href={recUrl} download={`fee-receipt-${h.id}.jpg`} className="mini-btn" style={{ textDecoration: "none" }}>
+                                          ↓
+                                        </a>
+                                      </div>
+                                    ) : <span style={{ fontSize: 12, color: "var(--muted)" }}>—</span>}
+                                  </td>
+                                </tr>
+                              );
+                            })}
                           </tbody>
                         </table>
                       </div>
@@ -11474,15 +11622,22 @@ function Console({
         const payStuCosts = costsOf(payFor.id);
         const onCollectReceiptFile = async e => {
           const file = e.target.files && e.target.files[0];
+          e.target.value = "";
           if (!file) return;
-          if (!/^image\/(jpeg|jpg|png|webp)$/i.test(file.type)) {
+          if (!/^image\/(jpeg|jpg|png|webp)$/i.test(file.type || "")) {
             toast(L("শুধু JPG, PNG অথবা WebP ছবি আপলোড করুন।", "Please upload JPG, PNG, or WebP image."), true);
-            e.target.value = "";
             return;
           }
-          const compressed = await compressImageFile(file, 1100, 0.78);
-          setAdmPayForm(prev => ({ ...prev, receiptDataUrl: compressed }));
-          e.target.value = "";
+          if (file.size > 8 * 1024 * 1024) {
+            toast(L("ছবির আকার ৮MB-এর বেশি হতে পারবে না।", "Receipt image must be under 8MB."), true);
+            return;
+          }
+          try {
+            const compressed = await readAndCompressImage(file, 1100, 0.8);
+            setAdmPayForm(prev => ({ ...prev, receiptDataUrl: compressed }));
+          } catch {
+            toast(L("রিসিট ছবি পড়া যায়নি।", "Could not read receipt image."), true);
+          }
         };
         const submitCollectFee = async e => {
           e.preventDefault();
@@ -13448,8 +13603,8 @@ function LoanForm({ data, close, save }) {
 function StudentHistoryModal({ student, settings, costs, paymentHistory, attendance, attendanceTimes, feeReceipts = [], decidingPaymentId = "", onDecideFeePayment, onPreviewReceipt, isStudent, close, onCollectFee, onOpenIdCard, toast }) {
   const { lang, L } = useLang();
   const hist = useMemo(
-    () => computeStudentHistory(student, costs, paymentHistory, attendance, attendanceTimes),
-    [student, costs, paymentHistory, attendance, attendanceTimes]
+    () => computeStudentHistory(student, costs, paymentHistory, attendance, attendanceTimes, feeReceipts),
+    [student, costs, paymentHistory, attendance, attendanceTimes, feeReceipts]
   );
 
   const printHistory = () => {
@@ -13468,9 +13623,11 @@ function StudentHistoryModal({ student, settings, costs, paymentHistory, attenda
     const ledgerRows = hist.ledger.map(l => {
       const isAdm = l.date === "ভর্তিকালীন" || l.date === "At Admission";
       const dtDisp = isAdm ? L("ভর্তিকালীন", "At Admission") : fmtDate(l.date, lang);
-      return `<tr><td>${dtDisp}${l.time ? " (" + fmtNum(l.time, lang) + ")" : ""}</td><td>${tCostHead(l.head, lang)}</td><td>${taka(l.amount)}</td><td>${l.note || "—"}</td></tr>`;
+      const recUrl = resolveHistoryReceiptUrl(l, feeReceipts);
+      const recCell = recUrl ? `<img src='${recUrl}' alt='Receipt' style='height:38px;border-radius:4px;border:1px solid #bbb'>` : "—";
+      return `<tr><td>${dtDisp}${l.time ? " (" + fmtNum(l.time, lang) + ")" : ""}</td><td>${tCostHead(l.head, lang)}</td><td>${taka(l.amount)}</td><td>${l.note || "—"}</td><td>${recCell}</td></tr>`;
     }).join("");
-    const rawHtml = `<!doctype html><html lang='bn'><head><meta charset='utf-8'><title>${L("শিক্ষার্থীর সম্পূর্ণ হিস্টোরি", "Student Complete History")} - ${student.name}</title><link href='https://fonts.maateen.me/solaiman-lipi/font.css' rel='stylesheet'><link href='https://fonts.maateen.me/kalpurush/font.css' rel='stylesheet'><style>body{font-family:'SutonnyOMJ','SolaimanLipi','Kalpurush','Noto Serif Bengali',sans-serif;padding:28px;color:#1c2a1e}h1,h2,h3,th{margin:0 0 6px;font-weight:700}table{border-collapse:collapse;width:100%;margin:12px 0}td,th{border:1px solid #bbb;padding:8px;text-align:left}.box{background:#f4f6f1;padding:12px;border-radius:8px;margin-bottom:14px}</style></head><body><h1>${settings.name}</h1><p>${settings.address || ""}</p><div class='box'><b>${L("নাম:", "Name:")}</b> ${student.name} · <b>${L("শ্রেণি:", "Class:")}</b> ${tClass(student.cls, lang)} · <b>${L("শাখা:", "Section:")}</b> ${tSection(student.section, lang)} · <b>${L("রোল:", "Roll:")}</b> ${fmtNum(student.roll, lang)}<br><b>${L("অভিভাবক:", "Guardian:")}</b> ${student.guardian || "—"} · <b>${L("মোবাইল:", "Phone:")}</b> ${student.phone || "—"}<br><b>${L("বকেয়া মাস:", "Due Months:")}</b> ${fmtNum(hist.dueMonthsCount, lang)} ${L("মাস", "mos")} (${taka(hist.tuitionDue)}) · <b>${L("মোট বকেয়া:", "Total Due:")}</b> ${taka(hist.totals.due)}</div><h3>${L("ভর্তি থেকে খাতভিত্তিক হিসাব", "Fee Breakdown Since Admission")}</h3><table><tr><th>${L("খরচের খাত", "Fee Head")}</th><th>${L("নির্ধারিত", "Payable")}</th><th>${L("জমা", "Paid")}</th><th>${L("বকেয়া", "Due")}</th></tr>${costRows}</table><h3>${L("মাসিক বেতন / টিউশন হিসাব", "Monthly Tuition Fee Summary")}</h3><p>${L("পরিশোধিত:", "Paid:")} ${fmtNum(hist.paidFullMonths, lang)} ${L("মাস", "mos")} · ${L("বকেয়া:", "Due:")} ${fmtNum(hist.dueMonthsCount, lang)} ${L("মাস", "mos")} (${L("প্রতি মাস", "per month")} ${taka(hist.monthlyFee)})</p><h3>${L("টাকা জমার সম্পূর্ণ ইতিহাস", "Full Payment History")}</h3><table><tr><th>${L("তারিখ", "Date")}</th><th>${L("খাত", "Head")}</th><th>${L("পরিমাণ", "Amount")}</th><th>${L("মন্তব্য", "Note")}</th></tr>${ledgerRows || `<tr><td colspan='4'>${L("কোনো জমা পাওয়া যায়নি", "No payments found")}</td></tr>`}</table></body></html>`;
+    const rawHtml = `<!doctype html><html lang='bn'><head><meta charset='utf-8'><title>${L("শিক্ষার্থীর সম্পূর্ণ হিস্টোরি", "Student Complete History")} - ${student.name}</title><link href='https://fonts.maateen.me/solaiman-lipi/font.css' rel='stylesheet'><link href='https://fonts.maateen.me/kalpurush/font.css' rel='stylesheet'><style>body{font-family:'SutonnyOMJ','SolaimanLipi','Kalpurush','Noto Serif Bengali',sans-serif;padding:28px;color:#1c2a1e}h1,h2,h3,th{margin:0 0 6px;font-weight:700}table{border-collapse:collapse;width:100%;margin:12px 0}td,th{border:1px solid #bbb;padding:8px;text-align:left}.box{background:#f4f6f1;padding:12px;border-radius:8px;margin-bottom:14px}</style></head><body><h1>${settings.name}</h1><p>${settings.address || ""}</p><div class='box'><b>${L("নাম:", "Name:")}</b> ${student.name} · <b>${L("শ্রেণি:", "Class:")}</b> ${tClass(student.cls, lang)} · <b>${L("শাখা:", "Section:")}</b> ${tSection(student.section, lang)} · <b>${L("রোল:", "Roll:")}</b> ${fmtNum(student.roll, lang)}<br><b>${L("অভিভাবক:", "Guardian:")}</b> ${student.guardian || "—"} · <b>${L("মোবাইল:", "Phone:")}</b> ${student.phone || "—"}<br><b>${L("বকেয়া মাস:", "Due Months:")}</b> ${fmtNum(hist.dueMonthsCount, lang)} ${L("মাস", "mos")} (${taka(hist.tuitionDue)}) · <b>${L("মোট বকেয়া:", "Total Due:")}</b> ${taka(hist.totals.due)}</div><h3>${L("ভর্তি থেকে খাতভিত্তিক হিসাব", "Fee Breakdown Since Admission")}</h3><table><tr><th>${L("খরচের খাত", "Fee Head")}</th><th>${L("নির্ধারিত", "Payable")}</th><th>${L("জমা", "Paid")}</th><th>${L("বকেয়া", "Due")}</th></tr>${costRows}</table><h3>${L("মাসিক বেতন / টিউশন হিসাব", "Monthly Tuition Fee Summary")}</h3><p>${L("পরিশোধিত:", "Paid:")} ${fmtNum(hist.paidFullMonths, lang)} ${L("মাস", "mos")} · ${L("বকেয়া:", "Due:")} ${fmtNum(hist.dueMonthsCount, lang)} ${L("মাস", "mos")} (${L("প্রতি মাস", "per month")} ${taka(hist.monthlyFee)})</p><h3>${L("টাকা জমার সম্পূর্ণ ইতিহাস", "Full Payment History")}</h3><table><tr><th>${L("তারিখ", "Date")}</th><th>${L("খাত", "Head")}</th><th>${L("পরিমাণ", "Amount")}</th><th>${L("মন্তব্য", "Note")}</th><th>${L("রিসিট", "Receipt")}</th></tr>${ledgerRows || `<tr><td colspan='5'>${L("কোনো জমা পাওয়া যায়নি", "No payments found")}</td></tr>`}</table></body></html>`;
     const html = translateHtmlFragment(rawHtml, lang);
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([html], { type: "text/html;charset=utf-8" }));
@@ -13581,27 +13738,35 @@ function StudentHistoryModal({ student, settings, costs, paymentHistory, attenda
             <h3 style={{ margin: "0 0 10px", fontSize: 16 }}>{L("জমা দেওয়ার লেনদেনের ইতিহাস ও হাজিরা", "Payment Transactions & Attendance")}</h3>
             <div className="table-wrap" style={{ maxHeight: 280, overflowY: "auto" }}>
               <table>
-                <thead><tr><th>{L("তারিখ", "Date")}</th><th>{L("খাত", "Head")}</th><th>{L("জমা", "Paid")}</th><th>{L("বিবরণ", "Note")}</th></tr></thead>
+                <thead><tr><th>{L("তারিখ", "Date")}</th><th>{L("খাত", "Head")}</th><th>{L("জমা", "Paid")}</th><th>{L("বিবরণ", "Note")}</th><th>{L("রিসিট", "Receipt")}</th></tr></thead>
                 <tbody>
                   {hist.ledger.length === 0 && (
-                    <tr><td colSpan="4" style={{ textAlign: "center", color: "var(--muted)" }}>{L("এখনো কোনো টাকা জমা দেওয়া হয়নি।", "No payments recorded yet.")}</td></tr>
+                    <tr><td colSpan="5" style={{ textAlign: "center", color: "var(--muted)" }}>{L("এখনো কোনো টাকা জমা দেওয়া হয়নি।", "No payments recorded yet.")}</td></tr>
                   )}
                   {hist.ledger.map(item => {
                     const isAdm = item.date === "ভর্তিকালীন" || item.date === "At Admission";
+                    const itemReceipt = resolveHistoryReceiptUrl(item, feeReceipts);
                     return (
                       <tr key={item.id}>
                         <td>{isAdm ? L("ভর্তিকালীন", "At Admission") : fmtDate(item.date, lang)}{item.time ? <div style={{ fontSize: 11.5, color: "var(--muted)" }}>{fmtNum(item.time, lang)}</div> : null}</td>
                         <td><b>{tCostHead(item.head, lang)}</b></td>
                         <td style={{ color: "var(--brand)", fontWeight: 700 }}>{taka(item.amount)}</td>
-                        <td style={{ fontSize: 12.5, color: "var(--muted)" }}>
-                          {item.note || "—"}
-                          {item.receiptUrl && onPreviewReceipt && (
-                            <div style={{ marginTop: 4 }}>
-                              <button type="button" className="mini-btn" onClick={() => onPreviewReceipt(item.receiptUrl, `${student.name} · ${item.head}`)}>
-                                🧾 {L("রিসিট", "Receipt")}
+                        <td style={{ fontSize: 12.5, color: "var(--muted)" }}>{item.note || "—"}</td>
+                        <td>
+                          {itemReceipt && onPreviewReceipt ? (
+                            <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                              <img
+                                src={itemReceipt}
+                                alt={item.head}
+                                className="receipt-thumb-sm"
+                                title={L("বড় করে দেখতে ক্লিক করুন", "Click to view receipt")}
+                                onClick={() => onPreviewReceipt(itemReceipt, `${student.name} · ${item.head}`)}
+                              />
+                              <button type="button" className="mini-btn" onClick={() => onPreviewReceipt(itemReceipt, `${student.name} · ${item.head}`)}>
+                                🔍 {L("দেখুন", "View")}
                               </button>
                             </div>
-                          )}
+                          ) : <span style={{ fontSize: 12, color: "var(--muted)" }}>—</span>}
                         </td>
                       </tr>
                     );
@@ -15577,8 +15742,14 @@ function AppInner() {
         : (Array.isArray(baseServerSnap.studentCosts) && baseServerSnap.studentCosts.length
             ? baseServerSnap.studentCosts
             : (serverHasAnyStudentPayload ? [] : prev.studentCosts));
-      const resolvedPaymentHistory = Array.isArray(snapData.paymentHistory) && snapData.paymentHistory.length
-        ? snapData.paymentHistory
+      const resolvedStudentIds = new Set(resolvedStudents.map(st => String(st?.id || "")).filter(Boolean));
+      const baseHistExplicitEmpty = hasExplicitServerYearSnap && Array.isArray(baseServerSnap.paymentHistory) && baseServerSnap.paymentHistory.length === 0;
+      const resolvedPaymentHistory = baseHistExplicitEmpty && resolvedStudentIds.size === 0
+        ? []
+        : Array.isArray(snapData.paymentHistory) && snapData.paymentHistory.length
+        ? (resolvedStudentIds.size > 0
+            ? snapData.paymentHistory.filter(ph => ph && resolvedStudentIds.has(String(ph.studentId || "")))
+            : snapData.paymentHistory)
         : (Array.isArray(baseServerSnap.paymentHistory) && baseServerSnap.paymentHistory.length
             ? baseServerSnap.paymentHistory
             : (serverHasAnyStudentPayload ? [] : prev.paymentHistory));

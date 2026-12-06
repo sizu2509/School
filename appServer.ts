@@ -24,6 +24,7 @@ import {
   loadStudentFeePaymentsFromSupabase,
   saveStudentFeePaymentsToSupabase,
   uploadFeeReceiptImageToSupabase,
+  enrichPaymentHistoryWithReceipts,
   loadStudentScopedBundleFromSupabase,
   loadRecruitmentApplicationsFromSupabase,
   saveRecruitmentApplicationsToSupabase,
@@ -2030,8 +2031,15 @@ export function createApiApp(): express.Express {
 
       // Offline / local fallback store when Supabase snapshot isn't available
       const localStore = readLocalSchoolStore();
+      const feePaymentsAll = await resolveStudentFeePayments();
       if (isStudentUser) {
         const sid = String(u.linkedStudentId || "").trim();
+        const ownHist = sid
+          ? enrichPaymentHistoryWithReceipts(
+              localStore.paymentHistory.filter((p) => String(p.studentId || "") === sid),
+              feePaymentsAll as unknown as Record<string, unknown>[]
+            )
+          : [];
         return res.json({
           ok: true,
           configured: snap.configured,
@@ -2039,7 +2047,7 @@ export function createApiApp(): express.Express {
           data: {
             students: sid ? localStore.students.filter((s) => String(s.id || "") === sid) : [],
             studentCosts: sid ? localStore.studentCosts.filter((c) => String(c.studentId || "") === sid) : [],
-            paymentHistory: sid ? localStore.paymentHistory.filter((p) => String(p.studentId || "") === sid) : [],
+            paymentHistory: ownHist,
             loans: [],
             results: {},
             attendance: {},
@@ -2051,7 +2059,7 @@ export function createApiApp(): express.Express {
         });
       }
 
-      const feePayments = includeOfficeSensitive ? await resolveStudentFeePayments() : [];
+      const feePayments = includeOfficeSensitive ? feePaymentsAll : [];
       const recruitmentApplications = canManageRecruitment(u) ? await resolveRecruitmentApplications() : [];
       let adminStudentPasswords: Record<string, string> | undefined;
       if (includeOfficeSensitive) {
@@ -2063,6 +2071,10 @@ export function createApiApp(): express.Express {
         const authMap = await resolveStudentAuthMap();
         adminStudentPasswords = buildAdminStudentPasswordsMap(authMap);
       }
+      const enrichedLocalHistory = enrichPaymentHistoryWithReceipts(
+        localStore.paymentHistory,
+        feePaymentsAll as unknown as Record<string, unknown>[]
+      );
       return res.json({
         ok: true,
         configured: snap.configured,
@@ -2071,7 +2083,7 @@ export function createApiApp(): express.Express {
           admissions: localStore.admissions,
           students: localStore.students,
           studentCosts: localStore.studentCosts,
-          paymentHistory: localStore.paymentHistory,
+          paymentHistory: enrichedLocalHistory,
           studentFeePayments: feePayments,
           ...(canManageRecruitment(u) ? { recruitmentApplications } : {}),
           ...(adminStudentPasswords ? { studentPasswords: adminStudentPasswords } : {}),
@@ -2226,6 +2238,10 @@ export function createApiApp(): express.Express {
         const remSet = new Set(removals.students.map(String));
         localStore.students = localStore.students.filter((s) => !remSet.has(String(s.id || "")));
       }
+      if (Array.isArray(removals.studentCosts) && removals.studentCosts.length) {
+        const remSet = new Set(removals.studentCosts.map(String));
+        localStore.studentCosts = localStore.studentCosts.filter((c) => !remSet.has(String(c.id || "")));
+      }
       if (Array.isArray(changes.studentCosts)) {
         const byId = new Map<string, Record<string, unknown>>();
         for (const c of localStore.studentCosts) {
@@ -2235,6 +2251,10 @@ export function createApiApp(): express.Express {
           if (c && c.id) byId.set(String(c.id), { ...(byId.get(String(c.id)) || {}), ...c });
         }
         localStore.studentCosts = Array.from(byId.values());
+      }
+      if (Array.isArray(removals.paymentHistory) && removals.paymentHistory.length) {
+        const remSet = new Set(removals.paymentHistory.map(String));
+        localStore.paymentHistory = localStore.paymentHistory.filter((p) => !remSet.has(String(p.id || "")));
       }
       if (Array.isArray(changes.paymentHistory)) {
         const byId = new Map<string, Record<string, unknown>>();
@@ -2247,7 +2267,31 @@ export function createApiApp(): express.Express {
         localStore.paymentHistory = Array.from(byId.values());
       }
       if (changes.yearState && typeof changes.yearState === "object") {
-        localStore.yearState = changes.yearState as Record<string, unknown>;
+        const ys = changes.yearState as Record<string, unknown>;
+        localStore.yearState = ys;
+        const activeYr = String(ys.activeYear || "").trim();
+        const snaps =
+          ys.yearSnapshots && typeof ys.yearSnapshots === "object"
+            ? (ys.yearSnapshots as Record<string, Record<string, unknown>>)
+            : {};
+        const activeSnap = activeYr ? snaps[activeYr] : undefined;
+        if (
+          activeSnap &&
+          Array.isArray(activeSnap.paymentHistory) &&
+          activeSnap.paymentHistory.length === 0 &&
+          !Array.isArray(changes.paymentHistory)
+        ) {
+          localStore.paymentHistory = [];
+        }
+        if (
+          activeSnap &&
+          Array.isArray(activeSnap.students) &&
+          activeSnap.students.length === 0 &&
+          !Array.isArray(changes.students)
+        ) {
+          localStore.students = [];
+          localStore.studentCosts = [];
+        }
       }
       writeLocalSchoolStore(localStore);
 
@@ -2325,28 +2369,44 @@ export function createApiApp(): express.Express {
         });
       }
       const sid = String(adm.linkedStudentId || linkedStudentId || "");
+      const suidNorm = u.id.trim().toUpperCase();
       const student =
-        localStore.students.find(
-          (s) =>
-            (sid && String(s.id || "") === sid) ||
-            String(s.admissionId || "") === String(adm.id || "")
-        ) || null;
+        localStore.students.find((s) => sid && String(s.id || "") === sid) ||
+        localStore.students.find((s) => String(s.admissionId || "") === String(adm.id || "")) ||
+        localStore.students.find((s) => suidNorm && String(s.studentUserId || "").trim().toUpperCase() === suidNorm) ||
+        null;
       const effSid = student ? String(student.id || "") : sid;
       const costs = effSid
         ? localStore.studentCosts.filter((c) => String(c.studentId || "") === effSid)
         : [];
-      const paymentHistory = effSid
+      const rawPaymentHistory = effSid
         ? localStore.paymentHistory.filter((p) => String(p.studentId || "") === effSid)
         : [];
       const resolvedAdmId = String(adm.id || admissionId || "");
-      const resolvedYr = adm.year ? String(adm.year) : "";
+      const ysActive =
+        localStore.yearState && typeof localStore.yearState === "object"
+          ? String((localStore.yearState as Record<string, unknown>).activeYear || "")
+          : "";
+      const isPromotedActiveStu = Boolean(student && String(student.id || "") !== String(adm.linkedStudentId || ""));
+      const resolvedYr = isPromotedActiveStu && ysActive ? ysActive : (adm.year ? String(adm.year) : ysActive);
       const allSubs = await resolveStudentFeePayments();
-      const feeSubmissions = allSubs.filter(
-        (f) =>
-          (!resolvedYr || !f.year || String(f.year) === resolvedYr) &&
-          ((resolvedAdmId && f.admissionId === resolvedAdmId) ||
-            f.studentUserId.toUpperCase() === u.id.trim().toUpperCase() ||
-            (effSid && f.studentId === effSid))
+      const feeSubmissions = allSubs.filter((f) => {
+        const fYr = String(
+          f.year ||
+            (typeof f.paymentDate === "string" && /^\d{4}/.test(f.paymentDate) ? f.paymentDate.slice(0, 4) : "") ||
+            (typeof f.submittedAt === "string" && /^\d{4}/.test(f.submittedAt) ? f.submittedAt.slice(0, 4) : "")
+        ).trim();
+        if (resolvedYr && fYr && fYr !== resolvedYr) return false;
+        if (resolvedYr && !fYr) return false;
+        return Boolean(
+          (resolvedAdmId && f.admissionId === resolvedAdmId) ||
+            f.studentUserId.toUpperCase() === suidNorm ||
+            (effSid && f.studentId === effSid)
+        );
+      });
+      const paymentHistory = enrichPaymentHistoryWithReceipts(
+        rawPaymentHistory,
+        feeSubmissions as unknown as Record<string, unknown>[]
       );
       return res.json({
         ok: true,

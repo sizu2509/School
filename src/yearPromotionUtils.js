@@ -252,12 +252,19 @@ export function promoteStudentsToSnapshot({
     uidFn
   );
 
+  const addedStudentIds = new Set(addedStudents.map(s => String(s.id)));
+  const prevTargetHistory = Array.isArray(targetBase.paymentHistory) ? targetBase.paymentHistory : [];
+  const nextPaymentHistory = prevTargetHistory.filter(
+    p => p && !addedStudentIds.has(String(p.studentId || ""))
+  );
+
   const nextSnapshot = {
     ...targetBase,
     classes: nextClasses,
     students: [...existingStudents, ...addedStudents],
     studentCosts: [...existingCosts, ...addedCosts],
     admissions: [...existingAdmissions, ...addedAdmissions],
+    paymentHistory: nextPaymentHistory,
     _year: cleanTargetYear,
   };
 
