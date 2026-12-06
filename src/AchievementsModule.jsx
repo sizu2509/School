@@ -622,11 +622,15 @@ export default function AchievementsModule({
   user,
   authToken,
   isStudent,
+  canEdit = true,
+  canDelete = true,
   activeYear,
   availableYears,
   toast,
 }) {
   const { lang, L } = useLang();
+  const allowEdit = !isStudent && canEdit;
+  const allowDelete = !isStudent && canDelete;
   const list = Array.isArray(data?.achievements) ? data.achievements : [];
 
   const yearOptions = useMemo(() => {
@@ -712,7 +716,7 @@ export default function AchievementsModule({
   };
 
   const handleStartEdit = item => {
-    if (!item) return;
+    if (!allowEdit || !item) return;
     setEditingId(item.id);
     setFormYear(String(item.year || activeYear || "2026"));
     setFormCategory(item.category || "result");
@@ -726,7 +730,7 @@ export default function AchievementsModule({
 
   const handleSave = async e => {
     e.preventDefault();
-    if (isStudent) return;
+    if (!allowEdit) return;
     const cleanTitle = formTitle.trim();
     const cleanDesc = formDescription.trim();
     if (!cleanTitle) {
@@ -848,7 +852,7 @@ export default function AchievementsModule({
   };
 
   const handleDelete = async item => {
-    if (isStudent || !item) return;
+    if (!allowDelete || !item) return;
     const photos = Array.isArray(item.photos) ? item.photos : [];
     for (const ph of photos) {
       if (ph?.id) await removeAchPhotoFromIdb(ph.id);
@@ -882,7 +886,7 @@ export default function AchievementsModule({
     <div>
       <h1>{L("আমাদের অর্জনসমূহ", "Achievements Management")}</h1>
 
-      {!isStudent && (
+      {allowEdit && (
         <div className="card" style={{ marginBottom: 18 }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 12 }}>
             <h3 style={{ margin: 0 }}>
@@ -1067,15 +1071,15 @@ export default function AchievementsModule({
                     >
                       {L("দেখুন", "View")}
                     </button>
-                    {!isStudent && (
-                      <>
-                        <button type="button" className="mini-btn" onClick={() => handleStartEdit(item)}>
-                          {L("সম্পাদনা", "Edit")}
-                        </button>
-                        <button type="button" className="mini-btn red" onClick={() => handleDelete(item)}>
-                          {L("মুছুন", "Delete")}
-                        </button>
-                      </>
+                    {allowEdit && (
+                      <button type="button" className="mini-btn" onClick={() => handleStartEdit(item)}>
+                        {L("সম্পাদনা", "Edit")}
+                      </button>
+                    )}
+                    {allowDelete && (
+                      <button type="button" className="mini-btn red" onClick={() => handleDelete(item)}>
+                        {L("মুছুন", "Delete")}
+                      </button>
                     )}
                   </div>
                 </div>

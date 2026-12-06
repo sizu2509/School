@@ -30,6 +30,10 @@ import {
   saveRecruitmentApplicationsToSupabase,
   uploadRecruitmentAssetToSupabase,
   deleteRecruitmentStorageFilesFromSupabase,
+  loadStaffAccountsFromSupabase,
+  saveStaffAccountsToSupabase,
+  uploadStaffAccountPhotoToSupabase,
+  deleteStaffAccountPhotoFromSupabase,
   broadcastSchoolUpdate,
   ensure2026TenFullInfoSeedInSupabase,
   type StudentAuthEntry,
@@ -37,6 +41,8 @@ import {
   type RecruitmentEducationItem,
   type RecruitmentExperienceItem,
   type RecruitmentApplicationEntry,
+  type StaffAuthAccount,
+  type StaffPermissionLevel,
 } from "./supabaseSync.ts";
 import {
   buildTenFullInfoStudentsData,
@@ -66,6 +72,7 @@ const ALL_MODULES = [
   "media",
   "achievements",
   "employees",
+  "staff-ids",
   "departments",
   "office-attendance",
   "leaves",
@@ -77,24 +84,27 @@ const ALL_MODULES = [
   "settings",
 ];
 
-const STAFF_MODULES = [
-  "dashboard",
-  "students",
-  "teachers",
-  "classes",
-  "attendance",
-  "results",
-  "exam-seat-plan",
-  "question-bank",
-  "notices",
-  "circulars",
-  "homework",
-  "routine",
-  "library",
-  "transport",
-  "media",
-  "achievements",
-];
+const STAFF_ASSIGNABLE_MODULES = ALL_MODULES.filter((m) => m !== "staff-ids");
+const STAFF_ASSIGNABLE_SET = new Set(STAFF_ASSIGNABLE_MODULES);
+const VALID_PERM_LEVELS = new Set<StaffPermissionLevel>([
+  "view",
+  "view_edit",
+  "view_edit_delete",
+]);
+
+function sanitizeModulePermissions(raw: unknown): Record<string, StaffPermissionLevel> {
+  const out: Record<string, StaffPermissionLevel> = {};
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    const mod = String(k || "").trim();
+    if (!STAFF_ASSIGNABLE_SET.has(mod)) continue;
+    const lvl = String(v || "").trim() as StaffPermissionLevel;
+    if (VALID_PERM_LEVELS.has(lvl)) {
+      out[mod] = lvl;
+    }
+  }
+  return out;
+}
 
 const STUDENT_MODULES = [
   "dashboard",
@@ -119,6 +129,7 @@ const AUTH_STORE_FILE = path.join(AUTH_DATA_DIR, "master-auth.json");
 const STUDENT_AUTH_FILE = path.join(AUTH_DATA_DIR, "student-auth.json");
 const STUDENT_FEE_PAYMENTS_FILE = path.join(AUTH_DATA_DIR, "student-fee-payments.json");
 const RECRUITMENT_FILE = path.join(AUTH_DATA_DIR, "recruitment-applications.json");
+const STAFF_AUTH_FILE = path.join(AUTH_DATA_DIR, "staff-auth.json");
 const LOCAL_ADMISSIONS_FILE = path.join(AUTH_DATA_DIR, "local-admissions.json");
 
 interface ClaimedMaster {
@@ -189,6 +200,10 @@ interface AuthUser {
   id: string;
   role: "master" | "admin" | "student";
   year?: string;
+  name?: string;
+  designation?: string;
+  phone?: string;
+  photoUrl?: string;
   admissionId?: string;
   linkedStudentId?: string;
   cls?: string;
@@ -196,11 +211,13 @@ interface AuthUser {
   isSuper: boolean;
   isMasterAdmin: boolean;
   allowedModules: string[];
+  modulePermissions?: Record<string, StaffPermissionLevel>;
   via: string;
 }
 
 interface TokenPayload extends AuthUser {
   jti: string;
+  iat: number;
   exp: number;
 }
 
@@ -222,6 +239,7 @@ let claimedMaster: ClaimedMaster | null =
       }
     : null;
 const revokedTokens = new Set<string>();
+const revokedStaffBefore = new Map<string, number>();
 
 function getEnvMasterPassword(): string {
   return (process.env.MASTER_ADMIN_PASSWORD || "").trim();
@@ -811,10 +829,257 @@ async function persistRecruitmentApplications(list: RecruitmentApplicationEntry[
   }
 }
 
-function canManageRecruitment(u: AuthUser | undefined): boolean {
+function isMasterAdminUser(u: AuthUser | undefined): boolean {
+  return Boolean(u && u.role !== "student" && (u.isMasterAdmin || u.role === "master"));
+}
+
+function getStaffModulePerm(
+  u: AuthUser | undefined,
+  modId: string
+): StaffPermissionLevel | null {
+  if (!u || u.role === "student") return null;
+  if (isMasterAdminUser(u)) return "view_edit_delete";
+  if (u.via === "staff") {
+    const p = u.modulePermissions && u.modulePermissions[modId];
+    return p && VALID_PERM_LEVELS.has(p) ? p : null;
+  }
+  return Array.isArray(u.allowedModules) && u.allowedModules.includes(modId)
+    ? "view_edit_delete"
+    : null;
+}
+
+function canViewAnyModule(u: AuthUser | undefined, mods: string[]): boolean {
   if (!u || u.role === "student") return false;
-  if (u.isMasterAdmin || u.role === "master" || u.role === "admin") return true;
-  return Array.isArray(u.allowedModules) && u.allowedModules.includes("recruitment");
+  if (isMasterAdminUser(u)) return true;
+  return mods.some((m) => Boolean(getStaffModulePerm(u, m)));
+}
+
+function canEditAnyModule(u: AuthUser | undefined, mods: string[]): boolean {
+  if (!u || u.role === "student") return false;
+  if (isMasterAdminUser(u)) return true;
+  return mods.some((m) => {
+    const p = getStaffModulePerm(u, m);
+    return p === "view_edit" || p === "view_edit_delete";
+  });
+}
+
+function canDeleteAnyModule(u: AuthUser | undefined, mods: string[]): boolean {
+  if (!u || u.role === "student") return false;
+  if (isMasterAdminUser(u)) return true;
+  return mods.some((m) => getStaffModulePerm(u, m) === "view_edit_delete");
+}
+
+const SYNC_SLICE_TO_MODULES: Record<string, string[]> = {
+  settings: ["settings"],
+  costTypes: ["student-costs", "fees", "settings"],
+  classes: ["classes"],
+  subjects: ["classes", "routine"],
+  students: ["students", "admissions", "fees", "student-costs"],
+  studentCosts: ["student-costs", "students", "fees", "admissions"],
+  paymentHistory: ["fees", "students", "student-costs"],
+  teachers: ["teachers", "routine", "recruitment"],
+  notices: ["notices"],
+  circulars: ["circulars"],
+  homework: ["homework"],
+  achievements: ["achievements"],
+  questionBank: ["question-bank"],
+  routine: ["routine"],
+  examSeatPlans: ["exam-seat-plan"],
+  books: ["library"],
+  loans: ["library"],
+  routes: ["transport"],
+  media: ["media"],
+  attendance: ["attendance"],
+  attendanceTimes: ["attendance"],
+  results: ["results"],
+  admissions: ["admissions", "students"],
+  recruitmentApplications: ["recruitment"],
+  departments: ["departments"],
+  employees: ["employees", "recruitment"],
+  officeAttendance: ["office-attendance"],
+  leaves: ["leaves"],
+  payroll: ["payroll"],
+  tasks: ["tasks"],
+  expenses: ["expenses"],
+  officeDocs: ["office-docs"],
+  yearState: ["settings", "students", "classes", "teachers", "results", "fees", "admissions"],
+};
+
+function computeStaffAllowedSyncSlices(u: AuthUser): {
+  allowedEditSlices: Set<string>;
+  allowedDeleteSlices: Set<string>;
+} {
+  const allowedEditSlices = new Set<string>();
+  const allowedDeleteSlices = new Set<string>();
+  for (const [sliceKey, mods] of Object.entries(SYNC_SLICE_TO_MODULES)) {
+    if (canEditAnyModule(u, mods)) allowedEditSlices.add(sliceKey);
+    if (canDeleteAnyModule(u, mods)) allowedDeleteSlices.add(sliceKey);
+  }
+  return { allowedEditSlices, allowedDeleteSlices };
+}
+
+function scrubSettingsForRestricted(settingsRaw: unknown): unknown {
+  if (!settingsRaw || typeof settingsRaw !== "object" || Array.isArray(settingsRaw)) {
+    return settingsRaw;
+  }
+  const s = { ...(settingsRaw as Record<string, unknown>) };
+  if ("yearSnapshots" in s) delete s.yearSnapshots;
+  return s;
+}
+
+function filterYearStateForUser(yearStateRaw: unknown, u: AuthUser): unknown {
+  if (!yearStateRaw || typeof yearStateRaw !== "object" || Array.isArray(yearStateRaw)) {
+    return yearStateRaw;
+  }
+  if (isMasterAdminUser(u)) return yearStateRaw;
+  const ys = { ...(yearStateRaw as Record<string, unknown>) };
+  const rawSnaps =
+    ys.yearSnapshots && typeof ys.yearSnapshots === "object" && !Array.isArray(ys.yearSnapshots)
+      ? (ys.yearSnapshots as Record<string, unknown>)
+      : null;
+  if (!rawSnaps) return ys;
+
+  if (u.role === "student") {
+    ys.yearSnapshots = {};
+    return ys;
+  }
+
+  const allowStudents = canViewAnyModule(u, [
+    "students",
+    "attendance",
+    "results",
+    "exam-seat-plan",
+    "fees",
+    "library",
+    "transport",
+    "student-costs",
+    "dashboard",
+  ]);
+  const allowFeesAndCosts = canViewAnyModule(u, ["students", "fees", "student-costs", "dashboard"]);
+  const allowAdmissions = canViewAnyModule(u, ["admissions", "students"]);
+  const allowEmployees = canViewAnyModule(u, [
+    "employees",
+    "office-attendance",
+    "leaves",
+    "payroll",
+    "tasks",
+    "recruitment",
+  ]);
+  const allowLoans = canViewAnyModule(u, ["library"]);
+  const allowAttendance = canViewAnyModule(u, ["attendance", "dashboard"]);
+  const allowResults = canViewAnyModule(u, ["results", "dashboard"]);
+  const allowDepartments = canViewAnyModule(u, ["departments", "employees"]);
+  const allowOfficeAtt = canViewAnyModule(u, ["office-attendance"]);
+  const allowLeaves = canViewAnyModule(u, ["leaves"]);
+  const allowPayroll = canViewAnyModule(u, ["payroll"]);
+  const allowTasks = canViewAnyModule(u, ["tasks"]);
+  const allowExpenses = canViewAnyModule(u, ["expenses", "dashboard"]);
+  const allowOfficeDocs = canViewAnyModule(u, ["office-docs"]);
+
+  const filteredSnaps: Record<string, unknown> = {};
+  for (const [yrKey, yrVal] of Object.entries(rawSnaps)) {
+    if (!yrVal || typeof yrVal !== "object" || Array.isArray(yrVal)) {
+      filteredSnaps[yrKey] = yrVal;
+      continue;
+    }
+    const snap = { ...(yrVal as Record<string, unknown>) };
+    if (!allowStudents) snap.students = [];
+    if (!allowFeesAndCosts) {
+      snap.studentCosts = [];
+      snap.paymentHistory = [];
+    }
+    if (!allowAdmissions) snap.admissions = [];
+    if (!allowLoans) snap.loans = [];
+    if (!allowAttendance) {
+      snap.attendance = {};
+      snap.attendanceTimes = {};
+    }
+    if (!allowResults) snap.results = {};
+    if (!allowDepartments) snap.departments = [];
+    if (!allowEmployees) snap.employees = [];
+    if (!allowOfficeAtt) snap.officeAttendance = {};
+    if (!allowLeaves) snap.leaves = [];
+    if (!allowPayroll) snap.payroll = [];
+    if (!allowTasks) snap.tasks = [];
+    if (!allowExpenses) snap.expenses = [];
+    if (!allowOfficeDocs) snap.officeDocs = [];
+    if (snap.settings) snap.settings = scrubSettingsForRestricted(snap.settings);
+    filteredSnaps[yrKey] = snap;
+  }
+  ys.yearSnapshots = filteredSnaps;
+  return ys;
+}
+
+function canManageRecruitment(u: AuthUser | undefined): boolean {
+  return canViewAnyModule(u, ["recruitment"]);
+}
+
+function normalizeStaffEmail(raw: unknown): string {
+  return typeof raw === "string" ? raw.trim().toLowerCase().slice(0, 160) : "";
+}
+
+function isValidEmailFormat(email: string): boolean {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email);
+}
+
+function safeStaffPhotoInput(raw: unknown): string {
+  if (typeof raw !== "string") return "";
+  const s = raw.trim();
+  if (!s) return "";
+  if (/^https?:\/\//i.test(s)) {
+    try {
+      const parsed = new URL(s);
+      return parsed.protocol === "https:" || parsed.protocol === "http:" ? parsed.toString().slice(0, 1500) : "";
+    } catch {
+      return "";
+    }
+  }
+  if (/^data:image\/(?:jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=\r\n]+$/i.test(s)) {
+    return s;
+  }
+  return "";
+}
+
+function sanitizeStaffAccount(acc: StaffAuthAccount) {
+  return {
+    id: acc.id,
+    name: acc.name,
+    designation: acc.designation,
+    email: acc.email,
+    phone: acc.phone,
+    photoUrl: acc.photoUrl || "",
+    active: acc.active !== false,
+    modulePermissions: sanitizeModulePermissions(acc.modulePermissions),
+    createdAt: acc.createdAt,
+    updatedAt: acc.updatedAt,
+  };
+}
+
+async function resolveStaffAccounts(): Promise<StaffAuthAccount[]> {
+  const localList = readJsonFile<StaffAuthAccount[]>(STAFF_AUTH_FILE, []);
+  const safeLocal = Array.isArray(localList) ? localList : [];
+  if (getSupabaseConfig().configured) {
+    const dbRes = await loadStaffAccountsFromSupabase();
+    if (dbRes.ok && dbRes.found) {
+      return dbRes.accounts;
+    }
+  }
+  return safeLocal;
+}
+
+async function persistStaffAccounts(list: StaffAuthAccount[]): Promise<boolean> {
+  let savedLocal = false;
+  try {
+    writeJsonFile(STAFF_AUTH_FILE, list);
+    savedLocal = true;
+  } catch {
+    savedLocal = false;
+  }
+  let savedDb = false;
+  if (getSupabaseConfig().configured) {
+    savedDb = await saveStaffAccountsToSupabase(list);
+  }
+  return savedLocal || savedDb;
 }
 
 function safeRecruitmentUrl(raw: unknown): string {
@@ -848,10 +1113,16 @@ function collectRecruitmentStoragePaths(app: RecruitmentApplicationEntry): strin
 }
 
 function signToken(user: AuthUser): string {
+  const revokedBefore =
+    user.via === "staff"
+      ? revokedStaffBefore.get(String(user.id || "").trim().toLowerCase()) || 0
+      : 0;
+  const now = Math.max(Date.now(), revokedBefore + 1);
   const payload: TokenPayload = {
     ...user,
     jti: crypto.randomUUID(),
-    exp: Date.now() + TOKEN_TTL_MS,
+    iat: now,
+    exp: now + TOKEN_TTL_MS,
   };
   const encoded = Buffer.from(JSON.stringify(payload), "utf8").toString(
     "base64url"
@@ -889,6 +1160,14 @@ function verifyToken(token: string): TokenPayload | null {
     }
     if (!parsed.jti || revokedTokens.has(parsed.jti)) {
       return null;
+    }
+    if (parsed.via === "staff") {
+      const staffEmail = String(parsed.id || "").trim().toLowerCase();
+      const revokedAt = revokedStaffBefore.get(staffEmail);
+      const issuedAt = typeof parsed.iat === "number" ? parsed.iat : 0;
+      if (revokedAt && issuedAt <= revokedAt) {
+        return null;
+      }
     }
     return parsed;
   } catch {
@@ -934,7 +1213,8 @@ export function createApiApp(): express.Express {
       req.path === "/api/school/scan-birth-certificate" ||
       req.path === "/api/school/admissions" ||
       req.path === "/api/student/payments" ||
-      req.path === "/api/school/admin-payments"
+      req.path === "/api/school/admin-payments" ||
+      req.path.startsWith("/api/school/staff-accounts")
     ) {
       return next();
     }
@@ -959,6 +1239,10 @@ export function createApiApp(): express.Express {
             id: user.id,
             role: user.role,
             year: user.year,
+            name: user.name,
+            designation: user.designation,
+            phone: user.phone,
+            photoUrl: user.photoUrl,
             admissionId: user.admissionId,
             linkedStudentId: user.linkedStudentId,
             cls: user.cls,
@@ -966,6 +1250,7 @@ export function createApiApp(): express.Express {
             isSuper: user.isSuper,
             isMasterAdmin: user.isMasterAdmin,
             allowedModules: user.allowedModules,
+            ...(user.modulePermissions ? { modulePermissions: user.modulePermissions } : {}),
             via: user.via,
           }
         : null,
@@ -1104,14 +1389,36 @@ export function createApiApp(): express.Express {
     }
 
     if (rawRole === "admin") {
+      const staffAccounts = await resolveStaffAccounts();
+      const matched = staffAccounts.find(
+        (acc) => acc && acc.email && acc.email.trim().toLowerCase() === normalizedId
+      );
+      if (!matched || !matched.salt || !matched.hash || !verifyScryptPassword(password, matched.salt, matched.hash)) {
+        return res.status(401).json({
+          error: "INVALID_CREDENTIALS",
+          message: "শিক্ষক/কর্মচারী ইমেইল (ইউজার আইডি) বা পাসওয়ার্ড সঠিক নয়।",
+        });
+      }
+      if (matched.active === false) {
+        return res.status(403).json({
+          error: "ACCOUNT_DISABLED",
+          message: "এই শিক্ষক/কর্মচারী আইডিটি বর্তমানে নিষ্ক্রিয় করা হয়েছে। অনুগ্রহ করে অ্যাডমিনের সাথে যোগাযোগ করুন।",
+        });
+      }
+      const modulePermissions = sanitizeModulePermissions(matched.modulePermissions);
       const user: AuthUser = {
-        id: rawId,
+        id: matched.email,
         role: "admin",
         year,
+        name: matched.name,
+        designation: matched.designation,
+        phone: matched.phone,
+        photoUrl: matched.photoUrl || "",
         isSuper: false,
         isMasterAdmin: false,
-        allowedModules: STAFF_MODULES,
-        via: "demo",
+        allowedModules: Object.keys(modulePermissions),
+        modulePermissions,
+        via: "staff",
       };
       const token = signToken(user);
       return res.json({ token, user });
@@ -1210,6 +1517,10 @@ export function createApiApp(): express.Express {
         id: u.id,
         role: u.role,
         year: u.year,
+        name: u.name,
+        designation: u.designation,
+        phone: u.phone,
+        photoUrl: u.photoUrl,
         admissionId: u.admissionId,
         linkedStudentId: u.linkedStudentId,
         cls: u.cls,
@@ -1217,6 +1528,7 @@ export function createApiApp(): express.Express {
         isSuper: u.isSuper,
         isMasterAdmin: u.isMasterAdmin,
         allowedModules: u.allowedModules,
+        ...(u.modulePermissions ? { modulePermissions: u.modulePermissions } : {}),
         via: u.via,
       },
     });
@@ -1236,6 +1548,7 @@ export function createApiApp(): express.Express {
     res.json({
       isMasterAdmin: u.isMasterAdmin,
       allowedModules: u.allowedModules,
+      modulePermissions: u.modulePermissions || (u.isMasterAdmin ? undefined : {}),
     });
   });
 
@@ -1962,6 +2275,7 @@ export function createApiApp(): express.Express {
       const includeOfficeSensitive = Boolean(
         !isStudentUser && (u.isMasterAdmin || u.role === "master" || u.role === "admin")
       );
+      const isMasterUser = isMasterAdminUser(u);
       const snap = await loadFullSnapshot(includeOfficeSensitive);
       if (snap.ok && snap.data) {
         if (isStudentUser) {
@@ -1982,6 +2296,8 @@ export function createApiApp(): express.Express {
             ...snap,
             data: {
               ...safeData,
+              settings: scrubSettingsForRestricted(safeData.settings),
+              yearState: filterYearStateForUser(safeData.yearState, u),
               students: ownStudents,
               studentCosts: ownCosts,
               paymentHistory: ownPayHist,
@@ -1995,7 +2311,7 @@ export function createApiApp(): express.Express {
             },
           });
         }
-        if (includeOfficeSensitive) {
+        if (isMasterUser) {
           const d = snap.data as Record<string, unknown>;
           await ensureSeededStudentAuthEntriesOnce({
             admissions: d.admissions,
@@ -2006,27 +2322,77 @@ export function createApiApp(): express.Express {
           const studentPasswords = buildAdminStudentPasswordsMap(authMap);
           const dbRecs = Array.isArray(d.recruitmentApplications) ? d.recruitmentApplications : [];
           const resolvedRecs = dbRecs.length > 0 ? dbRecs : await resolveRecruitmentApplications();
+          const staffAccounts = (await resolveStaffAccounts()).map(sanitizeStaffAccount);
           return res.json({
             ...snap,
             data: {
               ...d,
               studentPasswords,
               recruitmentApplications: resolvedRecs,
+              staffAccounts,
             },
           });
         }
-        if (canManageRecruitment(u)) {
-          const d = snap.data as Record<string, unknown>;
-          const recList = await resolveRecruitmentApplications();
-          return res.json({
-            ...snap,
-            data: {
-              ...d,
-              recruitmentApplications: recList,
-            },
-          });
-        }
-        return res.json(snap);
+        const {
+          studentPasswords: _omitStuPwd,
+          staffAccounts: _omitStaffAcc,
+          ...safeStaffD
+        } = snap.data as Record<string, unknown>;
+        const dbRecs = Array.isArray(safeStaffD.recruitmentApplications) ? safeStaffD.recruitmentApplications : [];
+        const resolvedRecs = canViewAnyModule(u, ["recruitment"])
+          ? dbRecs.length > 0
+            ? dbRecs
+            : await resolveRecruitmentApplications()
+          : [];
+        const allowStudents = canViewAnyModule(u, [
+          "students",
+          "attendance",
+          "results",
+          "exam-seat-plan",
+          "fees",
+          "library",
+          "transport",
+          "student-costs",
+          "dashboard",
+        ]);
+        const allowFeesAndCosts = canViewAnyModule(u, ["students", "fees", "student-costs", "dashboard"]);
+        const allowAdmissions = canViewAnyModule(u, ["admissions", "students"]);
+        const allowFeeSubs = canViewAnyModule(u, ["fees", "admissions", "students", "student-costs"]);
+        const allowEmployees = canViewAnyModule(u, [
+          "employees",
+          "office-attendance",
+          "leaves",
+          "payroll",
+          "tasks",
+          "recruitment",
+        ]);
+        return res.json({
+          ...snap,
+          data: {
+            ...safeStaffD,
+            settings: scrubSettingsForRestricted(safeStaffD.settings),
+            yearState: filterYearStateForUser(safeStaffD.yearState, u),
+            students: allowStudents ? safeStaffD.students : [],
+            studentCosts: allowFeesAndCosts ? safeStaffD.studentCosts : [],
+            paymentHistory: allowFeesAndCosts ? safeStaffD.paymentHistory : [],
+            admissions: allowAdmissions ? safeStaffD.admissions : [],
+            studentFeePayments: allowFeeSubs ? safeStaffD.studentFeePayments : [],
+            recruitmentApplications: resolvedRecs,
+            loans: canViewAnyModule(u, ["library"]) ? safeStaffD.loans : [],
+            attendance: canViewAnyModule(u, ["attendance", "dashboard"]) ? safeStaffD.attendance : {},
+            attendanceTimes: canViewAnyModule(u, ["attendance", "dashboard"]) ? safeStaffD.attendanceTimes : {},
+            results: canViewAnyModule(u, ["results", "dashboard"]) ? safeStaffD.results : {},
+            departments: canViewAnyModule(u, ["departments", "employees"]) ? safeStaffD.departments : [],
+            employees: allowEmployees ? safeStaffD.employees : [],
+            officeAttendance: canViewAnyModule(u, ["office-attendance"]) ? safeStaffD.officeAttendance : {},
+            leaves: canViewAnyModule(u, ["leaves"]) ? safeStaffD.leaves : [],
+            payroll: canViewAnyModule(u, ["payroll"]) ? safeStaffD.payroll : [],
+            tasks: canViewAnyModule(u, ["tasks"]) ? safeStaffD.tasks : [],
+            expenses: canViewAnyModule(u, ["expenses", "dashboard"]) ? safeStaffD.expenses : [],
+            officeDocs: canViewAnyModule(u, ["office-docs"]) ? safeStaffD.officeDocs : [],
+            questionBank: canViewAnyModule(u, ["question-bank"]) ? safeStaffD.questionBank : [],
+          },
+        });
       }
 
       // Offline / local fallback store when Supabase snapshot isn't available
@@ -2059,10 +2425,11 @@ export function createApiApp(): express.Express {
         });
       }
 
-      const feePayments = includeOfficeSensitive ? feePaymentsAll : [];
-      const recruitmentApplications = canManageRecruitment(u) ? await resolveRecruitmentApplications() : [];
+      const allowFeeSubsLocal = isMasterUser || canViewAnyModule(u, ["fees", "admissions", "students", "student-costs"]);
+      const feePayments = allowFeeSubsLocal ? feePaymentsAll : [];
+      const recruitmentApplications = canViewAnyModule(u, ["recruitment"]) ? await resolveRecruitmentApplications() : [];
       let adminStudentPasswords: Record<string, string> | undefined;
-      if (includeOfficeSensitive) {
+      if (isMasterUser) {
         await ensureSeededStudentAuthEntriesOnce({
           admissions: localStore.admissions,
           students: localStore.students,
@@ -2075,19 +2442,36 @@ export function createApiApp(): express.Express {
         localStore.paymentHistory,
         feePaymentsAll as unknown as Record<string, unknown>[]
       );
+      const staffAccounts = isMasterUser
+        ? (await resolveStaffAccounts()).map(sanitizeStaffAccount)
+        : undefined;
+      const allowStudentsLocal = isMasterUser || canViewAnyModule(u, [
+        "students",
+        "attendance",
+        "results",
+        "exam-seat-plan",
+        "fees",
+        "library",
+        "transport",
+        "student-costs",
+        "dashboard",
+      ]);
+      const allowFeesLocal = isMasterUser || canViewAnyModule(u, ["students", "fees", "student-costs", "dashboard"]);
+      const allowAdmissionsLocal = isMasterUser || canViewAnyModule(u, ["admissions", "students"]);
       return res.json({
         ok: true,
         configured: snap.configured,
         schemaReady: snap.schemaReady,
         data: {
-          admissions: localStore.admissions,
-          students: localStore.students,
-          studentCosts: localStore.studentCosts,
-          paymentHistory: enrichedLocalHistory,
+          admissions: allowAdmissionsLocal ? localStore.admissions : [],
+          students: allowStudentsLocal ? localStore.students : [],
+          studentCosts: allowFeesLocal ? localStore.studentCosts : [],
+          paymentHistory: allowFeesLocal ? enrichedLocalHistory : [],
           studentFeePayments: feePayments,
-          ...(canManageRecruitment(u) ? { recruitmentApplications } : {}),
+          ...(canViewAnyModule(u, ["recruitment"]) ? { recruitmentApplications } : {}),
           ...(adminStudentPasswords ? { studentPasswords: adminStudentPasswords } : {}),
-          ...(localStore.yearState ? { yearState: localStore.yearState } : {}),
+          ...(staffAccounts ? { staffAccounts } : {}),
+          ...(localStore.yearState ? { yearState: filterYearStateForUser(localStore.yearState, u) } : {}),
         },
       });
     }
@@ -2098,10 +2482,10 @@ export function createApiApp(): express.Express {
     requireAuth,
     async (req: AuthedRequest, res: Response) => {
       const u = req.authUser!;
-      if (u.role === "student") {
+      if (u.role === "student" || !canEditAnyModule(u, ["students"])) {
         return res.status(403).json({
           ok: false,
-          message: "শিক্ষার্থী অ্যাকাউন্ট থেকে পাসওয়ার্ড রিসেট করা যাবে না।",
+          message: "শিক্ষার্থী পাসওয়ার্ড পরিবর্তনের এডিট অনুমতি আপনার নেই।",
         });
       }
 
@@ -2177,6 +2561,36 @@ export function createApiApp(): express.Express {
         req.body?.removals && typeof req.body.removals === "object"
           ? (req.body.removals as Record<string, string[]>)
           : {};
+
+      const isMasterUser = isMasterAdminUser(u);
+      let allowedEditSlices: Set<string> | undefined;
+      let allowedDeleteSlices: Set<string> | undefined;
+      if (!isMasterUser) {
+        const perms = computeStaffAllowedSyncSlices(u);
+        allowedEditSlices = perms.allowedEditSlices;
+        allowedDeleteSlices = perms.allowedDeleteSlices;
+        for (const sliceKey of Object.keys(changes)) {
+          if (changes[sliceKey] === undefined) continue;
+          const mods = SYNC_SLICE_TO_MODULES[sliceKey];
+          if (!mods || !canEditAnyModule(u, mods)) {
+            return res.status(403).json({
+              ok: false,
+              message: "এই অংশের তথ্য পরিবর্তন বা সংরক্ষণ করার অনুমতি আপনার নেই।",
+            });
+          }
+        }
+        for (const sliceKey of Object.keys(removals)) {
+          const remArr = removals[sliceKey];
+          if (!Array.isArray(remArr) || remArr.length === 0) continue;
+          const mods = SYNC_SLICE_TO_MODULES[sliceKey];
+          if (!mods || !canDeleteAnyModule(u, mods)) {
+            return res.status(403).json({
+              ok: false,
+              message: "এই অংশের তথ্য মুছে ফেলার অনুমতি আপনার নেই।",
+            });
+          }
+        }
+      }
 
       // Mirror key student/admission slices into local fallback store so auth/profile works offline too
       const localStore = readLocalSchoolStore();
@@ -2302,7 +2716,9 @@ export function createApiApp(): express.Express {
       }
 
       const result = await syncSlicesToSupabase(changes, removals, {
-        isMaster: Boolean(u.isMasterAdmin || u.role === "master"),
+        isMaster: isMasterUser,
+        allowedEditSlices,
+        allowedDeleteSlices,
       });
       if (!result.ok) {
         return res.status(result.schemaReady ? 500 : 503).json(result);
@@ -2566,10 +2982,10 @@ export function createApiApp(): express.Express {
     requireAuth,
     async (req: AuthedRequest, res: Response) => {
       const u = req.authUser!;
-      if (u.role === "student") {
+      if (u.role === "student" || !canEditAnyModule(u, ["fees", "students", "admissions", "student-costs"])) {
         return res.status(403).json({
           ok: false,
-          message: "শিক্ষার্থী অ্যাকাউন্ট থেকে পেমেন্ট অনুমোদন করা যাবে না।",
+          message: "পেমেন্ট অনুমোদন বা বাতিলের অনুমতি আপনার নেই।",
         });
       }
 
@@ -2622,10 +3038,10 @@ export function createApiApp(): express.Express {
     express.json({ limit: "15mb" }),
     async (req: AuthedRequest, res: Response) => {
       const u = req.authUser!;
-      if (u.role === "student") {
+      if (u.role === "student" || !canEditAnyModule(u, ["fees", "students", "student-costs"])) {
         return res.status(403).json({
           ok: false,
-          message: "শিক্ষার্থী অ্যাকাউন্ট থেকে অ্যাডমিন পেমেন্ট এন্ট্রি অনুমোদিত নয়।",
+          message: "অ্যাডমিন পেমেন্ট এন্ট্রি করার অনুমতি আপনার নেই।",
         });
       }
 
@@ -2739,10 +3155,23 @@ export function createApiApp(): express.Express {
     express.json({ limit: "60mb" }),
     async (req: AuthedRequest, res: Response) => {
       const u = req.authUser!;
-      if (u.role === "student") {
+      if (
+        u.role === "student" ||
+        !canEditAnyModule(u, [
+          "media",
+          "circulars",
+          "homework",
+          "achievements",
+          "question-bank",
+          "students",
+          "teachers",
+          "employees",
+          "settings",
+        ])
+      ) {
         return res.status(403).json({
           ok: false,
-          message: "ফটো বা ভিডিও আপলোডের অনুমতি নেই।",
+          message: "ফটো বা ফাইল আপলোডের অনুমতি নেই।",
         });
       }
       const b = req.body || {};
@@ -2769,7 +3198,10 @@ export function createApiApp(): express.Express {
     requireAuth,
     async (req: AuthedRequest, res: Response) => {
       const u = req.authUser!;
-      if (u.role === "student") {
+      if (
+        u.role === "student" ||
+        !canDeleteAnyModule(u, ["media", "circulars", "homework", "achievements", "question-bank"])
+      ) {
         return res.status(403).json({
           ok: false,
           message: "মিডিয়া মোছার অনুমতি নেই।",
@@ -2944,7 +3376,7 @@ export function createApiApp(): express.Express {
     requireAuth,
     async (req: AuthedRequest, res: Response) => {
       const u = req.authUser!;
-      if (!canManageRecruitment(u)) {
+      if (!canViewAnyModule(u, ["recruitment"])) {
         return res.status(403).json({
           ok: false,
           message: "নিয়োগ আবেদন দেখার অনুমতি নেই।",
@@ -2961,7 +3393,7 @@ export function createApiApp(): express.Express {
     express.json({ limit: "30mb" }),
     async (req: AuthedRequest, res: Response) => {
       const u = req.authUser!;
-      if (!canManageRecruitment(u)) {
+      if (!canEditAnyModule(u, ["recruitment"])) {
         return res.status(403).json({
           ok: false,
           message: "নিয়োগ আবেদন সম্পাদনার অনুমতি নেই।",
@@ -3161,7 +3593,7 @@ export function createApiApp(): express.Express {
     requireAuth,
     async (req: AuthedRequest, res: Response) => {
       const u = req.authUser!;
-      if (!canManageRecruitment(u)) {
+      if (!canDeleteAnyModule(u, ["recruitment"])) {
         return res.status(403).json({
           ok: false,
           message: "নিয়োগ আবেদন মুছে ফেলার অনুমতি নেই।",
@@ -3181,6 +3613,319 @@ export function createApiApp(): express.Express {
       await persistRecruitmentApplications(nextList);
       broadcastSchoolUpdate("recruitment", ["office_docs"]);
 
+      return res.json({ ok: true });
+    }
+  );
+
+  // ============================================================
+  // শিক্ষক ও কর্মচারী আইডি (Teacher & Staff Credentials) — মাস্টার অ্যাডমিন
+  // ============================================================
+
+  app.get(
+    "/api/school/staff-accounts",
+    requireAuth,
+    async (req: AuthedRequest, res: Response) => {
+      const u = req.authUser!;
+      if (!isMasterAdminUser(u)) {
+        return res.status(403).json({
+          ok: false,
+          message: "শিক্ষক ও কর্মচারী আইডি দেখার অনুমতি শুধু মাস্টার অ্যাডমিনের আছে।",
+        });
+      }
+      const list = await resolveStaffAccounts();
+      return res.json({
+        ok: true,
+        accounts: list.map(sanitizeStaffAccount),
+      });
+    }
+  );
+
+  app.post(
+    "/api/school/staff-accounts",
+    requireAuth,
+    express.json({ limit: "12mb" }),
+    async (req: AuthedRequest, res: Response) => {
+      const u = req.authUser!;
+      if (!isMasterAdminUser(u)) {
+        return res.status(403).json({
+          ok: false,
+          message: "শিক্ষক ও কর্মচারী আইডি তৈরির অনুমতি শুধু মাস্টার অ্যাডমিনের আছে।",
+        });
+      }
+
+      const b = (req.body || {}) as Record<string, unknown>;
+      const name = typeof b.name === "string" ? b.name.trim().slice(0, 140) : "";
+      const designation = typeof b.designation === "string" ? b.designation.trim().slice(0, 120) : "";
+      const email = normalizeStaffEmail(b.email);
+      const password = typeof b.password === "string" ? b.password : "";
+      const phone = typeof b.phone === "string" ? b.phone.trim().slice(0, 40) : "";
+
+      if (!name || !designation || !email || !password) {
+        return res.status(400).json({
+          ok: false,
+          message: "নাম, পদবী, ইমেইল (ইউজার আইডি) ও পাসওয়ার্ড আবশ্যক।",
+        });
+      }
+      if (!isValidEmailFormat(email)) {
+        return res.status(400).json({
+          ok: false,
+          message: "সঠিক ইমেইল ঠিকানা লিখুন।",
+        });
+      }
+      if (email === MASTER_ADMIN_EMAIL) {
+        return res.status(409).json({
+          ok: false,
+          message: "এই ইমেইলটি মাস্টার অ্যাডমিনের জন্য সংরক্ষিত — অন্য ইমেইল দিন।",
+        });
+      }
+      if (password.length < 6 || password.length > 128) {
+        return res.status(400).json({
+          ok: false,
+          message: "পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।",
+        });
+      }
+
+      const curList = await resolveStaffAccounts();
+      if (curList.some((acc) => acc && acc.email.trim().toLowerCase() === email)) {
+        return res.status(409).json({
+          ok: false,
+          message: "এই ইমেইল (ইউজার আইডি) দিয়ে ইতিমধ্যেই একটি অ্যাকাউন্ট তৈরি আছে।",
+        });
+      }
+
+      let photoUrl = "";
+      let photoStoragePath = "";
+      const rawPhoto = safeStaffPhotoInput(b.photoDataUrl || b.photoUrl || "");
+      if (rawPhoto) {
+        const uploaded = await uploadStaffAccountPhotoToSupabase(rawPhoto);
+        photoUrl = uploaded.url;
+        photoStoragePath = uploaded.storagePath;
+      }
+
+      const { salt, hash } = await hashPasswordAsync(password);
+      const modulePermissions = sanitizeModulePermissions(b.modulePermissions);
+      const nowIso = new Date().toISOString();
+      const entry: StaffAuthAccount = {
+        id: `stf-${Date.now()}-${crypto.randomUUID().slice(0, 6)}`,
+        name,
+        designation,
+        email,
+        phone,
+        photoUrl,
+        photoStoragePath,
+        salt,
+        hash,
+        active: b.active !== false,
+        modulePermissions,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+        createdBy: u.id,
+      };
+
+      const nextList = [entry, ...curList];
+      const saved = await persistStaffAccounts(nextList);
+      if (!saved) {
+        return res.status(500).json({
+          ok: false,
+          message: "অ্যাকাউন্ট সংরক্ষণ করা যায়নি। অনুগ্রহ করে আবার চেষ্টা করুন।",
+        });
+      }
+      broadcastSchoolUpdate("staff-accounts", ["office_docs"]);
+      return res.json({
+        ok: true,
+        account: sanitizeStaffAccount(entry),
+      });
+    }
+  );
+
+  const handleUpdateStaffAccount = async (req: AuthedRequest, res: Response) => {
+    const u = req.authUser!;
+    if (!isMasterAdminUser(u)) {
+      return res.status(403).json({
+        ok: false,
+        message: "শিক্ষক ও কর্মচারী আইডি সম্পাদনার অনুমতি শুধু মাস্টার অ্যাডমিনের আছে।",
+      });
+    }
+    const id = String(req.params.id || "").trim();
+    if (!id) {
+      return res.status(400).json({ ok: false, message: "আইডি আবশ্যক।" });
+    }
+    const curList = await resolveStaffAccounts();
+    const existing = curList.find((x) => x.id === id);
+    if (!existing) {
+      return res.status(404).json({ ok: false, message: "শিক্ষক/কর্মচারী আইডিটি পাওয়া যায়নি।" });
+    }
+
+    const b = (req.body || {}) as Record<string, unknown>;
+    const name =
+      typeof b.name === "string" && b.name.trim()
+        ? b.name.trim().slice(0, 140)
+        : existing.name;
+    const designation =
+      typeof b.designation === "string" && b.designation.trim()
+        ? b.designation.trim().slice(0, 120)
+        : existing.designation;
+    const nextEmail = b.email !== undefined ? normalizeStaffEmail(b.email) : existing.email;
+    const phone =
+      b.phone !== undefined
+        ? typeof b.phone === "string"
+          ? b.phone.trim().slice(0, 40)
+          : ""
+        : existing.phone;
+
+    if (!name || !designation || !nextEmail) {
+      return res.status(400).json({
+        ok: false,
+        message: "নাম, পদবী ও ইমেইল (ইউজার আইডি) আবশ্যক।",
+      });
+    }
+    if (!isValidEmailFormat(nextEmail)) {
+      return res.status(400).json({
+        ok: false,
+        message: "সঠিক ইমেইল ঠিকানা লিখুন।",
+      });
+    }
+    if (nextEmail === MASTER_ADMIN_EMAIL) {
+      return res.status(409).json({
+        ok: false,
+        message: "এই ইমেইলটি মাস্টার অ্যাডমিনের জন্য সংরক্ষিত — অন্য ইমেইল দিন।",
+      });
+    }
+    if (curList.some((x) => x.id !== id && x.email.trim().toLowerCase() === nextEmail)) {
+      return res.status(409).json({
+        ok: false,
+        message: "এই ইমেইল (ইউজার আইডি) দিয়ে ইতিমধ্যেই অন্য একটি অ্যাকাউন্ট রয়েছে।",
+      });
+    }
+
+    let salt = existing.salt;
+    let hash = existing.hash;
+    const newPassword =
+      typeof b.newPassword === "string"
+        ? b.newPassword
+        : typeof b.password === "string"
+        ? b.password
+        : "";
+    if (newPassword) {
+      if (newPassword.length < 6 || newPassword.length > 128) {
+        return res.status(400).json({
+          ok: false,
+          message: "নতুন পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।",
+        });
+      }
+      const nextCred = await hashPasswordAsync(newPassword);
+      salt = nextCred.salt;
+      hash = nextCred.hash;
+    }
+
+    let photoUrl = existing.photoUrl || "";
+    let photoStoragePath = existing.photoStoragePath || "";
+    if (b.removePhoto === true) {
+      if (photoStoragePath) {
+        await deleteStaffAccountPhotoFromSupabase(photoStoragePath);
+      }
+      photoUrl = "";
+      photoStoragePath = "";
+    } else {
+      const rawNewPhoto = safeStaffPhotoInput(b.photoDataUrl || "");
+      if (rawNewPhoto && rawNewPhoto.startsWith("data:image/")) {
+        const uploaded = await uploadStaffAccountPhotoToSupabase(rawNewPhoto);
+        if (uploaded.url) {
+          if (photoStoragePath && photoStoragePath !== uploaded.storagePath) {
+            await deleteStaffAccountPhotoFromSupabase(photoStoragePath);
+          }
+          photoUrl = uploaded.url;
+          photoStoragePath = uploaded.storagePath;
+        }
+      } else if (typeof b.photoUrl === "string" && b.photoUrl.trim()) {
+        const safeExt = safeStaffPhotoInput(b.photoUrl);
+        if (safeExt) {
+          photoUrl = safeExt;
+        }
+      }
+    }
+
+    const active = b.active !== undefined ? Boolean(b.active) : existing.active !== false;
+    const prevPerms = sanitizeModulePermissions(existing.modulePermissions);
+    const modulePermissions =
+      b.modulePermissions !== undefined
+        ? sanitizeModulePermissions(b.modulePermissions)
+        : prevPerms;
+    const permsChanged = JSON.stringify(prevPerms) !== JSON.stringify(modulePermissions);
+    const updated: StaffAuthAccount = {
+      ...existing,
+      name,
+      designation,
+      email: nextEmail,
+      phone,
+      photoUrl,
+      photoStoragePath,
+      salt,
+      hash,
+      active,
+      modulePermissions,
+      updatedAt: new Date().toISOString(),
+    };
+
+    const nextList = curList.map((x) => (x.id === id ? updated : x));
+    const saved = await persistStaffAccounts(nextList);
+    if (!saved) {
+      return res.status(500).json({
+        ok: false,
+        message: "পরিবর্তন সংরক্ষণ করা যায়নি।",
+      });
+    }
+    if (!updated.active || Boolean(newPassword) || nextEmail !== existing.email.trim().toLowerCase() || permsChanged) {
+      const nowRevoke = Date.now();
+      revokedStaffBefore.set(existing.email.trim().toLowerCase(), nowRevoke);
+      revokedStaffBefore.set(nextEmail, nowRevoke);
+    }
+    broadcastSchoolUpdate("staff-accounts", ["office_docs"]);
+    return res.json({
+      ok: true,
+      account: sanitizeStaffAccount(updated),
+    });
+  };
+
+  app.patch(
+    "/api/school/staff-accounts/:id",
+    requireAuth,
+    express.json({ limit: "12mb" }),
+    handleUpdateStaffAccount
+  );
+  app.put(
+    "/api/school/staff-accounts/:id",
+    requireAuth,
+    express.json({ limit: "12mb" }),
+    handleUpdateStaffAccount
+  );
+
+  app.delete(
+    "/api/school/staff-accounts/:id",
+    requireAuth,
+    async (req: AuthedRequest, res: Response) => {
+      const u = req.authUser!;
+      if (!isMasterAdminUser(u)) {
+        return res.status(403).json({
+          ok: false,
+          message: "শিক্ষক ও কর্মচারী আইডি মুছে ফেলার অনুমতি শুধু মাস্টার অ্যাডমিনের আছে।",
+        });
+      }
+      const id = String(req.params.id || "").trim();
+      const curList = await resolveStaffAccounts();
+      const target = curList.find((x) => x.id === id);
+      if (!target) {
+        return res.status(404).json({ ok: false, message: "শিক্ষক/কর্মচারী আইডিটি পাওয়া যায়নি।" });
+      }
+      if (target.photoStoragePath) {
+        await deleteStaffAccountPhotoFromSupabase(target.photoStoragePath);
+      }
+      const nextList = curList.filter((x) => x.id !== id);
+      await persistStaffAccounts(nextList);
+      if (target.email) {
+        revokedStaffBefore.set(target.email.trim().toLowerCase(), Date.now());
+      }
+      broadcastSchoolUpdate("staff-accounts", ["office_docs"]);
       return res.json({ ok: true });
     }
   );

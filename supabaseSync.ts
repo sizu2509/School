@@ -884,6 +884,8 @@ export async function loadFullSnapshot(includeOfficeSensitive: boolean) {
                 cat !== "__system_student_fee_payments__" &&
                 id !== "__school_recruitment_v1__" &&
                 cat !== "__system_recruitment__" &&
+                id !== "__staff_auth_v1__" &&
+                cat !== "__system_staff_auth__" &&
                 id !== "__school_years_v1__" &&
                 cat !== "__system_years__" &&
                 id !== "__seed_2026_full10_v1__" &&
@@ -914,7 +916,11 @@ export async function loadFullSnapshot(includeOfficeSensitive: boolean) {
 export async function syncSlicesToSupabase(
   changes: Record<string, unknown>,
   removals: Record<string, string[]>,
-  options: { isMaster: boolean }
+  options: {
+    isMaster: boolean;
+    allowedEditSlices?: Set<string>;
+    allowedDeleteSlices?: Set<string>;
+  }
 ) {
   const client = getSupabaseClient();
   if (!client) {
@@ -923,10 +929,14 @@ export async function syncSlicesToSupabase(
 
   const now = new Date().toISOString();
   const touchedTables: string[] = [];
+  const canEditSlice = (slice: string) =>
+    options.isMaster || Boolean(options.allowedEditSlices?.has(slice));
+  const canDeleteSlice = (slice: string) =>
+    options.isMaster || Boolean(options.allowedDeleteSlices?.has(slice));
 
   try {
-    // ১. স্কুল সেটিংস (শুধু মাস্টার অ্যাডমিন)
-    if (options.isMaster && changes.settings && typeof changes.settings === "object") {
+    // ১. স্কুল সেটিংস
+    if (canEditSlice("settings") && changes.settings && typeof changes.settings === "object") {
       await upsertInChunks(client, "school_settings", [
         mapSettingsToDb(changes.settings as Record<string, unknown>),
       ]);
@@ -1049,26 +1059,24 @@ export async function syncSlicesToSupabase(
       touchedTables.push("subjects");
     }
 
-    // ৪. খরচের ধরন (Master)
-    if (options.isMaster) {
-      if (Array.isArray(removals.costTypes) && removals.costTypes.length) {
-        await deleteIdsInChunks(client, "cost_types", removals.costTypes);
-        touchedTables.push("cost_types");
-      }
-      if (Array.isArray(changes.costTypes)) {
-        await upsertInChunks(
-          client,
-          "cost_types",
-          (changes.costTypes as Record<string, unknown>[]).map((r) => ({
-            id: String(r.id || ""),
-            name: String(r.name || ""),
-            amount: Number(r.amount || 0),
-            is_custom: Boolean(r.isCustom),
-            updated_at: now,
-          }))
-        );
-        touchedTables.push("cost_types");
-      }
+    // ৪. খরচের ধরন
+    if (canDeleteSlice("costTypes") && Array.isArray(removals.costTypes) && removals.costTypes.length) {
+      await deleteIdsInChunks(client, "cost_types", removals.costTypes);
+      touchedTables.push("cost_types");
+    }
+    if (canEditSlice("costTypes") && Array.isArray(changes.costTypes)) {
+      await upsertInChunks(
+        client,
+        "cost_types",
+        (changes.costTypes as Record<string, unknown>[]).map((r) => ({
+          id: String(r.id || ""),
+          name: String(r.name || ""),
+          amount: Number(r.amount || 0),
+          is_custom: Boolean(r.isCustom),
+          updated_at: now,
+        }))
+      );
+      touchedTables.push("cost_types");
     }
 
     // ৫. শিক্ষার্থী (Deletion order: costs/history first or cascade handles it)
@@ -1344,7 +1352,7 @@ export async function syncSlicesToSupabase(
           await client.storage.from(STORAGE_BUCKET).remove(deletedPaths).catch(() => {});
         }
       } else {
-        // Non-master staff/teachers can upload new items (always pending) and modify/delete only non-approved items
+        const allowDelete = canDeleteSlice("questionBank");
         const nextIds = new Set<string>();
         const sanitized: Record<string, unknown>[] = [];
         for (const raw of incoming) {
@@ -1353,7 +1361,6 @@ export async function syncSlicesToSupabase(
           nextIds.add(id);
           const existing = prevMap.get(id);
           if (existing && (existing.status === "approved" || existing.status === "disapproved")) {
-            // Preserve existing reviewed record unless replaced with a newly uploaded file (different uploadedAt/fileName)
             const replacedFile =
               String(raw.uploadedAt || "") !== String(existing.uploadedAt || "") ||
               String(raw.fileName || "") !== String(existing.fileName || "");
@@ -1378,11 +1385,19 @@ export async function syncSlicesToSupabase(
             });
           }
         }
-        // Keep any existing approved items that a non-master user tried to drop
-        for (const prevItem of prevItems) {
-          const pid = String(prevItem?.id || "");
-          if (pid && !nextIds.has(pid) && prevItem.status === "approved") {
-            sanitized.push(prevItem);
+        if (allowDelete) {
+          const deletedPaths = prevItems
+            .filter((p) => p && p.id && !nextIds.has(String(p.id)) && typeof p.storagePath === "string" && p.storagePath)
+            .map((p) => String(p.storagePath));
+          if (deletedPaths.length > 0) {
+            await client.storage.from(STORAGE_BUCKET).remove(deletedPaths).catch(() => {});
+          }
+        } else {
+          for (const prevItem of prevItems) {
+            const pid = String(prevItem?.id || "");
+            if (pid && !nextIds.has(pid)) {
+              sanitized.push(prevItem);
+            }
           }
         }
         nextItems = sanitized;
@@ -1392,26 +1407,35 @@ export async function syncSlicesToSupabase(
     }
 
     // ৯.৮ প্রতিষ্ঠানের সার্কুলার (অ্যাডমিন/স্টাফ আপলোড -> হোমপেজের হেডার "সার্কুলার" বাটনে লাইভ প্রদর্শন)
-    if (Array.isArray(changes.circulars)) {
+    if (canEditSlice("circulars") && Array.isArray(changes.circulars)) {
       const prevCirculars = await loadCircularsFromSupabase(client);
-      const nextCirculars = (changes.circulars as Record<string, unknown>[]).filter(
+      let nextCirculars = (changes.circulars as Record<string, unknown>[]).filter(
         (x) => x && typeof x === "object" && x.id && x.title
       );
       const nextIds = new Set(nextCirculars.map((x) => String(x.id)));
-      const deletedPaths = prevCirculars
-        .filter((p) => p && p.id && !nextIds.has(String(p.id)) && typeof p.storagePath === "string" && p.storagePath)
-        .map((p) => String(p.storagePath));
-      if (deletedPaths.length > 0) {
-        await client.storage.from(STORAGE_BUCKET).remove(deletedPaths).catch(() => {});
+      if (!canDeleteSlice("circulars")) {
+        for (const p of prevCirculars) {
+          if (p && p.id && !nextIds.has(String(p.id))) {
+            nextCirculars.push(p);
+            nextIds.add(String(p.id));
+          }
+        }
+      } else {
+        const deletedPaths = prevCirculars
+          .filter((p) => p && p.id && !nextIds.has(String(p.id)) && typeof p.storagePath === "string" && p.storagePath)
+          .map((p) => String(p.storagePath));
+        if (deletedPaths.length > 0) {
+          await client.storage.from(STORAGE_BUCKET).remove(deletedPaths).catch(() => {});
+        }
       }
       await saveCircularsToSupabase(client, nextCirculars);
       touchedTables.push("office_docs");
     }
 
     // ৯.৯ দৈনিক বাড়ির কাজ (শিক্ষক/অ্যাডমিন আপলোড -> হেডারের "বাড়ির কাজ" বাটনে শিক্ষার্থী দেখতে ও ডাউনলোড করতে পারবে)
-    if (Array.isArray(changes.homework)) {
+    if (canEditSlice("homework") && Array.isArray(changes.homework)) {
       const prevHomework = await loadHomeworkFromSupabase(client);
-      const nextHomework = (changes.homework as Record<string, unknown>[]).filter(
+      let nextHomework = (changes.homework as Record<string, unknown>[]).filter(
         (x) =>
           x &&
           typeof x === "object" &&
@@ -1421,18 +1445,27 @@ export async function syncSlicesToSupabase(
           x.subject
       );
       const nextIds = new Set(nextHomework.map((x) => String(x.id)));
-      const deletedPaths = prevHomework
-        .filter((p) => p && p.id && !nextIds.has(String(p.id)) && typeof p.storagePath === "string" && p.storagePath)
-        .map((p) => String(p.storagePath));
-      if (deletedPaths.length > 0) {
-        await client.storage.from(STORAGE_BUCKET).remove(deletedPaths).catch(() => {});
+      if (!canDeleteSlice("homework")) {
+        for (const p of prevHomework) {
+          if (p && p.id && !nextIds.has(String(p.id))) {
+            nextHomework.push(p);
+            nextIds.add(String(p.id));
+          }
+        }
+      } else {
+        const deletedPaths = prevHomework
+          .filter((p) => p && p.id && !nextIds.has(String(p.id)) && typeof p.storagePath === "string" && p.storagePath)
+          .map((p) => String(p.storagePath));
+        if (deletedPaths.length > 0) {
+          await client.storage.from(STORAGE_BUCKET).remove(deletedPaths).catch(() => {});
+        }
       }
       await saveHomeworkToSupabase(client, nextHomework);
       touchedTables.push("office_docs");
     }
 
     // ৯.১০ আমাদের অর্জনসমূহ ও গ্যালারি (অ্যাডমিন/স্টাফ আপলোড -> হেডারের "আমাদের অর্জনসমূহ" বাটনে লাইভ প্রদর্শন)
-    if (Array.isArray(changes.achievements)) {
+    if (canEditSlice("achievements") && Array.isArray(changes.achievements)) {
       const prevAch = await loadAchievementsFromSupabase(client);
       const isSafeImgUrl = (val: unknown): string => {
         if (typeof val !== "string") return "";
@@ -1468,23 +1501,33 @@ export async function syncSlicesToSupabase(
                 }))
             : [],
         }));
-      const keptPaths = new Set<string>();
-      for (const item of nextAch) {
-        for (const ph of item.photos) {
-          if (ph.storagePath) keptPaths.add(ph.storagePath);
-        }
-      }
-      const deletedPaths: string[] = [];
-      for (const prevItem of prevAch) {
-        if (Array.isArray(prevItem.photos)) {
-          for (const ph of prevItem.photos as Record<string, unknown>[]) {
-            const sp = typeof ph?.storagePath === "string" ? ph.storagePath : "";
-            if (sp && !keptPaths.has(sp)) deletedPaths.push(sp);
+      const nextIds = new Set(nextAch.map((x) => String(x.id)));
+      if (!canDeleteSlice("achievements")) {
+        for (const prevItem of prevAch) {
+          if (prevItem && prevItem.id && !nextIds.has(String(prevItem.id))) {
+            nextAch.push(prevItem as typeof nextAch[number]);
+            nextIds.add(String(prevItem.id));
           }
         }
-      }
-      if (deletedPaths.length > 0) {
-        await client.storage.from(STORAGE_BUCKET).remove(deletedPaths).catch(() => {});
+      } else {
+        const keptPaths = new Set<string>();
+        for (const item of nextAch) {
+          for (const ph of item.photos) {
+            if (ph.storagePath) keptPaths.add(ph.storagePath);
+          }
+        }
+        const deletedPaths: string[] = [];
+        for (const prevItem of prevAch) {
+          if (Array.isArray(prevItem.photos)) {
+            for (const ph of prevItem.photos as Record<string, unknown>[]) {
+              const sp = typeof ph?.storagePath === "string" ? ph.storagePath : "";
+              if (sp && !keptPaths.has(sp)) deletedPaths.push(sp);
+            }
+          }
+        }
+        if (deletedPaths.length > 0) {
+          await client.storage.from(STORAGE_BUCKET).remove(deletedPaths).catch(() => {});
+        }
       }
       await saveAchievementsToSupabase(client, nextAch);
       touchedTables.push("office_docs");
@@ -1537,316 +1580,326 @@ export async function syncSlicesToSupabase(
       touchedTables.push("results");
     }
 
-    // ১১. ভর্তি ও অফিস মডিউল (মাস্টার অ্যাডমিন)
-    if (options.isMaster) {
-      if (Array.isArray(removals.admissions) && removals.admissions.length) {
-        await deleteIdsInChunks(client, "admissions", removals.admissions);
-        const curAdmMap = await loadAdmissionDetailsMapFromSupabase(client);
-        const curAuthMap = await loadStudentAuthMapFromSupabase();
-        const pathsToDelete: string[] = [];
-        let changedMap = false;
-        let changedAuth = false;
-        for (const rid of removals.admissions) {
-          const key = String(rid || "").trim();
-          const prevMeta = key ? curAdmMap[key] : undefined;
-          if (prevMeta) {
-            if (typeof prevMeta.birthCertificateStoragePath === "string" && prevMeta.birthCertificateStoragePath) {
-              pathsToDelete.push(prevMeta.birthCertificateStoragePath);
-            }
-            if (typeof prevMeta.studentPhotoStoragePath === "string" && prevMeta.studentPhotoStoragePath) {
-              pathsToDelete.push(prevMeta.studentPhotoStoragePath);
-            }
-            if (typeof prevMeta.paymentReceiptStoragePath === "string" && prevMeta.paymentReceiptStoragePath) {
-              pathsToDelete.push(prevMeta.paymentReceiptStoragePath);
-            }
-            delete curAdmMap[key];
-            changedMap = true;
+    // ১১. ভর্তি ও অফিস মডিউল (অনুমতি সাপেক্ষে)
+    if (canDeleteSlice("admissions") && Array.isArray(removals.admissions) && removals.admissions.length) {
+      await deleteIdsInChunks(client, "admissions", removals.admissions);
+      const curAdmMap = await loadAdmissionDetailsMapFromSupabase(client);
+      const curAuthMap = await loadStudentAuthMapFromSupabase();
+      const pathsToDelete: string[] = [];
+      let changedMap = false;
+      let changedAuth = false;
+      for (const rid of removals.admissions) {
+        const key = String(rid || "").trim();
+        const prevMeta = key ? curAdmMap[key] : undefined;
+        if (prevMeta) {
+          if (typeof prevMeta.birthCertificateStoragePath === "string" && prevMeta.birthCertificateStoragePath) {
+            pathsToDelete.push(prevMeta.birthCertificateStoragePath);
           }
-          for (const [uidKey, cred] of Object.entries(curAuthMap)) {
-            if (cred && cred.admissionId === key) {
-              delete curAuthMap[uidKey];
-              changedAuth = true;
-            }
+          if (typeof prevMeta.studentPhotoStoragePath === "string" && prevMeta.studentPhotoStoragePath) {
+            pathsToDelete.push(prevMeta.studentPhotoStoragePath);
+          }
+          if (typeof prevMeta.paymentReceiptStoragePath === "string" && prevMeta.paymentReceiptStoragePath) {
+            pathsToDelete.push(prevMeta.paymentReceiptStoragePath);
+          }
+          delete curAdmMap[key];
+          changedMap = true;
+        }
+        for (const [uidKey, cred] of Object.entries(curAuthMap)) {
+          if (cred && cred.admissionId === key) {
+            delete curAuthMap[uidKey];
+            changedAuth = true;
           }
         }
-        if (pathsToDelete.length > 0) {
-          await client.storage.from(STORAGE_BUCKET).remove(pathsToDelete).catch(() => {});
+      }
+      if (pathsToDelete.length > 0) {
+        await client.storage.from(STORAGE_BUCKET).remove(pathsToDelete).catch(() => {});
+      }
+      if (changedMap) {
+        await saveAdmissionDetailsMapToSupabase(client, curAdmMap);
+      }
+      if (changedAuth) {
+        await saveStudentAuthMapToSupabase(curAuthMap);
+      }
+      touchedTables.push("admissions", "office_docs");
+    }
+    if (canEditSlice("admissions") && Array.isArray(changes.admissions)) {
+      const admRows = changes.admissions as Record<string, unknown>[];
+      await upsertInChunks(
+        client,
+        "admissions",
+        admRows.map((r) => ({
+          id: String(r.id || ""),
+          name: String(r.name || ""),
+          cls: String(r.cls || ""),
+          section: String(r.section || "ক"),
+          guardian: String(r.guardian || ""),
+          phone: String(r.phone || ""),
+          address: String(r.address || ""),
+          status: String(r.status || "pending"),
+          apply_date: String(r.date || ""),
+          updated_at: now,
+        }))
+      );
+      const curAdmMap = await loadAdmissionDetailsMapFromSupabase(client);
+      const curAuthMap = await loadStudentAuthMapFromSupabase();
+      let mapDirty = false;
+      let authDirty = false;
+      for (const r of admRows) {
+        const id = String(r.id || "").trim();
+        if (!id) continue;
+        const meta = extractAdmissionMeta(r);
+        if (Object.values(meta).some((v) => Boolean(v))) {
+          curAdmMap[id] = { ...(curAdmMap[id] || {}), ...meta };
+          mapDirty = true;
         }
-        if (changedMap) {
-          await saveAdmissionDetailsMapToSupabase(client, curAdmMap);
-        }
-        if (changedAuth) {
-          await saveStudentAuthMapToSupabase(curAuthMap);
-        }
-        touchedTables.push("admissions", "office_docs");
-      }
-      if (Array.isArray(changes.admissions)) {
-        const admRows = changes.admissions as Record<string, unknown>[];
-        await upsertInChunks(
-          client,
-          "admissions",
-          admRows.map((r) => ({
-            id: String(r.id || ""),
-            name: String(r.name || ""),
-            cls: String(r.cls || ""),
-            section: String(r.section || "ক"),
-            guardian: String(r.guardian || ""),
-            phone: String(r.phone || ""),
-            address: String(r.address || ""),
-            status: String(r.status || "pending"),
-            apply_date: String(r.date || ""),
-            updated_at: now,
-          }))
-        );
-        const curAdmMap = await loadAdmissionDetailsMapFromSupabase(client);
-        const curAuthMap = await loadStudentAuthMapFromSupabase();
-        let mapDirty = false;
-        let authDirty = false;
-        for (const r of admRows) {
-          const id = String(r.id || "").trim();
-          if (!id) continue;
-          const meta = extractAdmissionMeta(r);
-          if (Object.values(meta).some((v) => Boolean(v))) {
-            curAdmMap[id] = { ...(curAdmMap[id] || {}), ...meta };
-            mapDirty = true;
-          }
-          const stuUid = String(meta.studentUserId || "").trim().toUpperCase();
-          if (stuUid && curAuthMap[stuUid]) {
-            curAuthMap[stuUid] = {
-              ...curAuthMap[stuUid],
-              admissionId: id,
-              linkedStudentId: String(meta.linkedStudentId || curAuthMap[stuUid].linkedStudentId || ""),
-              name: String(r.name || curAuthMap[stuUid].name || ""),
-              cls: String(r.cls || curAuthMap[stuUid].cls || ""),
-              section: String(r.section || curAuthMap[stuUid].section || ""),
-              year: String(meta.year || curAuthMap[stuUid].year || ""),
-            };
-            authDirty = true;
-          }
-        }
-        if (mapDirty) {
-          await saveAdmissionDetailsMapToSupabase(client, curAdmMap);
-        }
-        if (authDirty) {
-          await saveStudentAuthMapToSupabase(curAuthMap);
-        }
-        touchedTables.push("admissions", "office_docs");
-      }
-
-      if (Array.isArray(removals.departments) && removals.departments.length) {
-        await deleteIdsInChunks(client, "departments", removals.departments);
-        touchedTables.push("departments");
-      }
-      if (Array.isArray(changes.departments)) {
-        await upsertInChunks(
-          client,
-          "departments",
-          (changes.departments as Record<string, unknown>[]).map((r) => ({
-            id: String(r.id || ""),
-            name: String(r.name || ""),
-            head: String(r.head || ""),
-            note: String(r.note || ""),
-            updated_at: now,
-          }))
-        );
-        touchedTables.push("departments");
-      }
-
-      if (Array.isArray(removals.employees) && removals.employees.length) {
-        await deleteIdsInChunks(client, "employees", removals.employees);
-        touchedTables.push("employees");
-      }
-      if (Array.isArray(changes.employees)) {
-        await upsertInChunks(
-          client,
-          "employees",
-          (changes.employees as Record<string, unknown>[]).map((r) => ({
-            id: String(r.id || ""),
-            name: String(r.name || ""),
-            dept: String(r.dept || ""),
-            designation: String(r.designation || ""),
-            phone: String(r.phone || ""),
-            email: String(r.email || ""),
-            salary: Number(r.salary || 0),
-            join_date: String(r.joinDate || ""),
-            status: String(r.status || "সক্রিয়"),
-            updated_at: now,
-          }))
-        );
-        touchedTables.push("employees");
-      }
-
-      if (changes.officeAttendance && typeof changes.officeAttendance === "object") {
-        const oa = changes.officeAttendance as Record<string, Record<string, string>>;
-        const rows: Record<string, unknown>[] = [];
-        for (const [dt, empMap] of Object.entries(oa)) {
-          if (!empMap || typeof empMap !== "object") continue;
-          for (const [eid, st] of Object.entries(empMap)) {
-            rows.push({
-              id: `${dt}|${eid}`,
-              att_date: dt,
-              emp_id: eid,
-              status: String(st || "P"),
-              updated_at: now,
-            });
-          }
-        }
-        await upsertInChunks(client, "office_attendance", rows);
-        touchedTables.push("office_attendance");
-      }
-
-      if (Array.isArray(removals.leaves) && removals.leaves.length) {
-        await deleteIdsInChunks(client, "leaves", removals.leaves);
-        touchedTables.push("leaves");
-      }
-      if (Array.isArray(changes.leaves)) {
-        await upsertInChunks(
-          client,
-          "leaves",
-          (changes.leaves as Record<string, unknown>[]).map((r) => ({
-            id: String(r.id || ""),
-            emp_id: String(r.empId || ""),
-            type: String(r.type || ""),
-            from_date: String(r.from || ""),
-            to_date: String(r.to || ""),
-            reason: String(r.reason || ""),
-            status: String(r.status || "pending"),
-            updated_at: now,
-          }))
-        );
-        touchedTables.push("leaves");
-      }
-
-      if (Array.isArray(removals.payroll) && removals.payroll.length) {
-        await deleteIdsInChunks(client, "payroll", removals.payroll);
-        touchedTables.push("payroll");
-      }
-      if (Array.isArray(changes.payroll)) {
-        await upsertInChunks(
-          client,
-          "payroll",
-          (changes.payroll as Record<string, unknown>[]).map((r) => ({
-            id: String(r.id || ""),
-            emp_id: String(r.empId || ""),
-            month: String(r.month || ""),
-            basic: Number(r.basic || 0),
-            allowance: Number(r.allowance || 0),
-            deduction: Number(r.deduction || 0),
-            updated_at: now,
-          }))
-        );
-        touchedTables.push("payroll");
-      }
-
-      if (Array.isArray(removals.tasks) && removals.tasks.length) {
-        await deleteIdsInChunks(client, "tasks", removals.tasks);
-        touchedTables.push("tasks");
-      }
-      if (Array.isArray(changes.tasks)) {
-        await upsertInChunks(
-          client,
-          "tasks",
-          (changes.tasks as Record<string, unknown>[]).map((r) => ({
-            id: String(r.id || ""),
-            title: String(r.title || ""),
-            emp_id: String(r.empId || ""),
-            due: String(r.due || ""),
-            priority: String(r.priority || "মাঝারি"),
-            status: String(r.status || "চলমান"),
-            updated_at: now,
-          }))
-        );
-        touchedTables.push("tasks");
-      }
-
-      if (Array.isArray(removals.expenses) && removals.expenses.length) {
-        await deleteIdsInChunks(client, "expenses", removals.expenses);
-        touchedTables.push("expenses");
-      }
-      if (Array.isArray(changes.expenses)) {
-        await upsertInChunks(
-          client,
-          "expenses",
-          (changes.expenses as Record<string, unknown>[]).map((r) => ({
-            id: String(r.id || ""),
-            title: String(r.title || ""),
-            category: String(r.category || ""),
-            amount: Number(r.amount || 0),
-            exp_date: String(r.date || ""),
-            note: String(r.note || ""),
-            updated_at: now,
-          }))
-        );
-        touchedTables.push("expenses");
-      }
-
-      if (Array.isArray(removals.officeDocs) && removals.officeDocs.length) {
-        const safeIds = removals.officeDocs.filter((id) => {
-          const s = String(id || "");
-          return (
-            s !== "__master_auth_v1__" &&
-            s !== "__teacher_profiles_v1__" &&
-            s !== "__class_routine_v1__" &&
-            s !== "__exam_seat_plans_v1__" &&
-            s !== "__question_bank_v1__" &&
-            s !== "__school_circulars_v1__" &&
-            s !== "__school_homework_v1__" &&
-            s !== "__school_achievements_v1__" &&
-            s !== "__school_years_v1__"
-          );
-        });
-        if (safeIds.length) {
-          await deleteIdsInChunks(client, "office_docs", safeIds);
-          touchedTables.push("office_docs");
+        const stuUid = String(meta.studentUserId || "").trim().toUpperCase();
+        if (stuUid && curAuthMap[stuUid]) {
+          curAuthMap[stuUid] = {
+            ...curAuthMap[stuUid],
+            admissionId: id,
+            linkedStudentId: String(meta.linkedStudentId || curAuthMap[stuUid].linkedStudentId || ""),
+            name: String(r.name || curAuthMap[stuUid].name || ""),
+            cls: String(r.cls || curAuthMap[stuUid].cls || ""),
+            section: String(r.section || curAuthMap[stuUid].section || ""),
+            year: String(meta.year || curAuthMap[stuUid].year || ""),
+          };
+          authDirty = true;
         }
       }
-      if (Array.isArray(changes.officeDocs)) {
-        const safeDocs = (changes.officeDocs as Record<string, unknown>[]).filter(
-          (r) => {
-            const id = String(r.id || "");
-            const cat = String(r.category || "");
-            return (
-              id !== "__master_auth_v1__" &&
-              cat !== "__system_auth__" &&
-              id !== "__teacher_profiles_v1__" &&
-              cat !== "__system_teacher_meta__" &&
-              id !== "__class_routine_v1__" &&
-              cat !== "__system_routine__" &&
-              id !== "__exam_seat_plans_v1__" &&
-              cat !== "__system_exam_seat_plans__" &&
-              id !== "__question_bank_v1__" &&
-              cat !== "__system_question_bank__" &&
-              id !== "__school_circulars_v1__" &&
-              cat !== "__system_circulars__" &&
-              id !== "__school_homework_v1__" &&
-              cat !== "__system_homework__" &&
-              id !== "__school_achievements_v1__" &&
-              cat !== "__system_achievements__" &&
-              id !== "__admission_details_v1__" &&
-              cat !== "__system_admission_details__" &&
-              id !== "__student_auth_v1__" &&
-              cat !== "__system_student_auth__" &&
-              id !== "__student_fee_payments_v1__" &&
-              cat !== "__system_student_fee_payments__" &&
-              id !== "__school_years_v1__" &&
-              cat !== "__system_years__"
-            );
-          }
-        );
-        await upsertInChunks(
-          client,
-          "office_docs",
-          safeDocs.map((r) => ({
-            id: String(r.id || ""),
-            title: String(r.title || ""),
-            category: String(r.category || ""),
-            doc_date: String(r.date || ""),
-            note: String(r.note || ""),
+      if (mapDirty) {
+        await saveAdmissionDetailsMapToSupabase(client, curAdmMap);
+      }
+      if (authDirty) {
+        await saveStudentAuthMapToSupabase(curAuthMap);
+      }
+      touchedTables.push("admissions", "office_docs");
+    }
+
+    if (canDeleteSlice("departments") && Array.isArray(removals.departments) && removals.departments.length) {
+      await deleteIdsInChunks(client, "departments", removals.departments);
+      touchedTables.push("departments");
+    }
+    if (canEditSlice("departments") && Array.isArray(changes.departments)) {
+      await upsertInChunks(
+        client,
+        "departments",
+        (changes.departments as Record<string, unknown>[]).map((r) => ({
+          id: String(r.id || ""),
+          name: String(r.name || ""),
+          head: String(r.head || ""),
+          note: String(r.note || ""),
+          updated_at: now,
+        }))
+      );
+      touchedTables.push("departments");
+    }
+
+    if (canDeleteSlice("employees") && Array.isArray(removals.employees) && removals.employees.length) {
+      await deleteIdsInChunks(client, "employees", removals.employees);
+      touchedTables.push("employees");
+    }
+    if (canEditSlice("employees") && Array.isArray(changes.employees)) {
+      await upsertInChunks(
+        client,
+        "employees",
+        (changes.employees as Record<string, unknown>[]).map((r) => ({
+          id: String(r.id || ""),
+          name: String(r.name || ""),
+          dept: String(r.dept || ""),
+          designation: String(r.designation || ""),
+          phone: String(r.phone || ""),
+          email: String(r.email || ""),
+          salary: Number(r.salary || 0),
+          join_date: String(r.joinDate || ""),
+          status: String(r.status || "সক্রিয়"),
+          updated_at: now,
+        }))
+      );
+      touchedTables.push("employees");
+    }
+
+    if (canEditSlice("officeAttendance") && changes.officeAttendance && typeof changes.officeAttendance === "object") {
+      const oa = changes.officeAttendance as Record<string, Record<string, string>>;
+      const rows: Record<string, unknown>[] = [];
+      for (const [dt, empMap] of Object.entries(oa)) {
+        if (!empMap || typeof empMap !== "object") continue;
+        for (const [eid, st] of Object.entries(empMap)) {
+          rows.push({
+            id: `${dt}|${eid}`,
+            att_date: dt,
+            emp_id: eid,
+            status: String(st || "P"),
             updated_at: now,
-          }))
+          });
+        }
+      }
+      await upsertInChunks(client, "office_attendance", rows);
+      touchedTables.push("office_attendance");
+    }
+
+    if (canDeleteSlice("leaves") && Array.isArray(removals.leaves) && removals.leaves.length) {
+      await deleteIdsInChunks(client, "leaves", removals.leaves);
+      touchedTables.push("leaves");
+    }
+    if (canEditSlice("leaves") && Array.isArray(changes.leaves)) {
+      await upsertInChunks(
+        client,
+        "leaves",
+        (changes.leaves as Record<string, unknown>[]).map((r) => ({
+          id: String(r.id || ""),
+          emp_id: String(r.empId || ""),
+          type: String(r.type || ""),
+          from_date: String(r.from || ""),
+          to_date: String(r.to || ""),
+          reason: String(r.reason || ""),
+          status: String(r.status || "pending"),
+          updated_at: now,
+        }))
+      );
+      touchedTables.push("leaves");
+    }
+
+    if (canDeleteSlice("payroll") && Array.isArray(removals.payroll) && removals.payroll.length) {
+      await deleteIdsInChunks(client, "payroll", removals.payroll);
+      touchedTables.push("payroll");
+    }
+    if (canEditSlice("payroll") && Array.isArray(changes.payroll)) {
+      await upsertInChunks(
+        client,
+        "payroll",
+        (changes.payroll as Record<string, unknown>[]).map((r) => ({
+          id: String(r.id || ""),
+          emp_id: String(r.empId || ""),
+          month: String(r.month || ""),
+          basic: Number(r.basic || 0),
+          allowance: Number(r.allowance || 0),
+          deduction: Number(r.deduction || 0),
+          updated_at: now,
+        }))
+      );
+      touchedTables.push("payroll");
+    }
+
+    if (canDeleteSlice("tasks") && Array.isArray(removals.tasks) && removals.tasks.length) {
+      await deleteIdsInChunks(client, "tasks", removals.tasks);
+      touchedTables.push("tasks");
+    }
+    if (canEditSlice("tasks") && Array.isArray(changes.tasks)) {
+      await upsertInChunks(
+        client,
+        "tasks",
+        (changes.tasks as Record<string, unknown>[]).map((r) => ({
+          id: String(r.id || ""),
+          title: String(r.title || ""),
+          emp_id: String(r.empId || ""),
+          due: String(r.due || ""),
+          priority: String(r.priority || "মাঝারি"),
+          status: String(r.status || "চলমান"),
+          updated_at: now,
+        }))
+      );
+      touchedTables.push("tasks");
+    }
+
+    if (canDeleteSlice("expenses") && Array.isArray(removals.expenses) && removals.expenses.length) {
+      await deleteIdsInChunks(client, "expenses", removals.expenses);
+      touchedTables.push("expenses");
+    }
+    if (canEditSlice("expenses") && Array.isArray(changes.expenses)) {
+      await upsertInChunks(
+        client,
+        "expenses",
+        (changes.expenses as Record<string, unknown>[]).map((r) => ({
+          id: String(r.id || ""),
+          title: String(r.title || ""),
+          category: String(r.category || ""),
+          amount: Number(r.amount || 0),
+          exp_date: String(r.date || ""),
+          note: String(r.note || ""),
+          updated_at: now,
+        }))
+      );
+      touchedTables.push("expenses");
+    }
+
+    if (canDeleteSlice("officeDocs") && Array.isArray(removals.officeDocs) && removals.officeDocs.length) {
+      const safeIds = removals.officeDocs.filter((id) => {
+        const s = String(id || "");
+        return (
+          s !== "__master_auth_v1__" &&
+          s !== "__teacher_profiles_v1__" &&
+          s !== "__class_routine_v1__" &&
+          s !== "__exam_seat_plans_v1__" &&
+          s !== "__question_bank_v1__" &&
+          s !== "__school_circulars_v1__" &&
+          s !== "__school_homework_v1__" &&
+          s !== "__school_achievements_v1__" &&
+          s !== "__admission_details_v1__" &&
+          s !== "__student_auth_v1__" &&
+          s !== "__student_fee_payments_v1__" &&
+          s !== "__school_recruitment_v1__" &&
+          s !== "__staff_auth_v1__" &&
+          s !== "__school_years_v1__" &&
+          s !== "__seed_2026_full10_v1__"
         );
+      });
+      if (safeIds.length) {
+        await deleteIdsInChunks(client, "office_docs", safeIds);
         touchedTables.push("office_docs");
       }
+    }
+    if (canEditSlice("officeDocs") && Array.isArray(changes.officeDocs)) {
+      const safeDocs = (changes.officeDocs as Record<string, unknown>[]).filter(
+        (r) => {
+          const id = String(r.id || "");
+          const cat = String(r.category || "");
+          return (
+            id !== "__master_auth_v1__" &&
+            cat !== "__system_auth__" &&
+            id !== "__teacher_profiles_v1__" &&
+            cat !== "__system_teacher_meta__" &&
+            id !== "__class_routine_v1__" &&
+            cat !== "__system_routine__" &&
+            id !== "__exam_seat_plans_v1__" &&
+            cat !== "__system_exam_seat_plans__" &&
+            id !== "__question_bank_v1__" &&
+            cat !== "__system_question_bank__" &&
+            id !== "__school_circulars_v1__" &&
+            cat !== "__system_circulars__" &&
+            id !== "__school_homework_v1__" &&
+            cat !== "__system_homework__" &&
+            id !== "__school_achievements_v1__" &&
+            cat !== "__system_achievements__" &&
+            id !== "__admission_details_v1__" &&
+            cat !== "__system_admission_details__" &&
+            id !== "__student_auth_v1__" &&
+            cat !== "__system_student_auth__" &&
+            id !== "__student_fee_payments_v1__" &&
+            cat !== "__system_student_fee_payments__" &&
+            id !== "__school_recruitment_v1__" &&
+            cat !== "__system_recruitment__" &&
+            id !== "__staff_auth_v1__" &&
+            cat !== "__system_staff_auth__" &&
+            id !== "__school_years_v1__" &&
+            cat !== "__system_years__" &&
+            id !== "__seed_2026_full10_v1__" &&
+            cat !== "__system_seed__"
+          );
+        }
+      );
+      await upsertInChunks(
+        client,
+        "office_docs",
+        safeDocs.map((r) => ({
+          id: String(r.id || ""),
+          title: String(r.title || ""),
+          category: String(r.category || ""),
+          doc_date: String(r.date || ""),
+          note: String(r.note || ""),
+          updated_at: now,
+        }))
+      );
+      touchedTables.push("office_docs");
     }
 
     if (touchedTables.length > 0) {
@@ -3590,6 +3643,128 @@ export async function ensure2026TenFullInfoSeedInSupabase(): Promise<{
   return seed2026InFlight;
 }
 
+export type StaffPermissionLevel = "view" | "view_edit" | "view_edit_delete";
 
+export interface StaffAuthAccount {
+  id: string;
+  name: string;
+  designation: string;
+  email: string;
+  phone: string;
+  photoUrl: string;
+  photoStoragePath?: string;
+  salt: string;
+  hash: string;
+  active: boolean;
+  modulePermissions?: Record<string, StaffPermissionLevel>;
+  createdAt: string;
+  updatedAt: string;
+  createdBy?: string;
+}
 
+export async function loadStaffAccountsFromSupabase(): Promise<{
+  ok: boolean;
+  found: boolean;
+  accounts: StaffAuthAccount[];
+}> {
+  const client = getSupabaseClient();
+  if (!client) return { ok: false, found: false, accounts: [] };
+  try {
+    const { data, error } = await client
+      .from("office_docs")
+      .select("id, category, note")
+      .eq("id", "__staff_auth_v1__")
+      .maybeSingle();
+    if (error) return { ok: false, found: false, accounts: [] };
+    if (!data || String(data.category || "") !== "__system_staff_auth__") {
+      return { ok: true, found: false, accounts: [] };
+    }
+    const parsed = JSON.parse(String(data.note || "[]"));
+    return {
+      ok: true,
+      found: true,
+      accounts: Array.isArray(parsed) ? (parsed as StaffAuthAccount[]) : [],
+    };
+  } catch {
+    return { ok: false, found: false, accounts: [] };
+  }
+}
 
+export async function saveStaffAccountsToSupabase(
+  accounts: StaffAuthAccount[]
+): Promise<boolean> {
+  const client = getSupabaseClient();
+  if (!client) return false;
+  try {
+    const now = new Date().toISOString();
+    const { error } = await client.from("office_docs").upsert(
+      {
+        id: "__staff_auth_v1__",
+        title: "Teacher & Staff Auth Accounts",
+        category: "__system_staff_auth__",
+        doc_date: now.slice(0, 10),
+        note: JSON.stringify(accounts),
+        updated_at: now,
+      },
+      { onConflict: "id" }
+    );
+    return !error;
+  } catch {
+    return false;
+  }
+}
+
+export async function uploadStaffAccountPhotoToSupabase(
+  source: string
+): Promise<{ url: string; storagePath: string }> {
+  const s = String(source || "").trim();
+  if (!s) return { url: "", storagePath: "" };
+  if (/^https?:\/\//i.test(s)) {
+    try {
+      const parsed = new URL(s);
+      if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+        return { url: parsed.toString(), storagePath: "" };
+      }
+    } catch {
+      return { url: "", storagePath: "" };
+    }
+  }
+  const match = s.match(/^data:(image\/(?:jpeg|jpg|png|webp));base64,([A-Za-z0-9+/=\r\n]+)$/i);
+  if (!match) return { url: "", storagePath: "" };
+  const rawMime = match[1].toLowerCase();
+  const mime = rawMime === "image/jpg" ? "image/jpeg" : rawMime;
+  const ext = mime === "image/png" ? "png" : mime === "image/webp" ? "webp" : "jpg";
+  const buffer = Buffer.from(match[2].replace(/\s+/g, ""), "base64");
+  if (!buffer.length || buffer.length > 5 * 1024 * 1024) {
+    return { url: "", storagePath: "" };
+  }
+
+  const client = getSupabaseClient();
+  if (client) {
+    const storagePath = `staff-accounts/${Date.now()}-${crypto.randomUUID().slice(0, 8)}.${ext}`;
+    try {
+      const { error: uploadErr } = await client.storage
+        .from(STORAGE_BUCKET)
+        .upload(storagePath, buffer, {
+          contentType: mime,
+          upsert: false,
+        });
+      if (!uploadErr) {
+        const { data: urlData } = client.storage.from(STORAGE_BUCKET).getPublicUrl(storagePath);
+        if (urlData?.publicUrl) {
+          return { url: urlData.publicUrl, storagePath };
+        }
+      }
+    } catch {
+      // Fallback to inline data URL below
+    }
+  }
+  return { url: s.length <= 2_500_000 ? s : "", storagePath: "" };
+}
+
+export async function deleteStaffAccountPhotoFromSupabase(storagePath?: string): Promise<void> {
+  const client = getSupabaseClient();
+  const p = String(storagePath || "").trim();
+  if (!client || !p) return;
+  await client.storage.from(STORAGE_BUCKET).remove([p]).catch(() => {});
+}

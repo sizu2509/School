@@ -1567,6 +1567,8 @@ function RecruitmentEditModal({ app, onSave, onClose }) {
 export function RecruitmentAdminModule({
   applications = [],
   settings,
+  canEdit = true,
+  canDelete = true,
   onUpdateApplication,
   onDeleteApplication,
   onFinalApproveApplication,
@@ -1609,6 +1611,7 @@ export function RecruitmentAdminModule({
   }, [applications, tab, search]);
 
   const handleProvisionalApprove = async (app) => {
+    if (!canEdit) return;
     setBusyId(app.id);
     try {
       const ok = await onUpdateApplication(app.id, { status: "provisional" });
@@ -1621,6 +1624,7 @@ export function RecruitmentAdminModule({
   };
 
   const handleFinalApprove = async (app) => {
+    if (!canEdit) return;
     setBusyId(app.id);
     try {
       await onFinalApproveApplication(app);
@@ -1630,6 +1634,7 @@ export function RecruitmentAdminModule({
   };
 
   const handleDelete = async (id) => {
+    if (!canDelete) return;
     setBusyId(id);
     try {
       await onDeleteApplication(id);
@@ -1640,6 +1645,7 @@ export function RecruitmentAdminModule({
   };
 
   const handleSaveEdit = async (id, patchBody) => {
+    if (!canEdit) return;
     const ok = await onUpdateApplication(id, patchBody);
     if (ok) {
       setEditApp(null);
@@ -1805,17 +1811,19 @@ export function RecruitmentAdminModule({
                         📄 {L("PDF ডাউনলোড", "Download PDF")}
                       </button>
 
-                      <button
-                        type="button"
-                        className="mini-btn"
-                        style={{ background: "var(--accent-soft)", color: "var(--ink)", borderColor: "var(--accent)" }}
-                        onClick={() => setEditApp(app)}
-                        disabled={isBusy}
-                      >
-                        ✏️ {L("এডিট", "Edit")}
-                      </button>
+                      {canEdit && (
+                        <button
+                          type="button"
+                          className="mini-btn"
+                          style={{ background: "var(--accent-soft)", color: "var(--ink)", borderColor: "var(--accent)" }}
+                          onClick={() => setEditApp(app)}
+                          disabled={isBusy}
+                        >
+                          ✏️ {L("এডিট", "Edit")}
+                        </button>
+                      )}
 
-                      {app.status === "pending" && (
+                      {canEdit && app.status === "pending" && (
                         <button
                           type="button"
                           className="mini-btn"
@@ -1827,7 +1835,7 @@ export function RecruitmentAdminModule({
                         </button>
                       )}
 
-                      {app.status === "provisional" && (
+                      {canEdit && app.status === "provisional" && (
                         <button
                           type="button"
                           className="mini-btn"
@@ -1839,7 +1847,7 @@ export function RecruitmentAdminModule({
                         </button>
                       )}
 
-                      {confirmDeleteId === app.id ? (
+                      {canDelete && (confirmDeleteId === app.id ? (
                         <>
                           <button
                             type="button"
@@ -1868,7 +1876,7 @@ export function RecruitmentAdminModule({
                         >
                           🗑 {L("ডিলিট", "Delete")}
                         </button>
-                      )}
+                      ))}
                     </div>
                   </div>
                 </div>

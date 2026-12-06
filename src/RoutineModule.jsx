@@ -746,6 +746,7 @@ function RoutineSlotModal({
   normalizeSectionSubjects,
   teacherCoversSubject,
   canApproveConsecutive,
+  canDelete = true,
   onSave,
   onDelete,
   onClose
@@ -1087,7 +1088,7 @@ function RoutineSlotModal({
               {mergedRange ? ` (${mergedRange})` : ""}
             </p>
           </div>
-          {existingEntry && (
+          {existingEntry && canDelete && (
             <button
               type="button"
               className="mini-btn red"
@@ -1467,6 +1468,8 @@ export default function RoutineModule({
   data,
   setData,
   isStudent,
+  canEdit = true,
+  canDelete = true,
   canApproveConsecutive = false,
   settings,
   activeYear = "2026",
@@ -1482,6 +1485,8 @@ export default function RoutineModule({
   onDeleteTeacher,
   toast
 }) {
+  const allowEdit = !isStudent && canEdit;
+  const allowDelete = !isStudent && canDelete;
   const { lang, L } = useLang();
   const routine = useMemo(() => normalizeRoutineState(data && data.routine), [data]);
   const cfg = routine.config;
@@ -1604,6 +1609,7 @@ export default function RoutineModule({
   }, []);
 
   const updateRoutine = updater => {
+    if (!allowEdit && !allowDelete) return;
     setData(prev => {
       const cur = normalizeRoutineState(prev.routine);
       const next = typeof updater === "function" ? updater(cur) : updater;
@@ -1612,6 +1618,7 @@ export default function RoutineModule({
   };
 
   const updateConfig = patchCfg => {
+    if (!allowEdit) return;
     updateRoutine(prev => ({
       ...prev,
       config: normalizeRoutineConfig({ ...prev.config, ...patchCfg })
@@ -1673,6 +1680,7 @@ export default function RoutineModule({
   };
 
   const runSmartGenerate = () => {
+    if (!allowEdit) return;
     if (selectedClassesList.length === 0) {
       setShowClassSelector(true);
       toast(L("রুটিন তৈরির আগে অনুগ্রহ করে কমপক্ষে ১টি শ্রেণি সিলেক্ট করুন", "Please select at least 1 class before generating the routine"), true);
@@ -1711,6 +1719,7 @@ export default function RoutineModule({
   };
 
   const runAutoCoordinateStreaks = () => {
+    if (!allowEdit) return;
     const { routine: nextRoutine, fixedCount } = autoCoordinateRoutineViolations({
       routine,
       timeline,
@@ -1777,12 +1786,14 @@ export default function RoutineModule({
   };
 
   const runClearAllEntries = () => {
+    if (!allowDelete) return;
     updateRoutine(prev => ({ ...prev, entries: {} }));
     setConfirmClearAll(false);
     toast(L("রুটিনের সকল পিরিয়ড খালি করা হয়েছে", "All routine slots cleared"));
   };
 
   const saveRoutineSlot = payload => {
+    if (!allowEdit) return;
     const daysToSave = Array.isArray(payload.days) && payload.days.length ? payload.days : [payload.day];
     updateRoutine(prev => {
       const nextEntries = { ...prev.entries };
@@ -1854,6 +1865,7 @@ export default function RoutineModule({
   };
 
   const deleteRoutineSlot = ({ day, days, secKey, period, oldCommonId }) => {
+    if (!allowDelete) return;
     const daysToDelete = Array.isArray(days) && days.length ? days : [day];
     updateRoutine(prev => {
       const nextEntries = { ...prev.entries };
@@ -1884,6 +1896,7 @@ export default function RoutineModule({
   };
 
   const clearTeacherFromRoutine = teacherId => {
+    if (!allowDelete) return;
     updateRoutine(prev => {
       const nextEntries = {};
       Object.entries(prev.entries || {}).forEach(([k, e]) => {
@@ -1898,6 +1911,7 @@ export default function RoutineModule({
   };
 
   const removeTeacherFromRoutineList = teacherId => {
+    if (!allowDelete) return;
     const tObj = teacherById.get(teacherId);
     updateRoutine(prev => {
       const nextEntries = {};
@@ -1919,6 +1933,7 @@ export default function RoutineModule({
   };
 
   const handleAddTeacherToRoutine = payload => {
+    if (!allowEdit) return;
     const tObj = teacherById.get(payload.teacherId);
     updateRoutine(prev => ({
       ...prev,
@@ -1950,6 +1965,7 @@ export default function RoutineModule({
   };
 
   const addSubjectToTeacherInline = (teacherId, rawSub) => {
+    if (!allowEdit) return;
     const sub = String(rawSub || "").trim();
     if (!sub) return;
     setData(prev => ({
@@ -1967,6 +1983,7 @@ export default function RoutineModule({
   };
 
   const removeExtraSubjectFromTeacher = (teacherId, subName) => {
+    if (!allowDelete) return;
     setData(prev => ({
       ...prev,
       teachers: (prev.teachers || []).map(rawT => {
@@ -1982,6 +1999,7 @@ export default function RoutineModule({
   };
 
   const saveTeacherShortCodeInline = (teacherId, rawCode) => {
+    if (!allowEdit) return;
     const clean = String(rawCode || "").trim().slice(0, 12);
     setData(prev => ({
       ...prev,
@@ -2000,6 +2018,7 @@ export default function RoutineModule({
   };
 
   const saveTeacherClassAssignments = ({ teacherId, teachingClasses, assignments }) => {
+    if (!allowEdit) return;
     setData(prev => ({
       ...prev,
       teachers: (prev.teachers || []).map(rawT => {
@@ -2229,7 +2248,7 @@ export default function RoutineModule({
           ))}
         </div>
 
-        {!isStudent && (
+        {allowEdit && (
           <div style={{ display: "flex", gap: 7, flexWrap: "wrap", alignItems: "center" }}>
             <button
               type="button"
@@ -2285,7 +2304,7 @@ export default function RoutineModule({
       </div>
 
       {/* ০. মাস্টার রুটিনের জন্য শ্রেণি নির্বাচন প্যানেল */}
-      {!isStudent && showClassSelector && (
+      {allowEdit && showClassSelector && (
         <section className="card routine-panel" aria-label={L("রুটিনের জন্য শ্রেণি নির্বাচন", "Select Classes for Routine")} style={{ padding: "12px 16px" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 10 }}>
             <div>
@@ -2355,7 +2374,7 @@ export default function RoutineModule({
       )}
 
       {/* ১. সময়সূচী ও বিরতি কাস্টোমাইজার প্যানেল */}
-      {!isStudent && showCustomizer && (
+      {allowEdit && showCustomizer && (
         <section className="card routine-panel" aria-label={L("ক্লাস সময় ও বিরতি কাস্টোমাইজ", "Customize Periods & Breaks")}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 12 }}>
             <div>
@@ -2370,7 +2389,7 @@ export default function RoutineModule({
                 {L("⚡ জেনারেট (এই সময়সূচীতে)", "⚡ Generate with This Schedule")}
               </button>
 
-              {confirmClearAll ? (
+              {allowDelete && (confirmClearAll ? (
                 <span style={{ display: "inline-flex", gap: 5, alignItems: "center" }}>
                   <button type="button" className="mini-btn red" onClick={runClearAllEntries}>{L("সব মুছুন নিশ্চিত", "Confirm Clear All")}</button>
                   <button type="button" className="mini-btn" onClick={() => setConfirmClearAll(false)}>{L("না", "No")}</button>
@@ -2379,7 +2398,7 @@ export default function RoutineModule({
                 <button type="button" className="mini-btn red" onClick={() => setConfirmClearAll(true)}>
                   {L("সব ক্লাস খালি করুন", "Clear All Slots")}
                 </button>
-              )}
+              ))}
             </div>
           </div>
 
@@ -2561,7 +2580,7 @@ export default function RoutineModule({
                 "A teacher cannot take 3 consecutive classes without a break or free period."
               )}
             </div>
-            {!isStudent && (
+            {allowEdit && (
               <button
                 type="button"
                 className="btn btn-brand btn-sm"
@@ -2581,7 +2600,7 @@ export default function RoutineModule({
                     <b className="tabular-nums">{toBnStr(run.periods.length, lang)} {L("ক্লাস", "classes")}</b> (
                     {run.periods.map(pNum => ordinalPeriodBn(pNum, lang)).join(", ")})
                   </span>
-                  {!isStudent && canApproveConsecutive && (
+                  {allowEdit && canApproveConsecutive && (
                     <button
                       type="button"
                       className="mini-btn"
@@ -2608,7 +2627,7 @@ export default function RoutineModule({
                 return `${idx > 0 ? ", " : ""}${t ? t.name : r.teacherId} (${tDay(r.day, lang)}: ${r.periods.map(pN => ordinalPeriodBn(pN, lang)).join("+")})`;
               }).join("")}
             </span>
-            {!isStudent && canApproveConsecutive && (
+            {allowEdit && canApproveConsecutive && (
               <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                 {approvedStreakRuns.map((r, idx) => {
                   const t = teacherById.get(r.teacherId);
@@ -2631,7 +2650,7 @@ export default function RoutineModule({
       )}
 
       {/* ২. শিক্ষক তালিকা, বরাদ্দকৃত বিষয় ও পুরো সপ্তাহে মোট ক্লাস সংখ্যা প্যানেল */}
-      {!isStudent && showTeacherPanel && (
+      {allowEdit && showTeacherPanel && (
         <section className="card routine-panel" aria-label={L("শিক্ষক, বরাদ্দকৃত বিষয় ও সাপ্তাহিক ক্লাস সংখ্যা", "Teachers, Subjects & Weekly Load")}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 10 }}>
             <div>
@@ -2804,14 +2823,16 @@ export default function RoutineModule({
                           {extraSubs.map(es => (
                             <span key={es} className="sub-badge warn" style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
                               {tSubject(es, lang)}
-                              <button
-                                type="button"
-                                aria-label={L(`${es} বিষয় সরান`, `Remove ${tSubject(es, lang)}`)}
-                                onClick={() => removeExtraSubjectFromTeacher(t.id, es)}
-                                style={{ background: "none", border: "none", padding: 0, fontWeight: 700, color: "inherit", lineHeight: 1 }}
-                              >
-                                ×
-                              </button>
+                              {allowDelete && (
+                                <button
+                                  type="button"
+                                  aria-label={L(`${es} বিষয় সরান`, `Remove ${tSubject(es, lang)}`)}
+                                  onClick={() => removeExtraSubjectFromTeacher(t.id, es)}
+                                  style={{ background: "none", border: "none", padding: 0, fontWeight: 700, color: "inherit", lineHeight: 1 }}
+                                >
+                                  ×
+                                </button>
+                              )}
                             </span>
                           ))}
                           {isAddingSub ? (
@@ -2904,7 +2925,7 @@ export default function RoutineModule({
                               {L("সম্পাদনা", "Edit")}
                             </button>
                           )}
-                          {st.weeklyPeriods > 0 && (
+                          {allowDelete && st.weeklyPeriods > 0 && (
                             clrConfirm ? (
                               <button type="button" className="mini-btn red" onClick={() => clearTeacherFromRoutine(t.id)}>
                                 {L("খালি নিশ্চিত?", "Confirm Clear?")}
@@ -2915,7 +2936,7 @@ export default function RoutineModule({
                               </button>
                             )
                           )}
-                          {delConfirm ? (
+                          {allowDelete && (delConfirm ? (
                             <span style={{ display: "inline-flex", gap: 4 }}>
                               <button
                                 type="button"
@@ -2938,7 +2959,7 @@ export default function RoutineModule({
                             >
                               {L("রিমুভ", "Remove")}
                             </button>
-                          )}
+                          ))}
                         </div>
                       </td>
                     </tr>
@@ -2986,7 +3007,7 @@ export default function RoutineModule({
               🎓 {L("ক্লাস ওয়াইজ (শ্রেণি ভিত্তিক) রুটিন দেখুন →", "View Class-wise Routine →")}
             </button>
             <span style={{ fontSize: "12.5px", color: "var(--muted)" }}>
-              {isStudent
+              {!allowEdit
                 ? L("শ্রেণি, বার ও পিরিয়ড অনুযায়ী মাস্টার ক্লাস রুটিন", "Master class routine by class, day and period")
                 : L("যেকোনো ঘরে ক্লিক করে বিষয়, শিক্ষক, স্প্লিট গ্রুপ বা কমন ক্লাস সম্পাদনা করুন", "Click any cell to edit subject, teacher, split group or common class")}
             </span>
@@ -3156,7 +3177,7 @@ export default function RoutineModule({
                                     ]
                                       .filter(Boolean)
                                       .join("\n")
-                                  : `${tClass(secMeta.clsName, lang)} (${tSection(secMeta.secName, lang)}) · ${tDay(day, lang)} · ${ordinalPeriodBn(p, lang)} ${L("পিরিয়ড", "Period")}${isStudent ? "" : L(" (ক্লিক করে ক্লাস যোগ করুন)", " (Click to assign)")}`;
+                                  : `${tClass(secMeta.clsName, lang)} (${tSection(secMeta.secName, lang)}) · ${tDay(day, lang)} · ${ordinalPeriodBn(p, lang)} ${L("পিরিয়ড", "Period")}${!allowEdit ? "" : L(" (ক্লিক করে ক্লাস যোগ করুন)", " (Click to assign)")}`;
 
                                 return (
                                   <td
@@ -3165,7 +3186,7 @@ export default function RoutineModule({
                                     title={tooltipText}
                                     className={[
                                       "routine-sum-cell",
-                                      !isStudent ? "editable" : "",
+                                      allowEdit ? "editable" : "",
                                       !entry ? "empty-cell" : "",
                                       isCommon ? "common" : "",
                                       isMerged ? "merged" : "",
@@ -3178,11 +3199,11 @@ export default function RoutineModule({
                                       .filter(Boolean)
                                       .join(" ")}
                                     onClick={() => {
-                                      if (!isStudent) setSlotModal({ day, secKey: secMeta.secKey, period: p });
+                                      if (allowEdit) setSlotModal({ day, secKey: secMeta.secKey, period: p });
                                     }}
                                   >
                                     {!entry ? (
-                                      <span className="routine-sum-empty">{isStudent ? "" : "+"}</span>
+                                      <span className="routine-sum-empty">{!allowEdit ? "" : "+"}</span>
                                     ) : (
                                       <div className="routine-sum-cell-box">
                                         {(isCommon || isMerged || cellHasClash || streakSt) && (
@@ -3340,7 +3361,7 @@ export default function RoutineModule({
                                     colSpan={cellSpan}
                                     className={[
                                       "routine-cell",
-                                      !isStudent ? "editable" : "",
+                                      allowEdit ? "editable" : "",
                                       !entry ? "empty-cell" : "",
                                       isSplit ? "split" : "",
                                       isCommon ? "common" : "",
@@ -3350,11 +3371,11 @@ export default function RoutineModule({
                                       streakSt === "approved" ? "streak-approved" : ""
                                     ].filter(Boolean).join(" ")}
                                     onClick={() => {
-                                      if (!isStudent) setSlotModal({ day, secKey: secMeta.secKey, period: p });
+                                      if (allowEdit) setSlotModal({ day, secKey: secMeta.secKey, period: p });
                                     }}
                                   >
                                     {!entry ? (
-                                      <span className="routine-empty-hint">{isStudent ? "—" : L("+ যুক্ত করুন", "+ Add")}</span>
+                                      <span className="routine-empty-hint">{!allowEdit ? "—" : L("+ যুক্ত করুন", "+ Add")}</span>
                                     ) : (
                                       <div className="routine-cell-inner">
                                         <div className="routine-cell-tags">
@@ -3472,7 +3493,7 @@ export default function RoutineModule({
                       <span className="sub-badge tabular-nums">
                         {L("সাপ্তাহিক মোট ক্লাস:", "Weekly Classes:")} {toBnStr(st.weeklyPeriods, lang)}{L("টি", "")}
                       </span>
-                      {!isStudent && (
+                      {allowEdit && (
                         <button
                           type="button"
                           className="mini-btn no-print"
@@ -3583,9 +3604,9 @@ export default function RoutineModule({
                                         return (
                                           <div
                                             key={bIdx}
-                                            className={`routine-item-line ${!isStudent ? "clickable-line" : ""}`}
+                                            className={`routine-item-line ${allowEdit ? "clickable-line" : ""}`}
                                             onClick={() => {
-                                              if (!isStudent && firstSec) {
+                                              if (allowEdit && firstSec) {
                                                 setSlotModal({ day, secKey: firstSec.secKey, period: p });
                                               }
                                             }}
@@ -3641,7 +3662,7 @@ export default function RoutineModule({
             </span>
           </div>
 
-          {totalScheduledSlots === 0 && !isStudent && (
+          {totalScheduledSlots === 0 && allowEdit && (
             <div className="card no-print" style={{ marginBottom: 14, border: "1.5px solid var(--accent)", background: "#fffbeb" }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
                 <div>
@@ -3692,7 +3713,7 @@ export default function RoutineModule({
                         </span>
                       </div>
                     </div>
-                    {!isStudent && (
+                    {allowEdit && (
                       <div className="no-print" style={{ display: "flex", alignItems: "center", gap: 6 }}>
                         <select
                           className="sec-ct-select"
@@ -3771,7 +3792,7 @@ export default function RoutineModule({
                                     colSpan={cellSpan}
                                     className={[
                                       "routine-cell",
-                                      !isStudent ? "editable" : "",
+                                      allowEdit ? "editable" : "",
                                       !entry ? "empty-cell" : "",
                                       isSplit ? "split" : "",
                                       isCommon ? "common" : "",
@@ -3780,11 +3801,11 @@ export default function RoutineModule({
                                       cStreakSt === "approved" ? "streak-approved" : ""
                                     ].filter(Boolean).join(" ")}
                                     onClick={() => {
-                                      if (!isStudent) setSlotModal({ day, secKey: secMeta.secKey, period: p });
+                                      if (allowEdit) setSlotModal({ day, secKey: secMeta.secKey, period: p });
                                     }}
                                   >
                                     {!entry ? (
-                                      <span className="routine-empty-hint">{isStudent ? "—" : L("+ যুক্ত", "+ Add")}</span>
+                                      <span className="routine-empty-hint">{!allowEdit ? "—" : L("+ যুক্ত", "+ Add")}</span>
                                     ) : (
                                       <div className="routine-cell-inner">
                                         {(isCommon || cellSpan > 1 || isSplit || cStreakSt) && (
@@ -3829,7 +3850,7 @@ export default function RoutineModule({
         </div>
       )}
 
-      {slotModal && (
+      {slotModal && allowEdit && (
         <RoutineSlotModal
           initial={slotModal}
           routine={routine}
@@ -3841,6 +3862,7 @@ export default function RoutineModule({
           normalizeSectionSubjects={normalizeSectionSubjects}
           teacherCoversSubject={teacherCoversSubject}
           canApproveConsecutive={canApproveConsecutive}
+          canDelete={allowDelete}
           onSave={saveRoutineSlot}
           onDelete={deleteRoutineSlot}
           onClose={() => setSlotModal(null)}

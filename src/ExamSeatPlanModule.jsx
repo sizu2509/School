@@ -139,6 +139,8 @@ export default function ExamSeatPlanModule({
   data,
   setData,
   isStudent,
+  canEdit = true,
+  canDelete = true,
   settings,
   activeYear,
   allSchoolSubjectNames,
@@ -148,6 +150,8 @@ export default function ExamSeatPlanModule({
   toast,
 }) {
   const { lang, L } = useLang();
+  const allowEdit = !isStudent && canEdit;
+  const allowDelete = !isStudent && canDelete;
   const curYr = normalizeYearId(activeYear || data?.activeYear || DEFAULT_ACTIVE_YEAR);
 
   const examStore = useMemo(
@@ -629,6 +633,7 @@ export default function ExamSeatPlanModule({
   };
 
   const autoGenerateMasterRoutine = () => {
+    if (!allowEdit) return;
     if (masterRtClasses.length === 0) {
       toast(L("অন্তত একটি শ্রেণি নির্বাচন করুন", "Select at least one class"), true);
       return;
@@ -697,6 +702,7 @@ export default function ExamSeatPlanModule({
   };
 
   const openEntryModal = (opts = {}) => {
+    if (!allowEdit) return;
     const cls = opts.cls || classOptions[0] || "";
     const isHol = Boolean(opts.isHoliday || isHolidayRoutineRow(opts));
     setEditingMatrixCell({
@@ -713,7 +719,7 @@ export default function ExamSeatPlanModule({
   };
 
   const saveMatrixCellEdit = (openAnotherOnSameDate = false) => {
-    if (!editingMatrixCell) return;
+    if (!allowEdit || !editingMatrixCell) return;
     if (!editingMatrixCell.date) { toast(L("তারিখ দিন", "Select a date"), true); return; }
     if (!editingMatrixCell.cls) { toast(L("শ্রেণি নির্বাচন করুন", "Select a class"), true); return; }
     const isHol = Boolean(editingMatrixCell.isHoliday);
@@ -725,6 +731,7 @@ export default function ExamSeatPlanModule({
       const list = p.routineItems || [];
       if (editingMatrixCell.rowId) {
         if (!subName) {
+          if (!allowDelete) return p;
           return { ...p, routineItems: list.filter(r => r.id !== editingMatrixCell.rowId) };
         }
         return {
@@ -786,7 +793,7 @@ export default function ExamSeatPlanModule({
   };
 
   const saveSlotDateTimeEdit = () => {
-    if (!editingSlotTime) return;
+    if (!allowEdit || !editingSlotTime) return;
     if (!editingSlotTime.date) { toast(L("নতুন তারিখ দিন", "Enter a date"), true); return; }
     updateActivePlan(p => ({
       ...p,
@@ -811,6 +818,7 @@ export default function ExamSeatPlanModule({
   };
 
   const deleteMasterDateSlot = slot => {
+    if (!allowDelete) return;
     updateActivePlan(p => ({
       ...p,
       routineItems: (p.routineItems || []).filter(
@@ -826,6 +834,7 @@ export default function ExamSeatPlanModule({
   };
 
   const updateRoutineRowField = (rowId, field, value) => {
+    if (!allowEdit) return;
     updateActivePlan(p => ({
       ...p,
       routineItems: (p.routineItems || []).map(r => (r.id === rowId ? { ...r, [field]: value } : r)),
@@ -833,6 +842,7 @@ export default function ExamSeatPlanModule({
   };
 
   const deleteRoutineRow = rowId => {
+    if (!allowDelete) return;
     updateActivePlan(p => ({
       ...p,
       routineItems: (p.routineItems || []).filter(r => r.id !== rowId),
@@ -873,6 +883,7 @@ export default function ExamSeatPlanModule({
 
   // Actions: Rooms
   const addNewRoom = () => {
+    if (!allowEdit) return;
     const rNo = roomForm.roomNo.trim();
     if (!rNo) { toast(L("রুম নং লিখুন", "Enter a room number"), true); return; }
     if (rooms.some(r => r.roomNo === rNo)) {
@@ -895,6 +906,7 @@ export default function ExamSeatPlanModule({
 
   // Primary Action: GENERATE Seat Plan, Seat Tags & Attendance Sheets!
   const handleGenerateSeatPlan = () => {
+    if (!allowEdit) return;
     const finalRoom = (customRoomNo.trim() || targetRoomNo || "").trim();
     if (!finalRoom) {
       toast(L("প্রথমে রুম নং নির্বাচন বা লিখুন", "Please select or enter a Room No"), true);
@@ -977,7 +989,7 @@ export default function ExamSeatPlanModule({
   };
 
   const removeSelectedFromRooms = () => {
-    if (selectedStudentIds.length === 0) return;
+    if (!allowDelete || selectedStudentIds.length === 0) return;
     const remSet = new Set(selectedStudentIds);
     updateActivePlan(prevPlan => {
       const kept = (prevPlan.seatAllocations || []).filter(a => !remSet.has(a.studentId));
@@ -1000,6 +1012,7 @@ export default function ExamSeatPlanModule({
   };
 
   const clearRoomAllocations = roomNo => {
+    if (!allowDelete) return;
     updateActivePlan(p => ({
       ...p,
       seatAllocations: (p.seatAllocations || []).filter(a => a.roomNo !== roomNo),
@@ -1008,6 +1021,7 @@ export default function ExamSeatPlanModule({
   };
 
   const removeSingleAllocation = studentId => {
+    if (!allowDelete) return;
     updateActivePlan(p => {
       const target = (p.seatAllocations || []).find(a => a.studentId === studentId);
       const rNo = target?.roomNo;
@@ -1259,6 +1273,7 @@ export default function ExamSeatPlanModule({
   // Exam campaign create / delete
   const handleCreateExam = e => {
     e.preventDefault();
+    if (!allowEdit) return;
     const nm = newExamForm.name.trim();
     if (!nm) { toast(L("পরীক্ষার নাম লিখুন", "Enter exam name"), true); return; }
     const created = {
@@ -1283,6 +1298,7 @@ export default function ExamSeatPlanModule({
   };
 
   const handleDeleteCurrentExam = () => {
+    if (!allowDelete) return;
     if (examStore.plans.length <= 1) {
       updateActivePlan(p => ({ ...p, routineItems: [], seatAllocations: [] }));
       toast(L("পরীক্ষার রুটিন ও সীট প্লান রিসেট করা হয়েছে", "Exam routine & seat plan cleared"));
@@ -1328,15 +1344,15 @@ export default function ExamSeatPlanModule({
           >
             🎫 {L("অ্যাডমিট কার্ড", "Admit Card")}
           </button>
-          {!isStudent && (
-            <>
-              <button type="button" className="btn btn-brand btn-sm" onClick={() => setNewExamModal(true)}>
-                + {L("নতুন পরীক্ষা", "New Exam")}
-              </button>
-              <button type="button" className="btn btn-danger btn-sm" onClick={handleDeleteCurrentExam}>
-                {examStore.plans.length > 1 ? L("পরীক্ষা মুছুন", "Delete Exam") : L("রিসেট", "Reset")}
-              </button>
-            </>
+          {allowEdit && (
+            <button type="button" className="btn btn-brand btn-sm" onClick={() => setNewExamModal(true)}>
+              + {L("নতুন পরীক্ষা", "New Exam")}
+            </button>
+          )}
+          {allowDelete && (
+            <button type="button" className="btn btn-danger btn-sm" onClick={handleDeleteCurrentExam}>
+              {examStore.plans.length > 1 ? L("পরীক্ষা মুছুন", "Delete Exam") : L("রিসেট", "Reset")}
+            </button>
           )}
         </div>
       </div>
@@ -1422,7 +1438,7 @@ export default function ExamSeatPlanModule({
           {/* ── STEP 1A: MASTER EXAM ROUTINE BUILDER & MATRIX ── */}
           {routineView === "master" && (
             <>
-              {!isStudent && (
+              {allowEdit && (
                 <div className="card no-print">
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 10 }}>
                     <div>
@@ -1578,14 +1594,16 @@ export default function ExamSeatPlanModule({
                               >
                                 ✎
                               </button>
-                              <button
-                                type="button"
-                                style={{ border: "none", background: "transparent", cursor: "pointer", padding: "0 2px", fontSize: 14, color: "#b91c1c", fontWeight: 700, minHeight: "auto" }}
-                                title={L("মুছুন", "Delete")}
-                                onClick={() => deleteRoutineRow(it.id)}
-                              >
-                                ×
-                              </button>
+                              {allowDelete && (
+                                <button
+                                  type="button"
+                                  style={{ border: "none", background: "transparent", cursor: "pointer", padding: "0 2px", fontSize: 14, color: "#b91c1c", fontWeight: 700, minHeight: "auto" }}
+                                  title={L("মুছুন", "Delete")}
+                                  onClick={() => deleteRoutineRow(it.id)}
+                                >
+                                  ×
+                                </button>
+                              )}
                             </span>
                           );
                         })}
@@ -1676,7 +1694,7 @@ export default function ExamSeatPlanModule({
                             {masterRoutineColumns.map(cls => (
                               <th key={`mcol-${cls}`} style={{ textAlign: "center" }}>{tClass(cls, lang)}</th>
                             ))}
-                            {!isStudent && <th className="no-print">{L("অ্যাকশন", "Action")}</th>}
+                            {(allowEdit || allowDelete) && <th className="no-print">{L("অ্যাকশন", "Action")}</th>}
                           </tr>
                         </thead>
                         <tbody>
@@ -1685,7 +1703,7 @@ export default function ExamSeatPlanModule({
                               <td style={{ whiteSpace: "nowrap" }}>
                                 <b>{fmtDate(slot.date, lang)}</b>
                                 <div style={{ fontSize: 11.5, color: "var(--muted)" }}>{tDay(weekdayBnFromIso(slot.date), lang)}</div>
-                                {!isStudent && (
+                                {allowEdit && (
                                   <button
                                     type="button"
                                     className="mini-btn no-print"
@@ -1719,7 +1737,7 @@ export default function ExamSeatPlanModule({
                                     }}
                                   >
                                     {cellRows.length === 0 ? (
-                                      !isStudent ? (
+                                      allowEdit ? (
                                         <button
                                           type="button"
                                           className="mini-btn no-print"
@@ -1736,10 +1754,10 @@ export default function ExamSeatPlanModule({
                                           return (
                                             <div
                                               key={r.id}
-                                              onClick={() => { if (!isStudent) openEntryModal(r); }}
-                                              title={!isStudent ? L("এডিট / ডিলিট করতে ক্লিক করুন", "Click to Edit / Delete") : ""}
+                                              onClick={() => { if (allowEdit) openEntryModal(r); }}
+                                              title={allowEdit ? L("এডিট / ডিলিট করতে ক্লিক করুন", "Click to Edit / Delete") : ""}
                                               style={{
-                                                cursor: !isStudent ? "pointer" : "default",
+                                                cursor: allowEdit ? "pointer" : "default",
                                                 padding: "4px 6px",
                                                 borderRadius: 6,
                                                 background: isHol ? "#fef3c7" : "#eef6ee",
@@ -1756,7 +1774,7 @@ export default function ExamSeatPlanModule({
                                             </div>
                                           );
                                         })}
-                                        {!isStudent && (
+                                        {allowEdit && (
                                           <button
                                             type="button"
                                             className="mini-btn no-print"
@@ -1771,25 +1789,29 @@ export default function ExamSeatPlanModule({
                                   </td>
                                 );
                               })}
-                              {!isStudent && (
+                              {(allowEdit || allowDelete) && (
                                 <td className="no-print" style={{ textAlign: "center", whiteSpace: "nowrap" }}>
                                   <div style={{ display: "grid", gap: 4 }}>
-                                    <button
-                                      type="button"
-                                      className="mini-btn"
-                                      onClick={() => {
-                                        setRtDate(slot.date);
-                                        setRtStart(slot.startTime);
-                                        setRtEnd(slot.endTime);
-                                        window.scrollTo({ top: 0, behavior: "smooth" });
-                                        toast(L(`${fmtDate(slot.date, lang)} তারিখ উপরের ফরমে সেট হয়েছে`, `Set ${fmtDate(slot.date, lang)} in builder above`));
-                                      }}
-                                    >
-                                      + {L("শ্রেণি যোগ", "Add Class")}
-                                    </button>
-                                    <button type="button" className="mini-btn red" onClick={() => deleteMasterDateSlot(slot)}>
-                                      {L("স্লট মুছুন", "Delete Slot")}
-                                    </button>
+                                    {allowEdit && (
+                                      <button
+                                        type="button"
+                                        className="mini-btn"
+                                        onClick={() => {
+                                          setRtDate(slot.date);
+                                          setRtStart(slot.startTime);
+                                          setRtEnd(slot.endTime);
+                                          window.scrollTo({ top: 0, behavior: "smooth" });
+                                          toast(L(`${fmtDate(slot.date, lang)} তারিখ উপরের ফরমে সেট হয়েছে`, `Set ${fmtDate(slot.date, lang)} in builder above`));
+                                        }}
+                                      >
+                                        + {L("শ্রেণি যোগ", "Add Class")}
+                                      </button>
+                                    )}
+                                    {allowDelete && (
+                                      <button type="button" className="mini-btn red" onClick={() => deleteMasterDateSlot(slot)}>
+                                        {L("স্লট মুছুন", "Delete Slot")}
+                                      </button>
+                                    )}
                                   </div>
                                 </td>
                               )}
@@ -1878,7 +1900,7 @@ export default function ExamSeatPlanModule({
                             <th>{L("শাখা", "Section")}</th>
                             <th>{L("বিষয় / অবস্থা", "Subject / Status")}</th>
                             <th>{L("মন্তব্য", "Note")}</th>
-                            {!isStudent && <th className="no-print">{L("অ্যাকশন", "Action")}</th>}
+                            {(allowEdit || allowDelete) && <th className="no-print">{L("অ্যাকশন", "Action")}</th>}
                           </tr>
                         </thead>
                         <tbody>
@@ -1888,7 +1910,7 @@ export default function ExamSeatPlanModule({
                               <tr key={row.id} style={isHol ? { background: "#fffbeb" } : undefined}>
                                 <td style={{ textAlign: "center" }}>{fmtNum(idx + 1, lang)}</td>
                                 <td>
-                                  {isStudent ? fmtDate(row.date, lang) : (
+                                  {!allowEdit ? fmtDate(row.date, lang) : (
                                     <input
                                       type="date"
                                       style={{ minHeight: 34, padding: "4px 6px", fontSize: 13 }}
@@ -1912,14 +1934,18 @@ export default function ExamSeatPlanModule({
                                   )}
                                 </td>
                                 <td>{row.note || "—"}</td>
-                                {!isStudent && (
+                                {(allowEdit || allowDelete) && (
                                   <td className="no-print" style={{ whiteSpace: "nowrap" }}>
-                                    <button type="button" className="mini-btn" style={{ marginRight: 5 }} onClick={() => openEntryModal(row)}>
-                                      ✎ {L("এডিট", "Edit")}
-                                    </button>
-                                    <button type="button" className="mini-btn red" onClick={() => deleteRoutineRow(row.id)}>
-                                      {L("মুছুন", "Delete")}
-                                    </button>
+                                    {allowEdit && (
+                                      <button type="button" className="mini-btn" style={{ marginRight: 5 }} onClick={() => openEntryModal(row)}>
+                                        ✎ {L("এডিট", "Edit")}
+                                      </button>
+                                    )}
+                                    {allowDelete && (
+                                      <button type="button" className="mini-btn red" onClick={() => deleteRoutineRow(row.id)}>
+                                        {L("মুছুন", "Delete")}
+                                      </button>
+                                    )}
                                   </td>
                                 )}
                               </tr>
@@ -1941,7 +1967,7 @@ export default function ExamSeatPlanModule({
           )}
 
           {/* Full Admin Edit / Add Entry Modal (Editable Date, Time, Class, Section, Subject or Holiday, Note) */}
-          {editingMatrixCell && !isStudent && (
+          {editingMatrixCell && allowEdit && (
             <div className="modal-bg" onClick={() => setEditingMatrixCell(null)}>
               <div className="modal" onClick={e => e.stopPropagation()} style={{ maxWidth: 500 }}>
                 <h3 style={{ marginTop: 0 }}>
@@ -2045,7 +2071,7 @@ export default function ExamSeatPlanModule({
                   <button type="button" className="btn btn-accent" onClick={() => saveMatrixCellEdit(true)}>
                     + {L("সংরক্ষণ ও আরেকটি যোগ", "Save & Add Another")}
                   </button>
-                  {editingMatrixCell.rowId && (
+                  {editingMatrixCell.rowId && allowDelete && (
                     <button
                       type="button"
                       className="btn btn-danger"
@@ -2067,7 +2093,7 @@ export default function ExamSeatPlanModule({
           )}
 
           {/* Slot-Wide Date & Time Shift Modal */}
-          {editingSlotTime && !isStudent && (
+          {editingSlotTime && allowEdit && (
             <div className="modal-bg" onClick={() => setEditingSlotTime(null)}>
               <div className="modal" onClick={e => e.stopPropagation()} style={{ maxWidth: 420 }}>
                 <h3 style={{ marginTop: 0 }}>📅 {L("এই স্লটের তারিখ ও সময় পরিবর্তন করুন", "Change Slot Date & Time")}</h3>
@@ -2106,7 +2132,7 @@ export default function ExamSeatPlanModule({
               <div>
                 <h3 style={{ margin: 0 }}>🏫 {L("পরীক্ষার রুম সমূহ", "Exam Rooms")}</h3>
               </div>
-              {!isStudent && (
+              {allowEdit && (
                 <button type="button" className="btn btn-ghost btn-sm" onClick={() => setShowAddRoom(v => !v)}>
                   {showAddRoom ? L("ফরম বন্ধ", "Close") : L("+ নতুন রুম যোগ", "+ Add New Room")}
                 </button>
@@ -2327,7 +2353,7 @@ export default function ExamSeatPlanModule({
             )}
 
             {/* Step 4: Room Selection & Generate Button */}
-            {!isStudent && (
+            {allowEdit && (
               <div style={{ marginTop: 14, padding: 14, borderRadius: 12, background: "var(--surface2)", border: "1.5px solid var(--brand)" }}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, marginBottom: 10 }}>
                   <b style={{ fontSize: 15, color: "var(--brand-dark)" }}>
@@ -2357,7 +2383,9 @@ export default function ExamSeatPlanModule({
                   <Field label={L("রুম বরাদ্দ মোড", "Room Assignment Mode")}>
                     <select value={roomAssignMode} onChange={e => setRoomAssignMode(e.target.value)}>
                       <option value="append">{L("রুমের পূর্বের সিটের সাথে যোগ করুন", "Add to Existing Room Seats")}</option>
-                      <option value="replace">{L("এই রুম নতুনভাবে সাজান (Replace)", "Replace Existing Seats in Room")}</option>
+                      {allowDelete && (
+                        <option value="replace">{L("এই রুম নতুনভাবে সাজান (Replace)", "Replace Existing Seats in Room")}</option>
+                      )}
                     </select>
                   </Field>
                   <div style={{ display: "flex", alignItems: "center", minHeight: 44 }}>
@@ -2382,7 +2410,7 @@ export default function ExamSeatPlanModule({
                   >
                     ✨ {L("জেনারেট করুন (সীট প্লান, সীট ট্যাগ ও হাজিরা শীট)", "Generate Seat Plan, Tags & Attendance Sheet")}
                   </button>
-                  {selectedStudentIds.some(id => allocByStudentId.has(id)) && (
+                  {allowDelete && selectedStudentIds.some(id => allocByStudentId.has(id)) && (
                     <button type="button" className="btn btn-danger btn-sm" onClick={removeSelectedFromRooms}>
                       {L("নির্বাচিতদের রুম থেকে সরান", "Remove Selected from Rooms")}
                     </button>
@@ -2471,7 +2499,7 @@ export default function ExamSeatPlanModule({
                         <span className="pill pill-ok" style={{ fontSize: 13 }}>
                           {L("মোট পরীক্ষার্থী:", "Total:")} {fmtNum(roomStudents.length, lang)}
                         </span>
-                        {!isStudent && (
+                        {allowDelete && (
                           <button type="button" className="mini-btn red no-print" onClick={() => clearRoomAllocations(rNo)}>
                             {L("রুম খালি করুন", "Clear Room")}
                           </button>
@@ -2508,7 +2536,7 @@ export default function ExamSeatPlanModule({
                                 {tClass(st.cls, lang)} · {tSection(st.section || "ক", lang)}
                               </div>
                             </div>
-                            {!isStudent && (
+                            {allowDelete && (
                               <button
                                 type="button"
                                 className="mini-btn red no-print"
@@ -2532,7 +2560,7 @@ export default function ExamSeatPlanModule({
                               <th>{L("শিক্ষার্থীর নাম", "Student Name")}</th>
                               <th>{L("শ্রেণি", "Class")}</th>
                               <th>{L("শাখা", "Section")}</th>
-                              {!isStudent && <th className="no-print">{L("অ্যাকশন", "Action")}</th>}
+                              {allowDelete && <th className="no-print">{L("অ্যাকশন", "Action")}</th>}
                             </tr>
                           </thead>
                           <tbody>
@@ -2550,7 +2578,7 @@ export default function ExamSeatPlanModule({
                                 </td>
                                 <td>{tClass(st.cls, lang)}</td>
                                 <td>{tSection(st.section || "ক", lang)}</td>
-                                {!isStudent && (
+                                {allowDelete && (
                                   <td className="no-print">
                                     <button type="button" className="mini-btn red" onClick={() => removeSingleAllocation(st.studentId)}>{L("সরান", "Remove")}</button>
                                   </td>

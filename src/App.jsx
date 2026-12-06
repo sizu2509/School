@@ -8,6 +8,7 @@ import CircularsModule, { CircularsPublicSection } from "./CircularsModule.jsx";
 import HomeworkModule, { HomeworkPublicSection } from "./HomeworkModule.jsx";
 import AchievementsModule, { AchievementsPublicSection } from "./AchievementsModule.jsx";
 import RecruitmentAdminModule, { RecruitmentPublicModal, CertificateViewerModal, safeAssetUrl, isTeacherDesignation } from "./RecruitmentModule.jsx";
+import StaffAccountsModule from "./StaffAccountsModule.jsx";
 import { createDefaultRoutineData, normalizeRoutineState } from "./routineUtils.js";
 import { parseSpreadsheetFile, parseStudentsFromRows, parseTeachersFromRows, downloadBulkTemplate, exportStudentsFullInfoExcel } from "./bulkImportUtils.js";
 import { scanBirthCertificateLocally } from "./birthCertOcr.js";
@@ -2064,6 +2065,17 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, open
   const s = data.settings;
   const yrList = sortYearList(availableYears);
   const curYr = normalizeYearId(activeYear || data.activeYear || DEFAULT_ACTIVE_YEAR);
+  const canManageLandingMod = modId => {
+    if (!user || user.role === "student") return false;
+    if (user.isMasterAdmin || user.isSuper) return true;
+    if (user.via === "staff") {
+      const mp = user.modulePermissions && typeof user.modulePermissions === "object" ? user.modulePermissions[modId] : undefined;
+      if (mp === "view_edit" || mp === "view_edit_delete") return true;
+      if (!mp && Array.isArray(user.allowedModules) && user.allowedModules.includes(modId)) return true;
+      return false;
+    }
+    return true;
+  };
   const [slide, setSlide] = useState(0);
   const [page, setPage] = useState("home"); // home | notices | teachers | principal | contact | govt-links
   const [openLandingSec, setOpenLandingSec] = useState(null);
@@ -2897,7 +2909,7 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, open
           <CircularsPublicSection
             circulars={data.circulars || []}
             onBackHome={() => navTo("home")}
-            canManage={Boolean(user && user.role !== "student")}
+            canManage={canManageLandingMod("circulars")}
             onOpenConsoleCirculars={() => goConsole("mod:circulars")}
             onOpenRecruitmentForm={openRecruitment}
           />
@@ -2917,7 +2929,7 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, open
             normalizeClassSections={normalizeClassSections}
             normalizeSectionSubjects={normalizeSectionSubjects}
             onBackHome={() => navTo("home")}
-            canManage={Boolean(user && user.role !== "student")}
+            canManage={canManageLandingMod("homework")}
             onOpenConsoleHomework={() => goConsole("mod:homework")}
           />
         </div>
@@ -2930,7 +2942,7 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, open
             availableYears={yrList}
             activeYear={curYr}
             onBackHome={() => navTo("home")}
-            canManage={Boolean(user && user.role !== "student")}
+            canManage={canManageLandingMod("achievements")}
             onOpenConsoleAchievements={() => goConsole("mod:achievements")}
           />
         </div>
@@ -3159,13 +3171,13 @@ function LoginModal({ close, onLogin, activeYear, availableYears }) {
           </div>
         )}
         <div style={{ marginBottom: 12 }}>
-          <label>{isStudentTab ? L("শিক্ষার্থী ইউজার আইডি (যেমন: 26-06A-4821)", "Student User ID (e.g. 26-06A-4821)") : isMasterTab ? L("মাস্টার অ্যাডমিন ইউজার আইডি", "Master Admin User ID") : L("শিক্ষক / স্টাফ আইডি", "Teacher / Staff ID")}</label>
+          <label>{isStudentTab ? L("শিক্ষার্থী ইউজার আইডি (যেমন: 26-06A-4821)", "Student User ID (e.g. 26-06A-4821)") : isMasterTab ? L("মাস্টার অ্যাডমিন ইউজার আইডি", "Master Admin User ID") : L("শিক্ষক / স্টাফ ইমেইল (ইউজার আইডি)", "Teacher / Staff Email (User ID)")}</label>
           <input
-            type="text"
+            type={role === "admin" ? "email" : "text"}
             value={id}
             onChange={e => setId(e.target.value)}
             readOnly={showSetup}
-            placeholder={isStudentTab ? L("যেমন: 26-06A-4821", "e.g. 26-06A-4821") : isMasterTab ? authStatus.masterAdminEmail : L("আপনার আইডি লিখুন", "Enter your ID")}
+            placeholder={isStudentTab ? L("যেমন: 26-06A-4821", "e.g. 26-06A-4821") : isMasterTab ? authStatus.masterAdminEmail : L("যেমন: teacher@school.com", "e.g. teacher@school.com")}
             autoComplete="username"
           />
         </div>
@@ -3209,7 +3221,7 @@ function LoginModal({ close, onLogin, activeYear, availableYears }) {
               ? <><b>{L("পূর্ণ অ্যাক্সেস:", "Full Access:")}</b> {L(`নির্ধারিত মাস্টার অ্যাডমিন আইডি (${authStatus.masterAdminEmail || MASTER_ADMIN_ID}) ও সঠিক পাসওয়ার্ড দিয়ে প্রবেশ করলে স্কুল ও অফিস ম্যানেজমেন্টের সব মডিউল, সেটিংস ও ব্যাকআপ অ্যাক্সেস পাবেন।`, `Sign in with ${authStatus.masterAdminEmail || MASTER_ADMIN_ID} for complete access to all school and office modules, settings, and backups.`)}</>
               : isStudentTab
                 ? <><b>{L("শিক্ষার্থী পোর্টাল:", "Student Portal:")}</b> {L("অ্যাডমিন আপনার অনলাইন ভর্তি আবেদন অ্যাপ্রুভ করার পর শ্রেণি ও শাখা ভিত্তিক ইউজার আইডি ও আপনার সেট করা পাসওয়ার্ড দিয়ে লগইন করে সম্পূর্ণ প্রোফাইল ও বকেয়া পরিশোধ করতে পারবেন।", "Once your online admission is approved by Admin, log in with your class/section User ID and your password to view your profile and submit fee receipts.")}</>
-                : <><b>{L("সীমিত অ্যাক্সেস:", "Limited Access:")}</b> {L("শিক্ষক/স্টাফ হিসেবে প্রবেশ করলে শুধু সংশ্লিষ্ট মডিউলগুলো দেখা যাবে। পূর্ণ অ্যাক্সেসের জন্য মাস্টার অ্যাডমিন হিসেবে লগইন করুন।", "Teacher/staff accounts only access their assigned modules. Sign in as Master Admin for full access.")}</>}
+                : <><b>{L("শিক্ষক / কর্মচারী লগইন:", "Teacher / Staff Login:")}</b> {L("অ্যাডমিন প্যানেলের “শিক্ষক ও কর্মচারী আইডি” থেকে তৈরি ইমেইল (ইউজার আইডি) ও পাসওয়ার্ড দিয়ে প্রবেশ করুন। পূর্ণ অ্যাক্সেসের জন্য মাস্টার অ্যাডমিন হিসেবে লগইন করুন।", "Sign in with the Email (User ID) and password created in Admin Panel → Teacher & Staff IDs. Sign in as Master Admin for full access.")}</>}
         </div>
         <div style={{ display: "flex", gap: 9, flexWrap: "wrap" }}>
           <button type="submit" className="btn btn-brand" style={{ flex: 1 }} disabled={busy || authStatus.loading}>
@@ -4199,6 +4211,7 @@ const MODULES = [
   { id: "recruitment", label: "রিকুইটমেন্ট", labelEn: "Recruitment", icon: "🧑‍🏫" },
   { id: "media", label: "ফটো ও ভিডিও", labelEn: "Photos & Videos", icon: "🎬" },
   { id: "employees", label: "অফিস কর্মী", labelEn: "Office Staff", icon: "🧑‍💼", office: true },
+  { id: "staff-ids", label: "শিক্ষক ও কর্মচারী আইডি", labelEn: "Teacher & Staff IDs", icon: "🪪", office: true },
   { id: "departments", label: "বিভাগসমূহ", labelEn: "Departments", icon: "🏢", office: true },
   { id: "office-attendance", label: "অফিস হাজিরা", labelEn: "Office Attendance", icon: "🗓", office: true },
   { id: "leaves", label: "ছুটি ব্যবস্থাপনা", labelEn: "Leave Management", icon: "🌴", office: true },
@@ -4235,7 +4248,8 @@ function Console({
   activeYear, availableYears, yearSnapshots, onChangeYear, onAddYear, onCarryForwardYear,
   onPromoteStudents, onCopyTeachersToYear, onCopySubjectsToYear, onAdminAddStudent,
   studentPasswords = {}, onUpdateStudentPassword,
-  onUpdateRecruitmentApplication, onDeleteRecruitmentApplication, onFinalApproveRecruitmentApplication, onRefreshRecruitmentApplications
+  onUpdateRecruitmentApplication, onDeleteRecruitmentApplication, onFinalApproveRecruitmentApplication, onRefreshRecruitmentApplications,
+  staffAccounts = [], onStaffAccountsChange
 }) {
   const { lang, L } = useLang();
   const curYr = normalizeYearId(activeYear || data.activeYear || DEFAULT_ACTIVE_YEAR);
@@ -4248,8 +4262,24 @@ function Console({
   });
   const isMaster = Boolean(user && (user.isMasterAdmin || user.isSuper));
   const isStudent = Boolean(user && user.role === "student");
+  const VALID_STAFF_PERMS = ["view", "view_edit", "view_edit_delete"];
   const allowedSet = useMemo(() => {
     if (isMaster) return new Set(MODULES.map(m => m.id));
+    if (user && user.via === "staff") {
+      const mp = user.modulePermissions && typeof user.modulePermissions === "object" ? user.modulePermissions : null;
+      if (mp) {
+        const s = new Set(
+          Object.entries(mp)
+            .filter(([k, lvl]) => k !== "staff-ids" && VALID_STAFF_PERMS.includes(lvl))
+            .map(([k]) => k)
+        );
+        return s;
+      }
+      if (Array.isArray(user.allowedModules)) {
+        return new Set(user.allowedModules.filter(id => id !== "staff-ids"));
+      }
+      return new Set();
+    }
     if (user && Array.isArray(user.allowedModules) && user.allowedModules.length > 0) {
       const s = new Set(user.allowedModules);
       if (s.has("results") || s.has("routine")) {
@@ -4269,6 +4299,18 @@ function Console({
     }
     return new Set(["dashboard"]);
   }, [isMaster, user]);
+  const getModPerm = modId => {
+    if (isMaster) return "view_edit_delete";
+    if (isStudent) return allowedSet.has(modId) ? "view" : null;
+    if (user && user.via === "staff") {
+      const p = user.modulePermissions && user.modulePermissions[modId];
+      if (VALID_STAFF_PERMS.includes(p)) return p;
+      return null;
+    }
+    return allowedSet.has(modId) ? "view_edit_delete" : null;
+  };
+  const canEditMod = modId => isMaster || getModPerm(modId) === "view_edit" || getModPerm(modId) === "view_edit_delete";
+  const canDeleteMod = modId => isMaster || getModPerm(modId) === "view_edit_delete";
   const visibleModules = useMemo(() => MODULES.filter(m => allowedSet.has(m.id)), [allowedSet]);
   const firstSchoolId = useMemo(() => {
     const m = visibleModules.find(x => !x.office && x.id !== "settings");
@@ -4281,13 +4323,19 @@ function Console({
 
   const [mod, setMod] = useState(() => {
     if (typeof initialSecKey === "string" && initialSecKey.startsWith("mod:")) {
-      return initialSecKey.slice(4) || "dashboard";
+      const req = initialSecKey.slice(4);
+      if (req && allowedSet.has(req)) return req;
     }
-    return initialSecKey ? "classes" : "dashboard";
+    if (initialSecKey && allowedSet.has("classes")) return "classes";
+    return visibleModules.length > 0 ? visibleModules[0].id : "no-access";
   });
   useEffect(() => {
-    if (!allowedSet.has(mod)) setMod("dashboard");
-  }, [allowedSet, mod]);
+    if (visibleModules.length === 0) {
+      if (mod !== "no-access") setMod("no-access");
+    } else if (!allowedSet.has(mod)) {
+      setMod(visibleModules[0].id);
+    }
+  }, [allowedSet, visibleModules, mod]);
   const [search, setSearch] = useState("");
   const [studentSheetTab, setStudentSheetTab] = useState("manage");
   const [studentClassFilter, setStudentClassFilter] = useState("সব");
@@ -6690,7 +6738,22 @@ function Console({
         {isMaster
           ? <span className="admin-chip">★ {L("মাস্টার অ্যাডমিন (পূর্ণ অ্যাক্সেস)", "Master Admin (Full Access)")}</span>
           : <span className="admin-chip" style={{ background: "rgba(255,255,255,.16)", color: "#fff" }}>{isStudent ? L("শিক্ষার্থী (সীমিত)", "Student (Limited)") : L("শিক্ষক / স্টাফ (সীমিত)", "Teacher / Staff (Limited)")}</span>}
-        {user && <div className="s-role" style={{ marginTop: 2 }}>{user.id}</div>}
+        {user && (
+          <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 6 }}>
+            {safeAssetUrl(user.photoUrl || "") && (
+              <img
+                src={safeAssetUrl(user.photoUrl)}
+                alt={user.name || user.id}
+                style={{ width: 32, height: 32, borderRadius: 8, objectFit: "cover", border: "1px solid rgba(255,255,255,.35)", flex: "none" }}
+              />
+            )}
+            <div style={{ minWidth: 0 }}>
+              {user.name && <div style={{ fontSize: 12.5, fontWeight: 700, color: "#fff", lineHeight: 1.2 }}>{user.name}</div>}
+              {user.designation && <div style={{ fontSize: 11, color: "rgba(255,255,255,.82)" }}>{tDesignation(user.designation, lang) || user.designation}</div>}
+              <div className="s-role" style={{ marginTop: 1, wordBreak: "break-all" }}>{user.id}</div>
+            </div>
+          </div>
+        )}
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, marginTop: 8, padding: "6px 8px", borderRadius: 8, background: "rgba(255,255,255,.1)" }}>
           <span style={{ fontSize: 12, fontWeight: 700, color: "#fff" }}>📅 {fmtYear(curYr, lang)}</span>
           <LangSwitch compact dark />
@@ -6789,10 +6852,28 @@ function Console({
                   </button>
                 </div>
               )}
+              {user?.via === "staff" && !isMaster && allowedSet.has(mod) && (() => {
+                const lvl = getModPerm(mod);
+                const permLabel = lvl === "view_edit_delete"
+                  ? L("🔓 ভিউ, এডিট ও ডিলিট", "🔓 View, Edit & Delete")
+                  : lvl === "view_edit"
+                    ? L("✏ ভিউ ও এডিট", "✏ View & Edit")
+                    : L("👁 শুধু ভিউ", "👁 View Only");
+                const permCls = lvl === "view_edit_delete" ? "pill-ok" : lvl === "view_edit" ? "pill-info" : "pill-warn";
+                return <span className={`pill ${permCls}`} style={{ fontSize: 12 }}>{permLabel}</span>;
+              })()}
               <LangSwitch compact />
             </div>
           </div>
         </div>
+        {mod === "no-access" && (
+          <div className="card empty" style={{ marginTop: 24, padding: 28 }}>
+            <b>🔒 {L("কোনো মডিউল অ্যাক্সেস দেওয়া হয়নি", "No Module Access Assigned")}</b>
+            <p style={{ color: "var(--muted)", margin: "6px 0 0" }}>
+              {L("অনুগ্রহ করে মাস্টার অ্যাডমিনের সাথে যোগাযোগ করুন যাতে আপনার আইডিতে প্রয়োজনীয় মডিউলের অনুমতি যুক্ত করা হয়।", "Please contact the Master Admin to assign module permissions to your account.")}
+            </p>
+          </div>
+        )}
         {mod === "dashboard" && isStudent && (() => {
           const prof = studentPortal.profile;
           const pAdm = prof?.admission || null;
@@ -7268,13 +7349,21 @@ function Console({
             <div className="card">
               <h3 style={{ marginTop: 0 }}>{L("দ্রুত কাজ", "Quick Actions")}</h3>
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                {!isStudent && allowedSet.has("students") && <button className="btn btn-brand btn-sm" onClick={() => { setMod("students"); setEditStudent(null); setShowStudentForm(true); }}>+ {L("শিক্ষার্থী যোগ", "Add Student")}</button>}
+                {!isStudent && allowedSet.has("students") && (
+                  <button className="btn btn-brand btn-sm" onClick={() => { setMod("students"); if (canEditMod("students")) { setEditStudent(null); setShowStudentForm(true); } }}>
+                    {canEditMod("students") ? `+ ${L("শিক্ষার্থী যোগ", "Add Student")}` : L("শিক্ষার্থী দেখুন", "View Students")}
+                  </button>
+                )}
                 {!isStudent && allowedSet.has("attendance") && <button className="btn btn-ghost btn-sm" onClick={() => setMod("attendance")}>{L("আজকের হাজিরা", "Today's Attendance")}</button>}
-                {!isStudent && allowedSet.has("notices") && <button className="btn btn-ghost btn-sm" onClick={() => { setMod("notices"); setNoticeForm(true); }}>+ {L("নোটিশ", "Notice")}</button>}
-                {!isStudent && allowedSet.has("circulars") && <button className="btn btn-ghost btn-sm" onClick={() => setMod("circulars")}>+ {L("সার্কুলার", "Circulars")}</button>}
-                {!isStudent && allowedSet.has("homework") && <button className="btn btn-ghost btn-sm" onClick={() => setMod("homework")}>+ {L("বাড়ির কাজ", "Homework")}</button>}
-                {!isStudent && allowedSet.has("achievements") && <button className="btn btn-ghost btn-sm" onClick={() => setMod("achievements")}>+ {L("আমাদের অর্জনসমূহ", "Achievements")}</button>}
-                {allowedSet.has("results") && <button className="btn btn-ghost btn-sm" onClick={() => setMod("results")}>{isStudent ? L("ফলাফল দেখুন", "View Results") : L("ফলাফল দিন", "Enter Results")}</button>}
+                {!isStudent && allowedSet.has("notices") && (
+                  <button className="btn btn-ghost btn-sm" onClick={() => { setMod("notices"); if (canEditMod("notices")) setNoticeForm(true); }}>
+                    {canEditMod("notices") ? `+ ${L("নোটিশ", "Notice")}` : L("নোটিশ দেখুন", "View Notices")}
+                  </button>
+                )}
+                {!isStudent && allowedSet.has("circulars") && <button className="btn btn-ghost btn-sm" onClick={() => setMod("circulars")}>{canEditMod("circulars") ? "+ " : ""}{L("সার্কুলার", "Circulars")}</button>}
+                {!isStudent && allowedSet.has("homework") && <button className="btn btn-ghost btn-sm" onClick={() => setMod("homework")}>{canEditMod("homework") ? "+ " : ""}{L("বাড়ির কাজ", "Homework")}</button>}
+                {!isStudent && allowedSet.has("achievements") && <button className="btn btn-ghost btn-sm" onClick={() => setMod("achievements")}>{canEditMod("achievements") ? "+ " : ""}{L("আমাদের অর্জনসমূহ", "Achievements")}</button>}
+                {allowedSet.has("results") && <button className="btn btn-ghost btn-sm" onClick={() => setMod("results")}>{!isStudent && canEditMod("results") ? L("ফলাফল দিন", "Enter Results") : L("ফলাফল দেখুন", "View Results")}</button>}
                 {allowedSet.has("exam-seat-plan") && !isStudent && <button className="btn btn-ghost btn-sm" onClick={() => setMod("exam-seat-plan")}>{L("পরীক্ষার সীট প্লান", "Exam Seat Plan")}</button>}
                 {allowedSet.has("question-bank") && !isStudent && <button className="btn btn-ghost btn-sm" onClick={() => setMod("question-bank")}>{L("প্রশ্ন ব্যাংক", "Question Bank")}</button>}
                 {allowedSet.has("routine") && <button className="btn btn-ghost btn-sm" onClick={() => setMod("routine")}>{L("ক্লাস রুটিন", "Class Routine")}</button>}
@@ -7453,9 +7542,9 @@ function Console({
                       <td><div className="row-actions">
                         <button className="mini-btn" style={{ background: "var(--brand-soft)", color: "var(--brand-dark)", borderColor: "var(--brand)" }} onClick={() => setHistoryStudentId(x.id)}>{L("হিস্টোরি", "History")}</button>
                         <button className="mini-btn" style={{ background: "var(--accent-soft)", color: "var(--ink)", borderColor: "var(--accent)" }} onClick={() => setIdCardStudentId(x.id)}>{L("আইডি কার্ড", "ID Card")}</button>
-                        <button className="mini-btn" onClick={() => { setCostStudentId(x.id); setMod("student-costs"); }}>{L("বার্ষিক খরচ", "Annual Costs")}</button>
-                        <button className="mini-btn" onClick={() => { setEditStudent(x); setShowStudentForm(true); }}>{L("সম্পাদনা", "Edit")}</button>
-                        <button className="mini-btn red" onClick={() => delStudent(x.id)}>{L("মুছুন", "Delete")}</button>
+                        {(isMaster || allowedSet.has("student-costs")) && <button className="mini-btn" onClick={() => { setCostStudentId(x.id); setMod("student-costs"); }}>{L("বার্ষিক খরচ", "Annual Costs")}</button>}
+                        {canEditMod("students") && <button className="mini-btn" onClick={() => { setEditStudent(x); setShowStudentForm(true); }}>{L("সম্পাদনা", "Edit")}</button>}
+                        {canDeleteMod("students") && <button className="mini-btn red" onClick={() => delStudent(x.id)}>{L("মুছুন", "Delete")}</button>}
                       </div></td></tr>);
                     })}
                     </tbody></table></div>}
@@ -7789,16 +7878,18 @@ function Console({
                           ? `→ ${fmtYear(resolvedPromoTargetYr, lang)} · ${tClass(promoToClass, lang)} (${tSection(effectiveTargetSection, lang)})`
                           : L("গন্তব্য সাল লিখুন।", "Enter target year.")}
                       </div>
-                      <button
-                        type="button"
-                        className="btn btn-brand"
-                        disabled={candidateSelectedCount === 0 || !resolvedPromoTargetYr}
-                        onClick={handlePromoteNow}
-                      >
-                        {promoMode === "merit"
-                          ? `📋 ${L(`মেরিট লিস্ট থেকে ${fmtNum(candidateSelectedCount, "bn")} জন কপি-পেস্ট করুন`, `Copy-Paste & Promote ${candidateSelectedCount} Selected`)}`
-                          : `🎓 ${L(`${fmtNum(candidateSelectedCount, "bn")} জন প্রোমোশন করুন`, `Promote ${candidateSelectedCount} Selected`)}`}
-                      </button>
+                      {canEditMod("students") && (
+                        <button
+                          type="button"
+                          className="btn btn-brand"
+                          disabled={candidateSelectedCount === 0 || !resolvedPromoTargetYr}
+                          onClick={handlePromoteNow}
+                        >
+                          {promoMode === "merit"
+                            ? `📋 ${L(`মেরিট লিস্ট থেকে ${fmtNum(candidateSelectedCount, "bn")} জন কপি-পেস্ট করুন`, `Copy-Paste & Promote ${candidateSelectedCount} Selected`)}`
+                            : `🎓 ${L(`${fmtNum(candidateSelectedCount, "bn")} জন প্রোমোশন করুন`, `Promote ${candidateSelectedCount} Selected`)}`}
+                        </button>
+                      )}
                     </div>
                   </div>
 
@@ -7825,40 +7916,42 @@ function Console({
                           ? L("ধাপ ৩ · মেরিট লিস্টের শিক্ষার্থী নির্বাচন", "Step 3 · Select Students from Merit List")
                           : L("ধাপ ৩ · পূর্বের শ্রেণির শিক্ষার্থী নির্বাচন", "Step 3 · Select Students from Previous Class")}
                       </h3>
-                      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-                        <button type="button" className="mini-btn" style={{ background: allVisibleSelected ? "var(--brand)" : "var(--surface2)", color: allVisibleSelected ? "#fff" : "var(--ink)", borderColor: "var(--brand)" }} onClick={() => { setConfirmBulkDelPromo(false); toggleSelectAllVisible(); }}>
-                          {allVisibleSelected ? L("☑ সব সিলেকশন বাতিল", "☑ Deselect All") : L("☐ অল সিলেক্ট করুন", "☐ Select All")} ({fmtNum(promoCandidates.length, lang)})
-                        </button>
-                        {promoSelectedIds.length > 0 && (
-                          <button type="button" className="mini-btn" onClick={() => { setPromoSelectedIds([]); setConfirmBulkDelPromo(false); }}>
-                            {L("সিলেকশন রিসেট", "Reset")}
+                      {(canEditMod("students") || canDeleteMod("students")) && (
+                        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+                          <button type="button" className="mini-btn" style={{ background: allVisibleSelected ? "var(--brand)" : "var(--surface2)", color: allVisibleSelected ? "#fff" : "var(--ink)", borderColor: "var(--brand)" }} onClick={() => { setConfirmBulkDelPromo(false); toggleSelectAllVisible(); }}>
+                            {allVisibleSelected ? L("☑ সব সিলেকশন বাতিল", "☑ Deselect All") : L("☐ অল সিলেক্ট করুন", "☐ Select All")} ({fmtNum(promoCandidates.length, lang)})
                           </button>
-                        )}
-                        {candidateSelectedCount > 0 && (
-                          confirmBulkDelPromo ? (
-                            <>
-                              <button
-                                type="button"
-                                className="mini-btn red"
-                                style={{ background: "var(--danger)", color: "#fff", borderColor: "var(--danger)" }}
-                                onClick={() => {
-                                  const visibleChosenIds = promoCandidates.filter(s => selectedSet.has(s.id)).map(s => s.id);
-                                  deleteBulkStudents({ studentIds: visibleChosenIds });
-                                }}
-                              >
-                                {L(`হ্যাঁ, ${fmtNum(candidateSelectedCount, "bn")} জন ডিলিট করুন`, `Confirm Delete (${candidateSelectedCount})`)}
-                              </button>
-                              <button type="button" className="mini-btn" onClick={() => setConfirmBulkDelPromo(false)}>
-                                {L("না", "No")}
-                              </button>
-                            </>
-                          ) : (
-                            <button type="button" className="mini-btn red" onClick={() => setConfirmBulkDelPromo(true)}>
-                              🗑 {L(`নির্বাচিত ডিলিট (${fmtNum(candidateSelectedCount, "bn")})`, `Delete Selected (${candidateSelectedCount})`)}
+                          {promoSelectedIds.length > 0 && (
+                            <button type="button" className="mini-btn" onClick={() => { setPromoSelectedIds([]); setConfirmBulkDelPromo(false); }}>
+                              {L("সিলেকশন রিসেট", "Reset")}
                             </button>
-                          )
-                        )}
-                      </div>
+                          )}
+                          {canDeleteMod("students") && candidateSelectedCount > 0 && (
+                            confirmBulkDelPromo ? (
+                              <>
+                                <button
+                                  type="button"
+                                  className="mini-btn red"
+                                  style={{ background: "var(--danger)", color: "#fff", borderColor: "var(--danger)" }}
+                                  onClick={() => {
+                                    const visibleChosenIds = promoCandidates.filter(s => selectedSet.has(s.id)).map(s => s.id);
+                                    deleteBulkStudents({ studentIds: visibleChosenIds });
+                                  }}
+                                >
+                                  {L(`হ্যাঁ, ${fmtNum(candidateSelectedCount, "bn")} জন ডিলিট করুন`, `Confirm Delete (${candidateSelectedCount})`)}
+                                </button>
+                                <button type="button" className="mini-btn" onClick={() => setConfirmBulkDelPromo(false)}>
+                                  {L("না", "No")}
+                                </button>
+                              </>
+                            ) : (
+                              <button type="button" className="mini-btn red" onClick={() => setConfirmBulkDelPromo(true)}>
+                                🗑 {L(`নির্বাচিত ডিলিট (${fmtNum(candidateSelectedCount, "bn")})`, `Delete Selected (${candidateSelectedCount})`)}
+                              </button>
+                            )
+                          )}
+                        </div>
+                      )}
                     </div>
 
                     {promoCandidates.length === 0 ? (
@@ -7879,15 +7972,17 @@ function Console({
                         <table>
                           <thead>
                             <tr>
-                              <th style={{ width: 42 }}>
-                                <input
-                                  type="checkbox"
-                                  className="promo-chk"
-                                  aria-label={L("সব সিলেক্ট করুন", "Select all")}
-                                  checked={allVisibleSelected}
-                                  onChange={toggleSelectAllVisible}
-                                />
-                              </th>
+                              {(canEditMod("students") || canDeleteMod("students")) && (
+                                <th style={{ width: 42 }}>
+                                  <input
+                                    type="checkbox"
+                                    className="promo-chk"
+                                    aria-label={L("সব সিলেক্ট করুন", "Select all")}
+                                    checked={allVisibleSelected}
+                                    onChange={toggleSelectAllVisible}
+                                  />
+                                </th>
+                              )}
                               {promoMode === "merit" && <th>{L("মেধাক্রম", "Merit")}</th>}
                               <th>{L("রোল", "Roll")}</th>
                               <th>{L("শিক্ষার্থীর নাম", "Student Name")}</th>
@@ -7913,21 +8008,24 @@ function Console({
                               const rankClass = entry.merit && entry.merit.rank
                                 ? (entry.merit.rank === 1 ? " top1" : entry.merit.rank === 2 ? " top2" : entry.merit.rank === 3 ? " top3" : "")
                                 : "";
+                              const canSelectPromo = canEditMod("students") || canDeleteMod("students");
                               return (
                                 <tr
                                   key={s.id}
-                                  style={isChecked ? { background: "var(--brand-soft)" } : undefined}
-                                  onClick={toggleOne}
+                                  style={isChecked && canSelectPromo ? { background: "var(--brand-soft)" } : undefined}
+                                  onClick={canSelectPromo ? toggleOne : undefined}
                                 >
-                                  <td onClick={e => e.stopPropagation()}>
-                                    <input
-                                      type="checkbox"
-                                      className="promo-chk"
-                                      checked={isChecked}
-                                      onChange={toggleOne}
-                                      aria-label={s.name}
-                                    />
-                                  </td>
+                                  {canSelectPromo && (
+                                    <td onClick={e => e.stopPropagation()}>
+                                      <input
+                                        type="checkbox"
+                                        className="promo-chk"
+                                        checked={isChecked}
+                                        onChange={toggleOne}
+                                        aria-label={s.name}
+                                      />
+                                    </td>
+                                  )}
                                   {promoMode === "merit" && (
                                     <td>
                                       <span className={"merit-badge" + rankClass}>
@@ -8065,16 +8163,16 @@ function Console({
                         <td>
                           <div className="row-actions">
                             <button type="button" className="mini-btn" onClick={() => openViewAdmModal(a, "profile")}>{L("সকল তথ্য", "View All")}</button>
-                            <button type="button" className="mini-btn" style={{ background: "var(--accent-soft)", color: "var(--ink)", borderColor: "var(--accent)" }} onClick={() => setEditAdm(a)}>{L("এডিট", "Edit")}</button>
-                            <button type="button" className="mini-btn" style={{ background: "var(--brand)", color: "#fff", borderColor: "var(--brand)" }} onClick={() => approveAdmission(a)}>{L("অ্যাপ্রুভ", "Approve")}</button>
-                            {isConfirmDel ? (
+                            {canEditMod("students") && <button type="button" className="mini-btn" style={{ background: "var(--accent-soft)", color: "var(--ink)", borderColor: "var(--accent)" }} onClick={() => setEditAdm(a)}>{L("এডিট", "Edit")}</button>}
+                            {canEditMod("students") && <button type="button" className="mini-btn" style={{ background: "var(--brand)", color: "#fff", borderColor: "var(--brand)" }} onClick={() => approveAdmission(a)}>{L("অ্যাপ্রুভ", "Approve")}</button>}
+                            {canDeleteMod("students") && (isConfirmDel ? (
                               <>
                                 <button type="button" className="mini-btn red" onClick={() => deleteAdmission(a.id)}>{L("হ্যাঁ, ডিলিট", "Confirm")}</button>
                                 <button type="button" className="mini-btn" onClick={() => setConfirmDelAdmId(null)}>{L("না", "No")}</button>
                               </>
                             ) : (
                               <button type="button" className="mini-btn red" onClick={() => setConfirmDelAdmId(a.id)}>{L("ডিলিট", "Delete")}</button>
-                            )}
+                            ))}
                           </div>
                         </td>
                       </tr>
@@ -8131,17 +8229,21 @@ function Console({
               </div>
 
               <div className="toolbar">
-                {hasVacantSeats && (
+                {canEditMod("students") && hasVacantSeats && (
                   <button type="button" className="btn btn-accent" onClick={fillVacantSeats}>
                     {L("সব শ্রেণি ফুল করুন", "Fill Vacant Seats")}
                   </button>
                 )}
-                <button type="button" className="btn btn-accent" onClick={() => setBulkImportType("students")}>
-                  📥 {L("Excel / CSV আপলোড", "Upload Excel / CSV")}
-                </button>
-                <button type="button" className="btn btn-brand" onClick={() => { setEditStudent(null); setShowStudentForm(true); }}>
-                  + {L("নতুন শিক্ষার্থী", "New Student")}
-                </button>
+                {canEditMod("students") && (
+                  <button type="button" className="btn btn-accent" onClick={() => setBulkImportType("students")}>
+                    📥 {L("Excel / CSV আপলোড", "Upload Excel / CSV")}
+                  </button>
+                )}
+                {canEditMod("students") && (
+                  <button type="button" className="btn btn-brand" onClick={() => { setEditStudent(null); setShowStudentForm(true); }}>
+                    + {L("নতুন শিক্ষার্থী", "New Student")}
+                  </button>
+                )}
                 <span className="sp"></span>
                 <button
                   type="button"
@@ -8156,7 +8258,7 @@ function Console({
                 </button>
               </div>
 
-              {filteredFullInfoEntries.length > 0 && (
+              {canDeleteMod("students") && filteredFullInfoEntries.length > 0 && (
                 <div className="year-copy-bar" style={{ marginBottom: 12 }}>
                   <div className="year-copy-actions">
                     <button
@@ -8209,7 +8311,7 @@ function Console({
                 ? <div className="card empty">
                     <b>{L("কোনো শিক্ষার্থীর ফুল তথ্য নেই", "No Student Full Info Found")}</b>
                   </div>
-                : <div className="table-wrap"><table><thead><tr><th style={{ width: 40 }}><input type="checkbox" className="promo-chk" aria-label={L("সব সিলেক্ট করুন", "Select all")} checked={allVisibleFullInfoSelected} onChange={toggleSelectAllFullInfo} /></th><th>{L("নাম, ছবি ও আইডি", "Name, Photo & ID")}</th><th>{L("শ্রেণি, শাখা ও রোল", "Class, Section & Roll")}</th><th>{L("জন্ম তারিখ ও পিতা-মাতা", "DOB & Parents")}</th><th>{L("ঠিকানা ও বকেয়া", "Address & Dues")}</th><th>{L("মোবাইল", "Phone")}</th><th>{L("অ্যাকশন", "Actions")}</th></tr></thead><tbody>
+                : <div className="table-wrap"><table><thead><tr>{canDeleteMod("students") && <th style={{ width: 40 }}><input type="checkbox" className="promo-chk" aria-label={L("সব সিলেক্ট করুন", "Select all")} checked={allVisibleFullInfoSelected} onChange={toggleSelectAllFullInfo} /></th>}<th>{L("নাম, ছবি ও আইডি", "Name, Photo & ID")}</th><th>{L("শ্রেণি, শাখা ও রোল", "Class, Section & Roll")}</th><th>{L("জন্ম তারিখ ও পিতা-মাতা", "DOB & Parents")}</th><th>{L("ঠিকানা ও বকেয়া", "Address & Dues")}</th><th>{L("মোবাইল", "Phone")}</th><th>{L("অ্যাকশন", "Actions")}</th></tr></thead><tbody>
                   {filteredFullInfoEntries.map(entry => {
                     const stuReceipts = feeReceiptsFor({
                       studentId: entry.linkedStudentId,
@@ -8222,15 +8324,17 @@ function Console({
                     const isChecked = fullInfoSelectedSet.has(entry.id);
                     return (
                       <tr key={entry.id} style={isChecked ? { background: "var(--brand-soft)" } : undefined}>
-                        <td>
-                          <input
-                            type="checkbox"
-                            className="promo-chk"
-                            aria-label={entry.name}
-                            checked={isChecked}
-                            onChange={() => toggleOneFullInfo(entry.id)}
-                          />
-                        </td>
+                        {canDeleteMod("students") && (
+                          <td>
+                            <input
+                              type="checkbox"
+                              className="promo-chk"
+                              aria-label={entry.name}
+                              checked={isChecked}
+                              onChange={() => toggleOneFullInfo(entry.id)}
+                            />
+                          </td>
+                        )}
                         <td>
                           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                             {entry.photo ? <img src={entry.photo} alt={entry.name} className="stu-ava-sm" /> : <span className="stu-ava-sm">{(entry.name || "S").trim().charAt(0)}</span>}
@@ -8286,17 +8390,17 @@ function Console({
                         <td>
                           <div className="row-actions">
                             <button type="button" className="mini-btn" onClick={() => openViewAdmModal({ ...entry.editableAdmission, _entryId: entry.id }, "profile")}>{L("ফুল তথ্য দেখুন", "Full View")}</button>
-                            <button type="button" className="mini-btn" style={{ background: "var(--brand-soft)", color: "var(--brand-dark)", borderColor: "var(--brand)" }} onClick={() => openViewAdmModal({ ...entry.editableAdmission, _entryId: entry.id }, "payment")}>💳 {L("পেমেন্ট", "Pay")}</button>
-                            <button type="button" className="mini-btn" style={{ background: "var(--accent-soft)", color: "var(--ink)", borderColor: "var(--accent)" }} onClick={() => setEditAdm(entry.editableAdmission)}>{L("এডিট", "Edit")}</button>
+                            <button type="button" className="mini-btn" style={{ background: "var(--brand-soft)", color: "var(--brand-dark)", borderColor: "var(--brand)" }} onClick={() => openViewAdmModal({ ...entry.editableAdmission, _entryId: entry.id }, "payment")}>💳 {canEditMod("students") ? L("পেমেন্ট", "Pay") : L("পেমেন্ট দেখুন", "Receipts")}</button>
+                            {canEditMod("students") && <button type="button" className="mini-btn" style={{ background: "var(--accent-soft)", color: "var(--ink)", borderColor: "var(--accent)" }} onClick={() => setEditAdm(entry.editableAdmission)}>{L("এডিট", "Edit")}</button>}
                             <button type="button" className="mini-btn" style={{ background: "var(--brand-soft)", color: "var(--brand-dark)", borderColor: "var(--brand)" }} title={L("একক শিক্ষার্থীর তথ্য ডাউনলোড", "Download student full info")} onClick={() => { setFullInfoDownloadTargetId(entry.id); setFullInfoDownloadOpen(true); }}>⬇</button>
-                            {isConfirmDel ? (
+                            {canDeleteMod("students") && (isConfirmDel ? (
                               <>
                                 <button type="button" className="mini-btn red" onClick={() => deleteAdmission(entry.admissionId, entry.linkedStudentId)}>{L("হ্যাঁ, ডিলিট", "Confirm")}</button>
                                 <button type="button" className="mini-btn" onClick={() => setConfirmDelAdmId(null)}>{L("না", "No")}</button>
                               </>
                             ) : (
                               <button type="button" className="mini-btn red" onClick={() => setConfirmDelAdmId(entry.id)}>{L("ডিলিট", "Delete")}</button>
-                            )}
+                            ))}
                           </div>
                         </td>
                       </tr>
@@ -8355,7 +8459,7 @@ function Console({
               <div className="kpi"><b>{taka(monthlyBill)}</b><span>{L("মাসিক বেতন ও ভাতা", "Monthly Salary & Allowance")}</span></div>
             </div>
 
-            {uncoveredSubjects.length > 0 && (
+            {canEditMod("teachers") && uncoveredSubjects.length > 0 && (
               <div className="card" style={{ marginBottom: 14, padding: 12 }}>
                 <div style={{ fontSize: "13.5px", fontWeight: 700, marginBottom: 6, color: "var(--accent)" }}>
                   {L(`শিক্ষক নির্ধারিত নেই (${fmtNum(uncoveredSubjects.length, "bn")})`, `Unassigned Subjects (${uncoveredSubjects.length})`)}
@@ -8381,11 +8485,11 @@ function Console({
                 {tClassOptions.map(c => <option key={c} value={c}>{tClass(c, lang)}</option>)}
               </select>
               <span className="sp"></span>
-              {missingDefaultSeeds.length > 0 && (
+              {canEditMod("teachers") && missingDefaultSeeds.length > 0 && (
                 <button type="button" className="btn btn-accent btn-sm" onClick={fillAllSubjectTeachers}>+ {L("সব বিষয়ের শিক্ষক", "Fill Subject Teachers")}</button>
               )}
-              <button type="button" className="btn btn-accent" onClick={() => setBulkImportType("teachers")}>📥 {L("Excel / CSV আপলোড", "Upload Excel / CSV")}</button>
-              <button type="button" className="btn btn-brand" onClick={() => { setEditTeacher(null); setTeacherPresetSubject(""); setTeacherForm(true); }}>+ {L("নতুন শিক্ষক", "New Teacher")}</button>
+              {canEditMod("teachers") && <button type="button" className="btn btn-accent" onClick={() => setBulkImportType("teachers")}>📥 {L("Excel / CSV আপলোড", "Upload Excel / CSV")}</button>}
+              {canEditMod("teachers") && <button type="button" className="btn btn-brand" onClick={() => { setEditTeacher(null); setTeacherPresetSubject(""); setTeacherForm(true); }}>+ {L("নতুন শিক্ষক", "New Teacher")}</button>}
             </div>
 
             {(() => {
@@ -8423,49 +8527,51 @@ function Console({
 
               return (
                 <>
-                  <div className="year-copy-bar">
-                    <div className="year-copy-actions">
-                      <button
-                        type="button"
-                        className="mini-btn"
-                        style={{ background: allTeachersInViewSelected ? "var(--brand)" : "var(--surface)", color: allTeachersInViewSelected ? "#fff" : "var(--brand-dark)", borderColor: "var(--brand)", fontWeight: 700 }}
-                        onClick={toggleSelectAllTeachers}
-                      >
-                        {allTeachersInViewSelected ? L("☑ সব শিক্ষক আনসিলেক্ট", "☑ Deselect All") : L("☐ সব শিক্ষক সিলেক্ট করুন", "☐ Select All Teachers")} ({fmtNum(filteredTeachers.length, lang)})
-                      </button>
-                      <span className="pill pill-info">{L("নির্বাচিত:", "Selected:")} {fmtNum(selectedTeacherIds.length, lang)}</span>
-                      {selectedTeacherIds.length > 0 && (
-                        <button type="button" className="mini-btn" onClick={() => setSelectedTeacherIds([])}>{L("বাতিল", "Clear")}</button>
-                      )}
-                    </div>
-                    <div className="year-copy-actions">
-                      <span style={{ fontSize: 13, fontWeight: 700, color: "var(--brand-dark)" }}>{L("গন্তব্য সাল:", "Target Year:")}</span>
-                      <select style={{ width: "auto", minWidth: 115, padding: "5px 8px" }} value={teacherCopyYear} onChange={e => setTeacherCopyYear(e.target.value)}>
-                        {tYearOpts.filter(y => y !== curYr).map(y => <option key={y} value={y}>{fmtYear(y, lang)}</option>)}
-                        <option value="__CUSTOM__">+ {L("নতুন সাল…", "Custom Year…")}</option>
-                      </select>
-                      {teacherCopyYear === "__CUSTOM__" && (
-                        <input
-                          type="text"
-                          style={{ width: 105, padding: "5px 8px" }}
-                          placeholder={L("যেমন: 2027", "e.g. 2027")}
-                          value={teacherCopyCustomYear}
-                          onChange={e => setTeacherCopyCustomYear(e.target.value)}
-                        />
-                      )}
-                      <button
-                        type="button"
-                        className="btn btn-brand btn-sm"
-                        disabled={selectedTeacherIds.length === 0 || !resolvedTYear || resolvedTYear === curYr}
-                        onClick={handleCopyTeachers}
-                      >
-                        📋 {L(
-                          `নির্বাচিত (${fmtNum(selectedTeacherIds.length, "bn")}) জন শিক্ষক ${resolvedTYear ? fmtYear(resolvedTYear, "bn") : "নতুন"} সালে পেস্ট করুন`,
-                          `Copy & Paste (${selectedTeacherIds.length}) Teachers to ${resolvedTYear || "New Year"}`
+                  {canEditMod("teachers") && (
+                    <div className="year-copy-bar">
+                      <div className="year-copy-actions">
+                        <button
+                          type="button"
+                          className="mini-btn"
+                          style={{ background: allTeachersInViewSelected ? "var(--brand)" : "var(--surface)", color: allTeachersInViewSelected ? "#fff" : "var(--brand-dark)", borderColor: "var(--brand)", fontWeight: 700 }}
+                          onClick={toggleSelectAllTeachers}
+                        >
+                          {allTeachersInViewSelected ? L("☑ সব শিক্ষক আনসিলেক্ট", "☑ Deselect All") : L("☐ সব শিক্ষক সিলেক্ট করুন", "☐ Select All Teachers")} ({fmtNum(filteredTeachers.length, lang)})
+                        </button>
+                        <span className="pill pill-info">{L("নির্বাচিত:", "Selected:")} {fmtNum(selectedTeacherIds.length, lang)}</span>
+                        {selectedTeacherIds.length > 0 && (
+                          <button type="button" className="mini-btn" onClick={() => setSelectedTeacherIds([])}>{L("বাতিল", "Clear")}</button>
                         )}
-                      </button>
+                      </div>
+                      <div className="year-copy-actions">
+                        <span style={{ fontSize: 13, fontWeight: 700, color: "var(--brand-dark)" }}>{L("গন্তব্য সাল:", "Target Year:")}</span>
+                        <select style={{ width: "auto", minWidth: 115, padding: "5px 8px" }} value={teacherCopyYear} onChange={e => setTeacherCopyYear(e.target.value)}>
+                          {tYearOpts.filter(y => y !== curYr).map(y => <option key={y} value={y}>{fmtYear(y, lang)}</option>)}
+                          <option value="__CUSTOM__">+ {L("নতুন সাল…", "Custom Year…")}</option>
+                        </select>
+                        {teacherCopyYear === "__CUSTOM__" && (
+                          <input
+                            type="text"
+                            style={{ width: 105, padding: "5px 8px" }}
+                            placeholder={L("যেমন: 2027", "e.g. 2027")}
+                            value={teacherCopyCustomYear}
+                            onChange={e => setTeacherCopyCustomYear(e.target.value)}
+                          />
+                        )}
+                        <button
+                          type="button"
+                          className="btn btn-brand btn-sm"
+                          disabled={selectedTeacherIds.length === 0 || !resolvedTYear || resolvedTYear === curYr}
+                          onClick={handleCopyTeachers}
+                        >
+                          📋 {L(
+                            `নির্বাচিত (${fmtNum(selectedTeacherIds.length, "bn")}) জন শিক্ষক ${resolvedTYear ? fmtYear(resolvedTYear, "bn") : "নতুন"} সালে পেস্ট করুন`,
+                            `Copy & Paste (${selectedTeacherIds.length}) Teachers to ${resolvedTYear || "New Year"}`
+                          )}
+                        </button>
+                      </div>
                     </div>
-                  </div>
+                  )}
                   {teacherCopyBanner && (
                     <div className="promo-result-banner">
                       <div>
@@ -8523,10 +8629,12 @@ function Console({
                                 </div>
                               </div>
                             </div>
-                            <label className="teacher-select-chk" onClick={e => e.stopPropagation()} title={L("নতুন সালে কপি করার জন্য সিলেক্ট করুন", "Select to copy to new year")}>
-                              <input type="checkbox" checked={isTeacherSelected} onChange={toggleTeacherChk} />
-                              <span>{isTeacherSelected ? L("সিলেক্টেড", "Selected") : L("সিলেক্ট", "Select")}</span>
-                            </label>
+                            {canEditMod("teachers") && (
+                              <label className="teacher-select-chk" onClick={e => e.stopPropagation()} title={L("নতুন সালে কপি করার জন্য সিলেক্ট করুন", "Select to copy to new year")}>
+                                <input type="checkbox" checked={isTeacherSelected} onChange={toggleTeacherChk} />
+                                <span>{isTeacherSelected ? L("সিলেক্টেড", "Selected") : L("সিলেক্ট", "Select")}</span>
+                              </label>
+                            )}
                           </div>
                           <div style={{ fontSize: "13.5px", color: "var(--ink2)", display: "grid", gap: 3 }}>
                             <div><b>{L("যোগদান:", "Joined:")}</b> {bnDate(t.joinDate)} ({tDuration(t.joinDate, lang)})</div>
@@ -8542,8 +8650,8 @@ function Console({
                         <div className="row-actions" style={{ borderTop: "1px dashed var(--line)", paddingTop: 9 }} onClick={e => e.stopPropagation()}>
                           <button type="button" className="mini-btn" style={{ background: "var(--brand-soft)", color: "var(--brand-dark)", borderColor: "var(--brand)" }} onClick={() => setProfileTeacherId(t.id)}>👤 {L("প্রোফাইল", "Profile")}</button>
                           <button type="button" className="mini-btn" style={{ background: "var(--accent-soft)", color: "var(--ink)", borderColor: "var(--accent)" }} onClick={() => setIdCardTeacherId(t.id)}>🪪 {L("আইডি কার্ড", "ID Card")}</button>
-                          <button type="button" className="mini-btn" onClick={() => { setEditTeacher(t); setTeacherPresetSubject(""); setTeacherForm(true); }}>{L("সম্পাদনা", "Edit")}</button>
-                          <button type="button" className="mini-btn red" onClick={() => removeTeacher(t.id)}>{L("মুছুন", "Delete")}</button>
+                          {canEditMod("teachers") && <button type="button" className="mini-btn" onClick={() => { setEditTeacher(t); setTeacherPresetSubject(""); setTeacherForm(true); }}>{L("সম্পাদনা", "Edit")}</button>}
+                          {canDeleteMod("teachers") && <button type="button" className="mini-btn red" onClick={() => removeTeacher(t.id)}>{L("মুছুন", "Delete")}</button>}
                         </div>
                       </div>
                     );
@@ -8554,10 +8662,13 @@ function Console({
 
         {mod === "classes" && <div>
           <h1>{L("শ্রেণি ও বিষয়", "Classes & Subjects")}</h1>
-          <div className="toolbar"><span className="sp"></span>
-            {hasVacantSeats && <button className="btn btn-accent" onClick={fillVacantSeats}>{L(`সব শ্রেণির আসন ফুল করুন (${fmtNum(data.students.length, lang)}/${fmtNum(totalClassSeats, lang)})`, `Fill All Class Seats (${fmtNum(data.students.length, lang)}/${fmtNum(totalClassSeats, lang)})`)}</button>}
-            <button className="btn btn-ghost" onClick={() => { setEditSubject(null); setSubjectForm(true); }}>{L("+ বিষয় / বই / অ্যাকটিভিটিস যোগ", "+ Add Subject / Book / Activity")}</button>
-            <button className="btn btn-brand" onClick={() => { setEditClass(null); setClassForm(true); }}>{L("+ শ্রেণি যোগ", "+ Add Class")}</button></div>
+          {canEditMod("classes") && (
+            <div className="toolbar"><span className="sp"></span>
+              {hasVacantSeats && <button className="btn btn-accent" onClick={fillVacantSeats}>{L(`সব শ্রেণির আসন ফুল করুন (${fmtNum(data.students.length, lang)}/${fmtNum(totalClassSeats, lang)})`, `Fill All Class Seats (${fmtNum(data.students.length, lang)}/${fmtNum(totalClassSeats, lang)})`)}</button>}
+              <button className="btn btn-ghost" onClick={() => { setEditSubject(null); setSubjectForm(true); }}>{L("+ বিষয় / বই / অ্যাকটিভিটিস যোগ", "+ Add Subject / Book / Activity")}</button>
+              <button className="btn btn-brand" onClick={() => { setEditClass(null); setClassForm(true); }}>{L("+ শ্রেণি যোগ", "+ Add Class")}</button>
+            </div>
+          )}
           <div className="grid2">
             <div className="card"><h3 style={{ marginTop: 0 }}>{L("শ্রেণিসমূহ", "Classes")}</h3>
               {data.classes.length === 0 && <p style={{ color: "var(--muted)" }}>{L("কোনো শ্রেণি নেই।", "No classes yet.")}</p>}
@@ -8612,9 +8723,9 @@ function Console({
                           </span>
                         </h3>
                         <span style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
-                          <button className="mini-btn" onClick={() => setSectionModal({ clsId: c.id, idx: -1, initial: null })}>{L("+ শাখা যোগ", "+ Add Section")}</button>
-                          <button className="mini-btn" onClick={() => { setEditClass(c); setClassForm(true); }}>{L("সম্পাদনা", "Edit")}</button>
-                          <button className="mini-btn red" onClick={() => patch({ classes: data.classes.filter(x => x.id !== c.id) })}>{L("মুছুন", "Delete")}</button>
+                          {canEditMod("classes") && <button className="mini-btn" onClick={() => setSectionModal({ clsId: c.id, idx: -1, initial: null })}>{L("+ শাখা যোগ", "+ Add Section")}</button>}
+                          {canEditMod("classes") && <button className="mini-btn" onClick={() => { setEditClass(c); setClassForm(true); }}>{L("সম্পাদনা", "Edit")}</button>}
+                          {canDeleteMod("classes") && <button className="mini-btn red" onClick={() => patch({ classes: data.classes.filter(x => x.id !== c.id) })}>{L("মুছুন", "Delete")}</button>}
                         </span>
                       </div>
                       <div style={{ display: "grid", gap: 6, marginTop: 8 }}>
@@ -8689,9 +8800,10 @@ function Console({
                                     </span>
                                     <select
                                       className="sec-ct-select"
+                                      disabled={!canEditMod("classes")}
                                       aria-label={L(`${tClass(c.name, lang)} ${tSection(sec.name, lang)} শাখার শ্রেণি শিক্ষক নির্বাচন`, `Select class teacher for ${tClass(c.name, lang)} ${tSection(sec.name, lang)}`)}
                                       value={secClassTeacher ? secClassTeacher.id : ""}
-                                      onChange={e => assignClassTeacherSlot(e.target.value, c.name, sec.name)}
+                                      onChange={e => canEditMod("classes") && assignClassTeacherSlot(e.target.value, c.name, sec.name)}
                                     >
                                       <option value="">{L("— শ্রেণি শিক্ষক নির্বাচন করুন —", "— Select Class Teacher —")}</option>
                                       {normalizedSecTeachers.map(t => (
@@ -8701,8 +8813,8 @@ function Console({
                                       ))}
                                     </select>
                                   </span>
-                                  <button type="button" className="mini-btn" onClick={() => setSectionModal({ clsId: c.id, idx, initial: sec })}>{L("সম্পাদনা", "Edit")}</button>
-                                  <button type="button" className="mini-btn red" onClick={() => deleteSectionAt(idx)}>{L("মুছুন", "Delete")}</button>
+                                  {canEditMod("classes") && <button type="button" className="mini-btn" onClick={() => setSectionModal({ clsId: c.id, idx, initial: sec })}>{L("সম্পাদনা", "Edit")}</button>}
+                                  {canDeleteMod("classes") && <button type="button" className="mini-btn red" onClick={() => deleteSectionAt(idx)}>{L("মুছুন", "Delete")}</button>}
                                 </span>
                               </div>
                               {isExpanded && (
@@ -8717,20 +8829,22 @@ function Console({
                                         `All Subjects in Section ${tSection(sec.name, lang)} (${fmtNum(secSubs.length, lang)})`
                                       )}
                                     </span>
-                                    <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
-                                      {Array.isArray(sec.subjects) && (
-                                        <button
-                                          type="button"
-                                          className="mini-btn"
-                                          onClick={() => {
-                                            const resetList = defaultSectionSubjectsFor(c, sec, data.subjects);
-                                            saveSectionSubjects(idx, resetList);
-                                            toast(L("শ্রেণির বোর্ড বই ও এক্সট্রা অ্যাকটিভিটিস লোড হয়েছে", "Default board books & extra activities loaded"));
-                                          }}
-                                        >{L("ডিফল্ট রিসেট", "Reset Default")}</button>
-                                      )}
-                                      <button type="button" className="mini-btn" style={{ background: "var(--brand)", color: "#fff" }} onClick={startAddSub}>{L("+ বিষয় যোগ", "+ Add Subject")}</button>
-                                    </div>
+                                    {canEditMod("classes") && (
+                                      <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
+                                        {Array.isArray(sec.subjects) && (
+                                          <button
+                                            type="button"
+                                            className="mini-btn"
+                                            onClick={() => {
+                                              const resetList = defaultSectionSubjectsFor(c, sec, data.subjects);
+                                              saveSectionSubjects(idx, resetList);
+                                              toast(L("শ্রেণির বোর্ড বই ও এক্সট্রা অ্যাকটিভিটিস লোড হয়েছে", "Default board books & extra activities loaded"));
+                                            }}
+                                          >{L("ডিফল্ট রিসেট", "Reset Default")}</button>
+                                        )}
+                                        <button type="button" className="mini-btn" style={{ background: "var(--brand)", color: "#fff" }} onClick={startAddSub}>{L("+ বিষয় যোগ", "+ Add Subject")}</button>
+                                      </div>
+                                    )}
                                   </div>
                                   <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
                                     {[
@@ -8911,43 +9025,49 @@ function Console({
                                             </span>
                                           </div>
                                           <span style={{ display: "flex", gap: 4, alignItems: "center", flexWrap: "wrap" }}>
-                                            <select
-                                              className="sec-ct-select"
-                                              aria-label={L(`${tSubject(sub.name, lang)} বিষয়ে শিক্ষক যুক্ত করুন`, `Assign teacher to ${tSubject(sub.name, lang)}`)}
-                                              value=""
-                                              onChange={e => {
-                                                if (e.target.value) assignSubjectToTeacher(e.target.value, sub.name);
-                                              }}
-                                            >
-                                              <option value="">{L("+ শিক্ষককে এই বিষয় দিন…", "+ Assign to teacher…")}</option>
-                                              {normalizedSecTeachers.map(t => (
-                                                <option key={t.id} value={t.id}>
-                                                  {t.name} ({tSubject(t.subject, lang)})
-                                                </option>
-                                              ))}
-                                            </select>
-                                            <button
-                                              type="button"
-                                              className="mini-btn"
-                                              onClick={() => setSecSubDraft({
-                                                key: secKey, mode: "edit", subIdx,
-                                                name: sub.name, code: sub.code || "", group: sub.group || "সাধারণ"
-                                              })}
-                                            >{L("সম্পাদনা", "Edit")}</button>
-                                            <button
-                                              type="button"
-                                              className="mini-btn red"
-                                              onClick={() => {
-                                                const nextSubs = secSubs.filter((_, i) => i !== subIdx);
-                                                const hasSecSpecific = data.subjects.some(sb => sb.id === sub.id && sb.classes === c.name && sb.section === sec.name);
-                                                const nextSubjectsList = hasSecSpecific
-                                                  ? data.subjects.filter(sb => !(sb.id === sub.id && sb.classes === c.name && sb.section === sec.name))
-                                                  : null;
-                                                saveSectionSubjects(idx, nextSubs, nextSubjectsList);
-                                                if (secSubDraft && secSubDraft.key === secKey) setSecSubDraft(null);
-                                                toast(L("শাখা থেকে বিষয় মুছে ফেলা হয়েছে", "Subject removed from section"));
-                                              }}
-                                            >{L("মুছুন", "Delete")}</button>
+                                            {canEditMod("classes") && (
+                                              <select
+                                                className="sec-ct-select"
+                                                aria-label={L(`${tSubject(sub.name, lang)} বিষয়ে শিক্ষক যুক্ত করুন`, `Assign teacher to ${tSubject(sub.name, lang)}`)}
+                                                value=""
+                                                onChange={e => {
+                                                  if (e.target.value) assignSubjectToTeacher(e.target.value, sub.name);
+                                                }}
+                                              >
+                                                <option value="">{L("+ শিক্ষককে এই বিষয় দিন…", "+ Assign to teacher…")}</option>
+                                                {normalizedSecTeachers.map(t => (
+                                                  <option key={t.id} value={t.id}>
+                                                    {t.name} ({tSubject(t.subject, lang)})
+                                                  </option>
+                                                ))}
+                                              </select>
+                                            )}
+                                            {canEditMod("classes") && (
+                                              <button
+                                                type="button"
+                                                className="mini-btn"
+                                                onClick={() => setSecSubDraft({
+                                                  key: secKey, mode: "edit", subIdx,
+                                                  name: sub.name, code: sub.code || "", group: sub.group || "সাধারণ"
+                                                })}
+                                              >{L("সম্পাদনা", "Edit")}</button>
+                                            )}
+                                            {canDeleteMod("classes") && (
+                                              <button
+                                                type="button"
+                                                className="mini-btn red"
+                                                onClick={() => {
+                                                  const nextSubs = secSubs.filter((_, i) => i !== subIdx);
+                                                  const hasSecSpecific = data.subjects.some(sb => sb.id === sub.id && sb.classes === c.name && sb.section === sec.name);
+                                                  const nextSubjectsList = hasSecSpecific
+                                                    ? data.subjects.filter(sb => !(sb.id === sub.id && sb.classes === c.name && sb.section === sec.name))
+                                                    : null;
+                                                  saveSectionSubjects(idx, nextSubs, nextSubjectsList);
+                                                  if (secSubDraft && secSubDraft.key === secKey) setSecSubDraft(null);
+                                                  toast(L("শাখা থেকে বিষয় মুছে ফেলা হয়েছে", "Subject removed from section"));
+                                                }}
+                                              >{L("মুছুন", "Delete")}</button>
+                                            )}
                                           </span>
                                         </div>
                                       );
@@ -9008,7 +9128,7 @@ function Console({
                       ...data.subjects.map(sb => sb.section).filter(s => s && s !== "সব শাখা")
                     ])).map(sn => <option key={sn} value={sn}>{tSection(sn, lang)}</option>)}
                   </select>
-                  <button className="mini-btn" onClick={() => { setEditSubject(null); setSubjectForm(true); }}>{L("+ যোগ", "+ Add")}</button>
+                  {canEditMod("classes") && <button className="mini-btn" onClick={() => { setEditSubject(null); setSubjectForm(true); }}>{L("+ যোগ", "+ Add")}</button>}
                 </div>
               </div>
               {(() => {
@@ -9059,49 +9179,51 @@ function Console({
 
                 return (
                   <>
-                    <div className="year-copy-bar">
-                      <div className="year-copy-actions">
-                        <button
-                          type="button"
-                          className="mini-btn"
-                          style={{ background: allVisibleSubsSelected ? "var(--brand)" : "var(--surface)", color: allVisibleSubsSelected ? "#fff" : "var(--brand-dark)", borderColor: "var(--brand)", fontWeight: 700 }}
-                          onClick={toggleSelectAllVisibleSubs}
-                        >
-                          {allVisibleSubsSelected ? L("☑ সব বিষয় আনসিলেক্ট", "☑ Deselect All") : L("☐ সব বিষয় সিলেক্ট করুন", "☐ Select All Subjects")} ({fmtNum(list.length, lang)})
-                        </button>
-                        <span className="pill pill-info">{L("নির্বাচিত:", "Selected:")} {fmtNum(selectedSubjectIds.length, lang)}</span>
-                        {selectedSubjectIds.length > 0 && (
-                          <button type="button" className="mini-btn" onClick={() => setSelectedSubjectIds([])}>{L("বাতিল", "Clear")}</button>
-                        )}
-                      </div>
-                      <div className="year-copy-actions">
-                        <span style={{ fontSize: 13, fontWeight: 700, color: "var(--brand-dark)" }}>{L("গন্তব্য সাল:", "Target Year:")}</span>
-                        <select style={{ width: "auto", minWidth: 110, padding: "5px 8px" }} value={subjectCopyYear} onChange={e => setSubjectCopyYear(e.target.value)}>
-                          {subYearOpts.filter(y => y !== curYr).map(y => <option key={y} value={y}>{fmtYear(y, lang)}</option>)}
-                          <option value="__CUSTOM__">+ {L("নতুন সাল…", "Custom Year…")}</option>
-                        </select>
-                        {subjectCopyYear === "__CUSTOM__" && (
-                          <input
-                            type="text"
-                            style={{ width: 100, padding: "5px 8px" }}
-                            placeholder={L("যেমন: 2027", "e.g. 2027")}
-                            value={subjectCopyCustomYear}
-                            onChange={e => setSubjectCopyCustomYear(e.target.value)}
-                          />
-                        )}
-                        <button
-                          type="button"
-                          className="btn btn-brand btn-sm"
-                          disabled={selectedSubjectIds.length === 0 || !resolvedSubTargetYr || resolvedSubTargetYr === curYr}
-                          onClick={handleCopySubjects}
-                        >
-                          📚 {L(
-                            `নির্বাচিত (${fmtNum(selectedSubjectIds.length, "bn")})টি বিষয় ${resolvedSubTargetYr ? fmtYear(resolvedSubTargetYr, "bn") : "নতুন"} সালে পেস্ট করুন`,
-                            `Copy & Paste (${selectedSubjectIds.length}) Subjects to ${resolvedSubTargetYr || "New Year"}`
+                    {canEditMod("classes") && (
+                      <div className="year-copy-bar">
+                        <div className="year-copy-actions">
+                          <button
+                            type="button"
+                            className="mini-btn"
+                            style={{ background: allVisibleSubsSelected ? "var(--brand)" : "var(--surface)", color: allVisibleSubsSelected ? "#fff" : "var(--brand-dark)", borderColor: "var(--brand)", fontWeight: 700 }}
+                            onClick={toggleSelectAllVisibleSubs}
+                          >
+                            {allVisibleSubsSelected ? L("☑ সব বিষয় আনসিলেক্ট", "☑ Deselect All") : L("☐ সব বিষয় সিলেক্ট করুন", "☐ Select All Subjects")} ({fmtNum(list.length, lang)})
+                          </button>
+                          <span className="pill pill-info">{L("নির্বাচিত:", "Selected:")} {fmtNum(selectedSubjectIds.length, lang)}</span>
+                          {selectedSubjectIds.length > 0 && (
+                            <button type="button" className="mini-btn" onClick={() => setSelectedSubjectIds([])}>{L("বাতিল", "Clear")}</button>
                           )}
-                        </button>
+                        </div>
+                        <div className="year-copy-actions">
+                          <span style={{ fontSize: 13, fontWeight: 700, color: "var(--brand-dark)" }}>{L("গন্তব্য সাল:", "Target Year:")}</span>
+                          <select style={{ width: "auto", minWidth: 110, padding: "5px 8px" }} value={subjectCopyYear} onChange={e => setSubjectCopyYear(e.target.value)}>
+                            {subYearOpts.filter(y => y !== curYr).map(y => <option key={y} value={y}>{fmtYear(y, lang)}</option>)}
+                            <option value="__CUSTOM__">+ {L("নতুন সাল…", "Custom Year…")}</option>
+                          </select>
+                          {subjectCopyYear === "__CUSTOM__" && (
+                            <input
+                              type="text"
+                              style={{ width: 100, padding: "5px 8px" }}
+                              placeholder={L("যেমন: 2027", "e.g. 2027")}
+                              value={subjectCopyCustomYear}
+                              onChange={e => setSubjectCopyCustomYear(e.target.value)}
+                            />
+                          )}
+                          <button
+                            type="button"
+                            className="btn btn-brand btn-sm"
+                            disabled={selectedSubjectIds.length === 0 || !resolvedSubTargetYr || resolvedSubTargetYr === curYr}
+                            onClick={handleCopySubjects}
+                          >
+                            📚 {L(
+                              `নির্বাচিত (${fmtNum(selectedSubjectIds.length, "bn")})টি বিষয় ${resolvedSubTargetYr ? fmtYear(resolvedSubTargetYr, "bn") : "নতুন"} সালে পেস্ট করুন`,
+                              `Copy & Paste (${selectedSubjectIds.length}) Subjects to ${resolvedSubTargetYr || "New Year"}`
+                            )}
+                          </button>
+                        </div>
                       </div>
-                    </div>
+                    )}
 
                     {subjectCopyBanner && (
                       <div className="promo-result-banner">
@@ -9128,15 +9250,17 @@ function Console({
                         };
                         return (
                           <div className={`notice-item ${isSubChecked ? "sub-row-selected" : ""}`} key={sb.id}>
-                            <input
-                              type="checkbox"
-                              className="sub-select-chk"
-                              checked={isSubChecked}
-                              onChange={toggleSubChk}
-                              aria-label={sb.name}
-                              style={{ marginTop: 4 }}
-                            />
-                            <div style={{ cursor: "pointer" }} onClick={toggleSubChk}>
+                            {canEditMod("classes") && (
+                              <input
+                                type="checkbox"
+                                className="sub-select-chk"
+                                checked={isSubChecked}
+                                onChange={toggleSubChk}
+                                aria-label={sb.name}
+                                style={{ marginTop: 4 }}
+                              />
+                            )}
+                            <div style={{ cursor: canEditMod("classes") ? "pointer" : "default" }} onClick={canEditMod("classes") ? toggleSubChk : undefined}>
                               <h3>{tSubject(sb.name, lang)}</h3>
                               <p>
                                 {L("কোড", "Code")}: {sb.code ? fmtNum(sb.code, lang) : "—"} · {L("শ্রেণি", "Class")}: {sb.classes ? tClass(sb.classes, lang) : L("সব", "All")}
@@ -9145,35 +9269,37 @@ function Console({
                               </p>
                             </div>
                             <span style={{ marginLeft: "auto", display: "flex", gap: 5 }}>
-                              <button className="mini-btn" onClick={() => { setEditSubject(sb); setSubjectForm(true); }}>{L("সম্পাদনা", "Edit")}</button>
-                              <button
-                                className="mini-btn red"
-                                onClick={() => {
-                                  const nextSubjects = data.subjects.filter(x => x.id !== sb.id);
-                                  const sbSec = String(sb.section || "সব শাখা").trim();
-                                  const nextClasses = data.classes.map(c => {
-                                    if (sb.classes !== "সব শ্রেণি" && sb.classes !== c.name) return c;
-                                    let books = normalizeBoardBooks(c);
-                                    let acts = normalizeExtraActivities(c);
-                                    if (!sb.section || sbSec === "সব শাখা") {
-                                      books = books.filter(b => !(b.title === sb.name && (b.group || "সাধারণ") === (sb.group || "সাধারণ")));
-                                      if (sb.group === "এক্সট্রা অ্যাকটিভিটিস") acts = acts.filter(a => a !== sb.name);
-                                    }
-                                    const nextSecs = normalizeClassSections(c).map(sec => {
-                                      if (!Array.isArray(sec.subjects)) return sec;
-                                      if (sbSec !== "সব শাখা" && sec.name !== sbSec) return sec;
-                                      return {
-                                        ...sec,
-                                        subjects: sec.subjects.filter(item => !(item.id === sb.id || (item.name === sb.name && item.group === (sb.group || item.group))))
-                                      };
+                              {canEditMod("classes") && <button className="mini-btn" onClick={() => { setEditSubject(sb); setSubjectForm(true); }}>{L("সম্পাদনা", "Edit")}</button>}
+                              {canDeleteMod("classes") && (
+                                <button
+                                  className="mini-btn red"
+                                  onClick={() => {
+                                    const nextSubjects = data.subjects.filter(x => x.id !== sb.id);
+                                    const sbSec = String(sb.section || "সব শাখা").trim();
+                                    const nextClasses = data.classes.map(c => {
+                                      if (sb.classes !== "সব শ্রেণি" && sb.classes !== c.name) return c;
+                                      let books = normalizeBoardBooks(c);
+                                      let acts = normalizeExtraActivities(c);
+                                      if (!sb.section || sbSec === "সব শাখা") {
+                                        books = books.filter(b => !(b.title === sb.name && (b.group || "সাধারণ") === (sb.group || "সাধারণ")));
+                                        if (sb.group === "এক্সট্রা অ্যাকটিভিটিস") acts = acts.filter(a => a !== sb.name);
+                                      }
+                                      const nextSecs = normalizeClassSections(c).map(sec => {
+                                        if (!Array.isArray(sec.subjects)) return sec;
+                                        if (sbSec !== "সব শাখা" && sec.name !== sbSec) return sec;
+                                        return {
+                                          ...sec,
+                                          subjects: sec.subjects.filter(item => !(item.id === sb.id || (item.name === sb.name && item.group === (sb.group || item.group))))
+                                        };
+                                      });
+                                      return buildClassRecord(c.id, c.name, nextSecs, books, acts);
                                     });
-                                    return buildClassRecord(c.id, c.name, nextSecs, books, acts);
-                                  });
-                                  patch({ subjects: nextSubjects, classes: nextClasses });
-                                  setSelectedSubjectIds(prev => prev.filter(id => id !== sb.id));
-                                  toast(L("বিষয় মুছে ফেলা হয়েছে", "Subject deleted"));
-                                }}
-                              >{L("মুছুন", "Delete")}</button>
+                                    patch({ subjects: nextSubjects, classes: nextClasses });
+                                    setSelectedSubjectIds(prev => prev.filter(id => id !== sb.id));
+                                    toast(L("বিষয় মুছে ফেলা হয়েছে", "Subject deleted"));
+                                  }}
+                                >{L("মুছুন", "Delete")}</button>
+                              )}
                             </span>
                           </div>
                         );
@@ -9275,14 +9401,16 @@ function Console({
             .slice()
             .sort((a, b) => (+a.roll || 0) - (+b.roll || 0));
 
+          const effectiveAttMode = (!canEditMod("attendance") && attMode === "qr") ? "sheet" : attMode;
+
           return <div>
             <h1>{L("দৈনিক হাজিরা ও QR ডিভাইস", "Daily Attendance & QR")}</h1>
-            <div className="role-tabs three" style={{ maxWidth: 660 }}>
-              <button type="button" className={attMode === "qr" ? "on" : ""} onClick={() => setAttMode("qr")}>{L("📷 হাজিরা ডিভাইস (QR স্ক্যানার)", "📷 Attendance Device (QR Scanner)")}</button>
-              <button type="button" className={attMode === "sheet" ? "on" : ""} onClick={() => setAttMode("sheet")}>{L(`📋 হাজিরা শিট (${fmtNum(allSheetRows.length, lang)})`, `📋 Attendance Sheet (${fmtNum(allSheetRows.length, lang)})`)}</button>
-              <button type="button" className={attMode === "manual" ? "on" : ""} onClick={() => setAttMode("manual")}>{L("✓ শ্রেণিভিত্তিক হাজিরা", "✓ Class-wise Attendance")}</button>
+            <div className={canEditMod("attendance") ? "role-tabs three" : "role-tabs"} style={{ maxWidth: 660 }}>
+              {canEditMod("attendance") && <button type="button" className={effectiveAttMode === "qr" ? "on" : ""} onClick={() => setAttMode("qr")}>{L("📷 হাজিরা ডিভাইস (QR স্ক্যানার)", "📷 Attendance Device (QR Scanner)")}</button>}
+              <button type="button" className={effectiveAttMode === "sheet" ? "on" : ""} onClick={() => setAttMode("sheet")}>{L(`📋 হাজিরা শিট (${fmtNum(allSheetRows.length, lang)})`, `📋 Attendance Sheet (${fmtNum(allSheetRows.length, lang)})`)}</button>
+              <button type="button" className={effectiveAttMode === "manual" ? "on" : ""} onClick={() => setAttMode("manual")}>{L("✓ শ্রেণিভিত্তিক হাজিরা", "✓ Class-wise Attendance")}</button>
             </div>
-            {attMode === "qr" ? (
+            {effectiveAttMode === "qr" && canEditMod("attendance") ? (
               <QrAttendanceDevice
                 data={data}
                 attDate={attDate}
@@ -9307,7 +9435,7 @@ function Console({
                     <div className="no-print" style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                       <button type="button" className="btn btn-brand btn-sm" onClick={printAttendanceSheet} disabled={filteredSheetRows.length === 0}>{L("🖨 হাজিরা শিট প্রিন্ট", "🖨 Print Attendance Sheet")}</button>
                       <button type="button" className="btn btn-ghost btn-sm" onClick={exportAttendanceCsv} disabled={filteredSheetRows.length === 0}>{L("⬇ CSV ডাউনলোড", "⬇ Download CSV")}</button>
-                      <button type="button" className="btn btn-accent btn-sm" onClick={() => setAttMode("qr")}>{L("📷 QR স্ক্যান করুন", "📷 Scan QR")}</button>
+                      {canEditMod("attendance") && <button type="button" className="btn btn-accent btn-sm" onClick={() => setAttMode("qr")}>{L("📷 QR স্ক্যান করুন", "📷 Scan QR")}</button>}
                     </div>
                   </div>
                   <div className="hist-stats" style={{ marginBottom: 12 }}>
@@ -9377,8 +9505,10 @@ function Console({
                             <td>
                               <button
                                 type="button"
+                                disabled={!canEditMod("attendance")}
+                                style={!canEditMod("attendance") ? { cursor: "default", opacity: 0.9 } : undefined}
                                 className={"att-toggle " + (r.status === "P" ? "p" : "a")}
-                                onClick={() => toggleSheetStatus(r.student, r.status)}
+                                onClick={() => canEditMod("attendance") && toggleSheetStatus(r.student, r.status)}
                               >
                                 {r.status === "P" ? L("✓ উপস্থিত", "✓ Present") : L("✗ অনুপস্থিত", "✗ Absent")}
                               </button>
@@ -9406,7 +9536,7 @@ function Console({
                   </select>
                   <input type="date" style={{ maxWidth: 185 }} value={attDate} onChange={e => setAttDate(e.target.value)} />
                   <span className="sp"></span>
-                  <button className="btn btn-brand" onClick={saveAtt} disabled={attStudents.length === 0}>{L("হাজিরা সংরক্ষণ করুন", "Save Attendance")}</button>
+                  {canEditMod("attendance") && <button className="btn btn-brand" onClick={saveAtt} disabled={attStudents.length === 0}>{L("হাজিরা সংরক্ষণ করুন", "Save Attendance")}</button>}
                 </div>
                 {filteredManualStudents.length === 0
                   ? <div className="card empty"><b>{L("এই শ্রেণি বা শাখায় শিক্ষার্থী নেই", "No students in this class or section")}</b>{L("আগে শিক্ষার্থী মডিউল থেকে শিক্ষার্থী যোগ করুন।", "Add students from the Students module first.")}</div>
@@ -9417,7 +9547,7 @@ function Console({
                       <td><b>{fmtNum(x.roll, lang)}</b></td>
                       <td><div><b>{x.name}</b>{qrTm && <div style={{ fontSize: "11.5px", color: "var(--brand)" }}>{L("QR স্ক্যান:", "QR Scan:")} {fmtNum(qrTm, lang)}</div>}</div></td>
                       <td>{tSection(x.section, lang)}</td>
-                      <td><button className={"att-toggle " + (v === "P" ? "p" : "a")} onClick={() => toggleAtt(x.id)}>{v === "P" ? L("✓ উপস্থিত", "✓ Present") : L("✗ অনুপস্থিত", "✗ Absent")}</button></td></tr>); })}
+                      <td><button disabled={!canEditMod("attendance")} style={!canEditMod("attendance") ? { cursor: "default", opacity: 0.9 } : undefined} className={"att-toggle " + (v === "P" ? "p" : "a")} onClick={() => canEditMod("attendance") && toggleAtt(x.id)}>{v === "P" ? L("✓ উপস্থিত", "✓ Present") : L("✗ অনুপস্থিত", "✗ Absent")}</button></td></tr>); })}
                     </tbody></table></div>}
               </>
             )}
@@ -9482,8 +9612,8 @@ function Console({
               </button>
             </div>
 
-            <div className={isStudent ? "" : "grid2"} style={{ alignItems: "start" }}>
-              {!isStudent && <div className="card">
+            <div className={!canEditMod("results") ? "" : "grid2"} style={{ alignItems: "start" }}>
+              {!isStudent && canEditMod("results") && <div className="card">
                 <h3 style={{ marginTop: 0, marginBottom: 12 }}>
                   {isCt
                     ? L(`${fmtOrdinal(ctNumberNormalized, lang)} শ্রেণি পরীক্ষার নম্বর`, `${fmtOrdinal(ctNumberNormalized, lang)} Class Test Marks`)
@@ -9811,7 +9941,7 @@ function Console({
                                   >
                                     {isSaved ? L("আপডেট", "Update") : L("+ যোগ", "+ Add")}
                                   </button>
-                                  {isSaved && (
+                                  {isSaved && canDeleteMod("results") && (
                                     <button
                                       type="button"
                                       className="mini-btn red"
@@ -10117,7 +10247,7 @@ function Console({
 
                         <div className="row-actions no-print">
                           <button type="button" className="mini-btn" onClick={() => { setViewResultMode(resExamType); setViewResultStudentId(x.id); }}>{L("👁 ছবিসহ মার্কশিট", "👁 Marksheet")}</button>
-                          {!isStudent && <button type="button" className="mini-btn" onClick={() => openMarks(x.id, resExamType, ctNumberNormalized)}>{L("✏ নম্বর যোগ / এডিট", "✏ Edit Marks")}</button>}
+                          {!isStudent && canEditMod("results") && <button type="button" className="mini-btn" onClick={() => openMarks(x.id, resExamType, ctNumberNormalized)}>{L("✏ নম্বর যোগ / এডিট", "✏ Edit Marks")}</button>}
                           <button type="button" className="mini-btn" onClick={() => downloadResult(x, resExamType, ctNumberNormalized)}>{L("⬇ ডাউনলোড", "⬇ Download")}</button>
                         </div>
                       </div>
@@ -10135,7 +10265,7 @@ function Console({
             <span className="pill pill-ok">{L("আদায়:", "Collected:")} {taka(collected)}</span>
             <span className="pill pill-warn">{L("বকেয়া:", "Due:")} {taka(dues)}</span>
             <span className="sp"></span>
-            {isMaster && <button className="btn btn-ghost btn-sm" onClick={() => setMod("student-costs")}>{L("বার্ষিক খরচের হিসাব", "Annual Cost Ledger")}</button>}
+            {(isMaster || allowedSet.has("student-costs")) && <button className="btn btn-ghost btn-sm" onClick={() => setMod("student-costs")}>{L("বার্ষিক খরচের হিসাব", "Annual Cost Ledger")}</button>}
           </div>
           {data.students.length === 0
             ? <div className="card empty"><b>{L("শিক্ষার্থী নেই", "No Students")}</b>{L("শিক্ষার্থী যোগ হলে এখানে ফি-র হিসাব দেখা যাবে।", "Fee records will appear once students are added.")}</div>
@@ -10144,7 +10274,7 @@ function Console({
                 <tr key={x.id}><td><b>{x.name}</b></td><td>{tClass(x.cls, lang)}</td><td>{tSection(x.section, lang)}</td><td>{taka(x.payable)}</td><td>{taka(x.paid)}</td>
                 <td>{due > 0 ? <span className="pill pill-warn">{taka(due)}</span> : <span className="pill pill-ok">{L("পরিশোধিত", "Paid")}</span>}</td>
                 <td><div className="row-actions">
-                  <button className="mini-btn" onClick={() => openCollectFeeModal(x)}>{L("ফি জমা নিন", "Collect Fee")}</button>
+                  {canEditMod("fees") && <button className="mini-btn" onClick={() => openCollectFeeModal(x)}>{L("ফি জমা নিন", "Collect Fee")}</button>}
                   <button className="mini-btn" onClick={() => setHistoryStudentId(x.id)}>{L("হিস্টোরি", "History")}</button>
                 </div></td></tr>); })}
               </tbody></table></div>}
@@ -10152,13 +10282,13 @@ function Console({
 
         {mod === "notices" && <div>
           <h1>{L("নোটিশ বোর্ড", "Notice Board")}</h1>
-          {!isStudent && <div className="toolbar"><span className="sp"></span><button className="btn btn-brand" onClick={() => setNoticeForm(true)}>{L("+ নতুন নোটিশ", "+ New Notice")}</button></div>}
+          {canEditMod("notices") && <div className="toolbar"><span className="sp"></span><button className="btn btn-brand" onClick={() => setNoticeForm(true)}>{L("+ নতুন নোটিশ", "+ New Notice")}</button></div>}
           <div className="card">
             {data.notices.length === 0 && <div className="empty"><b>{L("কোনো নোটিশ নেই", "No notices")}</b></div>}
             {data.notices.map(n => <div className="notice-item" key={n.id}>
               <div className="notice-date">{fmtNum(new Date(n.date + "T00:00:00").getDate(), lang)}<small>{new Date(n.date + "T00:00:00").toLocaleDateString(lang === "en" ? "en-US" : "bn-BD", { month: "short" })}</small></div>
               <div><h3>{n.title}</h3><p>{n.body}</p></div>
-              {!isStudent && <span style={{ marginLeft: "auto" }}><button className="mini-btn red" onClick={() => patch({ notices: data.notices.filter(x => x.id !== n.id) })}>{L("মুছুন", "Delete")}</button></span>}</div>)}
+              {canDeleteMod("notices") && <span style={{ marginLeft: "auto" }}><button className="mini-btn red" onClick={() => patch({ notices: data.notices.filter(x => x.id !== n.id) })}>{L("মুছুন", "Delete")}</button></span>}</div>)}
           </div>
         </div>}
 
@@ -10169,6 +10299,8 @@ function Console({
             user={user}
             authToken={authToken}
             isStudent={isStudent}
+            canEdit={canEditMod("circulars")}
+            canDelete={canDeleteMod("circulars")}
             toast={toast}
           />
         )}
@@ -10180,6 +10312,8 @@ function Console({
             user={user}
             authToken={authToken}
             isStudent={isStudent}
+            canEdit={canEditMod("homework")}
+            canDelete={canDeleteMod("homework")}
             activeYear={curYr}
             availableYears={yearList}
             classOptions={classOptionsOf(data)}
@@ -10197,6 +10331,8 @@ function Console({
             user={user}
             authToken={authToken}
             isStudent={isStudent}
+            canEdit={canEditMod("achievements")}
+            canDelete={canDeleteMod("achievements")}
             activeYear={curYr}
             availableYears={yearList}
             toast={toast}
@@ -10208,6 +10344,8 @@ function Console({
             data={data}
             setData={setData}
             isStudent={isStudent}
+            canEdit={canEditMod("routine")}
+            canDelete={canDeleteMod("routine")}
             canApproveConsecutive={Boolean(isMaster || (user && (user.role === "master" || user.role === "admin")))}
             settings={S}
             activeYear={curYr}
@@ -10216,16 +10354,16 @@ function Console({
             normalizeSectionSubjects={normalizeSectionSubjects}
             normalizeTeacherRecord={normalizeTeacherRecord}
             teacherCoversSubject={teacherCoversSubject}
-            onAssignClassTeacher={assignClassTeacherSlot}
-            onNewTeacher={() => { setEditTeacher(null); setTeacherPresetSubject(""); setTeacherForm(true); }}
-            onEditTeacher={t => { setEditTeacher(t); setTeacherPresetSubject(""); setTeacherForm(true); }}
+            onAssignClassTeacher={(canEditMod("teachers") || canEditMod("classes")) ? assignClassTeacherSlot : undefined}
+            onNewTeacher={canEditMod("teachers") ? (() => { setEditTeacher(null); setTeacherPresetSubject(""); setTeacherForm(true); }) : undefined}
+            onEditTeacher={canEditMod("teachers") ? (t => { setEditTeacher(t); setTeacherPresetSubject(""); setTeacherForm(true); }) : undefined}
             onOpenTeacherProfile={tid => setProfileTeacherId(tid)}
-            onDeleteTeacher={tid => {
+            onDeleteTeacher={canDeleteMod("teachers") ? (tid => {
               const next = (data.teachers || []).filter(x => x.id !== tid);
               if (next.length === 0 && onTeachersCleared) onTeachersCleared();
               patch({ teachers: next });
               toast(L("শিক্ষকের তথ্য মুছে ফেলা হয়েছে", "Teacher deleted"));
-            }}
+            }) : undefined}
             toast={toast}
           />
         )}
@@ -10235,6 +10373,8 @@ function Console({
             data={data}
             setData={setData}
             isStudent={isStudent}
+            canEdit={canEditMod("exam-seat-plan")}
+            canDelete={canDeleteMod("exam-seat-plan")}
             settings={S}
             activeYear={curYr}
             allSchoolSubjectNames={allSchoolSubjectNames}
@@ -10252,6 +10392,8 @@ function Console({
             user={user}
             authToken={authToken}
             isMaster={isMaster}
+            canEdit={canEditMod("question-bank")}
+            canDelete={canDeleteMod("question-bank")}
             activeYear={curYr}
             availableYears={yearList}
             classOptions={classOptionsOf(data)}
@@ -10264,7 +10406,7 @@ function Console({
 
         {mod === "library" && <div>
           <h1>{L("লাইব্রেরি", "Library")}</h1>
-          {!isStudent && <div className="toolbar"><span className="sp"></span>
+          {canEditMod("library") && <div className="toolbar"><span className="sp"></span>
             <button className="btn btn-ghost" onClick={() => setLoanForm(true)}>{L("বই ধার দিন", "Issue Book")}</button>
             <button className="btn btn-brand" onClick={() => setBookForm(true)}>{L("+ নতুন বই", "+ New Book")}</button></div>}
           <div className="grid2">
@@ -10272,26 +10414,26 @@ function Console({
               {data.books.length === 0 && <p style={{ color: "var(--muted)" }}>{L("কোনো বই নেই।", "No books yet.")}</p>}
               {data.books.map(b => { const out = data.loans.filter(l => l.bookId === b.id && !l.returned).length; return (
                 <div className="notice-item" key={b.id}><div><h3>{b.title}</h3><p>{L("লেখক:", "Author:")} {b.author} · {L("কপি:", "Copies:")} {fmtNum(b.copies, lang)} · {L("ধারে:", "Issued:")} {fmtNum(out, lang)}{L("টি", "")}</p></div>
-                {!isStudent && <span style={{ marginLeft: "auto" }}><button className="mini-btn red" onClick={() => patch({ books: data.books.filter(x => x.id !== b.id) })}>{L("মুছুন", "Delete")}</button></span>}</div>); })}
+                {canDeleteMod("library") && <span style={{ marginLeft: "auto" }}><button className="mini-btn red" onClick={() => patch({ books: data.books.filter(x => x.id !== b.id) })}>{L("মুছুন", "Delete")}</button></span>}</div>); })}
             </div>
             <div className="card"><h3 style={{ marginTop: 0 }}>{L("ধার দেওয়া বই", "Issued Books")}</h3>
               {issuedLoans.length === 0 && <p style={{ color: "var(--muted)" }}>{L("এখন কোনো বই ধারে নেই।", "No books currently issued.")}</p>}
               {issuedLoans.map(l => { const b = data.books.find(x => x.id === l.bookId); const st = data.students.find(x => x.id === l.studentId); return (
                 <div className="notice-item" key={l.id}><div><h3>{b ? b.title : L("বই", "Book")}</h3><p>{L("শিক্ষার্থী:", "Student:")} {st ? st.name : "—"} · {L("তারিখ:", "Date:")} {fmtDate(l.date, lang)}</p></div>
-                {!isStudent && <span style={{ marginLeft: "auto" }}><button className="mini-btn" onClick={() => patch({ loans: data.loans.map(x => x.id === l.id ? { ...x, returned: true } : x) })}>{L("ফেরত নিন", "Return")}</button></span>}</div>); })}
+                {canEditMod("library") && <span style={{ marginLeft: "auto" }}><button className="mini-btn" onClick={() => patch({ loans: data.loans.map(x => x.id === l.id ? { ...x, returned: true } : x) })}>{L("ফেরত নিন", "Return")}</button></span>}</div>); })}
             </div>
           </div>
         </div>}
 
         {mod === "transport" && <div>
           <h1>{L("পরিবহন", "Transport")}</h1>
-          {!isStudent && <div className="toolbar"><span className="sp"></span><button className="btn btn-brand" onClick={() => setRouteForm(true)}>{L("+ নতুন রুট", "+ New Route")}</button></div>}
+          {canEditMod("transport") && <div className="toolbar"><span className="sp"></span><button className="btn btn-brand" onClick={() => setRouteForm(true)}>{L("+ নতুন রুট", "+ New Route")}</button></div>}
           {data.routes.length === 0
             ? <div className="card empty"><b>{L("কোনো রুট নেই", "No Routes")}</b>{L("“নতুন রুট” বোতামে যোগ করুন।", "Click “+ New Route” to add transport routes.")}</div>
             : <div className="grid3">{data.routes.map(r => (
               <div className="card" key={r.id}><h3 style={{ margin: "0 0 4px" }}>🚌 {r.name}</h3>
                 <p style={{ margin: 0, color: "var(--ink2)", fontSize: "14.5px" }}>{L("যান:", "Vehicle:")} {r.vehicle}<br />{L("চালক:", "Driver:")} {r.driver}<br />{L("স্টপেজ:", "Stops:")} {r.stops}</p>
-                {!isStudent && <button className="mini-btn red" style={{ marginTop: 10 }} onClick={() => patch({ routes: data.routes.filter(x => x.id !== r.id) })}>{L("মুছুন", "Delete")}</button>}</div>))}
+                {canDeleteMod("transport") && <button className="mini-btn red" style={{ marginTop: 10 }} onClick={() => patch({ routes: data.routes.filter(x => x.id !== r.id) })}>{L("মুছুন", "Delete")}</button>}</div>))}
               </div>}
         </div>}
 
@@ -10322,12 +10464,12 @@ function Console({
                   <td>
                     <div className="row-actions">
                       <button className="mini-btn" onClick={() => openViewAdmModal(a, "profile")}>{L("বিস্তারিত", "Details")}</button>
-                      <button className="mini-btn" style={{ background: "var(--accent-soft)", color: "var(--ink)", borderColor: "var(--accent)" }} onClick={() => setEditAdm(a)}>{L("এডিট", "Edit")}</button>
-                      {a.status === "pending" && <>
+                      {canEditMod("admissions") && <button className="mini-btn" style={{ background: "var(--accent-soft)", color: "var(--ink)", borderColor: "var(--accent)" }} onClick={() => setEditAdm(a)}>{L("এডিট", "Edit")}</button>}
+                      {canEditMod("admissions") && a.status === "pending" && <>
                         <button className="mini-btn" style={{ background: "var(--brand)", color: "#fff", borderColor: "var(--brand)" }} onClick={() => approveAdmission(a)}>{L("অনুমোদন", "Approve")}</button>
                         <button className="mini-btn red" onClick={() => patch({ admissions: data.admissions.map(x => x.id === a.id ? { ...x, status: "rejected" } : x) })}>{L("বাতিল", "Reject")}</button>
                       </>}
-                      <button className="mini-btn red" onClick={() => deleteAdmission(a.id)}>{L("ডিলিট", "Delete")}</button>
+                      {canDeleteMod("admissions") && <button className="mini-btn red" onClick={() => deleteAdmission(a.id)}>{L("ডিলিট", "Delete")}</button>}
                     </div>
                   </td>
                 </tr>);
@@ -10339,6 +10481,8 @@ function Console({
           <RecruitmentAdminModule
             applications={data.recruitmentApplications || []}
             settings={S}
+            canEdit={canEditMod("recruitment")}
+            canDelete={canDeleteMod("recruitment")}
             onUpdateApplication={onUpdateRecruitmentApplication}
             onDeleteApplication={onDeleteRecruitmentApplication}
             onFinalApproveApplication={onFinalApproveRecruitmentApplication}
@@ -10352,7 +10496,7 @@ function Console({
           <div className="toolbar">
             <input type="search" placeholder={L("নাম বা বিভাগ খুঁজুন…", "Search name or department…")} value={search} onChange={e => setSearch(e.target.value)} />
             <span className="sp"></span>
-            <button className="btn btn-brand" onClick={() => { setEditEmp(null); setEmpForm(true); }}>{L("+ নতুন কর্মী", "+ New Staff")}</button>
+            {canEditMod("employees") && <button className="btn btn-brand" onClick={() => { setEditEmp(null); setEmpForm(true); }}>{L("+ নতুন কর্মী", "+ New Staff")}</button>}
           </div>
           {data.employees.length === 0
             ? <div className="card empty"><b>{L("কোনো অফিস কর্মী নেই", "No Office Staff")}</b></div>
@@ -10372,21 +10516,32 @@ function Console({
                 <td>{x.status === "ছুটিতে" ? <span className="pill pill-warn">{tStatus("ছুটিতে", lang)}</span> : <span className="pill pill-ok">{tStatus(x.status || "সক্রিয়", lang)}</span>}</td>
                 <td><div className="row-actions">
                   <button className="mini-btn" style={{ background: "var(--brand-soft)", color: "var(--brand-dark)", borderColor: "var(--brand)" }} onClick={() => setProfileEmpId(x.id)}>{L("প্রোফাইল", "Profile")}</button>
-                  <button className="mini-btn" onClick={() => { setEditEmp(x); setEmpForm(true); }}>{L("সম্পাদনা", "Edit")}</button>
-                  <button className="mini-btn red" onClick={() => patch({ employees: data.employees.filter(e2 => e2.id !== x.id) })}>{L("মুছুন", "Delete")}</button>
+                  {canEditMod("employees") && <button className="mini-btn" onClick={() => { setEditEmp(x); setEmpForm(true); }}>{L("সম্পাদনা", "Edit")}</button>}
+                  {canDeleteMod("employees") && <button className="mini-btn red" onClick={() => patch({ employees: data.employees.filter(e2 => e2.id !== x.id) })}>{L("মুছুন", "Delete")}</button>}
                 </div></td></tr>))}
               </tbody></table></div>}
         </div>}
 
+        {mod === "staff-ids" && isMaster && (
+          <StaffAccountsModule
+            accounts={staffAccounts}
+            teachers={data.teachers || []}
+            employees={data.employees || []}
+            authToken={authToken}
+            onAccountsChange={onStaffAccountsChange}
+            toast={toast}
+          />
+        )}
+
         {mod === "departments" && <div>
           <h1>{L("বিভাগসমূহ", "Departments")}</h1>
-          <div className="toolbar"><span className="sp"></span><button className="btn btn-brand" onClick={() => setDeptForm(true)}>{L("+ নতুন বিভাগ", "+ New Department")}</button></div>
+          {canEditMod("departments") && <div className="toolbar"><span className="sp"></span><button className="btn btn-brand" onClick={() => setDeptForm(true)}>{L("+ নতুন বিভাগ", "+ New Department")}</button></div>}
           {data.departments.length === 0
             ? <div className="card empty"><b>{L("কোনো বিভাগ নেই", "No Departments")}</b></div>
             : <div className="grid3">{data.departments.map(dp => (
               <div className="card" key={dp.id}><h3 style={{ margin: "0 0 4px" }}>🏢 {dp.name}</h3>
                 <p style={{ margin: 0, color: "var(--ink2)", fontSize: "14.5px" }}>{L("বিভাগ প্রধান:", "Head:")} {dp.head || "—"}<br />{L("কর্মী:", "Staff:")} {fmtNum(data.employees.filter(e => e.dept === dp.name).length, lang)}{L(" জন", "")}{dp.note ? <br /> : null}{dp.note || ""}</p>
-                <button className="mini-btn red" style={{ marginTop: 10 }} onClick={() => patch({ departments: data.departments.filter(x => x.id !== dp.id) })}>{L("মুছুন", "Delete")}</button></div>))}
+                {canDeleteMod("departments") && <button className="mini-btn red" style={{ marginTop: 10 }} onClick={() => patch({ departments: data.departments.filter(x => x.id !== dp.id) })}>{L("মুছুন", "Delete")}</button>}</div>))}
               </div>}
         </div>}
 
@@ -10395,14 +10550,14 @@ function Console({
           <div className="toolbar">
             <input type="date" style={{ maxWidth: 200 }} value={oAttDate} onChange={e => setOAttDate(e.target.value)} />
             <span className="sp"></span>
-            <button className="btn btn-brand" onClick={saveOAtt} disabled={data.employees.length === 0}>{L("হাজিরা সংরক্ষণ করুন", "Save Attendance")}</button>
+            {canEditMod("office-attendance") && <button className="btn btn-brand" onClick={saveOAtt} disabled={data.employees.length === 0}>{L("হাজিরা সংরক্ষণ করুন", "Save Attendance")}</button>}
           </div>
           {data.employees.length === 0
             ? <div className="card empty"><b>{L("কোনো অফিস কর্মী নেই", "No Office Staff")}</b></div>
             : <div className="table-wrap"><table><thead><tr><th>{L("নাম", "Name")}</th><th>{L("বিভাগ", "Department")}</th><th>{L("অবস্থা", "Status")}</th></tr></thead><tbody>
               {data.employees.map(x => { const v = oAttMap[x.id] || "P"; return (
                 <tr key={x.id}><td><b>{x.name}</b></td><td>{x.dept || "—"}</td>
-                <td><button className={"att-toggle " + (v === "P" ? "p" : "a")} onClick={() => toggleOAtt(x.id)}>{v === "P" ? L("✓ উপস্থিত", "✓ Present") : L("✗ অনুপস্থিত", "✗ Absent")}</button></td></tr>); })}
+                <td><button disabled={!canEditMod("office-attendance")} style={!canEditMod("office-attendance") ? { cursor: "default", opacity: 0.9 } : undefined} className={"att-toggle " + (v === "P" ? "p" : "a")} onClick={() => canEditMod("office-attendance") && toggleOAtt(x.id)}>{v === "P" ? L("✓ উপস্থিত", "✓ Present") : L("✗ অনুপস্থিত", "✗ Absent")}</button></td></tr>); })}
               </tbody></table></div>}
           <div className="card" style={{ marginTop: 16 }}><h3 style={{ marginTop: 0 }}>{L("অফিস হাজিরার ইতিহাস", "Office Attendance History")}</h3>
             {Object.keys(data.officeAttendance).length === 0 && <p style={{ color: "var(--muted)", margin: 0 }}>{L("এখনো কোনো অফিস হাজিরা সংরক্ষণ হয়নি।", "No office attendance saved yet.")}</p>}
@@ -10413,7 +10568,7 @@ function Console({
 
         {mod === "leaves" && <div>
           <h1>{L("ছুটি ব্যবস্থাপনা", "Leave Management")}</h1>
-          <div className="toolbar"><span className="sp"></span><button className="btn btn-brand" onClick={() => setLeaveForm(true)}>{L("+ ছুটির আবেদন", "+ Leave Request")}</button></div>
+          {canEditMod("leaves") && <div className="toolbar"><span className="sp"></span><button className="btn btn-brand" onClick={() => setLeaveForm(true)}>{L("+ ছুটির আবেদন", "+ Leave Request")}</button></div>}
           {data.leaves.length === 0
             ? <div className="card empty"><b>{L("কোনো ছুটির আবেদন নেই", "No Leave Requests")}</b></div>
             : <div className="table-wrap"><table><thead><tr><th>{L("কর্মী", "Staff")}</th><th>{L("ছুটির ধরন", "Type")}</th><th>{L("সময়কাল", "Duration")}</th><th>{L("কারণ", "Reason")}</th><th>{L("অবস্থা", "Status")}</th><th>{L("অ্যাকশন", "Action")}</th></tr></thead><tbody>
@@ -10421,11 +10576,11 @@ function Console({
                 <tr key={l.id}><td><b>{empName(l.empId)}</b></td><td>{tStatus(l.type, lang)}</td><td>{fmtDate(l.from, lang)} — {fmtDate(l.to, lang)}</td><td>{l.reason || "—"}</td>
                 <td>{l.status === "pending" ? <span className="pill pill-warn">{L("অপেক্ষমাণ", "Pending")}</span> : l.status === "approved" ? <span className="pill pill-ok">{L("অনুমোদিত", "Approved")}</span> : <span className="pill pill-bad">{L("বাতিল", "Rejected")}</span>}</td>
                 <td>{l.status === "pending"
-                  ? <div className="row-actions">
+                  ? (canEditMod("leaves") ? <div className="row-actions">
                       <button className="mini-btn" onClick={() => { patch({ leaves: data.leaves.map(x => x.id === l.id ? { ...x, status: "approved" } : x) }); toast(L("ছুটি অনুমোদিত হয়েছে", "Leave approved")); }}>{L("অনুমোদন", "Approve")}</button>
                       <button className="mini-btn red" onClick={() => patch({ leaves: data.leaves.map(x => x.id === l.id ? { ...x, status: "rejected" } : x) })}>{L("বাতিল", "Reject")}</button>
-                    </div>
-                  : <button className="mini-btn red" onClick={() => patch({ leaves: data.leaves.filter(x => x.id !== l.id) })}>{L("মুছুন", "Delete")}</button>}</td></tr>))}
+                    </div> : <span style={{ fontSize: 12, color: "var(--muted)" }}>—</span>)
+                  : (canDeleteMod("leaves") ? <button className="mini-btn red" onClick={() => patch({ leaves: data.leaves.filter(x => x.id !== l.id) })}>{L("মুছুন", "Delete")}</button> : <span style={{ fontSize: 12, color: "var(--muted)" }}>—</span>)}</td></tr>))}
               </tbody></table></div>}
         </div>}
 
@@ -10435,21 +10590,21 @@ function Console({
             <input type="month" style={{ maxWidth: 200 }} value={payMonth} onChange={e => setPayMonth(e.target.value)} />
             <span style={{ fontWeight: 700 }}>{L("মোট নিট বেতন:", "Total Net Pay:")} {taka(monthPayTotal)}</span>
             <span className="sp"></span>
-            <button className="btn btn-brand" onClick={() => setPayrollForm(true)}>{L("+ বেতন এন্ট্রি", "+ Add Payroll")}</button>
+            {canEditMod("payroll") && <button className="btn btn-brand" onClick={() => setPayrollForm(true)}>{L("+ বেতন এন্ট্রি", "+ Add Payroll")}</button>}
           </div>
           {monthPayroll.length === 0
             ? <div className="card empty"><b>{L("এই মাসে বেতন এন্ট্রি নেই", "No Payroll Entries")}</b></div>
-            : <div className="table-wrap"><table><thead><tr><th>{L("কর্মী", "Staff")}</th><th>{L("মূল বেতন", "Basic")}</th><th>{L("ভাতা", "Allowance")}</th><th>{L("কর্তন", "Deduction")}</th><th>{L("নিট বেতন", "Net Pay")}</th><th>{L("অ্যাকশন", "Action")}</th></tr></thead><tbody>
+            : <div className="table-wrap"><table><thead><tr><th>{L("কর্মী", "Staff")}</th><th>{L("মূল বেতন", "Basic")}</th><th>{L("ভাতা", "Allowance")}</th><th>{L("কর্তন", "Deduction")}</th><th>{L("নিট বেতন", "Net Pay")}</th>{canDeleteMod("payroll") && <th>{L("অ্যাকশন", "Action")}</th>}</tr></thead><tbody>
               {monthPayroll.map(x2 => (
                 <tr key={x2.id}><td><b>{empName(x2.empId)}</b></td><td>{taka(x2.basic)}</td><td>{taka(x2.allowance)}</td><td>{taka(x2.deduction)}</td>
                 <td><b>{taka((+x2.basic || 0) + (+x2.allowance || 0) - (+x2.deduction || 0))}</b></td>
-                <td><button className="mini-btn red" onClick={() => patch({ payroll: data.payroll.filter(y => y.id !== x2.id) })}>{L("মুছুন", "Delete")}</button></td></tr>))}
+                {canDeleteMod("payroll") && <td><button className="mini-btn red" onClick={() => patch({ payroll: data.payroll.filter(y => y.id !== x2.id) })}>{L("মুছুন", "Delete")}</button></td>}</tr>))}
               </tbody></table></div>}
         </div>}
 
         {mod === "tasks" && <div>
           <h1>{L("অফিসের কাজ", "Office Tasks")}</h1>
-          <div className="toolbar"><span className="sp"></span><button className="btn btn-brand" onClick={() => setTaskForm(true)}>{L("+ নতুন কাজ", "+ New Task")}</button></div>
+          {canEditMod("tasks") && <div className="toolbar"><span className="sp"></span><button className="btn btn-brand" onClick={() => setTaskForm(true)}>{L("+ নতুন কাজ", "+ New Task")}</button></div>}
           {data.tasks.length === 0
             ? <div className="card empty"><b>{L("কোনো কাজ নেই", "No Tasks")}</b></div>
             : <div className="card">
@@ -10457,10 +10612,12 @@ function Console({
                 <div className="notice-item" key={t.id}>
                   <div><h3 style={t.status === "সম্পন্ন" ? { textDecoration: "line-through" } : undefined}>{t.title}</h3>
                   <p>{L("দায়িত্বে:", "Assigned to:")} {empName(t.empId)} · {L("শেষ তারিখ:", "Due:")} {t.due ? fmtDate(t.due, lang) : "—"} · {L("অগ্রাধিকার:", "Priority:")} {tStatus(t.priority || "মাঝারি", lang)} · {L("অবস্থা:", "Status:")} {tStatus(t.status, lang)}</p></div>
-                  <span style={{ marginLeft: "auto", display: "flex", gap: 6, flexWrap: "wrap" }}>
-                    <button className="mini-btn" onClick={() => patch({ tasks: data.tasks.map(x => x.id === t.id ? { ...x, status: x.status === "সম্পন্ন" ? "চলমান" : "সম্পন্ন" } : x) })}>{t.status === "সম্পন্ন" ? L("আবার খুলুন", "Reopen") : L("✓ সম্পন্ন করুন", "✓ Mark Done")}</button>
-                    <button className="mini-btn red" onClick={() => patch({ tasks: data.tasks.filter(x => x.id !== t.id) })}>{L("মুছুন", "Delete")}</button>
-                  </span>
+                  {(canEditMod("tasks") || canDeleteMod("tasks")) && (
+                    <span style={{ marginLeft: "auto", display: "flex", gap: 6, flexWrap: "wrap" }}>
+                      {canEditMod("tasks") && <button className="mini-btn" onClick={() => patch({ tasks: data.tasks.map(x => x.id === t.id ? { ...x, status: x.status === "সম্পন্ন" ? "চলমান" : "সম্পন্ন" } : x) })}>{t.status === "সম্পন্ন" ? L("আবার খুলুন", "Reopen") : L("✓ সম্পন্ন করুন", "✓ Mark Done")}</button>}
+                      {canDeleteMod("tasks") && <button className="mini-btn red" onClick={() => patch({ tasks: data.tasks.filter(x => x.id !== t.id) })}>{L("মুছুন", "Delete")}</button>}
+                    </span>
+                  )}
                 </div>))}
             </div>}
         </div>}
@@ -10470,14 +10627,14 @@ function Console({
           <div className="toolbar">
             <span className="pill pill-info">{L("মোট:", "Total:")} {taka(officeExpTotal)}</span>
             <span className="sp"></span>
-            <button className="btn btn-brand" onClick={() => setExpenseForm(true)}>{L("+ খরচ যোগ", "+ Add Expense")}</button>
+            {canEditMod("expenses") && <button className="btn btn-brand" onClick={() => setExpenseForm(true)}>{L("+ খরচ যোগ", "+ Add Expense")}</button>}
           </div>
           {data.expenses.length === 0
             ? <div className="card empty"><b>{L("কোনো খরচের এন্ট্রি নেই", "No Expense Entries")}</b></div>
-            : <div className="table-wrap"><table><thead><tr><th>{L("খরচের খাত", "Expense Head")}</th><th>{L("ধরন", "Category")}</th><th>{L("তারিখ", "Date")}</th><th>{L("পরিমাণ", "Amount")}</th><th>{L("নোট", "Note")}</th><th>{L("অ্যাকশন", "Action")}</th></tr></thead><tbody>
+            : <div className="table-wrap"><table><thead><tr><th>{L("খরচের খাত", "Expense Head")}</th><th>{L("ধরন", "Category")}</th><th>{L("তারিখ", "Date")}</th><th>{L("পরিমাণ", "Amount")}</th><th>{L("নোট", "Note")}</th>{canDeleteMod("expenses") && <th>{L("অ্যাকশন", "Action")}</th>}</tr></thead><tbody>
               {data.expenses.map(x => (
                 <tr key={x.id}><td><b>{x.title}</b></td><td>{tStatus(x.category, lang) || "—"}</td><td>{x.date ? fmtDate(x.date, lang) : "—"}</td><td>{taka(x.amount)}</td><td>{x.note || "—"}</td>
-                <td><button className="mini-btn red" onClick={() => patch({ expenses: data.expenses.filter(e2 => e2.id !== x.id) })}>{L("মুছুন", "Delete")}</button></td></tr>))}
+                {canDeleteMod("expenses") && <td><button className="mini-btn red" onClick={() => patch({ expenses: data.expenses.filter(e2 => e2.id !== x.id) })}>{L("মুছুন", "Delete")}</button></td>}</tr>))}
               </tbody></table></div>}
         </div>}
 
@@ -10494,17 +10651,17 @@ function Console({
             <div className="toolbar" style={{ marginBottom: 10 }}>
               <h3 style={{ margin: 0 }}>{L("খরচের ধরন", "Cost Heads")}</h3>
               <span className="sp"></span>
-              <button className="btn btn-brand btn-sm" onClick={() => { setEditCostType(null); setCostTypeForm(true); }}>{L("+ খরচের ধরন যোগ", "+ Add Cost Head")}</button>
+              {canEditMod("student-costs") && <button className="btn btn-brand btn-sm" onClick={() => { setEditCostType(null); setCostTypeForm(true); }}>{L("+ খরচের ধরন যোগ", "+ Add Cost Head")}</button>}
             </div>
-            <div className="table-wrap"><table><thead><tr><th>{L("খরচের খাত", "Cost Head")}</th><th>{L("পরিমাণ (বার্ষিক)", "Annual Amount")}</th><th>{L("ধরন", "Type")}</th><th>{L("অ্যাকশন", "Action")}</th></tr></thead><tbody>
+            <div className="table-wrap"><table><thead><tr><th>{L("খরচের খাত", "Cost Head")}</th><th>{L("পরিমাণ (বার্ষিক)", "Annual Amount")}</th><th>{L("ধরন", "Type")}</th>{(canEditMod("student-costs") || canDeleteMod("student-costs")) && <th>{L("অ্যাকশন", "Action")}</th>}</tr></thead><tbody>
               {costTypes.map(t => (
                 <tr key={t.id}><td><b>{tCostHead(t.name, lang)}</b></td><td>{taka(t.amount)}</td>
                 <td>{t.isCustom ? <span className="pill pill-info">{L("কাস্টম", "Custom")}</span> : <span className="pill pill-ok">{L("নির্ধারিত", "Default")}</span>}</td>
-                <td><div className="row-actions">
-                  <button className="mini-btn" onClick={() => { setEditCostType(t); setCostTypeForm(true); }}>{L("সম্পাদনা", "Edit")}</button>
-                  <button className="mini-btn red" onClick={() => delCostType(t)}>{L("মুছুন", "Delete")}</button>
-                </div></td></tr>))}
-              <tr><td><b>{L("মোট (প্রতি শিক্ষার্থী, পুরো বছর)", "Total (Per Student, Full Year)")}</b></td><td><b>{taka(yearlyPerStudent)}</b></td><td></td><td></td></tr>
+                {(canEditMod("student-costs") || canDeleteMod("student-costs")) && <td><div className="row-actions">
+                  {canEditMod("student-costs") && <button className="mini-btn" onClick={() => { setEditCostType(t); setCostTypeForm(true); }}>{L("সম্পাদনা", "Edit")}</button>}
+                  {canDeleteMod("student-costs") && <button className="mini-btn red" onClick={() => delCostType(t)}>{L("মুছুন", "Delete")}</button>}
+                </div></td>}</tr>))}
+              <tr><td><b>{L("মোট (প্রতি শিক্ষার্থী, পুরো বছর)", "Total (Per Student, Full Year)")}</b></td><td><b>{taka(yearlyPerStudent)}</b></td><td></td>{(canEditMod("student-costs") || canDeleteMod("student-costs")) && <td></td>}</tr>
             </tbody></table></div>
           </div>
 
@@ -10526,20 +10683,20 @@ function Console({
               <h3 style={{ marginTop: 0 }}>{st.name} — {L("বার্ষিক খরচের বিস্তারিত", "Annual Cost Breakdown")} ({tClass(st.cls, lang)}, {L("রোল", "Roll")} {fmtNum(st.roll, lang)})</h3>
               <p style={{ color: "var(--ink2)", fontSize: "14.5px" }}>{L("মোট", "Total")} {taka(t.total)} · {L("জমা", "Paid")} {taka(t.paid)} · {L("বকেয়া", "Due")} {taka(t.due)}</p>
               <div className="toolbar">
-                <button className="btn btn-ghost btn-sm" onClick={() => setCostItemAdd(st)}>{L("+ এই শিক্ষার্থীর জন্য আলাদা খরচ যোগ", "+ Add Custom Cost for Student")}</button>
+                {canEditMod("student-costs") && <button className="btn btn-ghost btn-sm" onClick={() => setCostItemAdd(st)}>{L("+ এই শিক্ষার্থীর জন্য আলাদা খরচ যোগ", "+ Add Custom Cost for Student")}</button>}
                 <button className="btn btn-ghost btn-sm" onClick={() => downloadCostSheet(st)}>{L("খরচের তালিকা ডাউনলোড", "Download Cost Sheet")}</button>
                 <span className="sp"></span>
                 <button className="btn btn-ghost btn-sm" onClick={() => setCostStudentId("")}>{L("বন্ধ করুন", "Close")}</button>
               </div>
-              <div className="table-wrap"><table><thead><tr><th>{L("খরচের খাত", "Cost Head")}</th><th>{L("পরিমাণ", "Amount")}</th><th>{L("জমা", "Paid")}</th><th>{L("বকেয়া", "Due")}</th><th>{L("অবস্থা", "Status")}</th><th>{L("অ্যাকশন", "Action")}</th></tr></thead><tbody>
+              <div className="table-wrap"><table><thead><tr><th>{L("খরচের খাত", "Cost Head")}</th><th>{L("পরিমাণ", "Amount")}</th><th>{L("জমা", "Paid")}</th><th>{L("বকেয়া", "Due")}</th><th>{L("অবস্থা", "Status")}</th>{(canEditMod("student-costs") || canDeleteMod("student-costs")) && <th>{L("অ্যাকশন", "Action")}</th>}</tr></thead><tbody>
                 {list.map(c => { const due = Math.max(0, (+c.amount || 0) - (+c.paid || 0)); return (
                   <tr key={c.id}><td><b>{tCostHead(c.name, lang)}</b></td><td>{taka(c.amount)}</td><td>{taka(c.paid)}</td><td>{due > 0 ? taka(due) : "—"}</td>
                   <td>{due <= 0 ? <span className="pill pill-ok">{L("পরিশোধিত", "Paid")}</span> : (+c.paid || 0) > 0 ? <span className="pill pill-info">{L("আংশিক", "Partial")}</span> : <span className="pill pill-warn">{L("বকেয়া", "Due")}</span>}</td>
-                  <td><div className="row-actions">
-                    <button className="mini-btn" onClick={() => { setCostPayFor(c); setCostPayAmt(""); }}>{L("জমা নিন", "Collect")}</button>
-                    <button className="mini-btn" onClick={() => setCostItemEdit(c)}>{L("সম্পাদনা", "Edit")}</button>
-                    <button className="mini-btn red" onClick={() => updateStudentCosts(st.id, list.filter(y => y.id !== c.id))}>{L("মুছুন", "Delete")}</button>
-                  </div></td></tr>); })}
+                  {(canEditMod("student-costs") || canDeleteMod("student-costs")) && <td><div className="row-actions">
+                    {canEditMod("student-costs") && <button className="mini-btn" onClick={() => { setCostPayFor(c); setCostPayAmt(""); }}>{L("জমা নিন", "Collect")}</button>}
+                    {canEditMod("student-costs") && <button className="mini-btn" onClick={() => setCostItemEdit(c)}>{L("সম্পাদনা", "Edit")}</button>}
+                    {canDeleteMod("student-costs") && <button className="mini-btn red" onClick={() => updateStudentCosts(st.id, list.filter(y => y.id !== c.id))}>{L("মুছুন", "Delete")}</button>}
+                  </div></td>}</tr>); })}
               </tbody></table></div>
             </div>); })()}
 
@@ -10565,7 +10722,7 @@ function Console({
 
         {mod === "office-docs" && <div>
           <h1>{L("নথি ও অফিস নোটিশ", "Docs & Office Notices")}</h1>
-          <div className="toolbar"><span className="sp"></span><button className="btn btn-brand" onClick={() => setDocForm(true)}>{L("+ নথি / নোটিশ যোগ", "+ Add Doc / Notice")}</button></div>
+          {canEditMod("office-docs") && <div className="toolbar"><span className="sp"></span><button className="btn btn-brand" onClick={() => setDocForm(true)}>{L("+ নথি / নোটিশ যোগ", "+ Add Doc / Notice")}</button></div>}
           <div className="card">
             {data.officeDocs.length === 0 && <div className="empty"><b>{L("কোনো নথি নেই", "No Documents")}</b></div>}
             {data.officeDocs.map(d => {
@@ -10574,7 +10731,7 @@ function Console({
               <div className="notice-item" key={d.id}>
                 <div className="notice-date">{sd && typeof sd === "object" ? sd.day : "—"}<small>{sd && typeof sd === "object" ? sd.month : ""}</small></div>
                 <div><h3>{d.title} <span className="pill pill-info">{tStatus(d.category || "নথি", lang)}</span></h3><p>{d.note || ""}</p></div>
-                <span style={{ marginLeft: "auto" }}><button className="mini-btn red" onClick={() => patch({ officeDocs: data.officeDocs.filter(x => x.id !== d.id) })}>{L("মুছুন", "Delete")}</button></span>
+                {canDeleteMod("office-docs") && <span style={{ marginLeft: "auto" }}><button className="mini-btn red" onClick={() => patch({ officeDocs: data.officeDocs.filter(x => x.id !== d.id) })}>{L("মুছুন", "Delete")}</button></span>}
               </div>);
             })}
           </div>
@@ -10583,35 +10740,37 @@ function Console({
         {mod === "media" && <div>
           <h1>{L("ফটো ও ভিডিও গ্যালারি", "Photo & Video Gallery")}</h1>
 
-          <div className="card" style={{ marginBottom: 16 }}>
-            <h3 style={{ marginTop: 0 }}>{L("নতুন ফটো বা ভিডিও আপলোড করুন", "Upload New Photo or Video")}</h3>
-            <div className="form-grid" style={{ marginBottom: 12 }}>
-              <Field label={L("শিরোনাম / ক্যাপশন", "Title / Caption")}>
-                <input value={mediaTitle} onChange={e => setMediaTitle(e.target.value)} placeholder={L(`যেমন: বার্ষিক ক্রীড়া অনুষ্ঠান ${fmtYear(curYr, "bn")}`, `e.g. Annual Sports Event ${curYr}`)} />
-              </Field>
-              <Field label={L("বিভাগ / অবস্থান", "Category / Placement")}>
-                <select value={mediaCat} onChange={e => setMediaCat(e.target.value)}>
-                  <option value="গ্যালারি">{L("ওয়েবসাইট গ্যালারি", "Website Gallery")}</option>
-                  <option value="স্লাইডার">{L("হোমপেজ স্লাইডার (শুধু ফটো)", "Homepage Slider (Photos only)")}</option>
-                  <option value="ক্যাম্পাস ভিডিও">{L("ক্যাম্পাস ভিডিও", "Campus Video")}</option>
-                  <option value="অনুষ্ঠান">{L("সাংস্কৃতিক ও ক্রীড়া অনুষ্ঠান", "Cultural & Sports Events")}</option>
-                </select>
-              </Field>
-              <Field label={L("সংক্ষিপ্ত বিবরণ (ঐচ্ছিক)", "Short Description (Optional)")} full>
-                <input value={mediaDesc} onChange={e => setMediaDesc(e.target.value)} placeholder={L("ফটো বা ভিডিও সম্পর্কে সংক্ষিপ্ত বিবরণ লিখুন", "Write a short description about the photo or video")} />
-              </Field>
+          {canEditMod("media") && (
+            <div className="card" style={{ marginBottom: 16 }}>
+              <h3 style={{ marginTop: 0 }}>{L("নতুন ফটো বা ভিডিও আপলোড করুন", "Upload New Photo or Video")}</h3>
+              <div className="form-grid" style={{ marginBottom: 12 }}>
+                <Field label={L("শিরোনাম / ক্যাপশন", "Title / Caption")}>
+                  <input value={mediaTitle} onChange={e => setMediaTitle(e.target.value)} placeholder={L(`যেমন: বার্ষিক ক্রীড়া অনুষ্ঠান ${fmtYear(curYr, "bn")}`, `e.g. Annual Sports Event ${curYr}`)} />
+                </Field>
+                <Field label={L("বিভাগ / অবস্থান", "Category / Placement")}>
+                  <select value={mediaCat} onChange={e => setMediaCat(e.target.value)}>
+                    <option value="গ্যালারি">{L("ওয়েবসাইট গ্যালারি", "Website Gallery")}</option>
+                    <option value="স্লাইডার">{L("হোমপেজ স্লাইডার (শুধু ফটো)", "Homepage Slider (Photos only)")}</option>
+                    <option value="ক্যাম্পাস ভিডিও">{L("ক্যাম্পাস ভিডিও", "Campus Video")}</option>
+                    <option value="অনুষ্ঠান">{L("সাংস্কৃতিক ও ক্রীড়া অনুষ্ঠান", "Cultural & Sports Events")}</option>
+                  </select>
+                </Field>
+                <Field label={L("সংক্ষিপ্ত বিবরণ (ঐচ্ছিক)", "Short Description (Optional)")} full>
+                  <input value={mediaDesc} onChange={e => setMediaDesc(e.target.value)} placeholder={L("ফটো বা ভিডিও সম্পর্কে সংক্ষিপ্ত বিবরণ লিখুন", "Write a short description about the photo or video")} />
+                </Field>
+              </div>
+              <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
+                <label className="btn btn-brand" style={{ margin: 0, cursor: mediaUploading ? "wait" : "pointer", opacity: mediaUploading ? 0.65 : 1 }}>
+                  {mediaUploading ? L("আপলোড হচ্ছে…", "Uploading…") : L("📷 ফটো আপলোড করুন (JPG / PNG / WebP)", "📷 Upload Photo (JPG / PNG / WebP)")}
+                  <input type="file" accept="image/jpeg,image/png,image/webp,image/gif" style={{ display: "none" }} disabled={mediaUploading} onChange={e => onUploadMedia(e, "photo")} />
+                </label>
+                <label className="btn btn-accent" style={{ margin: 0, cursor: mediaUploading ? "wait" : "pointer", opacity: mediaUploading ? 0.65 : 1 }}>
+                  {mediaUploading ? L("আপলোড হচ্ছে…", "Uploading…") : L("🎥 ভিডিও আপলোড করুন (MP4 / WebM · সর্বোচ্চ ৫০MB)", "🎥 Upload Video (MP4 / WebM · Max 50MB)")}
+                  <input type="file" accept="video/mp4,video/webm,video/ogg,video/quicktime" style={{ display: "none" }} disabled={mediaUploading} onChange={e => onUploadMedia(e, "video")} />
+                </label>
+              </div>
             </div>
-            <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
-              <label className="btn btn-brand" style={{ margin: 0, cursor: mediaUploading ? "wait" : "pointer", opacity: mediaUploading ? 0.65 : 1 }}>
-                {mediaUploading ? L("আপলোড হচ্ছে…", "Uploading…") : L("📷 ফটো আপলোড করুন (JPG / PNG / WebP)", "📷 Upload Photo (JPG / PNG / WebP)")}
-                <input type="file" accept="image/jpeg,image/png,image/webp,image/gif" style={{ display: "none" }} disabled={mediaUploading} onChange={e => onUploadMedia(e, "photo")} />
-              </label>
-              <label className="btn btn-accent" style={{ margin: 0, cursor: mediaUploading ? "wait" : "pointer", opacity: mediaUploading ? 0.65 : 1 }}>
-                {mediaUploading ? L("আপলোড হচ্ছে…", "Uploading…") : L("🎥 ভিডিও আপলোড করুন (MP4 / WebM · সর্বোচ্চ ৫০MB)", "🎥 Upload Video (MP4 / WebM · Max 50MB)")}
-                <input type="file" accept="video/mp4,video/webm,video/ogg,video/quicktime" style={{ display: "none" }} disabled={mediaUploading} onChange={e => onUploadMedia(e, "video")} />
-              </label>
-            </div>
-          </div>
+          )}
 
           <div className="toolbar">
             <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
@@ -10630,7 +10789,7 @@ function Console({
               return true;
             });
             if (list.length === 0) {
-              return <div className="card empty"><b>{L("কোনো আপলোডকৃত ফটো বা ভিডিও নেই", "No Uploaded Photos or Videos")}</b>{L("উপরের বাটন থেকে ক্যাম্পাসের ছবি বা ভিডিও আপলোড করুন।", "Upload campus photos or videos using the buttons above.")}</div>;
+              return <div className="card empty"><b>{L("কোনো আপলোডকৃত ফটো বা ভিডিও নেই", "No Uploaded Photos or Videos")}</b>{canEditMod("media") ? L("উপরের বাটন থেকে ক্যাম্পাসের ছবি বা ভিডিও আপলোড করুন।", "Upload campus photos or videos using the buttons above.") : ""}</div>;
             }
             return (
               <div className="media-grid">
@@ -10644,7 +10803,7 @@ function Console({
                         <span className={m.mediaType === "video" ? "pill pill-warn" : "pill pill-ok"}>
                           {m.mediaType === "video" ? L("ভিডিও", "Video") : L("ফটো", "Photo")} · {tStatus(m.category || "গ্যালারি", lang)}
                         </span>
-                        <button type="button" className="mini-btn red" onClick={() => onDeleteMedia(m)}>{L("মুছুন", "Delete")}</button>
+                        {canDeleteMod("media") && <button type="button" className="mini-btn red" onClick={() => onDeleteMedia(m)}>{L("মুছুন", "Delete")}</button>}
                       </div>
                       <b>{m.title || L("শিরোনামহীন", "Untitled")}</b>
                       {m.description && <div style={{ fontSize: "13px", color: "var(--muted)" }}>{m.description}</div>}
@@ -10658,13 +10817,14 @@ function Console({
 
         {mod === "settings" && <div>
           <h1>{L("সেটিংস", "Settings")}</h1>
-          <SettingsForm data={data} setData={setData} activeYear={curYr} toast={toast} onPhoto={onPhoto} photoErr={photoErr} downloadBackup={downloadBackup} importBackup={importBackup} syncStatus={syncStatus} onForceSync={onForceSync} onRefreshFromDb={onRefreshFromDb} />
+          <SettingsForm data={data} setData={setData} activeYear={curYr} canEdit={canEditMod("settings")} canDelete={canDeleteMod("settings")} toast={toast} onPhoto={onPhoto} photoErr={photoErr} downloadBackup={downloadBackup} importBackup={importBackup} syncStatus={syncStatus} onForceSync={onForceSync} onRefreshFromDb={onRefreshFromDb} />
         </div>}
 
       </main>
 
       {viewAdm && (() => {
         const a = viewAdm;
+        const viewAdmMod = mod === "admissions" ? "admissions" : "students";
         const stuPhoto = a.studentPhotoUrl || a.studentPhotoDataUrl || a.photo || "";
         const certImg = a.birthCertificateUrl || a.birthCertificateDataUrl || "";
         const payReceiptImg = a.paymentReceiptUrl || a.paymentReceiptDataUrl || "";
@@ -10773,11 +10933,11 @@ function Console({
                   >
                     ⬇ {L("ডাউনলোড (Excel / PDF)", "Download (Excel / PDF)")}
                   </button>
-                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => { setEditAdm(a); setViewAdm(null); }}>{L("এডিট করুন", "Edit")}</button>
-                  {a.status === "pending" && (
+                  {canEditMod(viewAdmMod) && <button type="button" className="btn btn-ghost btn-sm" onClick={() => { setEditAdm(a); setViewAdm(null); }}>{L("এডিট করুন", "Edit")}</button>}
+                  {canEditMod(viewAdmMod) && a.status === "pending" && (
                     <button type="button" className="btn btn-brand btn-sm" onClick={() => approveAdmission(a)}>{L("অ্যাপ্রুভ করুন", "Approve")}</button>
                   )}
-                  <button type="button" className="btn btn-danger btn-sm" onClick={() => deleteAdmission(a._studentId && !a.date && String(a.id).startsWith("adm-") ? "" : a.id, a._studentId || a.linkedStudentId || "")}>{L("ডিলিট", "Delete")}</button>
+                  {canDeleteMod(viewAdmMod) && <button type="button" className="btn btn-danger btn-sm" onClick={() => deleteAdmission(a._studentId && !a.date && String(a.id).startsWith("adm-") ? "" : a.id, a._studentId || a.linkedStudentId || "")}>{L("ডিলিট", "Delete")}</button>}
                   <button type="button" className="btn btn-ghost btn-sm" onClick={() => setViewAdm(null)}>{L("বন্ধ করুন", "Close")}</button>
                 </div>
               </div>
@@ -10866,7 +11026,7 @@ function Console({
                     </div>
                   </div>
 
-                  {!isStudent && (
+                  {!isStudent && (canEditMod(viewAdmMod) || canEditMod("fees")) && (
                     <div className="card" style={{ margin: 0, background: "var(--bg2)" }}>
                       <h3 style={{ marginTop: 0, fontSize: 15.5 }}>💳 {L("নতুন পেমেন্ট ও মানি রিসিট যোগ করুন", "Add Payment & Upload Money Receipt")}</h3>
                       <form onSubmit={handleAdmProfilePaymentSubmit} style={{ display: "grid", gap: 10 }}>
@@ -11102,7 +11262,7 @@ function Console({
                                   </a>
                                 </>
                               )}
-                              {!isStudent && p.status === "pending" && (
+                              {!isStudent && (canEditMod(viewAdmMod) || canEditMod("fees")) && p.status === "pending" && (
                                 <>
                                   <button
                                     type="button"
@@ -11265,6 +11425,7 @@ function Console({
             onDecideFeePayment={decideStudentFeePayment}
             onPreviewReceipt={(url, title) => setPreviewReceiptModal({ url, title })}
             isStudent={isStudent}
+            canEdit={canEditMod(mod === "fees" ? "fees" : "students")}
             close={() => setHistoryStudentId(null)}
             onCollectFee={() => { setHistoryStudentId(null); openCollectFeeModal(st); }}
             onOpenIdCard={() => { setHistoryStudentId(null); setIdCardStudentId(st.id); }}
@@ -11279,6 +11440,9 @@ function Console({
           <StudentIdCardModal
             student={st}
             settings={S}
+            canEdit={canEditMod("students")}
+            canDelete={canDeleteMod("students")}
+            canScanQr={canEditMod("attendance")}
             onUpdateStudent={upd => patch({ students: data.students.map(x => x.id === st.id ? { ...x, ...upd } : x) })}
             onUpdateSettings={upd => patch({ settings: { ...S, ...upd } })}
             onPhoto={onPhoto}
@@ -11314,6 +11478,7 @@ function Console({
             ctNumber={ctNumberNormalized}
             merit={modalMerit}
             isStudent={isStudent}
+            canEdit={canEditMod("results")}
             close={() => setViewResultStudentId(null)}
             onEdit={() => { setViewResultStudentId(null); openMarks(st.id, viewResultMode, ctNumberNormalized); }}
             onDownload={() => downloadResult(st, viewResultMode, ctNumberNormalized)}
@@ -11441,6 +11606,8 @@ function Console({
             activeYear={curYr}
             allTeachers={(data.teachers || []).map(t => normalizeTeacherRecord(t, true))}
             allSubjectNames={allSchoolSubjectNames}
+            canEdit={canEditMod("teachers")}
+            canDelete={canDeleteMod("teachers")}
             onAssignClassTeacher={assignClassTeacherSlot}
             onUpdateTeacher={upd => setData(prev => ({
               ...prev,
@@ -11460,6 +11627,7 @@ function Console({
           <StaffProfileModal
             staff={emp}
             settings={S}
+            canEdit={canEditMod("employees")}
             onEdit={() => { setProfileEmpId(null); setEditEmp(emp); setEmpForm(true); }}
             close={() => setProfileEmpId(null)}
           />
@@ -11473,6 +11641,8 @@ function Console({
           <TeacherIdCardModal
             teacher={tch}
             settings={S}
+            canEdit={canEditMod("teachers")}
+            canDelete={canDeleteMod("teachers")}
             onUpdateTeacher={upd => patch({ teachers: data.teachers.map(x => x.id === tch.id ? { ...normalizeTeacherRecord(x, true), ...upd } : x) })}
             onUpdateSettings={upd => patch({ settings: { ...S, ...upd } })}
             onPhoto={onPhoto}
@@ -12766,7 +12936,7 @@ function TeacherPublicProfileModal({ teacher, settings, close }) {
   );
 }
 
-function TeacherProfileModal({ teacher, settings, classes, activeYear, allTeachers, allSubjectNames, onAssignClassTeacher, onUpdateTeacher, onEdit, onOpenIdCard, close, toast }) {
+function TeacherProfileModal({ teacher, settings, classes, activeYear, allTeachers, allSubjectNames, onAssignClassTeacher, onUpdateTeacher, onEdit, onOpenIdCard, close, toast, canEdit = true, canDelete = true }) {
   const { lang, L } = useLang();
   const [payDate, setPayDate] = useState(() => todayStr(activeYear));
   const [payMonth, setPayMonth] = useState(() => tMonthName(new Date().getMonth(), lang) + " " + fmtNum(normalizeYearId(activeYear || new Date().getFullYear()), lang));
@@ -12935,7 +13105,7 @@ function TeacherProfileModal({ teacher, settings, classes, activeYear, allTeache
           </div>
           <div className="no-print" style={{ display: "flex", gap: 7, flexWrap: "wrap" }}>
             <button type="button" className="btn btn-accent btn-sm" onClick={onOpenIdCard}>🪪 {L("আইডি কার্ড", "ID Card")}</button>
-            <button type="button" className="btn btn-brand btn-sm" onClick={onEdit}>✏ {L("সম্পাদনা", "Edit")}</button>
+            {canEdit && <button type="button" className="btn btn-brand btn-sm" onClick={onEdit}>✏ {L("সম্পাদনা", "Edit")}</button>}
             <button type="button" className="btn btn-ghost btn-sm" onClick={printProfile}>🖨 {L("প্রিন্ট", "Print")}</button>
             <button type="button" className="btn btn-ghost btn-sm" onClick={downloadProfileHtml}>⬇ {L("ডাউনলোড", "Download")}</button>
             <button type="button" className="btn btn-ghost btn-sm" onClick={close}>{L("বন্ধ করুন", "Close")}</button>
@@ -12982,14 +13152,16 @@ function TeacherProfileModal({ teacher, settings, classes, activeYear, allTeache
           <div className="card">
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
               <h3 style={{ margin: 0, fontSize: 16 }}>{L("বিষয় ও শ্রেণি শিক্ষকের দায়িত্ব", "Subject & Class Teacher Responsibilities")}</h3>
-              <button
-                type="button"
-                className="mini-btn no-print"
-                style={{ background: editDutyOpen ? "var(--brand)" : "var(--brand-soft)", color: editDutyOpen ? "#fff" : "var(--brand-dark)", borderColor: "var(--brand)" }}
-                onClick={() => setEditDutyOpen(v => !v)}
-              >
-                {editDutyOpen ? L("বন্ধ করুন", "Close") : L("⚙ শ্রেণি শিক্ষক ও বিষয় নির্বাচন", "⚙ Assign Class Teacher & Subjects")}
-              </button>
+              {canEdit && (
+                <button
+                  type="button"
+                  className="mini-btn no-print"
+                  style={{ background: editDutyOpen ? "var(--brand)" : "var(--brand-soft)", color: editDutyOpen ? "#fff" : "var(--brand-dark)", borderColor: "var(--brand)" }}
+                  onClick={() => setEditDutyOpen(v => !v)}
+                >
+                  {editDutyOpen ? L("বন্ধ করুন", "Close") : L("⚙ শ্রেণি শিক্ষক ও বিষয় নির্বাচন", "⚙ Assign Class Teacher & Subjects")}
+                </button>
+              )}
             </div>
             <div style={{ fontSize: "14px", display: "grid", gap: 7 }}>
               <div><b>{L("প্রধান বিষয়:", "Primary Subject:")}</b> <span className="sub-badge">{tSubject(teacher.subject, lang)}</span></div>
@@ -13030,7 +13202,7 @@ function TeacherProfileModal({ teacher, settings, classes, activeYear, allTeache
           </div>
         </div>
 
-        {editDutyOpen && (
+        {canEdit && editDutyOpen && (
           <form onSubmit={saveQuickAssignments} className="card no-print" style={{ marginBottom: 14, background: "var(--surface2)", border: "1.5px solid var(--brand)" }}>
             <h3 style={{ margin: "0 0 8px", fontSize: 16, color: "var(--brand-dark)" }}>{L("শ্রেণি শিক্ষক ও বিষয়ভিত্তিক পাঠদান নির্বাচন", "Select Class Teacher Role & Subjects")}</h3>
             <div className="form-grid">
@@ -13173,12 +13345,14 @@ function TeacherProfileModal({ teacher, settings, classes, activeYear, allTeache
                 {totals.deduction > 0 ? ` · ${L("মোট কর্তন:", "Total Deductions:")} ${taka(totals.deduction)}` : ""}
               </p>
             </div>
-            <button type="button" className="btn btn-brand btn-sm no-print" onClick={() => setShowAddPay(p => !p)}>
-              {showAddPay ? L("ফর্ম বন্ধ করুন", "Close Form") : L("+ বেতন / ভাতা / বোনাস এন্ট্রি", "+ Add Salary / Bonus Entry")}
-            </button>
+            {canEdit && (
+              <button type="button" className="btn btn-brand btn-sm no-print" onClick={() => setShowAddPay(p => !p)}>
+                {showAddPay ? L("ফর্ম বন্ধ করুন", "Close Form") : L("+ বেতন / ভাতা / বোনাস এন্ট্রি", "+ Add Salary / Bonus Entry")}
+              </button>
+            )}
           </div>
 
-          {showAddPay && (
+          {canEdit && showAddPay && (
             <form onSubmit={addSalaryEntry} className="no-print" style={{ background: "var(--surface2)", border: "1px solid var(--brand)", borderRadius: 10, padding: 12, marginBottom: 12 }}>
               <div className="form-grid">
                 <Field label={L("প্রদানের তারিখ", "Payment Date")}><input type="date" value={payDate} onChange={e => setPayDate(e.target.value)} required /></Field>
@@ -13208,12 +13382,12 @@ function TeacherProfileModal({ teacher, settings, classes, activeYear, allTeache
                   <th>{L("কর্তন", "Deduction")}</th>
                   <th>{L("মোট প্রাপ্ত", "Net Paid")}</th>
                   <th>{L("বিবরণ", "Note")}</th>
-                  <th className="no-print">{L("অ্যাকশন", "Actions")}</th>
+                  {canDelete && <th className="no-print">{L("অ্যাকশন", "Actions")}</th>}
                 </tr>
               </thead>
               <tbody>
                 {history.length === 0 && (
-                  <tr><td colSpan="9" style={{ textAlign: "center", color: "var(--muted)" }}>{L("কোনো বেতন রেকর্ড নেই।", "No salary records found.")}</td></tr>
+                  <tr><td colSpan={canDelete ? "9" : "8"} style={{ textAlign: "center", color: "var(--muted)" }}>{L("কোনো বেতন রেকর্ড নেই।", "No salary records found.")}</td></tr>
                 )}
                 {history.map(r => {
                   const net = (+r.basic || 0) + (+r.allowance || 0) + (+r.bonus || 0) - (+r.deduction || 0);
@@ -13227,7 +13401,7 @@ function TeacherProfileModal({ teacher, settings, classes, activeYear, allTeache
                       <td style={{ color: (+r.deduction || 0) > 0 ? "var(--danger)" : "var(--muted)" }}>{(+r.deduction || 0) > 0 ? taka(r.deduction) : "—"}</td>
                       <td><b style={{ color: "var(--brand-dark)" }}>{taka(net)}</b></td>
                       <td style={{ fontSize: 12.5, color: "var(--ink2)" }}>{r.note || "—"}</td>
-                      <td className="no-print"><button type="button" className="mini-btn red" onClick={() => deleteSalaryEntry(r.id)}>{L("মুছুন", "Delete")}</button></td>
+                      {canDelete && <td className="no-print"><button type="button" className="mini-btn red" onClick={() => deleteSalaryEntry(r.id)}>{L("মুছুন", "Delete")}</button></td>}
                     </tr>
                   );
                 })}
@@ -13293,7 +13467,7 @@ function TeacherProfileModal({ teacher, settings, classes, activeYear, allTeache
   );
 }
 
-function StaffProfileModal({ staff, settings, onEdit, close }) {
+function StaffProfileModal({ staff, settings, onEdit, close, canEdit = true }) {
   const { lang, L } = useLang();
   const [certPreview, setCertPreview] = useState(null);
   const educations = Array.isArray(staff.educations) ? staff.educations : [];
@@ -13307,7 +13481,7 @@ function StaffProfileModal({ staff, settings, onEdit, close }) {
             <p className="sub" style={{ margin: 0 }}>{settings.name} · {tStatus(staff.dept || "প্রশাসন", lang)} · {tDesignation(staff.designation || "অফিস কর্মী", lang)}</p>
           </div>
           <div style={{ display: "flex", gap: 7, flexWrap: "wrap" }}>
-            <button type="button" className="btn btn-brand btn-sm" onClick={onEdit}>✏ {L("সম্পাদনা", "Edit")}</button>
+            {canEdit && <button type="button" className="btn btn-brand btn-sm" onClick={onEdit}>✏ {L("সম্পাদনা", "Edit")}</button>}
             <button type="button" className="btn btn-ghost btn-sm" onClick={close}>{L("বন্ধ করুন", "Close")}</button>
           </div>
         </div>
@@ -13405,7 +13579,7 @@ function StaffProfileModal({ staff, settings, onEdit, close }) {
   );
 }
 
-function TeacherIdCardModal({ teacher, settings, onUpdateTeacher, onUpdateSettings, onPhoto, photoErr, onOpenProfile, close, toast }) {
+function TeacherIdCardModal({ teacher, settings, onUpdateTeacher, onUpdateSettings, onPhoto, photoErr, onOpenProfile, close, toast, canEdit = true, canDelete = true }) {
   const { lang, L } = useLang();
   const [qrUrl, setQrUrl] = useState("");
   const qrPayload = "TCHID:" + teacher.id;
@@ -13536,33 +13710,35 @@ function TeacherIdCardModal({ teacher, settings, onUpdateTeacher, onUpdateSettin
           </div>
         </div>
 
-        <div className="id-controls">
-          <h3 style={{ margin: "0 0 10px", fontSize: 15.5 }}>{L("শিক্ষকের ছবি, লোগো ও স্বাক্ষর আপলোড", "Upload Teacher Photo, Logo & Signature")}</h3>
-          <div className="form-grid">
-            <Field label={L("শিক্ষকের ছবি আপলোড", "Upload Teacher Photo")}>
-              <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-                <input type="file" accept="image/*" onChange={e => onPhoto(e, url => { onUpdateTeacher({ photo: url }); toast(L("শিক্ষকের ছবি যুক্ত হয়েছে", "Teacher photo updated")); })} />
-                {teacher.photo && <button type="button" className="mini-btn red" onClick={() => onUpdateTeacher({ photo: "" })}>{L("মুছুন", "Remove")}</button>}
-              </div>
-            </Field>
-            <Field label={L("আইডি কার্ড লোগো (সব কার্ডে দেখাবে)", "ID Card Logo (Shown on all cards)")}>
-              <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-                <input type="file" accept="image/*" onChange={e => onPhoto(e, url => { onUpdateSettings({ idLogo: url }); toast(L("লোগো আপলোড হয়েছে", "Logo uploaded")); })} />
-                {settings.idLogo && <button type="button" className="mini-btn red" onClick={() => onUpdateSettings({ idLogo: "" })}>{L("মুছুন", "Remove")}</button>}
-              </div>
-            </Field>
-            <Field label={L("প্রিন্সিপাল / প্রধান শিক্ষকের স্বাক্ষর", "Principal / Head Teacher Signature")}>
-              <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-                <input type="file" accept="image/*" onChange={e => onPhoto(e, url => { onUpdateSettings({ principalSignature: url }); toast(L("স্বাক্ষর আপলোড হয়েছে", "Signature uploaded")); })} />
-                {settings.principalSignature && <button type="button" className="mini-btn red" onClick={() => onUpdateSettings({ principalSignature: "" })}>{L("মুছুন", "Remove")}</button>}
-              </div>
-            </Field>
-            <Field label={L("প্রধানের মোবাইল নাম্বার", "Principal Mobile Number")}>
-              <input value={settings.principalPhone || ""} onChange={e => onUpdateSettings({ principalPhone: e.target.value })} placeholder="01711-000100" />
-            </Field>
+        {canEdit && (
+          <div className="id-controls">
+            <h3 style={{ margin: "0 0 10px", fontSize: 15.5 }}>{L("শিক্ষকের ছবি, লোগো ও স্বাক্ষর আপলোড", "Upload Teacher Photo, Logo & Signature")}</h3>
+            <div className="form-grid">
+              <Field label={L("শিক্ষকের ছবি আপলোড", "Upload Teacher Photo")}>
+                <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                  <input type="file" accept="image/*" onChange={e => onPhoto(e, url => { onUpdateTeacher({ photo: url }); toast(L("শিক্ষকের ছবি যুক্ত হয়েছে", "Teacher photo updated")); })} />
+                  {canDelete && teacher.photo && <button type="button" className="mini-btn red" onClick={() => onUpdateTeacher({ photo: "" })}>{L("মুছুন", "Remove")}</button>}
+                </div>
+              </Field>
+              <Field label={L("আইডি কার্ড লোগো (সব কার্ডে দেখাবে)", "ID Card Logo (Shown on all cards)")}>
+                <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                  <input type="file" accept="image/*" onChange={e => onPhoto(e, url => { onUpdateSettings({ idLogo: url }); toast(L("লোগো আপলোড হয়েছে", "Logo uploaded")); })} />
+                  {canDelete && settings.idLogo && <button type="button" className="mini-btn red" onClick={() => onUpdateSettings({ idLogo: "" })}>{L("মুছুন", "Remove")}</button>}
+                </div>
+              </Field>
+              <Field label={L("প্রিন্সিপাল / প্রধান শিক্ষকের স্বাক্ষর", "Principal / Head Teacher Signature")}>
+                <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                  <input type="file" accept="image/*" onChange={e => onPhoto(e, url => { onUpdateSettings({ principalSignature: url }); toast(L("স্বাক্ষর আপলোড হয়েছে", "Signature uploaded")); })} />
+                  {canDelete && settings.principalSignature && <button type="button" className="mini-btn red" onClick={() => onUpdateSettings({ principalSignature: "" })}>{L("মুছুন", "Remove")}</button>}
+                </div>
+              </Field>
+              <Field label={L("প্রধানের মোবাইল নাম্বার", "Principal Mobile Number")}>
+                <input value={settings.principalPhone || ""} onChange={e => onUpdateSettings({ principalPhone: e.target.value })} placeholder="01711-000100" />
+              </Field>
+            </div>
+            {photoErr && <div style={{ color: "var(--danger)", fontSize: "13px", marginTop: 6 }}>{photoErr}</div>}
           </div>
-          {photoErr && <div style={{ color: "var(--danger)", fontSize: "13px", marginTop: 6 }}>{photoErr}</div>}
-        </div>
+        )}
       </div>
     </div>
   );
@@ -13600,7 +13776,7 @@ function LoanForm({ data, close, save }) {
     </ModalForm>
   );
 }
-function StudentHistoryModal({ student, settings, costs, paymentHistory, attendance, attendanceTimes, feeReceipts = [], decidingPaymentId = "", onDecideFeePayment, onPreviewReceipt, isStudent, close, onCollectFee, onOpenIdCard, toast }) {
+function StudentHistoryModal({ student, settings, costs, paymentHistory, attendance, attendanceTimes, feeReceipts = [], decidingPaymentId = "", onDecideFeePayment, onPreviewReceipt, isStudent, close, onCollectFee, onOpenIdCard, toast, canEdit = true }) {
   const { lang, L } = useLang();
   const hist = useMemo(
     () => computeStudentHistory(student, costs, paymentHistory, attendance, attendanceTimes, feeReceipts),
@@ -13645,7 +13821,7 @@ function StudentHistoryModal({ student, settings, costs, paymentHistory, attenda
             <p className="sub" style={{ margin: 0 }}>{settings.name} · {L("সকল খাতভিত্তিক জমা, মাসিক বকেয়া ও হাজিরার বিবরণ", "Head-wise payments, monthly dues & attendance summary")}</p>
           </div>
           <div style={{ display: "flex", gap: 7, flexWrap: "wrap" }}>
-            <button type="button" className="btn btn-brand btn-sm" onClick={onCollectFee}>💰 {L("ফি জমা নিন", "Collect Fee")}</button>
+            {!isStudent && canEdit && <button type="button" className="btn btn-brand btn-sm" onClick={onCollectFee}>💰 {L("ফি জমা নিন", "Collect Fee")}</button>}
             <button type="button" className="btn btn-accent btn-sm" onClick={onOpenIdCard}>🪪 {L("আইডি কার্ড", "ID Card")}</button>
             <button type="button" className="btn btn-ghost btn-sm" onClick={printHistory}>🖨 {L("প্রিন্ট", "Print")}</button>
             <button type="button" className="btn btn-ghost btn-sm" onClick={downloadHistoryHtml}>⬇ {L("ডাউনলোড", "Download")}</button>
@@ -13830,7 +14006,7 @@ function StudentHistoryModal({ student, settings, costs, paymentHistory, attenda
                         🔍 {L("দেখুন", "View")}
                       </button>
                     )}
-                    {!isStudent && p.status === "pending" && onDecideFeePayment && (
+                    {!isStudent && canEdit && p.status === "pending" && onDecideFeePayment && (
                       <>
                         <button
                           type="button"
@@ -13862,7 +14038,7 @@ function StudentHistoryModal({ student, settings, costs, paymentHistory, attenda
   );
 }
 
-function StudentResultModal({ student, settings, summary, mode = "halfyearly", ctNumber = "1", merit = null, isStudent, close, onEdit, onDownload }) {
+function StudentResultModal({ student, settings, summary, mode = "halfyearly", ctNumber = "1", merit = null, isStudent, close, onEdit, onDownload, canEdit = true }) {
   const { lang, L } = useLang();
   const printMarksheet = () => {
     document.body.classList.add("printing-history");
@@ -13895,7 +14071,7 @@ function StudentResultModal({ student, settings, summary, mode = "halfyearly", c
             </p>
           </div>
           <div style={{ display: "flex", gap: 7, flexWrap: "wrap" }} className="no-print">
-            {!isStudent && <button type="button" className="btn btn-brand btn-sm" onClick={onEdit}>✏ {L("নম্বর যোগ / এডিট", "Add / Edit Marks")}</button>}
+            {!isStudent && canEdit && <button type="button" className="btn btn-brand btn-sm" onClick={onEdit}>✏ {L("নম্বর যোগ / এডিট", "Add / Edit Marks")}</button>}
             <button type="button" className="btn btn-ghost btn-sm" onClick={printMarksheet}>🖨 {L("প্রিন্ট", "Print")}</button>
             <button type="button" className="btn btn-ghost btn-sm" onClick={onDownload}>⬇ {L("ডাউনলোড", "Download")}</button>
             <button type="button" className="btn btn-ghost btn-sm" onClick={close}>{L("বন্ধ করুন", "Close")}</button>
@@ -14002,7 +14178,7 @@ function StudentResultModal({ student, settings, summary, mode = "halfyearly", c
   );
 }
 
-function StudentIdCardModal({ student, settings, onUpdateStudent, onUpdateSettings, onPhoto, photoErr, close, onScanInDevice, toast }) {
+function StudentIdCardModal({ student, settings, onUpdateStudent, onUpdateSettings, onPhoto, photoErr, close, onScanInDevice, toast, canEdit = true, canDelete = true, canScanQr = true }) {
   const { lang, L } = useLang();
   const [qrUrl, setQrUrl] = useState("");
   const qrPayload = "SCHID:" + student.id;
@@ -14054,7 +14230,7 @@ function StudentIdCardModal({ student, settings, onUpdateStudent, onUpdateSettin
             <p className="sub" style={{ margin: 0 }}>{student.name} · {tClass(student.cls, lang)} ({tSection(student.section, lang)}), {L("রোল", "Roll")} {fmtNum(student.roll, lang)}</p>
           </div>
           <div style={{ display: "flex", gap: 7, flexWrap: "wrap" }}>
-            <button type="button" className="btn btn-brand btn-sm" onClick={() => onScanInDevice(qrPayload)}>📷 {L("হাজিরা ডিভাইসে স্ক্যান করুন", "Scan in Attendance Device")}</button>
+            {canScanQr && <button type="button" className="btn btn-brand btn-sm" onClick={() => onScanInDevice(qrPayload)}>📷 {L("হাজিরা ডিভাইসে স্ক্যান করুন", "Scan in Attendance Device")}</button>}
             <button type="button" className="btn btn-accent btn-sm" onClick={printIdCard}>🖨 {L("প্রিন্ট", "Print")}</button>
             <button type="button" className="btn btn-ghost btn-sm" onClick={downloadIdHtml}>⬇ {L("কার্ড ডাউনলোড", "Download Card")}</button>
             <button type="button" className="btn btn-ghost btn-sm" onClick={downloadQrPng} disabled={!qrUrl}>⬇ QR PNG</button>
@@ -14133,44 +14309,46 @@ function StudentIdCardModal({ student, settings, onUpdateStudent, onUpdateSettin
           </div>
         </div>
 
-        <div className="id-controls">
-          <h3 style={{ margin: "0 0 10px", fontSize: 15.5 }}>{L("আইডি কার্ডের ছবি, লোগো, স্বাক্ষর ও তথ্য আপলোড/সম্পাদনা", "Upload / Edit ID Card Photo, Logo, Signature & Info")}</h3>
-          <div className="form-grid">
-            <Field label={L("শিক্ষার্থীর ছবি আপলোড", "Upload Student Photo")}>
-              <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-                <input type="file" accept="image/*" onChange={e => onPhoto(e, url => { onUpdateStudent({ photo: url }); toast(L("শিক্ষার্থীর ছবি যুক্ত হয়েছে", "Student photo updated")); })} />
-                {student.photo && <button type="button" className="mini-btn red" onClick={() => onUpdateStudent({ photo: "" })}>{L("মুছুন", "Remove")}</button>}
-              </div>
-            </Field>
-            <Field label={L("আইডি কার্ড লোগো আপলোড (সব কার্ডে দেখাবে)", "Upload ID Card Logo (Shown on all cards)")}>
-              <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-                <input type="file" accept="image/*" onChange={e => onPhoto(e, url => { onUpdateSettings({ idLogo: url }); toast(L("আইডি কার্ড লোগো আপলোড হয়েছে", "ID card logo uploaded")); })} />
-                {settings.idLogo && <button type="button" className="mini-btn red" onClick={() => onUpdateSettings({ idLogo: "" })}>{L("মুছুন", "Remove")}</button>}
-              </div>
-            </Field>
-            <Field label={L("প্রিন্সিপাল / প্রধান শিক্ষকের স্বাক্ষর আপলোড", "Upload Principal / Head Teacher Signature")}>
-              <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-                <input type="file" accept="image/*" onChange={e => onPhoto(e, url => { onUpdateSettings({ principalSignature: url }); toast(L("প্রধান শিক্ষকের স্বাক্ষর আপলোড হয়েছে", "Signature uploaded")); })} />
-                {settings.principalSignature && <button type="button" className="mini-btn red" onClick={() => onUpdateSettings({ principalSignature: "" })}>{L("মুছুন", "Remove")}</button>}
-              </div>
-            </Field>
-            <Field label={L("প্রধানের মোবাইল নাম্বার (অপর পৃষ্ঠায় থাকবে)", "Principal Mobile (Back Side)")}>
-              <input
-                value={settings.principalPhone || ""}
-                onChange={e => onUpdateSettings({ principalPhone: e.target.value })}
-                placeholder="01711-000100"
-              />
-            </Field>
-            <Field label={L("প্রতিষ্ঠানের ঠিকানা (অপর পৃষ্ঠায় থাকবে)", "School Address (Back Side)")} full>
-              <input
-                value={settings.address || ""}
-                onChange={e => onUpdateSettings({ address: e.target.value })}
-                placeholder={L("প্রতিষ্ঠানের পূর্ণ ঠিকানা লিখুন", "Enter full school address")}
-              />
-            </Field>
+        {canEdit && (
+          <div className="id-controls">
+            <h3 style={{ margin: "0 0 10px", fontSize: 15.5 }}>{L("আইডি কার্ডের ছবি, লোগো, স্বাক্ষর ও তথ্য আপলোড/সম্পাদনা", "Upload / Edit ID Card Photo, Logo, Signature & Info")}</h3>
+            <div className="form-grid">
+              <Field label={L("শিক্ষার্থীর ছবি আপলোড", "Upload Student Photo")}>
+                <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                  <input type="file" accept="image/*" onChange={e => onPhoto(e, url => { onUpdateStudent({ photo: url }); toast(L("শিক্ষার্থীর ছবি যুক্ত হয়েছে", "Student photo updated")); })} />
+                  {canDelete && student.photo && <button type="button" className="mini-btn red" onClick={() => onUpdateStudent({ photo: "" })}>{L("মুছুন", "Remove")}</button>}
+                </div>
+              </Field>
+              <Field label={L("আইডি কার্ড লোগো আপলোড (সব কার্ডে দেখাবে)", "Upload ID Card Logo (Shown on all cards)")}>
+                <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                  <input type="file" accept="image/*" onChange={e => onPhoto(e, url => { onUpdateSettings({ idLogo: url }); toast(L("আইডি কার্ড লোগো আপলোড হয়েছে", "ID card logo uploaded")); })} />
+                  {canDelete && settings.idLogo && <button type="button" className="mini-btn red" onClick={() => onUpdateSettings({ idLogo: "" })}>{L("মুছুন", "Remove")}</button>}
+                </div>
+              </Field>
+              <Field label={L("প্রিন্সিপাল / প্রধান শিক্ষকের স্বাক্ষর আপলোড", "Upload Principal / Head Teacher Signature")}>
+                <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                  <input type="file" accept="image/*" onChange={e => onPhoto(e, url => { onUpdateSettings({ principalSignature: url }); toast(L("প্রধান শিক্ষকের স্বাক্ষর আপলোড হয়েছে", "Signature uploaded")); })} />
+                  {canDelete && settings.principalSignature && <button type="button" className="mini-btn red" onClick={() => onUpdateSettings({ principalSignature: "" })}>{L("মুছুন", "Remove")}</button>}
+                </div>
+              </Field>
+              <Field label={L("প্রধানের মোবাইল নাম্বার (অপর পৃষ্ঠায় থাকবে)", "Principal Mobile (Back Side)")}>
+                <input
+                  value={settings.principalPhone || ""}
+                  onChange={e => onUpdateSettings({ principalPhone: e.target.value })}
+                  placeholder="01711-000100"
+                />
+              </Field>
+              <Field label={L("প্রতিষ্ঠানের ঠিকানা (অপর পৃষ্ঠায় থাকবে)", "School Address (Back Side)")} full>
+                <input
+                  value={settings.address || ""}
+                  onChange={e => onUpdateSettings({ address: e.target.value })}
+                  placeholder={L("প্রতিষ্ঠানের পূর্ণ ঠিকানা লিখুন", "Enter full school address")}
+                />
+              </Field>
+            </div>
+            {photoErr && <div style={{ color: "var(--danger)", fontSize: "13px", marginTop: 6 }}>{photoErr}</div>}
           </div>
-          {photoErr && <div style={{ color: "var(--danger)", fontSize: "13px", marginTop: 6 }}>{photoErr}</div>}
-        </div>
+        )}
       </div>
     </div>
   );
@@ -14830,7 +15008,7 @@ function QrAttendanceDevice({ data, attDate, setAttDate, onScanCode, autoPayload
   );
 }
 
-function SettingsForm({ data, setData, activeYear, toast, onPhoto, photoErr, downloadBackup, importBackup, syncStatus, onForceSync, onRefreshFromDb }) {
+function SettingsForm({ data, setData, activeYear, toast, onPhoto, photoErr, downloadBackup, importBackup, syncStatus, onForceSync, onRefreshFromDb, canEdit = true, canDelete = true }) {
   const { lang, setLang, L } = useLang();
   const curYr = normalizeYearId(activeYear || data.activeYear || DEFAULT_ACTIVE_YEAR);
   const s = data.settings;
@@ -14838,7 +15016,7 @@ function SettingsForm({ data, setData, activeYear, toast, onPhoto, photoErr, dow
   useEffect(() => { setF(data.settings); }, [data.settings]);
   const [syncBusy, setSyncBusy] = useState(false);
   const doSync = async () => {
-    if (!onForceSync) return;
+    if (!onForceSync || !canEdit) return;
     setSyncBusy(true);
     try { await onForceSync(); } finally { setSyncBusy(false); }
   };
@@ -14865,46 +15043,52 @@ function SettingsForm({ data, setData, activeYear, toast, onPhoto, photoErr, dow
           </div>
         </div>
         <div className="form-grid">
-          <Field label={L("স্কুলের নাম", "School Name")} full><input value={f.name || ""} onChange={set("name")} /></Field>
-          <Field label={L("মূলমন্ত্র", "Motto")}><input value={f.motto || ""} onChange={set("motto")} /></Field>
-          <Field label={L("প্রতিষ্ঠা সাল", "Established Year")}><input value={f.established || ""} onChange={set("established")} /></Field>
-          <Field label={L("প্রতিষ্ঠানের ঠিকানা", "School Address")} full><input value={f.address || ""} onChange={set("address")} /></Field>
-          <Field label={L("মোবাইল", "Phone")}><input value={f.phone || ""} onChange={set("phone")} /></Field>
-          <Field label={L("ইমেইল", "Email")}><input value={f.email || ""} onChange={set("email")} /></Field>
-          <Field label={L("প্রিন্সিপাল / প্রধান শিক্ষকের নাম", "Principal / Head Teacher Name")}><input value={f.principalName || ""} onChange={set("principalName")} /></Field>
-          <Field label={L("প্রধানের মোবাইল নাম্বার", "Principal Phone")}><input value={f.principalPhone || ""} onChange={set("principalPhone")} placeholder={L("যেমন: 01711-000100", "e.g. 01711-000100")} /></Field>
+          <Field label={L("স্কুলের নাম", "School Name")} full><input value={f.name || ""} onChange={set("name")} disabled={!canEdit} /></Field>
+          <Field label={L("মূলমন্ত্র", "Motto")}><input value={f.motto || ""} onChange={set("motto")} disabled={!canEdit} /></Field>
+          <Field label={L("প্রতিষ্ঠা সাল", "Established Year")}><input value={f.established || ""} onChange={set("established")} disabled={!canEdit} /></Field>
+          <Field label={L("প্রতিষ্ঠানের ঠিকানা", "School Address")} full><input value={f.address || ""} onChange={set("address")} disabled={!canEdit} /></Field>
+          <Field label={L("মোবাইল", "Phone")}><input value={f.phone || ""} onChange={set("phone")} disabled={!canEdit} /></Field>
+          <Field label={L("ইমেইল", "Email")}><input value={f.email || ""} onChange={set("email")} disabled={!canEdit} /></Field>
+          <Field label={L("প্রিন্সিপাল / প্রধান শিক্ষকের নাম", "Principal / Head Teacher Name")}><input value={f.principalName || ""} onChange={set("principalName")} disabled={!canEdit} /></Field>
+          <Field label={L("প্রধানের মোবাইল নাম্বার", "Principal Phone")}><input value={f.principalPhone || ""} onChange={set("principalPhone")} placeholder={L("যেমন: 01711-000100", "e.g. 01711-000100")} disabled={!canEdit} /></Field>
           <Field label={L("আইডি কার্ড লোগো আপলোড", "Upload ID Card Logo")}>
-            <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-              <input type="file" accept="image/*" onChange={e => onPhoto && onPhoto(e, url => setF(prev => ({ ...prev, idLogo: url })))} />
-              {f.idLogo && <button type="button" className="mini-btn red" onClick={() => setF(prev => ({ ...prev, idLogo: "" }))}>{L("মুছুন", "Remove")}</button>}
-            </div>
-            {f.idLogo && <img src={f.idLogo} alt={L("আইডি লোগো", "ID Logo")} style={{ width: 52, height: 52, objectFit: "contain", marginTop: 6, border: "1px solid var(--line)", borderRadius: 8, padding: 2, background: "#fff" }} />}
+            {(canEdit || canDelete) && (
+              <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                {canEdit && <input type="file" accept="image/*" onChange={e => onPhoto && onPhoto(e, url => setF(prev => ({ ...prev, idLogo: url })))} />}
+                {canDelete && f.idLogo && <button type="button" className="mini-btn red" onClick={() => setF(prev => ({ ...prev, idLogo: "" }))}>{L("মুছুন", "Remove")}</button>}
+              </div>
+            )}
+            {f.idLogo ? <img src={f.idLogo} alt={L("আইডি লোগো", "ID Logo")} style={{ width: 52, height: 52, objectFit: "contain", marginTop: 6, border: "1px solid var(--line)", borderRadius: 8, padding: 2, background: "#fff" }} /> : (!canEdit && <span style={{ fontSize: 12.5, color: "var(--muted)" }}>—</span>)}
           </Field>
           <Field label={L("প্রিন্সিপাল / প্রধান শিক্ষকের স্বাক্ষর আপলোড", "Upload Principal Signature")}>
-            <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-              <input type="file" accept="image/*" onChange={e => onPhoto && onPhoto(e, url => setF(prev => ({ ...prev, principalSignature: url })))} />
-              {f.principalSignature && <button type="button" className="mini-btn red" onClick={() => setF(prev => ({ ...prev, principalSignature: "" }))}>{L("মুছুন", "Remove")}</button>}
-            </div>
-            {f.principalSignature && <img src={f.principalSignature} alt={L("স্বাক্ষর", "Signature")} style={{ height: 38, maxWidth: 160, objectFit: "contain", marginTop: 6, border: "1px solid var(--line)", borderRadius: 6, padding: 2, background: "#fff" }} />}
+            {(canEdit || canDelete) && (
+              <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                {canEdit && <input type="file" accept="image/*" onChange={e => onPhoto && onPhoto(e, url => setF(prev => ({ ...prev, principalSignature: url })))} />}
+                {canDelete && f.principalSignature && <button type="button" className="mini-btn red" onClick={() => setF(prev => ({ ...prev, principalSignature: "" }))}>{L("মুছুন", "Remove")}</button>}
+              </div>
+            )}
+            {f.principalSignature ? <img src={f.principalSignature} alt={L("স্বাক্ষর", "Signature")} style={{ height: 38, maxWidth: 160, objectFit: "contain", marginTop: 6, border: "1px solid var(--line)", borderRadius: 6, padding: 2, background: "#fff" }} /> : (!canEdit && <span style={{ fontSize: 12.5, color: "var(--muted)" }}>—</span>)}
           </Field>
           {photoErr && <div className="full" style={{ color: "var(--danger)", fontSize: "13px" }}>{photoErr}</div>}
-          <Field label={L("প্রধানের বার্তা", "Principal's Message")} full><textarea rows="3" value={f.principalMsg || ""} onChange={set("principalMsg")} /></Field>
-          <Field label={L("Facebook পেজের লিংক", "Facebook Page URL")}><input value={f.fb || ""} onChange={set("fb")} placeholder="https://facebook.com/…" /></Field>
-          <Field label={L("YouTube লিংক", "YouTube URL")}><input value={f.yt || ""} onChange={set("yt")} placeholder="https://youtube.com/…" /></Field>
-          <Field label={L("Instagram লিংক", "Instagram URL")}><input value={f.ig || ""} onChange={set("ig")} placeholder="https://instagram.com/…" /></Field>
+          <Field label={L("প্রধানের বার্তা", "Principal's Message")} full><textarea rows="3" value={f.principalMsg || ""} onChange={set("principalMsg")} disabled={!canEdit} /></Field>
+          <Field label={L("Facebook পেজের লিংক", "Facebook Page URL")}><input value={f.fb || ""} onChange={set("fb")} placeholder="https://facebook.com/…" disabled={!canEdit} /></Field>
+          <Field label={L("YouTube লিংক", "YouTube URL")}><input value={f.yt || ""} onChange={set("yt")} placeholder="https://youtube.com/…" disabled={!canEdit} /></Field>
+          <Field label={L("Instagram লিংক", "Instagram URL")}><input value={f.ig || ""} onChange={set("ig")} placeholder="https://instagram.com/…" disabled={!canEdit} /></Field>
         </div>
-        <button
-          className="btn btn-brand"
-          style={{ marginTop: 14 }}
-          onClick={() => {
-            const nextSettings = { ...data.settings, ...f, defaultLang: lang };
-            if (f.defaultLang && (f.defaultLang === "bn" || f.defaultLang === "en")) setLang(f.defaultLang);
-            setData({ ...data, settings: nextSettings });
-            toast(L("সেটিংস সংরক্ষিত — ল্যান্ডিং পেজ ও আইডি কার্ডে আপডেট হয়েছে", "Settings saved — landing page and ID cards updated"));
-          }}
-        >
-          {L("সেটিংস সংরক্ষণ করুন", "Save Settings")}
-        </button>
+        {canEdit && (
+          <button
+            className="btn btn-brand"
+            style={{ marginTop: 14 }}
+            onClick={() => {
+              const nextSettings = { ...data.settings, ...f, defaultLang: lang };
+              if (f.defaultLang && (f.defaultLang === "bn" || f.defaultLang === "en")) setLang(f.defaultLang);
+              setData({ ...data, settings: nextSettings });
+              toast(L("সেটিংস সংরক্ষিত — ল্যান্ডিং পেজ ও আইডি কার্ডে আপডেট হয়েছে", "Settings saved — landing page and ID cards updated"));
+            }}
+          >
+            {L("সেটিংস সংরক্ষণ করুন", "Save Settings")}
+          </button>
+        )}
       </div>
       <div className="card" style={{ marginBottom: 16 }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
@@ -14917,17 +15101,19 @@ function SettingsForm({ data, setData, activeYear, toast, onPhoto, photoErr, dow
               <span style={{ fontSize: 13.5, color: "var(--muted)" }}>{L("প্রতি শিক্ষার্থী:", "Per student:")} <b>{taka(totalYearlyCost)}</b></span>
             </div>
           </div>
-          <button
-            className="btn btn-brand btn-sm"
-            onClick={() => {
-              const nv = data.settings.showYearlyCostAtAdmission === false;
-              setData({ ...data, settings: { ...data.settings, showYearlyCostAtAdmission: nv } });
-              setF({ ...f, showYearlyCostAtAdmission: nv });
-              toast(nv ? L("ভর্তির সময় মোট বার্ষিক খরচ দেখানো চালু হয়েছে", "Showing annual fees at admission enabled") : L("ভর্তির সময় মোট বার্ষিক খরচ দেখানো বন্ধ হয়েছে", "Showing annual fees at admission disabled"));
-            }}
-          >
-            {data.settings.showYearlyCostAtAdmission !== false ? L("বন্ধ করুন", "Hide") : L("চালু করুন", "Show")}
-          </button>
+          {canEdit && (
+            <button
+              className="btn btn-brand btn-sm"
+              onClick={() => {
+                const nv = data.settings.showYearlyCostAtAdmission === false;
+                setData({ ...data, settings: { ...data.settings, showYearlyCostAtAdmission: nv } });
+                setF({ ...f, showYearlyCostAtAdmission: nv });
+                toast(nv ? L("ভর্তির সময় মোট বার্ষিক খরচ দেখানো চালু হয়েছে", "Showing annual fees at admission enabled") : L("ভর্তির সময় মোট বার্ষিক খরচ দেখানো বন্ধ হয়েছে", "Showing annual fees at admission disabled"));
+              }}
+            >
+              {data.settings.showYearlyCostAtAdmission !== false ? L("বন্ধ করুন", "Hide") : L("চালু করুন", "Show")}
+            </button>
+          )}
         </div>
       </div>
       <div className="card" style={{ marginBottom: 16 }}>
@@ -14943,9 +15129,11 @@ function SettingsForm({ data, setData, activeYear, toast, onPhoto, photoErr, dow
         </p>
         {syncStatus?.message && <p style={{ color: "var(--ink2)", fontSize: "14px", marginTop: 0 }}>{syncStatus.message}</p>}
         <div style={{ display: "flex", gap: 9, flexWrap: "wrap" }}>
-          <button className="btn btn-brand btn-sm" disabled={syncBusy} onClick={doSync}>
-            {syncBusy ? L("সিঙ্ক হচ্ছে…", "Syncing…") : L("সব ডেটা Supabase-এ সিঙ্ক করুন", "Sync All Data to Supabase")}
-          </button>
+          {canEdit && (
+            <button className="btn btn-brand btn-sm" disabled={syncBusy} onClick={doSync}>
+              {syncBusy ? L("সিঙ্ক হচ্ছে…", "Syncing…") : L("সব ডেটা Supabase-এ সিঙ্ক করুন", "Sync All Data to Supabase")}
+            </button>
+          )}
           <button className="btn btn-ghost btn-sm" disabled={syncBusy} onClick={doRefresh}>
             {L("ডাটাবেস থেকে লাইভ ডেটা রিফ্রেশ করুন", "Refresh Live Data from Database")}
           </button>
@@ -14953,36 +15141,42 @@ function SettingsForm({ data, setData, activeYear, toast, onPhoto, photoErr, dow
       </div>
       <div className="card">
         <h3 style={{ marginTop: 0, marginBottom: 12 }}>{L("ডেটা ও ব্যাকআপ", "Data & Backup")} ({fmtYear(curYr, lang)})</h3>
-        <div style={{ display: "flex", gap: 9, flexWrap: "wrap", marginBottom: 12 }}>
+        <div style={{ display: "flex", gap: 9, flexWrap: "wrap", marginBottom: (canEdit || canDelete) ? 12 : 0 }}>
           <button className="btn btn-ghost btn-sm" onClick={downloadBackup}>{L("ব্যাকআপ ডাউনলোড (JSON)", "Download Backup (JSON)")}</button>
-          <label className="btn btn-ghost btn-sm" style={{ margin: 0 }}>{L("ব্যাকআপ আপলোড", "Restore Backup")}<input type="file" accept="application/json" style={{ display: "none" }} onChange={importBackup} /></label>
+          {canEdit && <label className="btn btn-ghost btn-sm" style={{ margin: 0 }}>{L("ব্যাকআপ আপলোড", "Restore Backup")}<input type="file" accept="application/json" style={{ display: "none" }} onChange={importBackup} /></label>}
         </div>
-        <div style={{ display: "flex", gap: 9, flexWrap: "wrap" }}>
-          <button
-            className="btn btn-accent btn-sm"
-            onClick={() => {
-              const d = sampleData(curYr);
-              d.settings = { ...d.settings, ...preserveMeta(data.settings) };
-              setData(d);
-              setF(d.settings);
-              toast(L(`${fmtYear(curYr, "bn")} শিক্ষাবর্ষের নমুনা তথ্য বসানো হয়েছে`, `Sample data loaded for ${curYr}`));
-            }}
-          >
-            {L("এক ক্লিকে নমুনা তথ্য বসান", "Load Sample Data (1 Click)")}
-          </button>
-          <button
-            className="btn btn-danger btn-sm"
-            onClick={() => {
-              const d = { ...emptyData(curYr), students: [], studentCosts: [] };
-              d.settings = { ...d.settings, ...preserveMeta(data.settings) };
-              setData(d);
-              setF(d.settings);
-              toast(L(`${fmtYear(curYr, "bn")} শিক্ষাবর্ষের সব তথ্য মোছা হয়েছে`, `All data cleared for ${curYr}`));
-            }}
-          >
-            {L("সব তথ্য মুছে ফেলুন", "Clear All Data")}
-          </button>
-        </div>
+        {(canEdit || canDelete) && (
+          <div style={{ display: "flex", gap: 9, flexWrap: "wrap" }}>
+            {canEdit && (
+              <button
+                className="btn btn-accent btn-sm"
+                onClick={() => {
+                  const d = sampleData(curYr);
+                  d.settings = { ...d.settings, ...preserveMeta(data.settings) };
+                  setData(d);
+                  setF(d.settings);
+                  toast(L(`${fmtYear(curYr, "bn")} শিক্ষাবর্ষের নমুনা তথ্য বসানো হয়েছে`, `Sample data loaded for ${curYr}`));
+                }}
+              >
+                {L("এক ক্লিকে নমুনা তথ্য বসান", "Load Sample Data (1 Click)")}
+              </button>
+            )}
+            {canDelete && (
+              <button
+                className="btn btn-danger btn-sm"
+                onClick={() => {
+                  const d = { ...emptyData(curYr), students: [], studentCosts: [] };
+                  d.settings = { ...d.settings, ...preserveMeta(data.settings) };
+                  setData(d);
+                  setF(d.settings);
+                  toast(L(`${fmtYear(curYr, "bn")} শিক্ষাবর্ষের সব তথ্য মোছা হয়েছে`, `All data cleared for ${curYr}`));
+                }}
+              >
+                {L("সব তথ্য মুছে ফেলুন", "Clear All Data")}
+              </button>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );
@@ -15428,6 +15622,7 @@ function AppInner() {
   const [user, setUser] = useState(null);
   const [authToken, setAuthToken] = useState("");
   const [studentPasswords, setStudentPasswords] = useState({});
+  const [staffAccounts, setStaffAccounts] = useState([]);
   const [loginOpen, setLoginOpen] = useState(false);
   const [admissionOpen, setAdmissionOpen] = useState(false);
   const [recruitmentOpen, setRecruitmentOpen] = useState(false);
@@ -15484,6 +15679,10 @@ function AppInner() {
       lastLocalWriteAtRef.current = Date.now();
     }
     const timer = setTimeout(() => {
+      const curU = userRef.current;
+      if (curU && (curU.role === "student" || (curU.via === "staff" && !curU.isMasterAdmin && !curU.isSuper))) {
+        return;
+      }
       const curYr = activeYearRef.current;
       const curSnap = snapshotOfData(dataRef.current);
       const nextSnaps = {
@@ -15656,8 +15855,17 @@ function AppInner() {
   const applyFullSnapshot = snapData => {
     if (!snapData) return;
     const isAdminReader = Boolean(userRef.current && userRef.current.role !== "student");
-    if (isAdminReader && snapData.studentPasswords && typeof snapData.studentPasswords === "object") {
+    const isMasterReader = Boolean(userRef.current && (userRef.current.isMasterAdmin || userRef.current.isSuper));
+    const isRestrictedStaff = Boolean(userRef.current && userRef.current.via === "staff" && !isMasterReader);
+    if (isMasterReader && snapData.studentPasswords && typeof snapData.studentPasswords === "object") {
       setStudentPasswords(prev => ({ ...prev, ...snapData.studentPasswords }));
+    } else if (isRestrictedStaff) {
+      setStudentPasswords({});
+    }
+    if (isMasterReader && Array.isArray(snapData.staffAccounts)) {
+      setStaffAccounts(snapData.staffAccounts);
+    } else if (isRestrictedStaff) {
+      setStaffAccounts([]);
     }
     setPublicStats({
       fromServer: true,
@@ -15687,33 +15895,43 @@ function AppInner() {
       const rawTeachers = Array.isArray(snapData.teachers) ? snapData.teachers : [];
       const baseServerSnap = serverSnaps[serverActive] && typeof serverSnaps[serverActive] === "object" ? serverSnaps[serverActive] : {};
       const hasExplicitServerYearSnap = Boolean(serverSnaps[serverActive] && typeof serverSnaps[serverActive] === "object");
-      const shouldSeedTeachers = rawTeachers.length === 0 && !hasExplicitServerYearSnap && !userClearedTeachersRef.current;
-      const nextTeachers = rawTeachers.length > 0
-        ? rawTeachers.map(t => normalizeTeacherRecord(t, isAdminReader))
-        : (Array.isArray(baseServerSnap.teachers)
-            ? baseServerSnap.teachers.map(t => normalizeTeacherRecord(t, isAdminReader))
-            : (userClearedTeachersRef.current || hasExplicitServerYearSnap ? [] : defaultSubjectTeachers(isAdminReader)));
+      const shouldSeedTeachers = isMasterReader && rawTeachers.length === 0 && !hasExplicitServerYearSnap && !userClearedTeachersRef.current;
+      const nextTeachers = isRestrictedStaff
+        ? rawTeachers.map(t => normalizeTeacherRecord(t, true))
+        : (rawTeachers.length > 0
+            ? rawTeachers.map(t => normalizeTeacherRecord(t, isAdminReader))
+            : (Array.isArray(baseServerSnap.teachers)
+                ? baseServerSnap.teachers.map(t => normalizeTeacherRecord(t, isAdminReader))
+                : (userClearedTeachersRef.current || hasExplicitServerYearSnap || !isMasterReader ? [] : defaultSubjectTeachers(isAdminReader))));
 
       const serverExamRaw =
         (snapData.examSeatPlans && typeof snapData.examSeatPlans === "object" ? snapData.examSeatPlans : null) ||
         (snapData.settings?.examSeatPlans && typeof snapData.settings.examSeatPlans === "object" ? snapData.settings.examSeatPlans : null) ||
         (baseServerSnap.settings?.examSeatPlans && typeof baseServerSnap.settings.examSeatPlans === "object" ? baseServerSnap.settings.examSeatPlans : null);
-      const { store: mergedExamStore, keepLocal: keepLocalExam } = resolveMergedExamSeatPlans(prev.settings?.examSeatPlans, serverExamRaw);
-      const mergedSettingsObj = {
-        ...(prev.settings?.examSeatPlans ? { examSeatPlans: prev.settings.examSeatPlans } : {}),
-        ...cleanBaseSettings(baseServerSnap.settings),
-        ...cleanBaseSettings(snapData.settings),
-        ...(mergedExamStore ? { examSeatPlans: mergedExamStore } : {}),
-      };
+      const { store: mergedExamStore, keepLocal: keepLocalExam } = isRestrictedStaff
+        ? { store: serverExamRaw, keepLocal: false }
+        : resolveMergedExamSeatPlans(prev.settings?.examSeatPlans, serverExamRaw);
+      const mergedSettingsObj = isRestrictedStaff
+        ? {
+            ...cleanBaseSettings(baseServerSnap.settings),
+            ...cleanBaseSettings(snapData.settings),
+            ...(mergedExamStore ? { examSeatPlans: mergedExamStore } : {}),
+          }
+        : {
+            ...(prev.settings?.examSeatPlans ? { examSeatPlans: prev.settings.examSeatPlans } : {}),
+            ...cleanBaseSettings(baseServerSnap.settings),
+            ...cleanBaseSettings(snapData.settings),
+            ...(mergedExamStore ? { examSeatPlans: mergedExamStore } : {}),
+          };
 
       const serverRoutine = snapData.routine && typeof snapData.routine === "object"
         ? normalizeRoutineState(snapData.routine)
         : (baseServerSnap.routine || null);
       const recentLocalWrite = Date.now() - lastLocalWriteAtRef.current < 8000;
-      const keepLocalRoutine = Boolean(recentLocalWrite && routineHasContent(prev.routine) && !routineHasContent(serverRoutine));
-      const nextRoutine = keepLocalRoutine
-        ? prev.routine
-        : (serverRoutine || prev.routine);
+      const keepLocalRoutine = Boolean(isMasterReader && recentLocalWrite && routineHasContent(prev.routine) && !routineHasContent(serverRoutine));
+      const nextRoutine = isRestrictedStaff
+        ? (serverRoutine || { periods: [], classes: {}, classTeachers: {} })
+        : (keepLocalRoutine ? prev.routine : (serverRoutine || prev.routine));
 
       const baseStuMetaById = new Map(
         (Array.isArray(baseServerSnap.students) ? baseServerSnap.students : [])
@@ -15729,76 +15947,119 @@ function AppInner() {
         (Array.isArray(baseServerSnap.admissions) && baseServerSnap.admissions.length > 0)
       );
       const serverHasAnyStudentPayload = serverHasStudents || serverHasAdmissions;
-      const resolvedStudents = Array.isArray(snapData.students) && snapData.students.length
-        ? snapData.students.map(st => {
-            const meta = baseStuMetaById.get(st.id);
-            return meta ? { ...meta, ...st } : st;
-          })
-        : (Array.isArray(baseServerSnap.students) && baseServerSnap.students.length
-            ? baseServerSnap.students
-            : (serverHasAnyStudentPayload ? [] : prev.students));
-      const resolvedStudentCosts = Array.isArray(snapData.studentCosts) && snapData.studentCosts.length
-        ? snapData.studentCosts
-        : (Array.isArray(baseServerSnap.studentCosts) && baseServerSnap.studentCosts.length
-            ? baseServerSnap.studentCosts
-            : (serverHasAnyStudentPayload ? [] : prev.studentCosts));
+      const resolvedStudents = isRestrictedStaff
+        ? (Array.isArray(snapData.students) ? snapData.students : [])
+        : (Array.isArray(snapData.students) && snapData.students.length
+            ? snapData.students.map(st => {
+                const meta = baseStuMetaById.get(st.id);
+                return meta ? { ...meta, ...st } : st;
+              })
+            : (Array.isArray(baseServerSnap.students) && baseServerSnap.students.length
+                ? baseServerSnap.students
+                : (serverHasAnyStudentPayload ? [] : prev.students)));
+      const resolvedStudentCosts = isRestrictedStaff
+        ? (Array.isArray(snapData.studentCosts) ? snapData.studentCosts : [])
+        : (Array.isArray(snapData.studentCosts) && snapData.studentCosts.length
+            ? snapData.studentCosts
+            : (Array.isArray(baseServerSnap.studentCosts) && baseServerSnap.studentCosts.length
+                ? baseServerSnap.studentCosts
+                : (serverHasAnyStudentPayload ? [] : prev.studentCosts)));
       const resolvedStudentIds = new Set(resolvedStudents.map(st => String(st?.id || "")).filter(Boolean));
       const baseHistExplicitEmpty = hasExplicitServerYearSnap && Array.isArray(baseServerSnap.paymentHistory) && baseServerSnap.paymentHistory.length === 0;
-      const resolvedPaymentHistory = baseHistExplicitEmpty && resolvedStudentIds.size === 0
-        ? []
-        : Array.isArray(snapData.paymentHistory) && snapData.paymentHistory.length
-        ? (resolvedStudentIds.size > 0
-            ? snapData.paymentHistory.filter(ph => ph && resolvedStudentIds.has(String(ph.studentId || "")))
-            : snapData.paymentHistory)
-        : (Array.isArray(baseServerSnap.paymentHistory) && baseServerSnap.paymentHistory.length
-            ? baseServerSnap.paymentHistory
-            : (serverHasAnyStudentPayload ? [] : prev.paymentHistory));
-      const resolvedAdmissions = Array.isArray(snapData.admissions) && snapData.admissions.length
-        ? snapData.admissions
-        : (Array.isArray(baseServerSnap.admissions) && baseServerSnap.admissions.length
-            ? baseServerSnap.admissions
-            : (serverHasAnyStudentPayload ? [] : prev.admissions));
+      const resolvedPaymentHistory = isRestrictedStaff
+        ? (Array.isArray(snapData.paymentHistory) ? snapData.paymentHistory : [])
+        : (baseHistExplicitEmpty && resolvedStudentIds.size === 0
+            ? []
+            : Array.isArray(snapData.paymentHistory) && snapData.paymentHistory.length
+            ? (resolvedStudentIds.size > 0
+                ? snapData.paymentHistory.filter(ph => ph && resolvedStudentIds.has(String(ph.studentId || "")))
+                : snapData.paymentHistory)
+            : (Array.isArray(baseServerSnap.paymentHistory) && baseServerSnap.paymentHistory.length
+                ? baseServerSnap.paymentHistory
+                : (serverHasAnyStudentPayload ? [] : prev.paymentHistory)));
+      const resolvedAdmissions = isRestrictedStaff
+        ? (Array.isArray(snapData.admissions) ? snapData.admissions : [])
+        : (Array.isArray(snapData.admissions) && snapData.admissions.length
+            ? snapData.admissions
+            : (Array.isArray(baseServerSnap.admissions) && baseServerSnap.admissions.length
+                ? baseServerSnap.admissions
+                : (serverHasAnyStudentPayload ? [] : prev.admissions)));
 
-      const serverFullSlice = {
-        ...baseServerSnap,
-        settings: mergedSettingsObj,
-        classes: Array.isArray(snapData.classes) && snapData.classes.length ? snapData.classes : (Array.isArray(baseServerSnap.classes) ? baseServerSnap.classes : prev.classes),
-        subjects: Array.isArray(snapData.subjects) && snapData.subjects.length ? snapData.subjects : (Array.isArray(baseServerSnap.subjects) ? baseServerSnap.subjects : prev.subjects),
-        teachers: nextTeachers,
-        notices: Array.isArray(snapData.notices) ? snapData.notices : (baseServerSnap.notices || prev.notices),
-        books: Array.isArray(snapData.books) ? snapData.books : (baseServerSnap.books || prev.books),
-        routes: Array.isArray(snapData.routes) ? snapData.routes : (baseServerSnap.routes || prev.routes),
-        costTypes: Array.isArray(snapData.costTypes) && snapData.costTypes.length ? snapData.costTypes : (baseServerSnap.costTypes || prev.costTypes),
-        media: Array.isArray(snapData.media) ? snapData.media : (baseServerSnap.media || prev.media),
-        routine: nextRoutine,
-        students: resolvedStudents,
-        studentCosts: resolvedStudentCosts,
-        paymentHistory: resolvedPaymentHistory,
-        attendance: snapData.attendance && typeof snapData.attendance === "object" ? snapData.attendance : (baseServerSnap.attendance || prev.attendance),
-        attendanceTimes: snapData.attendanceTimes && typeof snapData.attendanceTimes === "object" ? snapData.attendanceTimes : (baseServerSnap.attendanceTimes || prev.attendanceTimes),
-        results: snapData.results && typeof snapData.results === "object" ? snapData.results : (baseServerSnap.results || prev.results),
-        loans: Array.isArray(snapData.loans) ? snapData.loans : (baseServerSnap.loans || prev.loans),
-        admissions: resolvedAdmissions,
-        departments: Array.isArray(snapData.departments) ? snapData.departments : (baseServerSnap.departments || prev.departments),
-        employees: Array.isArray(snapData.employees) ? snapData.employees : (baseServerSnap.employees || prev.employees),
-        officeAttendance: snapData.officeAttendance && typeof snapData.officeAttendance === "object" ? snapData.officeAttendance : (baseServerSnap.officeAttendance || prev.officeAttendance),
-        leaves: Array.isArray(snapData.leaves) ? snapData.leaves : (baseServerSnap.leaves || prev.leaves),
-        payroll: Array.isArray(snapData.payroll) ? snapData.payroll : (baseServerSnap.payroll || prev.payroll),
-        tasks: Array.isArray(snapData.tasks) ? snapData.tasks : (baseServerSnap.tasks || prev.tasks),
-        expenses: Array.isArray(snapData.expenses) ? snapData.expenses : (baseServerSnap.expenses || prev.expenses),
-        officeDocs: Array.isArray(snapData.officeDocs) ? snapData.officeDocs : (baseServerSnap.officeDocs || prev.officeDocs),
-      };
+      const serverFullSlice = isRestrictedStaff
+        ? {
+            ...baseServerSnap,
+            settings: mergedSettingsObj,
+            classes: Array.isArray(snapData.classes) ? snapData.classes : [],
+            subjects: Array.isArray(snapData.subjects) ? snapData.subjects : [],
+            teachers: nextTeachers,
+            notices: Array.isArray(snapData.notices) ? snapData.notices : [],
+            books: Array.isArray(snapData.books) ? snapData.books : [],
+            routes: Array.isArray(snapData.routes) ? snapData.routes : [],
+            costTypes: Array.isArray(snapData.costTypes) ? snapData.costTypes : [],
+            media: Array.isArray(snapData.media) ? snapData.media : [],
+            routine: nextRoutine,
+            students: resolvedStudents,
+            studentCosts: resolvedStudentCosts,
+            paymentHistory: resolvedPaymentHistory,
+            attendance: snapData.attendance && typeof snapData.attendance === "object" ? snapData.attendance : {},
+            attendanceTimes: snapData.attendanceTimes && typeof snapData.attendanceTimes === "object" ? snapData.attendanceTimes : {},
+            results: snapData.results && typeof snapData.results === "object" ? snapData.results : {},
+            loans: Array.isArray(snapData.loans) ? snapData.loans : [],
+            admissions: resolvedAdmissions,
+            departments: Array.isArray(snapData.departments) ? snapData.departments : [],
+            employees: Array.isArray(snapData.employees) ? snapData.employees : [],
+            officeAttendance: snapData.officeAttendance && typeof snapData.officeAttendance === "object" ? snapData.officeAttendance : {},
+            leaves: Array.isArray(snapData.leaves) ? snapData.leaves : [],
+            payroll: Array.isArray(snapData.payroll) ? snapData.payroll : [],
+            tasks: Array.isArray(snapData.tasks) ? snapData.tasks : [],
+            expenses: Array.isArray(snapData.expenses) ? snapData.expenses : [],
+            officeDocs: Array.isArray(snapData.officeDocs) ? snapData.officeDocs : [],
+          }
+        : {
+            ...baseServerSnap,
+            settings: mergedSettingsObj,
+            classes: Array.isArray(snapData.classes) && snapData.classes.length ? snapData.classes : (Array.isArray(baseServerSnap.classes) ? baseServerSnap.classes : prev.classes),
+            subjects: Array.isArray(snapData.subjects) && snapData.subjects.length ? snapData.subjects : (Array.isArray(baseServerSnap.subjects) ? baseServerSnap.subjects : prev.subjects),
+            teachers: nextTeachers,
+            notices: Array.isArray(snapData.notices) ? snapData.notices : (baseServerSnap.notices || prev.notices),
+            books: Array.isArray(snapData.books) ? snapData.books : (baseServerSnap.books || prev.books),
+            routes: Array.isArray(snapData.routes) ? snapData.routes : (baseServerSnap.routes || prev.routes),
+            costTypes: Array.isArray(snapData.costTypes) && snapData.costTypes.length ? snapData.costTypes : (baseServerSnap.costTypes || prev.costTypes),
+            media: Array.isArray(snapData.media) ? snapData.media : (baseServerSnap.media || prev.media),
+            routine: nextRoutine,
+            students: resolvedStudents,
+            studentCosts: resolvedStudentCosts,
+            paymentHistory: resolvedPaymentHistory,
+            attendance: snapData.attendance && typeof snapData.attendance === "object" ? snapData.attendance : (baseServerSnap.attendance || prev.attendance),
+            attendanceTimes: snapData.attendanceTimes && typeof snapData.attendanceTimes === "object" ? snapData.attendanceTimes : (baseServerSnap.attendanceTimes || prev.attendanceTimes),
+            results: snapData.results && typeof snapData.results === "object" ? snapData.results : (baseServerSnap.results || prev.results),
+            loans: Array.isArray(snapData.loans) ? snapData.loans : (baseServerSnap.loans || prev.loans),
+            admissions: resolvedAdmissions,
+            departments: Array.isArray(snapData.departments) ? snapData.departments : (baseServerSnap.departments || prev.departments),
+            employees: Array.isArray(snapData.employees) ? snapData.employees : (baseServerSnap.employees || prev.employees),
+            officeAttendance: snapData.officeAttendance && typeof snapData.officeAttendance === "object" ? snapData.officeAttendance : (baseServerSnap.officeAttendance || prev.officeAttendance),
+            leaves: Array.isArray(snapData.leaves) ? snapData.leaves : (baseServerSnap.leaves || prev.leaves),
+            payroll: Array.isArray(snapData.payroll) ? snapData.payroll : (baseServerSnap.payroll || prev.payroll),
+            tasks: Array.isArray(snapData.tasks) ? snapData.tasks : (baseServerSnap.tasks || prev.tasks),
+            expenses: Array.isArray(snapData.expenses) ? snapData.expenses : (baseServerSnap.expenses || prev.expenses),
+            officeDocs: Array.isArray(snapData.officeDocs) ? snapData.officeDocs : (baseServerSnap.officeDocs || prev.officeDocs),
+          };
 
-      const nextSnaps = {
-        ...(recentLocalWrite ? yearSnapshotsRef.current : {}),
-        ...serverSnaps,
-        ...(recentLocalWrite ? yearSnapshotsRef.current : {}),
-        [serverActive]: serverFullSlice,
-      };
+      const nextSnaps = isRestrictedStaff
+        ? {
+            ...serverSnaps,
+            [serverActive]: serverFullSlice,
+          }
+        : {
+            ...(recentLocalWrite ? yearSnapshotsRef.current : {}),
+            ...serverSnaps,
+            ...(recentLocalWrite ? yearSnapshotsRef.current : {}),
+            [serverActive]: serverFullSlice,
+          };
 
       let didServerSeed2026 = false;
       let preUpgrade2026Slice = null;
-      if (isAdminReader) {
+      if (isMasterReader) {
         try {
           const needServerSeed2026 = typeof window === "undefined" || !window.localStorage || window.localStorage.getItem(SEED_2026_FULL10_SERVER_KEY) !== "done";
           const snap2026 = nextSnaps["2026"] || (curYr === "2026" ? serverFullSlice : null);
@@ -15851,55 +16112,78 @@ function AppInner() {
       const targetSlice = curYr === serverActive
         ? (nextSnaps[curYr] || serverFullSlice)
         : (nextSnaps[curYr] || snapshotOfData(prev));
-      const built = buildYearData(curYr, targetSlice, mergedSettingsObj, nextAvail, nextSnaps);
+      const built = isRestrictedStaff
+        ? {
+            ...targetSlice,
+            activeYear: curYr,
+            settings: {
+              ...cleanBaseSettings(targetSlice.settings),
+              activeYear: curYr,
+              availableYears: sortYearList(nextAvail),
+              yearSnapshots: nextSnaps,
+            },
+          }
+        : buildYearData(curYr, targetSlice, mergedSettingsObj, nextAvail, nextSnaps);
       const prevQb = Array.isArray(prev.questionBank) ? prev.questionBank : [];
       const serverQb = Array.isArray(snapData.questionBank) ? snapData.questionBank : null;
       const keepLocalQb = Boolean(
-        isAdminReader &&
+        isMasterReader &&
         prevQb.length > 0 &&
         (!serverQb || (recentLocalWrite && serverQb.length === 0))
       );
       const nextQb = !isAdminReader
         ? []
+        : isRestrictedStaff
+        ? (Array.isArray(snapData.questionBank) ? snapData.questionBank : [])
         : keepLocalQb
         ? prevQb
         : (serverQb || prevQb);
       const prevCirc = Array.isArray(prev.circulars) ? prev.circulars : loadCircularsBackup();
       const serverCirc = Array.isArray(snapData.circulars) ? snapData.circulars : null;
       const keepLocalCirc = Boolean(
-        isAdminReader &&
+        isMasterReader &&
         prevCirc.length > 0 &&
         (!serverCirc || (recentLocalWrite && serverCirc.length === 0))
       );
-      const nextCirc = keepLocalCirc ? prevCirc : (serverCirc || prevCirc);
+      const nextCirc = isRestrictedStaff
+        ? (Array.isArray(snapData.circulars) ? snapData.circulars : [])
+        : (keepLocalCirc ? prevCirc : (serverCirc || prevCirc));
       const prevHw = Array.isArray(prev.homework) ? prev.homework : loadHomeworkBackup();
       const serverHw = Array.isArray(snapData.homework) ? snapData.homework : null;
       const keepLocalHw = Boolean(
-        isAdminReader &&
+        isMasterReader &&
         prevHw.length > 0 &&
         (!serverHw || (recentLocalWrite && serverHw.length === 0))
       );
-      const nextHw = keepLocalHw ? prevHw : (serverHw || prevHw);
+      const nextHw = isRestrictedStaff
+        ? (Array.isArray(snapData.homework) ? snapData.homework : [])
+        : (keepLocalHw ? prevHw : (serverHw || prevHw));
       const prevAch = Array.isArray(prev.achievements) ? prev.achievements : loadAchievementsBackup();
       const serverAch = Array.isArray(snapData.achievements) ? snapData.achievements : null;
       const keepLocalAch = Boolean(
-        isAdminReader &&
+        isMasterReader &&
         prevAch.length > 0 &&
         (!serverAch || (recentLocalWrite && serverAch.length === 0))
       );
-      const nextAch = keepLocalAch ? prevAch : (serverAch || prevAch);
+      const nextAch = isRestrictedStaff
+        ? (Array.isArray(snapData.achievements) ? snapData.achievements : [])
+        : (keepLocalAch ? prevAch : (serverAch || prevAch));
       const next = {
         ...built,
         questionBank: nextQb,
         circulars: nextCirc,
         homework: nextHw,
         achievements: nextAch,
-        studentFeePayments: Array.isArray(snapData.studentFeePayments) ? snapData.studentFeePayments : (prev.studentFeePayments || []),
-        recruitmentApplications: Array.isArray(snapData.recruitmentApplications) ? snapData.recruitmentApplications : (prev.recruitmentApplications || []),
+        studentFeePayments: isRestrictedStaff
+          ? (Array.isArray(snapData.studentFeePayments) ? snapData.studentFeePayments : [])
+          : (Array.isArray(snapData.studentFeePayments) ? snapData.studentFeePayments : (prev.studentFeePayments || [])),
+        recruitmentApplications: isRestrictedStaff
+          ? (Array.isArray(snapData.recruitmentApplications) ? snapData.recruitmentApplications : [])
+          : (Array.isArray(snapData.recruitmentApplications) ? snapData.recruitmentApplications : (prev.recruitmentApplications || [])),
       };
 
       let syncBaseline = next;
-      if (curYr === "2026" && didServerSeed2026 && preUpgrade2026Slice && isAdminReader) {
+      if (curYr === "2026" && didServerSeed2026 && preUpgrade2026Slice && isMasterReader) {
         syncBaseline = {
           ...syncBaseline,
           students: Array.isArray(preUpgrade2026Slice.students) ? preUpgrade2026Slice.students : [],
@@ -15907,7 +16191,7 @@ function AppInner() {
           studentCosts: Array.isArray(preUpgrade2026Slice.studentCosts) ? preUpgrade2026Slice.studentCosts : [],
           paymentHistory: Array.isArray(preUpgrade2026Slice.paymentHistory) ? preUpgrade2026Slice.paymentHistory : [],
         };
-      } else if (!serverHasAnyStudentPayload && isAdminReader && curYr === serverActive && next.students.length > 0) {
+      } else if (!serverHasAnyStudentPayload && isMasterReader && curYr === serverActive && next.students.length > 0) {
         syncBaseline = {
           ...syncBaseline,
           students: [],
@@ -15916,7 +16200,7 @@ function AppInner() {
           paymentHistory: [],
         };
       }
-      if (curYr === serverActive && shouldSeedTeachers && !teachersAutoSeededRef.current && isAdminReader) {
+      if (curYr === serverActive && shouldSeedTeachers && !teachersAutoSeededRef.current && isMasterReader) {
         teachersAutoSeededRef.current = true;
         syncBaseline = { ...syncBaseline, teachers: [] };
       }
@@ -16168,7 +16452,7 @@ function AppInner() {
     setYearSnapshots(nextSnaps);
     setData(targetData);
     saveLocalYearArchive({ activeYear: targetYr, availableYears: nextAvail, yearSnapshots: nextSnaps });
-    if (authTokenRef.current && userRef.current && userRef.current.role !== "student") {
+    if (authTokenRef.current && userRef.current && (userRef.current.isMasterAdmin || userRef.current.isSuper)) {
       const { changes: sliceChanges, removals: sliceRemovals } = computeSliceDiff(curSnap, targetData);
       const switchChanges = {
         ...sliceChanges,
@@ -16575,6 +16859,7 @@ function AppInner() {
     setAuthToken("");
     setUser(null);
     setStudentPasswords({});
+    setStaffAccounts([]);
     setView("landing");
     toast(L("লগআউট হয়েছে", "Logged out"));
   };
@@ -17055,7 +17340,9 @@ function AppInner() {
             onUpdateRecruitmentApplication={updateRecruitmentApplication}
             onDeleteRecruitmentApplication={deleteRecruitmentApplication}
             onFinalApproveRecruitmentApplication={finalApproveRecruitmentApplication}
-            onRefreshRecruitmentApplications={refreshRecruitmentApplications} />
+            onRefreshRecruitmentApplications={refreshRecruitmentApplications}
+            staffAccounts={staffAccounts}
+            onStaffAccountsChange={setStaffAccounts} />
         : <Landing data={data} user={user} goConsole={goConsole} openLogin={() => setLoginOpen(true)} logout={logout} openAdmission={() => setAdmissionOpen(true)} openRecruitment={() => setRecruitmentOpen(true)} toast={toast} publicStats={publicStats}
             activeYear={activeYear}
             availableYears={availableYears}
@@ -17067,7 +17354,9 @@ function AppInner() {
           schoolName={data.settings?.name}
           onClose={() => setRecruitmentOpen(false)}
           onSubmitted={newApp => {
-            if (newApp && authTokenRef.current && userRef.current && userRef.current.role !== "student") {
+            const curU = userRef.current;
+            const hasRec = Boolean(curU && (curU.isMasterAdmin || curU.isSuper || (curU.via === "staff" && Array.isArray(curU.allowedModules) && curU.allowedModules.includes("recruitment"))));
+            if (newApp && authTokenRef.current && hasRec) {
               setData(prev => ({
                 ...prev,
                 recruitmentApplications: [newApp, ...(prev.recruitmentApplications || []).filter(r => r.id !== newApp.id)],

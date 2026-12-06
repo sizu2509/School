@@ -873,6 +873,8 @@ export default function HomeworkModule({
   user,
   authToken,
   isStudent,
+  canEdit = true,
+  canDelete = true,
   activeYear,
   availableYears,
   classOptions,
@@ -882,6 +884,8 @@ export default function HomeworkModule({
   toast,
 }) {
   const { lang, L } = useLang();
+  const allowEdit = !isStudent && canEdit;
+  const allowDelete = !isStudent && canDelete;
   const homeworkList = Array.isArray(data?.homework) ? data.homework : [];
   const schoolName = data?.settings?.name || "";
 
@@ -985,7 +989,7 @@ export default function HomeworkModule({
 
   const handlePublish = async e => {
     e.preventDefault();
-    if (isStudent) return;
+    if (!allowEdit) return;
     const resolvedSubject = formSubject === "__custom__" ? customSubject.trim() : formSubject.trim();
     if (!formYear || !formClass || !formDate || !resolvedSubject) {
       toast(L("সাল, শ্রেণি, তারিখ ও বিষয় সঠিকভাবে নির্বাচন করুন", "Select year, class, date, and subject"), true);
@@ -1092,7 +1096,7 @@ export default function HomeworkModule({
   };
 
   const handleDelete = async item => {
-    if (isStudent || !item?.id) return;
+    if (!allowDelete || !item?.id) return;
     await removeHomeworkFileFromIdb(item.id);
     setData(prev => ({
       ...prev,
@@ -1173,7 +1177,7 @@ export default function HomeworkModule({
     <div>
       <h1>{L("বাড়ির কাজ ব্যবস্থাপনা", "Homework Management")}</h1>
 
-      {!isStudent && (
+      {allowEdit && (
         <form className="card" style={{ marginBottom: 18 }} onSubmit={handlePublish}>
           <h3 style={{ marginTop: 0 }}>{L("নতুন বাড়ির কাজ আপলোড করুন", "Upload New Homework")}</h3>
           <div className="form-grid">
@@ -1366,7 +1370,7 @@ export default function HomeworkModule({
                   >
                     {hasFile ? L("ডাউনলোড ↗", "Download ↗") : L("ডাউনলোড (.txt)", "Download (.txt)")}
                   </button>
-                  {!isStudent && (
+                  {allowDelete && (
                     <button type="button" className="mini-btn red" onClick={() => handleDelete(item)}>
                       {L("মুছুন", "Delete")}
                     </button>

@@ -481,9 +481,13 @@ export default function CircularsModule({
   user,
   authToken,
   isStudent,
+  canEdit = true,
+  canDelete = true,
   toast,
 }) {
   const { lang, L } = useLang();
+  const allowEdit = !isStudent && canEdit;
+  const allowDelete = !isStudent && canDelete;
   const circulars = Array.isArray(data?.circulars) ? data.circulars : [];
 
   const [title, setTitle] = useState("");
@@ -547,7 +551,7 @@ export default function CircularsModule({
 
   const handlePublish = async e => {
     e.preventDefault();
-    if (isStudent) return;
+    if (!allowEdit) return;
     const cleanTitle = title.trim();
     if (!cleanTitle) {
       toast(L("সার্কুলারের শিরোনাম লিখুন", "Enter circular title"), true);
@@ -650,7 +654,7 @@ export default function CircularsModule({
   };
 
   const handleDelete = async item => {
-    if (isStudent || !item?.id) return;
+    if (!allowDelete || !item?.id) return;
     await removeCircularFileFromIdb(item.id);
     setData(prev => ({
       ...prev,
@@ -665,7 +669,7 @@ export default function CircularsModule({
     <div>
       <h1>{L("সার্কুলার ব্যবস্থাপনা", "Circulars Management")}</h1>
 
-      {!isStudent && (
+      {allowEdit && (
         <form className="card" style={{ marginBottom: 18 }} onSubmit={handlePublish}>
           <h3 style={{ marginTop: 0 }}>{L("নতুন সার্কুলার আপলোড করুন", "Upload New Circular")}</h3>
           <div className="form-grid">
@@ -804,7 +808,7 @@ export default function CircularsModule({
                       {L("ডাউনলোড ↗", "Download ↗")}
                     </a>
                   )}
-                  {!isStudent && (
+                  {allowDelete && (
                     <button type="button" className="mini-btn red" onClick={() => handleDelete(item)}>
                       {L("মুছুন", "Delete")}
                     </button>

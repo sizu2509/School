@@ -1,0 +1,1155 @@
+import React, { useState, useMemo, useEffect } from "react";
+import { useLang, fmtNum, fmtDate, tDesignation } from "./i18n.js";
+
+function safePhotoSrc(raw) {
+  if (typeof raw !== "string") return "";
+  const s = raw.trim();
+  if (!s) return "";
+  if (/^data:image\/(?:jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=\r\n]+$/i.test(s)) {
+    return s;
+  }
+  if (/^https?:\/\//i.test(s)) {
+    try {
+      const parsed = new URL(s);
+      return parsed.protocol === "https:" || parsed.protocol === "http:" ? parsed.toString() : "";
+    } catch {
+      return "";
+    }
+  }
+  return "";
+}
+
+function readAndCompressStaffPhoto(file, maxSide = 540, quality = 0.82) {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onerror = () => reject(new Error("Could not read file"));
+    r.onload = () => {
+      const rawUrl = typeof r.result === "string" ? r.result : "";
+      if (!rawUrl) {
+        reject(new Error("Empty file"));
+        return;
+      }
+      if (typeof Image === "undefined") {
+        resolve(rawUrl);
+        return;
+      }
+      const img = new Image();
+      img.onload = () => {
+        const w0 = img.naturalWidth || img.width || 1;
+        const h0 = img.naturalHeight || img.height || 1;
+        const scale = Math.min(1, maxSide / Math.max(w0, h0));
+        if (scale >= 1 && file.size <= 320 * 1024) {
+          resolve(rawUrl);
+          return;
+        }
+        const w = Math.max(1, Math.round(w0 * scale));
+        const h = Math.max(1, Math.round(h0 * scale));
+        const cv = document.createElement("canvas");
+        cv.width = w;
+        cv.height = h;
+        const ctx = cv.getContext("2d");
+        ctx.drawImage(img, 0, 0, w, h);
+        resolve(cv.toDataURL("image/jpeg", quality));
+      };
+      img.onerror = () => resolve(rawUrl);
+      img.src = rawUrl;
+    };
+    r.readAsDataURL(file);
+  });
+}
+
+const ASSIGNABLE_MODULES = [
+  { id: "dashboard", icon: "▦", bn: "ড্যাশবোর্ড", en: "Dashboard", group: "school" },
+  { id: "students", icon: "🎓", bn: "শিক্ষার্থী", en: "Students", group: "school" },
+  { id: "teachers", icon: "👩‍🏫", bn: "শিক্ষক", en: "Teachers", group: "school" },
+  { id: "classes", icon: "🏫", bn: "শ্রেণি ও বিষয়", en: "Classes & Subjects", group: "school" },
+  { id: "attendance", icon: "✓", bn: "হাজিরা", en: "Attendance", group: "school" },
+  { id: "results", icon: "📊", bn: "পরীক্ষা ও ফলাফল", en: "Exams & Results", group: "school" },
+  { id: "exam-seat-plan", icon: "🪑", bn: "পরীক্ষার সীট প্লান", en: "Exam Seat Plan", group: "school" },
+  { id: "question-bank", icon: "📂", bn: "প্রশ্ন ব্যাংক", en: "Question Bank", group: "school" },
+  { id: "fees", icon: "💰", bn: "ফি ও বকেয়া", en: "Fees & Dues", group: "school" },
+  { id: "notices", icon: "📢", bn: "নোটিশ", en: "Notices", group: "school" },
+  { id: "circulars", icon: "📜", bn: "সার্কুলার", en: "Circulars", group: "school" },
+  { id: "homework", icon: "📖", bn: "বাড়ির কাজ", en: "Homework", group: "school" },
+  { id: "achievements", icon: "🏆", bn: "আমাদের অর্জনসমূহ", en: "Achievements", group: "school" },
+  { id: "routine", icon: "🕐", bn: "ক্লাস রুটিন", en: "Class Routine", group: "school" },
+  { id: "library", icon: "📚", bn: "লাইব্রেরি", en: "Library", group: "school" },
+  { id: "transport", icon: "🚌", bn: "পরিবহন", en: "Transport", group: "school" },
+  { id: "admissions", icon: "📝", bn: "ভর্তি আবেদন", en: "Admissions", group: "school" },
+  { id: "recruitment", icon: "🧑‍🏫", bn: "রিকুইটমেন্ট", en: "Recruitment", group: "school" },
+  { id: "media", icon: "🎬", bn: "ফটো ও ভিডিও", en: "Photos & Videos", group: "school" },
+  { id: "employees", icon: "🧑‍💼", bn: "অফিস কর্মী", en: "Office Staff", group: "office" },
+  { id: "departments", icon: "🏢", bn: "বিভাগসমূহ", en: "Departments", group: "office" },
+  { id: "office-attendance", icon: "🗓", bn: "অফিস হাজিরা", en: "Office Attendance", group: "office" },
+  { id: "leaves", icon: "🌴", bn: "ছুটি ব্যবস্থাপনা", en: "Leave Management", group: "office" },
+  { id: "payroll", icon: "💵", bn: "বেতন / পেরোল", en: "Payroll", group: "office" },
+  { id: "tasks", icon: "✅", bn: "অফিসের কাজ", en: "Office Tasks", group: "office" },
+  { id: "expenses", icon: "🧾", bn: "অফিস খরচ", en: "Office Expenses", group: "office" },
+  { id: "student-costs", icon: "🧮", bn: "শিক্ষার্থীর বার্ষিক খরচ", en: "Student Annual Costs", group: "office" },
+  { id: "office-docs", icon: "🗂", bn: "নথি ও অফিস নোটিশ", en: "Docs & Office Notices", group: "office" },
+  { id: "settings", icon: "⚙", bn: "সেটিংস", en: "Settings", group: "office" },
+];
+
+const PERM_OPTIONS = [
+  { id: "view", bn: "শুধু ভিউ", en: "View Only", shortBn: "ভিউ", shortEn: "View" },
+  { id: "view_edit", bn: "ভিউ ও এডিট", en: "View & Edit", shortBn: "ভিউ+এডিট", shortEn: "View+Edit" },
+  { id: "view_edit_delete", bn: "ভিউ, এডিট ও ডিলিট", en: "View, Edit & Delete", shortBn: "ভিউ+এডিট+ডিলিট", shortEn: "Full" },
+];
+
+const EMPTY_FORM = {
+  name: "",
+  designation: "",
+  email: "",
+  password: "",
+  phone: "",
+  photoDataUrl: "",
+  photoUrl: "",
+  removePhoto: false,
+  active: true,
+  modulePermissions: {},
+};
+
+export default function StaffAccountsModule({
+  accounts = [],
+  teachers = [],
+  employees = [],
+  authToken = "",
+  onAccountsChange,
+  toast,
+}) {
+  const { lang, L } = useLang();
+  const [form, setForm] = useState(EMPTY_FORM);
+  const [editingId, setEditingId] = useState("");
+  const [showPass, setShowPass] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [loadingList, setLoadingList] = useState(false);
+  const [formErr, setFormErr] = useState("");
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [confirmDelId, setConfirmDelId] = useState("");
+  const [togglingId, setTogglingId] = useState("");
+  const [deletingId, setDeletingId] = useState("");
+
+  const refreshAccounts = async (showNotice = false) => {
+    if (!authToken) return;
+    setLoadingList(true);
+    try {
+      const res = await fetch("/api/school/staff-accounts", {
+        headers: { Authorization: "Bearer " + authToken },
+        cache: "no-store",
+      });
+      const json = await res.json().catch(() => ({}));
+      if (res.ok && json.ok && Array.isArray(json.accounts)) {
+        if (onAccountsChange) onAccountsChange(json.accounts);
+        if (showNotice) {
+          toast && toast(L("শিক্ষক ও কর্মচারী আইডি তালিকা আপডেট হয়েছে", "Teacher & Staff ID list refreshed"));
+        }
+      }
+    } catch {
+      if (showNotice) {
+        toast && toast(L("তালিকা লোড করা যায়নি", "Failed to load Teacher & Staff IDs"), true);
+      }
+    } finally {
+      setLoadingList(false);
+    }
+  };
+
+  useEffect(() => {
+    refreshAccounts(false);
+  }, [authToken]);
+
+  const directoryOptions = useMemo(() => {
+    const out = [];
+    (teachers || []).forEach((t) => {
+      if (!t || !t.name) return;
+      out.push({
+        key: "tch-" + t.id,
+        group: L("শিক্ষক", "Teacher"),
+        name: t.nameBn || t.name || "",
+        designation: t.designation || "সহকারী শিক্ষক",
+        email: t.email || "",
+        phone: t.phone && t.phone !== "—" ? t.phone : "",
+        photo: safePhotoSrc(t.photo || ""),
+      });
+    });
+    (employees || []).forEach((e) => {
+      if (!e || !e.name) return;
+      out.push({
+        key: "emp-" + e.id,
+        group: L("অফিস কর্মী", "Office Staff"),
+        name: e.nameBn || e.name || "",
+        designation: e.designation || "অফিস সহকারী",
+        email: e.email || "",
+        phone: e.phone && e.phone !== "—" ? e.phone : "",
+        photo: safePhotoSrc(e.photo || ""),
+      });
+    });
+    return out;
+  }, [teachers, employees, lang]);
+
+  const resetForm = () => {
+    setForm(EMPTY_FORM);
+    setEditingId("");
+    setShowPass(false);
+    setFormErr("");
+  };
+
+  const startEdit = (acc) => {
+    if (!acc) return;
+    setEditingId(acc.id);
+    setForm({
+      name: acc.name || "",
+      designation: acc.designation || "",
+      email: acc.email || "",
+      password: "",
+      phone: acc.phone || "",
+      photoDataUrl: "",
+      photoUrl: safePhotoSrc(acc.photoUrl || ""),
+      removePhoto: false,
+      active: acc.active !== false,
+      modulePermissions:
+        acc.modulePermissions && typeof acc.modulePermissions === "object"
+          ? { ...acc.modulePermissions }
+          : {},
+    });
+    setShowPass(false);
+    setFormErr("");
+  };
+
+  const toggleModuleAccess = (modId) => {
+    setForm((prev) => {
+      const cur = prev.modulePermissions || {};
+      const next = { ...cur };
+      if (next[modId]) {
+        delete next[modId];
+      } else {
+        next[modId] = "view";
+      }
+      return { ...prev, modulePermissions: next };
+    });
+  };
+
+  const setModulePermLevel = (modId, level) => {
+    setForm((prev) => {
+      const cur = prev.modulePermissions || {};
+      const next = { ...cur, [modId]: level };
+      return { ...prev, modulePermissions: next };
+    });
+  };
+
+  const applyAllModulesPreset = (level) => {
+    if (!level) {
+      setForm((prev) => ({ ...prev, modulePermissions: {} }));
+      return;
+    }
+    const next = {};
+    ASSIGNABLE_MODULES.forEach((m) => {
+      next[m.id] = level;
+    });
+    setForm((prev) => ({ ...prev, modulePermissions: next }));
+  };
+
+  const applyDirectoryPick = (key) => {
+    if (!key) return;
+    const item = directoryOptions.find((x) => x.key === key);
+    if (!item) return;
+    setForm((prev) => ({
+      ...prev,
+      name: item.name || prev.name,
+      designation: item.designation || prev.designation,
+      email: item.email || prev.email,
+      phone: item.phone || prev.phone,
+      photoDataUrl: item.photo && item.photo.startsWith("data:") ? item.photo : prev.photoDataUrl,
+      photoUrl: item.photo && !item.photo.startsWith("data:") ? item.photo : (item.photo || prev.photoUrl),
+      removePhoto: false,
+    }));
+    setFormErr("");
+  };
+
+  const handlePhotoChange = async (e) => {
+    const file = e.target.files && e.target.files[0];
+    e.target.value = "";
+    if (!file) return;
+    if (!/^image\/(jpeg|jpg|png|webp)$/i.test(file.type || "")) {
+      const m = L("শুধু JPG, PNG অথবা WebP ছবি আপলোড করুন।", "Please upload JPG, PNG, or WebP image.");
+      setFormErr(m);
+      toast && toast(m, true);
+      return;
+    }
+    if (file.size > 8 * 1024 * 1024) {
+      const m = L("ছবির আকার ৮MB-এর বেশি হতে পারবে না।", "Image must be under 8MB.");
+      setFormErr(m);
+      toast && toast(m, true);
+      return;
+    }
+    try {
+      const compressed = await readAndCompressStaffPhoto(file, 540, 0.82);
+      setForm((prev) => ({
+        ...prev,
+        photoDataUrl: compressed,
+        photoUrl: compressed,
+        removePhoto: false,
+      }));
+      setFormErr("");
+    } catch {
+      const m = L("ছবি পড়া যায়নি — অন্য ছবি দিন।", "Could not process selected photo.");
+      setFormErr(m);
+      toast && toast(m, true);
+    }
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setFormErr("");
+    const name = form.name.trim();
+    const designation = form.designation.trim();
+    const email = form.email.trim().toLowerCase();
+    const phone = form.phone.trim();
+    const password = form.password;
+
+    if (!name || !designation || !email) {
+      setFormErr(L("নাম, পদবী এবং ইমেইল (ইউজার আইডি) অবশ্যই পূরণ করুন।", "Name, designation, and email (User ID) are required."));
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
+      setFormErr(L("সঠিক ইমেইল ঠিকানা লিখুন (যেমন: teacher@school.com)।", "Enter a valid email address (e.g. teacher@school.com)."));
+      return;
+    }
+    if (!editingId && password.length < 6) {
+      setFormErr(L("পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।", "Password must be at least 6 characters long."));
+      return;
+    }
+    if (editingId && password && password.length < 6) {
+      setFormErr(L("নতুন পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।", "New password must be at least 6 characters long."));
+      return;
+    }
+
+    setBusy(true);
+    try {
+      const url = editingId
+        ? "/api/school/staff-accounts/" + encodeURIComponent(editingId)
+        : "/api/school/staff-accounts";
+      const method = editingId ? "PATCH" : "POST";
+      const payload = {
+        name,
+        designation,
+        email,
+        phone,
+        active: form.active,
+        modulePermissions: form.modulePermissions || {},
+        ...(password ? { password } : {}),
+        ...(form.removePhoto
+          ? { removePhoto: true }
+          : form.photoDataUrl
+          ? { photoDataUrl: form.photoDataUrl }
+          : form.photoUrl
+          ? { photoUrl: form.photoUrl }
+          : {}),
+      };
+
+      const res = await fetch(url, {
+        method,
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer " + authToken,
+        },
+        body: JSON.stringify(payload),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.ok || !json.account) {
+        const msg = json.message || L("সংরক্ষণ করা যায়নি — আবার চেষ্টা করুন।", "Failed to save account.");
+        setFormErr(msg);
+        toast && toast(msg, true);
+        return;
+      }
+
+      const saved = json.account;
+      const nextList = editingId
+        ? accounts.map((x) => (x.id === editingId ? saved : x))
+        : [saved, ...accounts];
+      if (onAccountsChange) onAccountsChange(nextList);
+
+      toast &&
+        toast(
+          editingId
+            ? L(`${saved.name}-এর শিক্ষক/কর্মচারী আইডি আপডেট হয়েছে`, `Updated ID for ${saved.name}`)
+            : L(`${saved.name}-এর ইউজার আইডি (${saved.email}) তৈরি হয়েছে!`, `Created User ID (${saved.email}) for ${saved.name}!`)
+        );
+      resetForm();
+    } catch {
+      const msg = L("সার্ভারের সাথে সংযোগ ব্যর্থ হয়েছে।", "Server connection failed.");
+      setFormErr(msg);
+      toast && toast(msg, true);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleToggleActive = async (acc) => {
+    if (!acc || !authToken || togglingId) return;
+    setTogglingId(acc.id);
+    try {
+      const nextActive = acc.active === false;
+      const res = await fetch("/api/school/staff-accounts/" + encodeURIComponent(acc.id), {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer " + authToken,
+        },
+        body: JSON.stringify({ active: nextActive }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (res.ok && json.ok && json.account) {
+        const nextList = accounts.map((x) => (x.id === acc.id ? json.account : x));
+        if (onAccountsChange) onAccountsChange(nextList);
+        toast &&
+          toast(
+            nextActive
+              ? L(`${acc.name}-এর আইডি সক্রিয় করা হয়েছে`, `Activated ${acc.name}`)
+              : L(`${acc.name}-এর আইডি নিষ্ক্রিয় করা হয়েছে`, `Deactivated ${acc.name}`)
+          );
+      } else {
+        toast && toast(json.message || L("অবস্থা পরিবর্তন করা যায়নি", "Failed to update status"), true);
+      }
+    } catch {
+      toast && toast(L("সার্ভারের সাথে সংযোগ ব্যর্থ হয়েছে", "Server connection failed"), true);
+    } finally {
+      setTogglingId("");
+    }
+  };
+
+  const handleDelete = async (acc) => {
+    if (!acc || !authToken || deletingId) return;
+    setDeletingId(acc.id);
+    try {
+      const res = await fetch("/api/school/staff-accounts/" + encodeURIComponent(acc.id), {
+        method: "DELETE",
+        headers: { Authorization: "Bearer " + authToken },
+      });
+      const json = await res.json().catch(() => ({}));
+      if (res.ok && json.ok) {
+        const nextList = accounts.filter((x) => x.id !== acc.id);
+        if (onAccountsChange) onAccountsChange(nextList);
+        if (editingId === acc.id) resetForm();
+        setConfirmDelId("");
+        toast && toast(L(`${acc.name}-এর ইউজার আইডি মুছে ফেলা হয়েছে`, `Deleted User ID for ${acc.name}`));
+      } else {
+        toast && toast(json.message || L("মুছে ফেলা যায়নি", "Failed to delete account"), true);
+      }
+    } catch {
+      toast && toast(L("সার্ভারের সাথে সংযোগ ব্যর্থ হয়েছে", "Server connection failed"), true);
+    } finally {
+      setDeletingId("");
+    }
+  };
+
+  const activeCount = accounts.filter((a) => a && a.active !== false).length;
+  const inactiveCount = accounts.length - activeCount;
+
+  const filteredAccounts = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return (accounts || []).filter((acc) => {
+      if (!acc) return false;
+      if (statusFilter === "active" && acc.active === false) return false;
+      if (statusFilter === "inactive" && acc.active !== false) return false;
+      if (!q) return true;
+      return (
+        String(acc.name || "").toLowerCase().includes(q) ||
+        String(acc.designation || "").toLowerCase().includes(q) ||
+        String(acc.email || "").toLowerCase().includes(q) ||
+        String(acc.phone || "").toLowerCase().includes(q)
+      );
+    });
+  }, [accounts, search, statusFilter]);
+
+  const previewPhoto = !form.removePhoto ? safePhotoSrc(form.photoDataUrl || form.photoUrl || "") : "";
+
+  return (
+    <div>
+      <div className="toolbar" style={{ marginBottom: 14 }}>
+        <h1 style={{ margin: 0 }}>🪪 {L("শিক্ষক ও কর্মচারী আইডি", "Teacher & Staff IDs")}</h1>
+        <span className="sp"></span>
+        <button
+          type="button"
+          className="btn btn-ghost btn-sm"
+          disabled={loadingList}
+          onClick={() => refreshAccounts(true)}
+        >
+          {loadingList ? L("লোড হচ্ছে…", "Refreshing…") : L("↻ তালিকা রিফ্রেশ", "↻ Refresh List")}
+        </button>
+      </div>
+
+      <div className="kpis" style={{ marginBottom: 16 }}>
+        <div className="kpi">
+          <b>{fmtNum(accounts.length, lang)}</b>
+          <span>{L("মোট তৈরি আইডি", "Total Staff IDs")}</span>
+        </div>
+        <div className="kpi">
+          <b style={{ color: "var(--brand)" }}>{fmtNum(activeCount, lang)}</b>
+          <span>{L("সক্রিয় আইডি", "Active IDs")}</span>
+        </div>
+        <div className="kpi">
+          <b style={{ color: inactiveCount > 0 ? "var(--danger)" : "var(--muted)" }}>
+            {fmtNum(inactiveCount, lang)}
+          </b>
+          <span>{L("নিষ্ক্রিয় আইডি", "Inactive IDs")}</span>
+        </div>
+      </div>
+
+      <div className="card" style={{ marginBottom: 18 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 12 }}>
+          <div>
+            <h3 style={{ margin: 0 }}>
+              {editingId
+                ? L("✏ শিক্ষক ও কর্মচারী আইডি সম্পাদনা করুন", "✏ Edit Teacher / Staff ID")
+                : L("➕ নতুন শিক্ষক ও কর্মচারী ইউজার আইডি ও পাসওয়ার্ড তৈরি করুন", "➕ Create Teacher / Staff User ID & Password")}
+            </h3>
+            <p style={{ margin: "4px 0 0", fontSize: "13px", color: "var(--muted)" }}>
+              {L(
+                "এখানে তৈরি করা ইমেইল (ইউজার আইডি) ও পাসওয়ার্ড দিয়ে লগইন মডালের “শিক্ষক / স্টাফ” ট্যাব থেকে প্রবেশ করা যাবে।",
+                "Staff can log in under the “Teacher / Staff” tab using this Email (User ID) and password."
+              )}
+            </p>
+          </div>
+          {!editingId && directoryOptions.length > 0 && (
+            <div style={{ minWidth: 240, maxWidth: 320 }}>
+              <select
+                aria-label={L("তালিকা থেকে তথ্য নিন (ঐচ্ছিক)", "Auto-fill from directory (optional)")}
+                defaultValue=""
+                onChange={(e) => {
+                  applyDirectoryPick(e.target.value);
+                  e.target.value = "";
+                }}
+              >
+                <option value="">{L("ঐচ্ছিক: শিক্ষক/কর্মী তালিকা থেকে তথ্য নিন…", "Optional: Fill from Teacher/Staff list…")}</option>
+                {directoryOptions.map((opt) => (
+                  <option key={opt.key} value={opt.key}>
+                    {opt.group}: {opt.name} ({opt.designation})
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+        </div>
+
+        <form onSubmit={handleSubmit}>
+          <div className="form-grid" style={{ gap: 12 }}>
+            <div>
+              <label>{L("নাম *", "Name *")}</label>
+              <input
+                type="text"
+                required
+                value={form.name}
+                onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))}
+                placeholder={L("যেমন: মোঃ রফিকুল ইসলাম", "e.g. Md. Rafiqul Islam")}
+              />
+            </div>
+
+            <div>
+              <label>{L("পদবী *", "Designation *")}</label>
+              <input
+                type="text"
+                required
+                value={form.designation}
+                onChange={(e) => setForm((p) => ({ ...p, designation: e.target.value }))}
+                placeholder={L("যেমন: সহকারী শিক্ষক / অফিস সহকারী", "e.g. Assistant Teacher / Office Assistant")}
+              />
+            </div>
+
+            <div>
+              <label>{L("ইমেইল (ইউজার আইডি হবে) *", "Email (User ID) *")}</label>
+              <input
+                type="email"
+                required
+                value={form.email}
+                onChange={(e) => setForm((p) => ({ ...p, email: e.target.value }))}
+                placeholder="teacher@school.com"
+                autoComplete="off"
+              />
+            </div>
+
+            <div>
+              <label>
+                {editingId
+                  ? L("নতুন পাসওয়ার্ড (পরিবর্তন করতে চাইলে)", "New Password (leave blank to keep existing)")
+                  : L("পাসওয়ার্ড * (কমপক্ষে ৬ অক্ষর)", "Password * (min 6 characters)")}
+              </label>
+              <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                <input
+                  type={showPass ? "text" : "password"}
+                  required={!editingId}
+                  value={form.password}
+                  onChange={(e) => setForm((p) => ({ ...p, password: e.target.value }))}
+                  placeholder={editingId ? L("নতুন পাসওয়ার্ড লিখুন", "Enter new password") : L("পাসওয়ার্ড লিখুন", "Enter password")}
+                  autoComplete="new-password"
+                  style={{ flex: 1 }}
+                />
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => setShowPass((v) => !v)}
+                  title={showPass ? L("লুকান", "Hide") : L("দেখুন", "Show")}
+                >
+                  {showPass ? L("লুকান", "Hide") : L("দেখুন", "Show")}
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <label>{L("মোবাইল নাম্বার", "Mobile Number")}</label>
+              <input
+                type="tel"
+                value={form.phone}
+                onChange={(e) => setForm((p) => ({ ...p, phone: e.target.value }))}
+                placeholder="01XXXXXXXXX"
+              />
+            </div>
+
+            <div>
+              <label>{L("ছবি আপলোড (JPG / PNG / WebP)", "Upload Photo (JPG / PNG / WebP)")}</label>
+              <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+                <input
+                  type="file"
+                  accept="image/jpeg,image/jpg,image/png,image/webp"
+                  onChange={handlePhotoChange}
+                  style={{ flex: 1 }}
+                />
+                {previewPhoto && (
+                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                    <img
+                      src={previewPhoto}
+                      alt={form.name || L("ছবি", "Photo")}
+                      style={{
+                        width: 46,
+                        height: 46,
+                        borderRadius: 10,
+                        objectFit: "cover",
+                        border: "1px solid var(--line)",
+                      }}
+                    />
+                    <button
+                      type="button"
+                      className="mini-btn red"
+                      onClick={() =>
+                        setForm((p) => ({
+                          ...p,
+                          photoDataUrl: "",
+                          photoUrl: "",
+                          removePhoto: true,
+                        }))
+                      }
+                    >
+                      {L("ছবি সরান", "Remove")}
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+
+          <div
+            style={{
+              marginTop: 16,
+              padding: 14,
+              borderRadius: 12,
+              border: "1px solid var(--line)",
+              background: "var(--surface2)",
+            }}
+          >
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                gap: 10,
+                flexWrap: "wrap",
+                marginBottom: 10,
+              }}
+            >
+              <div>
+                <div style={{ fontWeight: 700, fontSize: 15, color: "var(--ink)" }}>
+                  🔐 {L("ওয়েবসাইট ও প্যানেল অ্যাক্সেস অনুমতি নির্বাচন করুন", "Select Website & Panel Module Access")}
+                </div>
+                <div style={{ fontSize: 12.5, color: "var(--muted)", marginTop: 2 }}>
+                  {L(
+                    "অ্যাডমিন যে অংশে ও যে অপশনে টিক দেবেন, শিক্ষক/কর্মচারী কেবলমাত্র সেই অংশ ও ক্ষমতাই অ্যাক্সেস করতে পারবেন।",
+                    "Teacher/Staff will ONLY see and operate on the modules and permission level ticked below."
+                  )}
+                </div>
+              </div>
+              <span
+                style={{
+                  padding: "4px 10px",
+                  borderRadius: 8,
+                  background: "var(--brand-soft)",
+                  color: "var(--brand-dark)",
+                  fontWeight: 700,
+                  fontSize: 12.5,
+                }}
+              >
+                {L(
+                  `নির্বাচিত: ${fmtNum(Object.keys(form.modulePermissions || {}).length, lang)}টি`,
+                  `Selected: ${Object.keys(form.modulePermissions || {}).length}`
+                )}
+              </span>
+            </div>
+
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 12 }}>
+              <button
+                type="button"
+                className="mini-btn"
+                onClick={() => applyAllModulesPreset("view")}
+              >
+                {L("সবগুলোতে শুধু ভিউ", "All: View Only")}
+              </button>
+              <button
+                type="button"
+                className="mini-btn"
+                onClick={() => applyAllModulesPreset("view_edit")}
+              >
+                {L("সবগুলোতে ভিউ ও এডিট", "All: View & Edit")}
+              </button>
+              <button
+                type="button"
+                className="mini-btn"
+                onClick={() => applyAllModulesPreset("view_edit_delete")}
+              >
+                {L("সবগুলোতে ভিউ, এডিট ও ডিলিট", "All: View, Edit & Delete")}
+              </button>
+              <button
+                type="button"
+                className="mini-btn red"
+                onClick={() => applyAllModulesPreset("")}
+              >
+                {L("সব বাতিল করুন", "Clear All")}
+              </button>
+            </div>
+
+            {[
+              {
+                key: "school",
+                titleBn: "বিদ্যালয় ও একাডেমিক অংশ",
+                titleEn: "School & Academic Modules",
+              },
+              {
+                key: "office",
+                titleBn: "অফিস ম্যানেজমেন্ট ও সেটিংস",
+                titleEn: "Office Management & Settings",
+              },
+            ].map((grp) => {
+              const items = ASSIGNABLE_MODULES.filter((m) => m.group === grp.key);
+              return (
+                <div key={grp.key} style={{ marginTop: grp.key === "office" ? 12 : 0 }}>
+                  <div
+                    style={{
+                      fontSize: 12,
+                      fontWeight: 700,
+                      textTransform: "uppercase",
+                      letterSpacing: "0.04em",
+                      color: "var(--muted)",
+                      marginBottom: 6,
+                    }}
+                  >
+                    {lang === "en" ? grp.titleEn : grp.titleBn}
+                  </div>
+                  <div style={{ display: "grid", gap: 6 }}>
+                    {items.map((m) => {
+                      const assigned = (form.modulePermissions || {})[m.id] || "";
+                      const isEnabled = Boolean(assigned);
+                      return (
+                        <div
+                          key={m.id}
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "space-between",
+                            gap: 10,
+                            flexWrap: "wrap",
+                            padding: "8px 10px",
+                            borderRadius: 9,
+                            border: isEnabled
+                              ? "1.5px solid var(--brand)"
+                              : "1px solid var(--line)",
+                            background: isEnabled ? "#f0fdf4" : "var(--surface)",
+                          }}
+                        >
+                          <label
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: 8,
+                              cursor: "pointer",
+                              fontWeight: isEnabled ? 700 : 500,
+                              fontSize: 13.5,
+                              margin: 0,
+                              minWidth: 190,
+                            }}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={isEnabled}
+                              onChange={() => toggleModuleAccess(m.id)}
+                              style={{ width: 16, height: 16, accentColor: "var(--brand)" }}
+                            />
+                            <span>{m.icon}</span>
+                            <span>{lang === "en" ? m.en : m.bn}</span>
+                          </label>
+
+                          <div
+                            style={{
+                              display: "flex",
+                              alignItems: "center",
+                              gap: 6,
+                              flexWrap: "wrap",
+                            }}
+                          >
+                            {PERM_OPTIONS.map((opt) => {
+                              const picked = assigned === opt.id;
+                              return (
+                                <label
+                                  key={opt.id}
+                                  style={{
+                                    display: "inline-flex",
+                                    alignItems: "center",
+                                    gap: 5,
+                                    padding: "4px 9px",
+                                    borderRadius: 7,
+                                    cursor: "pointer",
+                                    fontSize: 12.5,
+                                    fontWeight: picked ? 700 : 500,
+                                    border: picked
+                                      ? "1px solid var(--brand)"
+                                      : "1px solid var(--line)",
+                                    background: picked ? "var(--brand)" : "var(--surface)",
+                                    color: picked ? "#fff" : "var(--ink2)",
+                                    margin: 0,
+                                  }}
+                                >
+                                  <input
+                                    type="checkbox"
+                                    checked={picked}
+                                    onChange={() => {
+                                      if (picked) {
+                                        toggleModuleAccess(m.id);
+                                      } else {
+                                        setModulePermLevel(m.id, opt.id);
+                                      }
+                                    }}
+                                    style={{
+                                      width: 14,
+                                      height: 14,
+                                      accentColor: picked ? "#fff" : "var(--brand)",
+                                    }}
+                                  />
+                                  <span>{lang === "en" ? opt.en : opt.bn}</span>
+                                </label>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })}
+
+            {Object.keys(form.modulePermissions || {}).length === 0 && (
+              <div style={{ marginTop: 10, fontSize: 12.5, color: "var(--warn)", fontWeight: 600 }}>
+                ⚠ {L(
+                  "এখনো কোনো মডিউলে টিক দেওয়া হয়নি — টিক না দিলে লগইনের পর কোনো মডিউল অ্যাক্সেস থাকবে না।",
+                  "No module selected yet — this account will have no module access until ticked."
+                )}
+              </div>
+            )}
+          </div>
+
+          {formErr && (
+            <div
+              role="alert"
+              style={{
+                marginTop: 12,
+                padding: "10px 12px",
+                borderRadius: 8,
+                background: "var(--danger-soft)",
+                color: "var(--danger)",
+                fontSize: "13.5px",
+                fontWeight: 600,
+              }}
+            >
+              {formErr}
+            </div>
+          )}
+
+          <div style={{ display: "flex", gap: 10, marginTop: 14, flexWrap: "wrap" }}>
+            <button type="submit" className="btn btn-brand" disabled={busy}>
+              {busy
+                ? L("সংরক্ষণ হচ্ছে…", "Saving…")
+                : editingId
+                ? L("পরিবর্তন সংরক্ষণ করুন", "Save Changes")
+                : L("+ ইউজার আইডি ও পাসওয়ার্ড তৈরি করুন", "+ Create User ID & Password")}
+            </button>
+            {(editingId ||
+              form.name ||
+              form.designation ||
+              form.email ||
+              form.phone ||
+              form.password ||
+              previewPhoto ||
+              Object.keys(form.modulePermissions || {}).length > 0) && (
+              <button type="button" className="btn btn-ghost" onClick={resetForm} disabled={busy}>
+                {L("রিসেট / বাতিল", "Reset / Cancel")}
+              </button>
+            )}
+          </div>
+        </form>
+      </div>
+
+      <div className="card">
+        <div className="toolbar" style={{ marginBottom: 12 }}>
+          <h3 style={{ margin: 0 }}>{L("তৈরিকৃত শিক্ষক ও কর্মচারী আইডি তালিকা", "Created Teacher & Staff IDs")}</h3>
+          <span className="sp"></span>
+          <input
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder={L("নাম, পদবী, ইমেইল বা মোবাইল খুঁজুন…", "Search name, designation, email or phone…")}
+            style={{ maxWidth: 280 }}
+          />
+          <select
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            style={{ width: "auto", minWidth: 130 }}
+          >
+            <option value="all">{L("সকল অবস্থা", "All Status")}</option>
+            <option value="active">{L("সক্রিয়", "Active")}</option>
+            <option value="inactive">{L("নিষ্ক্রিয়", "Inactive")}</option>
+          </select>
+        </div>
+
+        {filteredAccounts.length === 0 ? (
+          <div className="empty">
+            <b>{L("কোনো শিক্ষক বা কর্মচারী আইডি পাওয়া যায়নি", "No Teacher or Staff IDs Found")}</b>
+            {L(
+              "উপরের ফর্মে নাম, পদবী, ইমেইল, পাসওয়ার্ড, মোবাইল ও ছবি দিয়ে নতুন ইউজার আইডি তৈরি করুন।",
+              "Use the form above to create a Teacher or Staff User ID and password."
+            )}
+          </div>
+        ) : (
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>{L("নাম ও ছবি", "Name & Photo")}</th>
+                  <th>{L("পদবী", "Designation")}</th>
+                  <th>{L("ইমেইল (ইউজার আইডি)", "Email (User ID)")}</th>
+                  <th>{L("মোবাইল নাম্বার", "Mobile Number")}</th>
+                  <th>{L("অ্যাক্সেস অনুমতি", "Access Permissions")}</th>
+                  <th>{L("অবস্থা", "Status")}</th>
+                  <th>{L("তৈরির তারিখ", "Created")}</th>
+                  <th>{L("অ্যাকশন", "Actions")}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filteredAccounts.map((acc) => {
+                  const photo = safePhotoSrc(acc.photoUrl || "");
+                  const isActive = acc.active !== false;
+                  const initials = String(acc.name || "?")
+                    .trim()
+                    .slice(0, 2);
+                  const permMap =
+                    acc.modulePermissions && typeof acc.modulePermissions === "object"
+                      ? acc.modulePermissions
+                      : {};
+                  const permEntries = Object.entries(permMap).filter(([mid, lvl]) => Boolean(mid && lvl));
+                  return (
+                    <tr key={acc.id}>
+                      <td>
+                        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                          {photo ? (
+                            <img
+                              src={photo}
+                              alt={acc.name}
+                              style={{
+                                width: 38,
+                                height: 38,
+                                borderRadius: 8,
+                                objectFit: "cover",
+                                border: "1px solid var(--line)",
+                                flex: "none",
+                              }}
+                            />
+                          ) : (
+                            <span
+                              style={{
+                                width: 38,
+                                height: 38,
+                                borderRadius: 8,
+                                background: "var(--brand-soft)",
+                                color: "var(--brand-dark)",
+                                fontWeight: 700,
+                                display: "inline-flex",
+                                alignItems: "center",
+                                justifyContent: "center",
+                                border: "1px solid var(--line)",
+                                flex: "none",
+                              }}
+                            >
+                              {initials}
+                            </span>
+                          )}
+                          <b>{acc.name}</b>
+                        </div>
+                      </td>
+                      <td>{tDesignation(acc.designation, lang) || acc.designation || "—"}</td>
+                      <td>
+                        <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                          <code style={{ fontSize: "13px", fontWeight: 600 }}>{acc.email}</code>
+                          <button
+                            type="button"
+                            className="mini-btn"
+                            onClick={() => {
+                              if (navigator.clipboard && navigator.clipboard.writeText) {
+                                navigator.clipboard.writeText(acc.email).catch(() => {});
+                              }
+                              toast && toast(L("ইমেইল (ইউজার আইডি) কপি হয়েছে", "Email (User ID) copied"));
+                            }}
+                          >
+                            {L("কপি", "Copy")}
+                          </button>
+                        </div>
+                      </td>
+                      <td>{acc.phone ? fmtNum(acc.phone, lang) : "—"}</td>
+                      <td style={{ maxWidth: 260 }}>
+                        {permEntries.length === 0 ? (
+                          <span style={{ fontSize: 12, color: "var(--danger)", fontWeight: 600 }}>
+                            {L("কোনো অ্যাক্সেস নেই", "No access")}
+                          </span>
+                        ) : (
+                          <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
+                            {permEntries.slice(0, 3).map(([mid, lvl]) => {
+                              const modInfo = ASSIGNABLE_MODULES.find((x) => x.id === mid);
+                              const optInfo = PERM_OPTIONS.find((x) => x.id === lvl);
+                              const mLabel = modInfo ? (lang === "en" ? modInfo.en : modInfo.bn) : mid;
+                              const pLabel = optInfo ? (lang === "en" ? optInfo.shortEn : optInfo.shortBn) : lvl;
+                              return (
+                                <span
+                                  key={mid}
+                                  title={`${mLabel}: ${optInfo ? (lang === "en" ? optInfo.en : optInfo.bn) : lvl}`}
+                                  style={{
+                                    display: "inline-block",
+                                    padding: "2px 7px",
+                                    borderRadius: 6,
+                                    fontSize: 11.5,
+                                    fontWeight: 600,
+                                    background:
+                                      lvl === "view_edit_delete"
+                                        ? "#dcfce7"
+                                        : lvl === "view_edit"
+                                        ? "#dbeafe"
+                                        : "#f1f5f9",
+                                    color:
+                                      lvl === "view_edit_delete"
+                                        ? "#166534"
+                                        : lvl === "view_edit"
+                                        ? "#1e40af"
+                                        : "#334155",
+                                  }}
+                                >
+                                  {mLabel} ({pLabel})
+                                </span>
+                              );
+                            })}
+                            {permEntries.length > 3 && (
+                              <span
+                                title={permEntries
+                                  .map(([mid, lvl]) => {
+                                    const modInfo = ASSIGNABLE_MODULES.find((x) => x.id === mid);
+                                    const optInfo = PERM_OPTIONS.find((x) => x.id === lvl);
+                                    return `${modInfo ? (lang === "en" ? modInfo.en : modInfo.bn) : mid}: ${
+                                      optInfo ? (lang === "en" ? optInfo.en : optInfo.bn) : lvl
+                                    }`;
+                                  })
+                                  .join(", ")}
+                                style={{
+                                  display: "inline-block",
+                                  padding: "2px 7px",
+                                  borderRadius: 6,
+                                  fontSize: 11.5,
+                                  fontWeight: 700,
+                                  background: "var(--surface2)",
+                                  color: "var(--ink2)",
+                                  border: "1px solid var(--line)",
+                                }}
+                              >
+                                +{fmtNum(permEntries.length - 3, lang)} {L("আরও", "more")}
+                              </span>
+                            )}
+                          </div>
+                        )}
+                      </td>
+                      <td>
+                        {isActive ? (
+                          <span className="pill pill-ok">{L("সক্রিয়", "Active")}</span>
+                        ) : (
+                          <span className="pill pill-bad">{L("নিষ্ক্রিয়", "Inactive")}</span>
+                        )}
+                      </td>
+                      <td>{acc.createdAt ? fmtDate(acc.createdAt.slice(0, 10), lang) : "—"}</td>
+                      <td>
+                        <div className="row-actions">
+                          <button
+                            type="button"
+                            className="mini-btn"
+                            onClick={() => startEdit(acc)}
+                          >
+                            {L("সম্পাদনা", "Edit")}
+                          </button>
+                          <button
+                            type="button"
+                            className="mini-btn"
+                            disabled={togglingId === acc.id}
+                            onClick={() => handleToggleActive(acc)}
+                          >
+                            {isActive ? L("নিষ্ক্রিয় করুন", "Deactivate") : L("সক্রিয় করুন", "Activate")}
+                          </button>
+                          {confirmDelId === acc.id ? (
+                            <>
+                              <button
+                                type="button"
+                                className="mini-btn red"
+                                disabled={deletingId === acc.id}
+                                onClick={() => handleDelete(acc)}
+                              >
+                                {deletingId === acc.id ? L("মুছছে…", "Deleting…") : L("নিশ্চিত মুছুন", "Confirm")}
+                              </button>
+                              <button
+                                type="button"
+                                className="mini-btn"
+                                onClick={() => setConfirmDelId("")}
+                              >
+                                {L("বাতিল", "Cancel")}
+                              </button>
+                            </>
+                          ) : (
+                            <button
+                              type="button"
+                              className="mini-btn red"
+                              onClick={() => setConfirmDelId(acc.id)}
+                            >
+                              {L("মুছুন", "Delete")}
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

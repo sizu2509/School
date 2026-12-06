@@ -145,6 +145,8 @@ export default function QuestionBankModule({
   user,
   authToken,
   isMaster,
+  canEdit = true,
+  canDelete = true,
   activeYear,
   availableYears,
   classOptions,
@@ -287,6 +289,7 @@ export default function QuestionBankModule({
   }, [questions, selYear, selExamType, selClass]);
 
   const handleUploadFile = async (subjectName, file) => {
+    if (!canEdit) return;
     const cleanSubject = String(subjectName || "").trim();
     if (!cleanSubject) {
       toast(L("বিষয়ের নাম লিখুন", "Enter a subject name"), true);
@@ -510,6 +513,7 @@ export default function QuestionBankModule({
   };
 
   const handleDeleteQuestion = async item => {
+    if (!canDelete) return;
     if (!isMaster && item.status === "approved") {
       toast(L("অ্যাপ্রুভড প্রশ্ন শুধুমাত্র অ্যাডমিন ডিলিট করতে পারবেন", "Approved questions can only be deleted by Admin"), true);
       return;
@@ -761,32 +765,34 @@ export default function QuestionBankModule({
                           </td>
                           <td>
                             <div style={{ display: "grid", gap: 6 }}>
-                              <label
-                                className="btn btn-brand btn-sm"
-                                style={{
-                                  margin: 0,
-                                  cursor: isBusy ? "wait" : "pointer",
-                                  opacity: isBusy ? 0.7 : 1,
-                                  justifyContent: "center",
-                                }}
-                              >
-                                {isBusy
-                                  ? L("আপলোড হচ্ছে…", "Uploading…")
-                                  : items.length > 0
-                                  ? `📤 ${L("নতুন / পুনরায় আপলোড (PDF/JPG)", "Upload / Replace (PDF/JPG)")}`
-                                  : `📤 ${L("PDF / JPG আপলোড করুন", "Upload PDF / JPG")}`}
-                                <input
-                                  type="file"
-                                  accept=".pdf,.jpg,.jpeg,application/pdf,image/jpeg"
-                                  disabled={isBusy}
-                                  style={{ display: "none" }}
-                                  onChange={e => {
-                                    const f = e.target.files && e.target.files[0];
-                                    e.target.value = "";
-                                    if (f) handleUploadFile(subName, f);
+                              {canEdit && (
+                                <label
+                                  className="btn btn-brand btn-sm"
+                                  style={{
+                                    margin: 0,
+                                    cursor: isBusy ? "wait" : "pointer",
+                                    opacity: isBusy ? 0.7 : 1,
+                                    justifyContent: "center",
                                   }}
-                                />
-                              </label>
+                                >
+                                  {isBusy
+                                    ? L("আপলোড হচ্ছে…", "Uploading…")
+                                    : items.length > 0
+                                    ? `📤 ${L("নতুন / পুনরায় আপলোড (PDF/JPG)", "Upload / Replace (PDF/JPG)")}`
+                                    : `📤 ${L("PDF / JPG আপলোড করুন", "Upload PDF / JPG")}`}
+                                  <input
+                                    type="file"
+                                    accept=".pdf,.jpg,.jpeg,application/pdf,image/jpeg"
+                                    disabled={isBusy}
+                                    style={{ display: "none" }}
+                                    onChange={e => {
+                                      const f = e.target.files && e.target.files[0];
+                                      e.target.value = "";
+                                      if (f) handleUploadFile(subName, f);
+                                    }}
+                                  />
+                                </label>
+                              )}
                               {items.map(it => (
                                 <div key={it.id} style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
                                   <button type="button" className="mini-btn" onClick={() => openPreview(it)}>
@@ -805,7 +811,7 @@ export default function QuestionBankModule({
                                       ✕ {L("ডিসঅ্যাপ্রুভ", "Disapprove")}
                                     </button>
                                   )}
-                                  {(isMaster || it.status !== "approved") && (
+                                  {canDelete && (isMaster || it.status !== "approved") && (
                                     <button type="button" className="mini-btn red" onClick={() => handleDeleteQuestion(it)}>
                                       {L("ডিলিট", "Delete")}
                                     </button>
@@ -823,32 +829,34 @@ export default function QuestionBankModule({
             </div>
 
             {/* Extra / Custom Subject Question Upload */}
-            <div style={{ marginTop: 14, padding: 12, borderRadius: 10, background: "var(--surface2)", border: "1px dashed var(--line)" }}>
-              <b style={{ display: "block", marginBottom: 8 }}>
-                ➕ {L("অন্যান্য / কাস্টম বিষয়ের প্রশ্ন আপলোড করুন", "Upload Question for Another / Custom Subject")}
-              </b>
-              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-                <input
-                  style={{ flex: "1 1 220px", maxWidth: 320 }}
-                  value={customSubject}
-                  onChange={e => setCustomSubject(e.target.value)}
-                  placeholder={L("বিষয়ের নাম লিখুন (যেমন: তথ্য ও যোগাযোগ প্রযুক্তি)", "Enter subject name (e.g. ICT)")}
-                />
-                <label className="btn btn-accent btn-sm" style={{ margin: 0, cursor: "pointer" }}>
-                  📤 {L("PDF / JPG বেছে নিয়ে আপলোড করুন", "Choose PDF / JPG & Upload")}
+            {canEdit && (
+              <div style={{ marginTop: 14, padding: 12, borderRadius: 10, background: "var(--surface2)", border: "1px dashed var(--line)" }}>
+                <b style={{ display: "block", marginBottom: 8 }}>
+                  ➕ {L("অন্যান্য / কাস্টম বিষয়ের প্রশ্ন আপলোড করুন", "Upload Question for Another / Custom Subject")}
+                </b>
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
                   <input
-                    type="file"
-                    accept=".pdf,.jpg,.jpeg,application/pdf,image/jpeg"
-                    style={{ display: "none" }}
-                    onChange={e => {
-                      const f = e.target.files && e.target.files[0];
-                      e.target.value = "";
-                      if (f) handleUploadFile(customSubject, f);
-                    }}
+                    style={{ flex: "1 1 220px", maxWidth: 320 }}
+                    value={customSubject}
+                    onChange={e => setCustomSubject(e.target.value)}
+                    placeholder={L("বিষয়ের নাম লিখুন (যেমন: তথ্য ও যোগাযোগ প্রযুক্তি)", "Enter subject name (e.g. ICT)")}
                   />
-                </label>
+                  <label className="btn btn-accent btn-sm" style={{ margin: 0, cursor: "pointer" }}>
+                    📤 {L("PDF / JPG বেছে নিয়ে আপলোড করুন", "Choose PDF / JPG & Upload")}
+                    <input
+                      type="file"
+                      accept=".pdf,.jpg,.jpeg,application/pdf,image/jpeg"
+                      style={{ display: "none" }}
+                      onChange={e => {
+                        const f = e.target.files && e.target.files[0];
+                        e.target.value = "";
+                        if (f) handleUploadFile(customSubject, f);
+                      }}
+                    />
+                  </label>
+                </div>
               </div>
-            </div>
+            )}
           </div>
         </div>
       )}
@@ -979,7 +987,7 @@ export default function QuestionBankModule({
                                   ❌ {L("ডিসঅ্যাপ্রুভ", "Disapprove")}
                                 </button>
                               )}
-                              {(isMaster || st !== "approved") && (
+                              {canDelete && (isMaster || st !== "approved") && (
                                 <button
                                   type="button"
                                   className="mini-btn red"
@@ -1070,7 +1078,7 @@ export default function QuestionBankModule({
                     ❌ {L("ডিসঅ্যাপ্রুভ করুন", "Disapprove")}
                   </button>
                 )}
-                {(isMaster || previewItem.status !== "approved") && (
+                {canDelete && (isMaster || previewItem.status !== "approved") && (
                   <button type="button" className="btn btn-danger btn-sm" onClick={() => handleDeleteQuestion(previewItem)}>
                     🗑 {L("ডিলিট করুন", "Delete")}
                   </button>
