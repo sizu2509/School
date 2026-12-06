@@ -1479,6 +1479,23 @@ function sortYearList(list) {
   return Array.from(set).filter(Boolean).sort((a, b) => Number(a) - Number(b));
 }
 
+const DEFAULT_DEV_INFO = {
+  devName: "মোঃ সিজু আহমেদ",
+  devNameEn: "Md. Sizu Ahmed",
+  devTitleBn: "ফুল-স্ট্যাক ওয়েব ডেভেলপার",
+  devTitleEn: "Full-Stack Web Developer",
+  devAddress: "মিরপুর-১০, ঢাকা-১২১৬, বাংলাদেশ",
+  devAddressEn: "Mirpur-10, Dhaka-1216, Bangladesh",
+  devMobile: "01711-000100",
+  devEmail: "sizu111@gmail.com",
+  devFb: "https://www.facebook.com/",
+  devWa: "https://wa.me/8801711000100",
+  devYt: "https://www.youtube.com/",
+  devIg: "https://www.instagram.com/",
+  devTg: "https://t.me/",
+  devWeb: "https://github.com/"
+};
+
 function buildFreshYearSnapshot(targetYear, baseData) {
   const yr = normalizeYearId(targetYear);
   const classes = Array.isArray(baseData?.classes) && baseData.classes.length
@@ -1492,7 +1509,8 @@ function buildFreshYearSnapshot(targetYear, baseData) {
       address: "মেইন রোড, সদর উপজেলা", phone: "", email: "", showYearlyCostAtAdmission: true,
       principalName: "", principalPhone: "", idLogo: "", principalSignature: "",
       principalMsg: "শিক্ষাই জাতির মেরুদণ্ড।", defaultLang: getAppLang(),
-      fb: "", yt: "", ig: ""
+      fb: "", yt: "", ig: "",
+      ...DEFAULT_DEV_INFO
     },
     classes,
     subjects,
@@ -1856,7 +1874,8 @@ function emptyData(activeYear = DEFAULT_ACTIVE_YEAR) {
       principalName: "", principalPhone: "", idLogo: "", principalSignature: "",
       principalMsg: "শিক্ষাই জাতির মেরুদণ্ড। আমাদের লক্ষ্য প্রতিটি শিক্ষার্থীকে জ্ঞান, চরিত্র ও মানবিক মূল্যবোধে গড়ে তোলা — যাতে তারা আগামীর বাংলাদেশ গড়ার কারিগর হতে পারে।",
       defaultLang: "bn",
-      fb: "", yt: "", ig: ""
+      fb: "", yt: "", ig: "",
+      ...DEFAULT_DEV_INFO
     },
     students, teachers, classes, subjects,
     routine: createDefaultRoutineData(classes, teachers, subjects),
@@ -1878,7 +1897,8 @@ function sampleData(activeYear = DEFAULT_ACTIVE_YEAR) {
     principalName: "মোঃ আব্দুল করিম", principalPhone: "01711-000100", idLogo: "", principalSignature: "",
     principalMsg: "আমাদের বিদ্যালয়ে প্রতিটি শিশুই একেকটি সম্ভাবনা। আমরা শুধু পাঠ্যপুস্তকের জ্ঞান নয়, শৃঙ্খলা, সততা ও মানবিকতাও শেখাই। অভিভাবকদের সহযোগিতায় আমাদের শিক্ষার্থীরা প্রতি বছর বোর্ড পরীক্ষায় চমৎকার ফল করছে।",
     defaultLang: getAppLang(),
-    fb: "", yt: "", ig: ""
+    fb: "", yt: "", ig: "",
+    ...DEFAULT_DEV_INFO
   };
   d.classes = defaultClasses();
   d.subjects = defaultBoardSubjects();
@@ -1978,7 +1998,14 @@ const IC = {
   flask: "M9 3h6 M10 3v6L4.5 19a2 2 0 0 0 1.8 3h11.4a2 2 0 0 0 1.8-3L14 9V3",
   fb: "M18 2h-3a5 5 0 0 0-5 5v3H7v4h3v8h4v-8h3l1-4h-4V7a1 1 0 0 1 1-1h3z",
   yt: "M22.54 6.42a2.78 2.78 0 0 0-1.94-2C18.88 4 12 4 12 4s-6.88 0-8.6.46a2.78 2.78 0 0 0-1.94 2A29 29 0 0 0 1 11.75a29 29 0 0 0 .46 5.33A2.78 2.78 0 0 0 3.4 19c1.72.46 8.6.46 8.6.46s6.88 0 8.6-.46a2.78 2.78 0 0 0 1.94-2 29 29 0 0 0 .46-5.25 29 29 0 0 0-.46-5.33z M9.75 15.02V8.48l5.75 3.27z",
-  ig: "M16 3H8a5 5 0 0 0-5 5v8a5 5 0 0 0 5 5h8a5 5 0 0 0 5-5V8a5 5 0 0 0-5-5z M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M17.5 6.5h.01"
+  ig: "M16 3H8a5 5 0 0 0-5 5v8a5 5 0 0 0 5 5h8a5 5 0 0 0 5-5V8a5 5 0 0 0-5-5z M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M17.5 6.5h.01",
+  wa: "M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z M9.5 8.8c.2-.4.4-.4.7-.4h.5c.2 0 .4.1.5.4l.7 1.6c.1.2.1.4-.1.6l-.4.5c-.1.1-.2.3-.1.5.4.8 1.2 1.6 2 2 .2.1.4 0 .5-.1l.5-.4c.2-.2.4-.2.6-.1l1.6.7c.3.1.4.3.4.5v.5c0 .3 0 .5-.4.7-.5.3-1.6.6-2.8.1-1.5-.6-3.4-2.5-4-4-.5-1.2-.2-2.3.1-2.8z",
+  tg: "M22 2L11 13 M22 2l-7 20-4-9-9-4 20-7z",
+  web: "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z M2 12h20 M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z",
+  mail: "M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z M22 6l-10 7L2 6",
+  phone: "M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z",
+  pin: "M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z M12 13a3 3 0 1 0 0-6 3 3 0 0 0 0 6z",
+  code: "M16 18l6-6-6-6 M8 6l-6 6 6 6"
 };
 
 const OFFICIAL_EDU_PORTALS = [
@@ -2414,7 +2441,7 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, open
 
   const ContactBlock = () => (
     <div className="grid2">
-      <div className="card">
+      <div className="card contact-card-school">
         <h3 style={{ marginTop: 0 }}>{L("ঠিকানা ও যোগাযোগ", "Address & Contact")}</h3>
         <p><b>{L("ঠিকানা:", "Address:")}</b> {s.address || "—"}</p>
         <p><b>{L("মোবাইল:", "Phone:")}</b> {s.phone || "—"}</p>
@@ -2426,7 +2453,7 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, open
           {s.ig && <a href={s.ig} target="_blank" rel="noreferrer" aria-label="Instagram"><Icon d={IC.ig} size={19} /></a>}
         </div>
       </div>
-      <div className="card">
+      <div className="card contact-card-admit">
         <h3 style={{ marginTop: 0 }}>{L(`অনলাইন ভর্তি (${fmtYear(curYr, lang)})`, `Online Admission (${fmtYear(curYr, lang)})`)}</h3>
         <p style={{ color: "var(--ink2)" }}>{L("ঘরে বসেই ভর্তির আবেদন করুন। আবেদন স্কুল কর্তৃপক্ষ যাচাই করে অনুমোদন দিলে শিক্ষার্থী তালিকায় নাম যুক্ত হবে।", "Apply online from home. Once reviewed and approved by the school authority, the student will be enrolled.")}</p>
         <button className="btn btn-brand" onClick={openAdmission}>{L("ভর্তির আবেদন করুন", "Apply for Admission")}</button>
@@ -2444,6 +2471,7 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, open
         </div>
       </div></div>
 
+      <div className="head-prism-line" aria-hidden="true" />
       <header className="site-head"><div className="wrap">
         <div className="logo-badge">🎓</div>
         <div>
@@ -2455,12 +2483,12 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, open
           </p>
         </div>
         <div className="head-actions">
-          <span className="pill" style={{ background: "var(--brand-soft)", color: "var(--brand-dark)", border: "1px solid var(--line)", alignSelf: "center" }}>
+          <span className="head-year-chip">
             📅 {L("সাল", "Year")}: {fmtYear(curYr, lang)}
           </span>
           {user ? (
             <React.Fragment>
-              <span className="pill pill-ok" style={{ alignSelf: "center" }}>{user.isMasterAdmin || user.isSuper ? L("★ মাস্টার অ্যাডমিন", "★ Master Admin") : user.id}</span>
+              <span className="head-year-chip">{user.isMasterAdmin || user.isSuper ? L("★ মাস্টার অ্যাডমিন", "★ Master Admin") : user.id}</span>
               <button className="btn btn-ghost" onClick={goConsole}>{L("কনসোল খুলুন", "Open Console")}</button>
               <button className="btn btn-accent" onClick={logout}>{L("লগআউট", "Logout")}</button>
             </React.Fragment>
@@ -2483,11 +2511,11 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, open
         <button onClick={openAdmission}>{L("অনলাইন ভর্তি", "Online Admission")}</button>
       </div></nav>
 
-      {page === "home" && <React.Fragment>
+      {page === "home" && <div className="home-body">
         <div className="slideshow">
           <div className="track" style={{ transform: "translateX(-" + slide * 100 + "%)" }}>
             {heroSlides.map((sl, i) => (
-              <div className="slide" key={i}>
+              <div className={`slide${i === slide ? " is-active" : ""}`} key={i}>
                 <img src={sl.src} alt={sl.title} />
                 <div className="cap"><h2>{sl.title}</h2><p>{sl.text}</p></div>
               </div>
@@ -2515,7 +2543,7 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, open
                 { ic: IC.flask, t: L("বিজ্ঞানাগার ও ল্যাব", "Science & Computer Labs"), p: L("হাতে-কলমে শেখার জন্য আধুনিক বিজ্ঞানাগার ও কম্পিউটার ল্যাব।", "Modern science and computer labs for hands-on learning.") },
                 { ic: IC.award, t: L("ধারাবাহিক সাফল্য", "Consistent Excellence"), p: L("বোর্ড পরীক্ষা ও সহশিক্ষা কার্যক্রমে নিয়মিত উল্লেখযোগ্য সাফল্য।", "Strong academic and co-curricular achievements every year.") }
               ].map((w, i) => (
-                <div className="card why-item" key={i}>
+                <div className={`card why-item why-${i}`} key={i}>
                   <div className="why-ic"><Icon d={w.ic} /></div><h3>{w.t}</h3><p>{w.p}</p>
                 </div>
               ))}
@@ -2834,7 +2862,7 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, open
 
           <section className="section"><ContactBlock /></section>
         </div>
-      </React.Fragment>}
+      </div>}
 
       {page === "govt-links" && <div className="wrap"><section className="section">
         <div className="cls-sec-head">
@@ -2986,45 +3014,117 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, open
         return <TeacherPublicProfileModal teacher={pt} settings={s} close={() => setPublicTeacherId(null)} />;
       })()}
 
-      <footer className="site-foot"><div className="wrap">
-        <div className="cols">
-          <div>
-            <h3>{s.name}</h3>
-            <p>{s.motto}</p>
-            <p>{L("শিক্ষার্থীদের জ্ঞান, চরিত্র ও দক্ষতায় গড়ে তোলাই আমাদের অঙ্গীকার।", "Committed to shaping students with knowledge, character, and skill.")}</p>
-            <div className="socials">
-              {s.fb && <a href={s.fb} target="_blank" rel="noreferrer" aria-label="Facebook"><Icon d={IC.fb} size={18} /></a>}
-              {s.yt && <a href={s.yt} target="_blank" rel="noreferrer" aria-label="YouTube"><Icon d={IC.yt} size={18} /></a>}
-              {s.ig && <a href={s.ig} target="_blank" rel="noreferrer" aria-label="Instagram"><Icon d={IC.ig} size={18} /></a>}
-              {!s.fb && !s.yt && !s.ig && <span style={{ fontSize: "13.5px" }}>{L("সোশ্যাল লিংক সেটিংস থেকে যোগ করুন", "Add social links in Settings")}</span>}
+      <footer className="site-foot">
+        <div className="foot-prism-bar" aria-hidden="true" />
+        <div className="wrap">
+          <div className="cols">
+            <div>
+              <h3>🎓 {s.name}</h3>
+              <p>{s.motto}</p>
+              <p>{L("শিক্ষার্থীদের জ্ঞান, চরিত্র ও দক্ষতায় গড়ে তোলাই আমাদের অঙ্গীকার।", "Committed to shaping students with knowledge, character, and skill.")}</p>
+              <div className="socials">
+                {s.fb && <a href={safeHttpUrl(s.fb) || s.fb} target="_blank" rel="noopener noreferrer" aria-label="School Facebook"><Icon d={IC.fb} size={18} /></a>}
+                {s.yt && <a href={safeHttpUrl(s.yt) || s.yt} target="_blank" rel="noopener noreferrer" aria-label="School YouTube"><Icon d={IC.yt} size={18} /></a>}
+                {s.ig && <a href={safeHttpUrl(s.ig) || s.ig} target="_blank" rel="noopener noreferrer" aria-label="School Instagram"><Icon d={IC.ig} size={18} /></a>}
+                {!s.fb && !s.yt && !s.ig && <span style={{ fontSize: "13px", color: "#9ac4ad" }}>{L("স্কুলের সোশ্যাল লিংক সেটিংস থেকে যোগ করুন", "Add school social links in Settings")}</span>}
+              </div>
+            </div>
+            <div>
+              <h3>{L("দ্রুত লিংক", "Quick Links")}</h3>
+              <ul className="foot-links">
+                <li><button onClick={() => navTo("home")}>› {L("হোম", "Home")}</button></li>
+                <li><button onClick={() => navTo("notices")}>› {L("নোটিশ বোর্ড", "Notice Board")}</button></li>
+                <li><button onClick={() => navTo("circulars")}>› {L("সার্কুলার", "Circulars")}</button></li>
+                <li><button onClick={() => navTo("homework")}>› {L("বাড়ির কাজ", "Homework")}</button></li>
+                <li><button onClick={() => navTo("achievements")}>› {L("আমাদের অর্জনসমূহ", "Achievements")}</button></li>
+                <li><button onClick={() => navTo("govt-links")}>› {L("সরকারি লিংক", "Govt. Links")}</button></li>
+                <li><button onClick={() => navTo("teachers")}>› {L("শিক্ষকবৃন্দ", "Teachers")}</button></li>
+                <li><button onClick={() => navTo("principal")}>› {L("প্রধানের বার্তা", "Principal's Message")}</button></li>
+                <li><button onClick={openAdmission}>› {L("অনলাইন ভর্তি", "Online Admission")}</button></li>
+                <li>{user ? <button onClick={goConsole}>› {L("কনসোল খুলুন", "Open Console")}</button> : <button onClick={openLogin}>› {L("লগইন", "Login")}</button>}</li>
+              </ul>
+            </div>
+            <div>
+              <h3>{L("প্রতিষ্ঠানের ঠিকানা", "School Address")}</h3>
+              <p>{s.address || "—"}</p>
+              <p><b>{L("মোবাইল:", "Phone:")}</b> {s.phone ? <a href={`tel:${s.phone}`}>{s.phone}</a> : "—"}</p>
+              <p><b>{L("ইমেইল:", "Email:")}</b> {s.email ? <a href={`mailto:${s.email}`}>{s.email}</a> : "—"}</p>
+              {s.established && <p><b>{L("স্থাপিত:", "Established:")}</b> {fmtNum(s.established, lang)}</p>}
+            </div>
+            <div>
+              {(() => {
+                const devName = lang === "en"
+                  ? (s.devNameEn || s.devName || DEFAULT_DEV_INFO.devNameEn)
+                  : (s.devName || DEFAULT_DEV_INFO.devName);
+                const devTitle = lang === "en"
+                  ? (s.devTitleEn || DEFAULT_DEV_INFO.devTitleEn)
+                  : (s.devTitleBn || DEFAULT_DEV_INFO.devTitleBn);
+                const devAddr = lang === "en"
+                  ? (s.devAddressEn || s.devAddress || DEFAULT_DEV_INFO.devAddressEn)
+                  : (s.devAddress || DEFAULT_DEV_INFO.devAddress);
+                const devMob = (s.devMobile || DEFAULT_DEV_INFO.devMobile).trim();
+                const devEmail = (s.devEmail || DEFAULT_DEV_INFO.devEmail).trim();
+                const waDigits = devMob.replace(/[^0-9]/g, "");
+                const waFallback = waDigits ? `https://wa.me/${waDigits.startsWith("88") ? waDigits : "88" + waDigits}` : DEFAULT_DEV_INFO.devWa;
+                const devFb = safeHttpUrl(s.devFb) || DEFAULT_DEV_INFO.devFb;
+                const devWa = safeHttpUrl(s.devWa) || waFallback;
+                const devYt = safeHttpUrl(s.devYt) || DEFAULT_DEV_INFO.devYt;
+                const devIg = safeHttpUrl(s.devIg) || DEFAULT_DEV_INFO.devIg;
+                const devTg = safeHttpUrl(s.devTg) || DEFAULT_DEV_INFO.devTg;
+                const devWeb = safeHttpUrl(s.devWeb) || DEFAULT_DEV_INFO.devWeb;
+                return (
+                  <div className="dev-card">
+                    <h3><Icon d={IC.code} size={18} /> {L("ডেভেলপার ঠিকানা", "Developer Address")}</h3>
+                    <div className="dev-name">{devName}</div>
+                    <div className="dev-role">{devTitle}</div>
+                    <div className="dev-info-list">
+                      <div className="dev-info-row">
+                        <Icon d={IC.pin} size={15} />
+                        <span><b>{L("ঠিকানা:", "Address:")}</b> {devAddr}</span>
+                      </div>
+                      <div className="dev-info-row">
+                        <Icon d={IC.phone} size={15} />
+                        <span><b>{L("মোবাইল:", "Mobile:")}</b> <a href={`tel:${devMob}`}>{devMob}</a></span>
+                      </div>
+                      <div className="dev-info-row">
+                        <Icon d={IC.mail} size={15} />
+                        <span><b>{L("ইমেইল:", "Email:")}</b> <a href={`mailto:${devEmail}`}>{devEmail}</a></span>
+                      </div>
+                    </div>
+                    <div className="dev-socials" aria-label={L("ডেভেলপার সোশ্যাল মিডিয়া", "Developer social links")}>
+                      <a className="dev-soc-btn soc-fb" href={devFb} target="_blank" rel="noopener noreferrer" aria-label="Facebook" title="Facebook">
+                        <Icon d={IC.fb} size={17} />
+                      </a>
+                      <a className="dev-soc-btn soc-wa" href={devWa} target="_blank" rel="noopener noreferrer" aria-label="WhatsApp" title="WhatsApp">
+                        <Icon d={IC.wa} size={17} />
+                      </a>
+                      <a className="dev-soc-btn soc-yt" href={devYt} target="_blank" rel="noopener noreferrer" aria-label="YouTube" title="YouTube">
+                        <Icon d={IC.yt} size={17} />
+                      </a>
+                      <a className="dev-soc-btn soc-ig" href={devIg} target="_blank" rel="noopener noreferrer" aria-label="Instagram" title="Instagram">
+                        <Icon d={IC.ig} size={17} />
+                      </a>
+                      <a className="dev-soc-btn soc-tg" href={devTg} target="_blank" rel="noopener noreferrer" aria-label="Telegram" title="Telegram">
+                        <Icon d={IC.tg} size={17} />
+                      </a>
+                      <a className="dev-soc-btn soc-web" href={devWeb} target="_blank" rel="noopener noreferrer" aria-label="Website" title="Website / GitHub">
+                        <Icon d={IC.web} size={17} />
+                      </a>
+                      <a className="dev-soc-btn soc-mail" href={`mailto:${devEmail}`} aria-label="Email" title={`Email: ${devEmail}`}>
+                        <Icon d={IC.mail} size={17} />
+                      </a>
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
           </div>
-          <div>
-            <h3>{L("দ্রুত লিংক", "Quick Links")}</h3>
-            <ul className="foot-links">
-              <li><button onClick={() => navTo("home")}>{L("হোম", "Home")}</button></li>
-              <li><button onClick={() => navTo("notices")}>{L("নোটিশ বোর্ড", "Notice Board")}</button></li>
-              <li><button onClick={() => navTo("circulars")}>{L("সার্কুলার", "Circulars")}</button></li>
-              <li><button onClick={() => navTo("homework")}>{L("বাড়ির কাজ", "Homework")}</button></li>
-              <li><button onClick={() => navTo("achievements")}>{L("আমাদের অর্জনসমূহ", "Achievements")}</button></li>
-              <li><button onClick={() => navTo("govt-links")}>{L("সরকারি লিংক", "Govt. Links")}</button></li>
-              <li><button onClick={() => navTo("teachers")}>{L("শিক্ষকবৃন্দ", "Teachers")}</button></li>
-              <li><button onClick={() => navTo("principal")}>{L("প্রধানের বার্তা", "Principal's Message")}</button></li>
-              <li><button onClick={openAdmission}>{L("অনলাইন ভর্তি", "Online Admission")}</button></li>
-              <li>{user ? <button onClick={goConsole}>{L("কনসোল খুলুন", "Open Console")}</button> : <button onClick={openLogin}>{L("লগইন", "Login")}</button>}</li>
-            </ul>
-          </div>
-          <div>
-            <h3>{L("ঠিকানা", "Address")}</h3>
-            <p>{s.address || "—"}</p>
-            <p>{L("মোবাইল:", "Phone:")} {s.phone || "—"}</p>
-            <p>{L("ইমেইল:", "Email:")} {s.email || "—"}</p>
+          <div className="foot-bottom">
+            <span>© {fmtYear(curYr, lang)} {s.name} — {L("সর্বস্বত্ব সংরক্ষিত", "All Rights Reserved")}</span>
+            <span>{L("ডিজাইন ও ডেভেলপমেন্ট:", "Designed & Developed by")} <b>{lang === "en" ? (s.devNameEn || s.devName || DEFAULT_DEV_INFO.devNameEn) : (s.devName || DEFAULT_DEV_INFO.devName)}</b></span>
           </div>
         </div>
-        <div className="foot-bottom">
-          <span>© {fmtYear(curYr, lang)} {s.name} — {L("সর্বস্বত্ব সংরক্ষিত", "All Rights Reserved")}</span>
-        </div>
-      </div></footer>
+      </footer>
     </div>
   );
 }
@@ -15074,6 +15174,19 @@ function SettingsForm({ data, setData, activeYear, toast, onPhoto, photoErr, dow
           <Field label={L("Facebook পেজের লিংক", "Facebook Page URL")}><input value={f.fb || ""} onChange={set("fb")} placeholder="https://facebook.com/…" disabled={!canEdit} /></Field>
           <Field label={L("YouTube লিংক", "YouTube URL")}><input value={f.yt || ""} onChange={set("yt")} placeholder="https://youtube.com/…" disabled={!canEdit} /></Field>
           <Field label={L("Instagram লিংক", "Instagram URL")}><input value={f.ig || ""} onChange={set("ig")} placeholder="https://instagram.com/…" disabled={!canEdit} /></Field>
+          <div className="adm-sec-title">{L("ফুটার ডেভেলপার ঠিকানা ও সোশ্যাল লিংক", "Footer Developer Address & Social Links")}</div>
+          <Field label={L("ডেভেলপারের নাম (বাংলা)", "Developer Name (Bn)")}><input value={f.devName ?? DEFAULT_DEV_INFO.devName} onChange={set("devName")} disabled={!canEdit} /></Field>
+          <Field label={L("ডেভেলপারের নাম (ইংরেজি)", "Developer Name (En)")}><input value={f.devNameEn ?? DEFAULT_DEV_INFO.devNameEn} onChange={set("devNameEn")} disabled={!canEdit} /></Field>
+          <Field label={L("ডেভেলপারের মোবাইল", "Developer Mobile")}><input value={f.devMobile ?? DEFAULT_DEV_INFO.devMobile} onChange={set("devMobile")} disabled={!canEdit} /></Field>
+          <Field label={L("ডেভেলপারের ইমেইল", "Developer Email")}><input value={f.devEmail ?? DEFAULT_DEV_INFO.devEmail} onChange={set("devEmail")} disabled={!canEdit} /></Field>
+          <Field label={L("ডেভেলপারের ঠিকানা (বাংলা)", "Developer Address (Bn)")}><input value={f.devAddress ?? DEFAULT_DEV_INFO.devAddress} onChange={set("devAddress")} disabled={!canEdit} /></Field>
+          <Field label={L("ডেভেলপারের ঠিকানা (ইংরেজি)", "Developer Address (En)")}><input value={f.devAddressEn ?? DEFAULT_DEV_INFO.devAddressEn} onChange={set("devAddressEn")} disabled={!canEdit} /></Field>
+          <Field label={L("ডেভেলপার Facebook লিংক", "Developer Facebook URL")}><input value={f.devFb ?? DEFAULT_DEV_INFO.devFb} onChange={set("devFb")} placeholder="https://facebook.com/…" disabled={!canEdit} /></Field>
+          <Field label={L("ডেভেলপার WhatsApp লিংক", "Developer WhatsApp URL")}><input value={f.devWa ?? DEFAULT_DEV_INFO.devWa} onChange={set("devWa")} placeholder="https://wa.me/8801..." disabled={!canEdit} /></Field>
+          <Field label={L("ডেভেলপার YouTube লিংক", "Developer YouTube URL")}><input value={f.devYt ?? DEFAULT_DEV_INFO.devYt} onChange={set("devYt")} placeholder="https://youtube.com/…" disabled={!canEdit} /></Field>
+          <Field label={L("ডেভেলপার Instagram লিংক", "Developer Instagram URL")}><input value={f.devIg ?? DEFAULT_DEV_INFO.devIg} onChange={set("devIg")} placeholder="https://instagram.com/…" disabled={!canEdit} /></Field>
+          <Field label={L("ডেভেলপার Telegram লিংক", "Developer Telegram URL")}><input value={f.devTg ?? DEFAULT_DEV_INFO.devTg} onChange={set("devTg")} placeholder="https://t.me/…" disabled={!canEdit} /></Field>
+          <Field label={L("ডেভেলপার ওয়েবসাইট / GitHub", "Developer Website / GitHub")}><input value={f.devWeb ?? DEFAULT_DEV_INFO.devWeb} onChange={set("devWeb")} placeholder="https://…" disabled={!canEdit} /></Field>
         </div>
         {canEdit && (
           <button

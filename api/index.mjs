@@ -4181,7 +4181,8 @@ function collectRecruitmentStoragePaths(app2) {
   return Array.from(new Set(paths.filter(Boolean)));
 }
 function signToken(user) {
-  const now = Date.now();
+  const revokedBefore = user.via === "staff" ? revokedStaffBefore.get(String(user.id || "").trim().toLowerCase()) || 0 : 0;
+  const now = Math.max(Date.now(), revokedBefore + 1);
   const payload = {
     ...user,
     jti: crypto2.randomUUID(),
@@ -4219,7 +4220,7 @@ function verifyToken(token) {
       const staffEmail = String(parsed.id || "").trim().toLowerCase();
       const revokedAt = revokedStaffBefore.get(staffEmail);
       const issuedAt = typeof parsed.iat === "number" ? parsed.iat : 0;
-      if (revokedAt && issuedAt < revokedAt) {
+      if (revokedAt && issuedAt <= revokedAt) {
         return null;
       }
     }
@@ -5108,19 +5109,19 @@ function createApiApp() {
       const snap = await loadFullSnapshot(includeOfficeSensitive);
       if (snap.ok && snap.data) {
         if (isStudentUser) {
-          const d2 = snap.data;
+          const d = snap.data;
           const sid = String(u.linkedStudentId || "").trim();
-          const rawStudents = Array.isArray(d2.students) ? d2.students : [];
+          const rawStudents = Array.isArray(d.students) ? d.students : [];
           const ownStudents = sid ? rawStudents.filter((s) => String(s.id || "") === sid) : [];
-          const rawCosts = Array.isArray(d2.studentCosts) ? d2.studentCosts : [];
+          const rawCosts = Array.isArray(d.studentCosts) ? d.studentCosts : [];
           const ownCosts = sid ? rawCosts.filter((c) => String(c.studentId || "") === sid) : [];
-          const rawPayHist = Array.isArray(d2.paymentHistory) ? d2.paymentHistory : [];
+          const rawPayHist = Array.isArray(d.paymentHistory) ? d.paymentHistory : [];
           const ownPayHist = sid ? rawPayHist.filter((p) => String(p.studentId || "") === sid) : [];
-          const rawLoans = Array.isArray(d2.loans) ? d2.loans : [];
+          const rawLoans = Array.isArray(d.loans) ? d.loans : [];
           const ownLoans = sid ? rawLoans.filter((l) => String(l.studentId || "") === sid) : [];
-          const rawResults = d2.results && typeof d2.results === "object" ? d2.results : {};
+          const rawResults = d.results && typeof d.results === "object" ? d.results : {};
           const ownResults = sid && rawResults[sid] ? { [sid]: rawResults[sid] } : {};
-          const { studentPasswords: _omitPasswords, ...safeData } = d2;
+          const { studentPasswords: _omitPasswords, ...safeData } = d;
           return res.json({
             ...snap,
             data: {
@@ -5141,39 +5142,33 @@ function createApiApp() {
           });
         }
         if (isMasterUser) {
-          const d2 = snap.data;
-          await ensureSeededStudentAuthEntriesOnce({
-            admissions: d2.admissions,
-            students: d2.students,
-            yearState: d2.yearState
-          });
-          const authMap = await resolveStudentAuthMap();
-          const studentPasswords2 = buildAdminStudentPasswordsMap(authMap);
-          const dbRecs2 = Array.isArray(d2.recruitmentApplications) ? d2.recruitmentApplications : [];
-          const resolvedRecs2 = dbRecs2.length > 0 ? dbRecs2 : await resolveRecruitmentApplications();
-          const staffAccounts2 = (await resolveStaffAccounts()).map(sanitizeStaffAccount);
-          return res.json({
-            ...snap,
-            data: {
-              ...d2,
-              studentPasswords: studentPasswords2,
-              recruitmentApplications: resolvedRecs2,
-              staffAccounts: staffAccounts2
-            }
-          });
-        }
-        const d = snap.data;
-        const allowStuPwd = canViewAnyModule(u, ["students"]);
-        let studentPasswords;
-        if (allowStuPwd) {
+          const d = snap.data;
           await ensureSeededStudentAuthEntriesOnce({
             admissions: d.admissions,
             students: d.students,
             yearState: d.yearState
           });
-          studentPasswords = buildAdminStudentPasswordsMap(await resolveStudentAuthMap());
+          const authMap = await resolveStudentAuthMap();
+          const studentPasswords = buildAdminStudentPasswordsMap(authMap);
+          const dbRecs2 = Array.isArray(d.recruitmentApplications) ? d.recruitmentApplications : [];
+          const resolvedRecs2 = dbRecs2.length > 0 ? dbRecs2 : await resolveRecruitmentApplications();
+          const staffAccounts2 = (await resolveStaffAccounts()).map(sanitizeStaffAccount);
+          return res.json({
+            ...snap,
+            data: {
+              ...d,
+              studentPasswords,
+              recruitmentApplications: resolvedRecs2,
+              staffAccounts: staffAccounts2
+            }
+          });
         }
-        const dbRecs = Array.isArray(d.recruitmentApplications) ? d.recruitmentApplications : [];
+        const {
+          studentPasswords: _omitStuPwd,
+          staffAccounts: _omitStaffAcc,
+          ...safeStaffD
+        } = snap.data;
+        const dbRecs = Array.isArray(safeStaffD.recruitmentApplications) ? safeStaffD.recruitmentApplications : [];
         const resolvedRecs = canViewAnyModule(u, ["recruitment"]) ? dbRecs.length > 0 ? dbRecs : await resolveRecruitmentApplications() : [];
         const allowStudents = canViewAnyModule(u, [
           "students",
@@ -5200,29 +5195,28 @@ function createApiApp() {
         return res.json({
           ...snap,
           data: {
-            ...d,
-            settings: scrubSettingsForRestricted(d.settings),
-            yearState: filterYearStateForUser(d.yearState, u),
-            students: allowStudents ? d.students : [],
-            studentCosts: allowFeesAndCosts ? d.studentCosts : [],
-            paymentHistory: allowFeesAndCosts ? d.paymentHistory : [],
-            admissions: allowAdmissions ? d.admissions : [],
-            studentFeePayments: allowFeeSubs ? d.studentFeePayments : [],
+            ...safeStaffD,
+            settings: scrubSettingsForRestricted(safeStaffD.settings),
+            yearState: filterYearStateForUser(safeStaffD.yearState, u),
+            students: allowStudents ? safeStaffD.students : [],
+            studentCosts: allowFeesAndCosts ? safeStaffD.studentCosts : [],
+            paymentHistory: allowFeesAndCosts ? safeStaffD.paymentHistory : [],
+            admissions: allowAdmissions ? safeStaffD.admissions : [],
+            studentFeePayments: allowFeeSubs ? safeStaffD.studentFeePayments : [],
             recruitmentApplications: resolvedRecs,
-            loans: canViewAnyModule(u, ["library"]) ? d.loans : [],
-            attendance: canViewAnyModule(u, ["attendance", "dashboard"]) ? d.attendance : {},
-            attendanceTimes: canViewAnyModule(u, ["attendance", "dashboard"]) ? d.attendanceTimes : {},
-            results: canViewAnyModule(u, ["results", "dashboard"]) ? d.results : {},
-            departments: canViewAnyModule(u, ["departments", "employees"]) ? d.departments : [],
-            employees: allowEmployees ? d.employees : [],
-            officeAttendance: canViewAnyModule(u, ["office-attendance"]) ? d.officeAttendance : {},
-            leaves: canViewAnyModule(u, ["leaves"]) ? d.leaves : [],
-            payroll: canViewAnyModule(u, ["payroll"]) ? d.payroll : [],
-            tasks: canViewAnyModule(u, ["tasks"]) ? d.tasks : [],
-            expenses: canViewAnyModule(u, ["expenses", "dashboard"]) ? d.expenses : [],
-            officeDocs: canViewAnyModule(u, ["office-docs"]) ? d.officeDocs : [],
-            questionBank: canViewAnyModule(u, ["question-bank"]) ? d.questionBank : [],
-            ...studentPasswords ? { studentPasswords } : {}
+            loans: canViewAnyModule(u, ["library"]) ? safeStaffD.loans : [],
+            attendance: canViewAnyModule(u, ["attendance", "dashboard"]) ? safeStaffD.attendance : {},
+            attendanceTimes: canViewAnyModule(u, ["attendance", "dashboard"]) ? safeStaffD.attendanceTimes : {},
+            results: canViewAnyModule(u, ["results", "dashboard"]) ? safeStaffD.results : {},
+            departments: canViewAnyModule(u, ["departments", "employees"]) ? safeStaffD.departments : [],
+            employees: allowEmployees ? safeStaffD.employees : [],
+            officeAttendance: canViewAnyModule(u, ["office-attendance"]) ? safeStaffD.officeAttendance : {},
+            leaves: canViewAnyModule(u, ["leaves"]) ? safeStaffD.leaves : [],
+            payroll: canViewAnyModule(u, ["payroll"]) ? safeStaffD.payroll : [],
+            tasks: canViewAnyModule(u, ["tasks"]) ? safeStaffD.tasks : [],
+            expenses: canViewAnyModule(u, ["expenses", "dashboard"]) ? safeStaffD.expenses : [],
+            officeDocs: canViewAnyModule(u, ["office-docs"]) ? safeStaffD.officeDocs : [],
+            questionBank: canViewAnyModule(u, ["question-bank"]) ? safeStaffD.questionBank : []
           }
         });
       }
@@ -5256,7 +5250,7 @@ function createApiApp() {
       const feePayments = allowFeeSubsLocal ? feePaymentsAll : [];
       const recruitmentApplications = canViewAnyModule(u, ["recruitment"]) ? await resolveRecruitmentApplications() : [];
       let adminStudentPasswords;
-      if (isMasterUser || canViewAnyModule(u, ["students"])) {
+      if (isMasterUser) {
         await ensureSeededStudentAuthEntriesOnce({
           admissions: localStore.admissions,
           students: localStore.students,
