@@ -1616,6 +1616,285 @@ export function createApiApp(): express.Express {
     res.json({ ok: true });
   });
 
+  const recoverAttempts = new Map<string, number[]>();
+  const RECOVER_WINDOW_MS = 15 * 60 * 1000;
+  const RECOVER_MAX_ATTEMPTS = 10;
+
+  function normalizePhoneDigits(raw: unknown): string {
+    const bnMap: Record<string, string> = {
+      "০": "0", "১": "1", "২": "2", "৩": "3", "৪": "4",
+      "৫": "5", "৬": "6", "৭": "7", "৮": "8", "৯": "9",
+    };
+    const ascii = String(raw || "").replace(/[০-৯]/g, (c) => bnMap[c] ?? c);
+    return ascii.replace(/\D/g, "");
+  }
+
+  function phonesMatch(aRaw: unknown, bRaw: unknown): boolean {
+    const a = normalizePhoneDigits(aRaw);
+    const b = normalizePhoneDigits(bRaw);
+    if (a.length < 6 || b.length < 6) return false;
+    if (a === b) return true;
+    const ta = a.length >= 10 ? a.slice(-10) : a;
+    const tb = b.length >= 10 ? b.slice(-10) : b;
+    return ta === tb;
+  }
+
+  function verifyServerRecoveryKey(candidateRaw: string): boolean {
+    const cand = String(candidateRaw || "").trim();
+    if (!cand || cand.length < 6) return false;
+    const highPriv = [
+      process.env.MASTER_RECOVERY_KEY,
+      process.env.SUPABASE_SERVICE_ROLE_KEY,
+    ]
+      .map((k) => String(k || "").trim())
+      .filter((k) => k.length >= 6);
+    const validKeys =
+      highPriv.length > 0
+        ? highPriv
+        : [process.env.SUPABASE_PUBLISHABLE_KEY]
+            .map((k) => String(k || "").trim())
+            .filter((k) => k.length >= 6);
+    for (const expected of validKeys) {
+      if (verifyConstantTimeString(cand, expected)) return true;
+    }
+    return false;
+  }
+
+  app.post("/api/auth/recover-password", async (req: Request, res: Response) => {
+    const ip =
+      String(req.headers["x-forwarded-for"] || req.socket.remoteAddress || "unknown")
+        .split(",")[0]
+        .trim() || "unknown";
+    const now = Date.now();
+    const recent = (recoverAttempts.get(ip) || []).filter((ts) => now - ts < RECOVER_WINDOW_MS);
+    if (recent.length >= RECOVER_MAX_ATTEMPTS) {
+      return res.status(429).json({
+        ok: false,
+        error: "TOO_MANY_ATTEMPTS",
+        message: "অনেকবার চেষ্টা করা হয়েছে — ১৫ মিনিট পর আবার চেষ্টা করুন।",
+      });
+    }
+    recent.push(now);
+    recoverAttempts.set(ip, recent);
+
+    const b = (req.body || {}) as Record<string, unknown>;
+    const role = typeof b.role === "string" ? b.role.trim() : "";
+    const rawId = typeof b.id === "string" ? b.id.trim() : "";
+    const newPassword = typeof b.newPassword === "string" ? b.newPassword : "";
+    const verificationKey = typeof b.verificationKey === "string" ? b.verificationKey.trim() : "";
+    const phone = typeof b.phone === "string" ? b.phone.trim() : "";
+    const dobOrBirthReg = typeof b.dobOrBirthReg === "string" ? b.dobOrBirthReg.trim() : "";
+
+    if (!rawId || !newPassword) {
+      return res.status(400).json({
+        ok: false,
+        error: "MISSING_FIELDS",
+        message: "ইউজার আইডি ও নতুন পাসওয়ার্ড দিন।",
+      });
+    }
+
+    const sessionSecret = await resolveSessionSecret();
+
+    if (role === "master") {
+      if (rawId.toLowerCase() !== MASTER_ADMIN_EMAIL) {
+        return res.status(400).json({
+          ok: false,
+          error: "INVALID_MASTER_ID",
+          message: `মাস্টার অ্যাডমিন আইডি অবশ্যই ${MASTER_ADMIN_EMAIL} হতে হবে।`,
+        });
+      }
+      if (getEnvMasterPassword()) {
+        return res.status(409).json({
+          ok: false,
+          error: "ENV_PASSWORD_MANAGED",
+          message: "সার্ভার Environment (MASTER_ADMIN_PASSWORD) থেকে পাসওয়ার্ড নির্ধারিত আছে; সেখান থেকে পরিবর্তন করুন।",
+        });
+      }
+      if (!verifyServerRecoveryKey(verificationKey)) {
+        return res.status(403).json({
+          ok: false,
+          error: "INVALID_RECOVERY_KEY",
+          message: "রিকভারি কী / Supabase API Key সঠিক নয়।",
+        });
+      }
+      if (newPassword.length < 6 || newPassword.length > 128) {
+        return res.status(400).json({
+          ok: false,
+          error: "WEAK_PASSWORD",
+          message: "নতুন পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।",
+        });
+      }
+      const { salt, hash } = await hashPasswordAsync(newPassword);
+      const nextMaster: ClaimedMaster = { email: MASTER_ADMIN_EMAIL, salt, hash };
+      claimedMaster = nextMaster;
+      let savedLocal = false;
+      try {
+        writeAuthStore({
+          email: MASTER_ADMIN_EMAIL,
+          salt,
+          hash,
+          sessionSecret,
+          updatedAt: new Date().toISOString(),
+        });
+        savedLocal = true;
+      } catch {
+        // Ignore read-only FS on Vercel
+      }
+      const savedDb = await saveMasterAuthToSupabase(nextMaster);
+      if (!savedLocal && !savedDb) {
+        return res.status(500).json({
+          ok: false,
+          error: "PERSISTENCE_ERROR",
+          message: "নতুন পাসওয়ার্ড সংরক্ষণ করা যায়নি।",
+        });
+      }
+      return res.json({
+        ok: true,
+        message: "মাস্টার অ্যাডমিন পাসওয়ার্ড সফলভাবে রিসেট হয়েছে। এখন লগইন করুন।",
+      });
+    }
+
+    if (role === "admin") {
+      const normalizedEmail = rawId.toLowerCase();
+      if (!phone || !verificationKey) {
+        return res.status(400).json({
+          ok: false,
+          error: "MISSING_FIELDS",
+          message: "ইমেইল, মোবাইল নম্বর ও অ্যাডমিন রিকভারি কী দিন।",
+        });
+      }
+      if (!verifyServerRecoveryKey(verificationKey)) {
+        return res.status(403).json({
+          ok: false,
+          error: "INVALID_RECOVERY_KEY",
+          message: "রিকভারি কী সঠিক নয় — অ্যাডমিন থেকে নতুন পাসওয়ার্ড বা রিকভারি কী নিন।",
+        });
+      }
+      if (newPassword.length < 6 || newPassword.length > 128) {
+        return res.status(400).json({
+          ok: false,
+          error: "WEAK_PASSWORD",
+          message: "নতুন পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।",
+        });
+      }
+      const staffList = await resolveStaffAccounts();
+      const idx = staffList.findIndex(
+        (acc) => acc && acc.email && acc.email.trim().toLowerCase() === normalizedEmail
+      );
+      const target = idx >= 0 ? staffList[idx] : null;
+      if (!target || target.active === false || !phonesMatch(target.phone, phone)) {
+        return res.status(403).json({
+          ok: false,
+          error: "VERIFICATION_FAILED",
+          message: "প্রদত্ত ইমেইল ও নিবন্ধিত মোবাইল নম্বর মেলেনি।",
+        });
+      }
+      const { salt, hash } = await hashPasswordAsync(newPassword);
+      staffList[idx] = {
+        ...target,
+        salt,
+        hash,
+        updatedAt: new Date().toISOString(),
+      };
+      await persistStaffAccounts(staffList);
+      revokedStaffBefore.set(normalizedEmail, Date.now());
+      return res.json({
+        ok: true,
+        message: "শিক্ষক/কর্মচারী পাসওয়ার্ড সফলভাবে রিসেট হয়েছে। এখন লগইন করুন।",
+      });
+    }
+
+    if (role === "student") {
+      const studentUid = rawId.toUpperCase();
+      if (!phone || !dobOrBirthReg) {
+        return res.status(400).json({
+          ok: false,
+          error: "MISSING_FIELDS",
+          message: "নিবন্ধিত মোবাইল নম্বর ও জন্ম তারিখ / জন্ম নিবন্ধন নম্বর দিন।",
+        });
+      }
+      if (newPassword.length < 4 || newPassword.length > 128) {
+        return res.status(400).json({
+          ok: false,
+          error: "WEAK_PASSWORD",
+          message: "নতুন পাসওয়ার্ড কমপক্ষে ৪ অক্ষরের হতে হবে।",
+        });
+      }
+      let authMap = await resolveStudentAuthMap();
+      if (!authMap[studentUid]) {
+        await ensureSeededStudentAuthEntriesOnce();
+        authMap = await resolveStudentAuthMap();
+      }
+      const cred = authMap[studentUid];
+      if (!cred) {
+        return res.status(403).json({
+          ok: false,
+          error: "VERIFICATION_FAILED",
+          message: "শিক্ষার্থী আইডি বা তথ্য সঠিক নয়।",
+        });
+      }
+      let admRecord: Record<string, unknown> | null = null;
+      if (getSupabaseConfig().configured && cred.admissionId) {
+        admRecord = await loadAdmissionByIdFromSupabase(cred.admissionId);
+      }
+      if (!admRecord) {
+        const localStore = readLocalSchoolStore();
+        admRecord =
+          localStore.admissions.find(
+            (x) =>
+              (cred.admissionId && String(x.id || "") === cred.admissionId) ||
+              String(x.studentUserId || "").trim().toUpperCase() === studentUid
+          ) || null;
+      }
+      if (!admRecord) {
+        return res.status(403).json({
+          ok: false,
+          error: "VERIFICATION_FAILED",
+          message: "ভর্তি আবেদন তথ্য খুঁজে পাওয়া যায়নি।",
+        });
+      }
+      const phoneOk =
+        phonesMatch(admRecord.phone, phone) ||
+        phonesMatch(admRecord.guardianPhone, phone);
+      const cleanVerify = normalizePhoneDigits(dobOrBirthReg);
+      const admDobDigits = normalizePhoneDigits(admRecord.dob || "");
+      const admBirthDigits = normalizePhoneDigits(admRecord.birthReg || "");
+      const admDobStr = String(admRecord.dob || "").trim();
+      const dobOrRegOk =
+        (admDobStr && admDobStr === dobOrBirthReg) ||
+        (admDobDigits.length >= 6 && admDobDigits === cleanVerify) ||
+        (admBirthDigits.length >= 6 && admBirthDigits === cleanVerify) ||
+        (!admDobStr && !admBirthDigits && String(admRecord.guardian || "").trim().toLowerCase() === dobOrBirthReg.toLowerCase());
+
+      if (!phoneOk || !dobOrRegOk) {
+        return res.status(403).json({
+          ok: false,
+          error: "VERIFICATION_FAILED",
+          message: "নিবন্ধিত মোবাইল নম্বর বা জন্ম তারিখ/জন্ম নিবন্ধন নম্বর মেলেনি।",
+        });
+      }
+
+      const { salt, hash } = await hashPasswordAsync(newPassword);
+      authMap[studentUid] = {
+        ...cred,
+        salt,
+        hash,
+        encPassword: encryptStudentPassword(newPassword, sessionSecret),
+      };
+      await persistStudentAuthMap(authMap);
+      return res.json({
+        ok: true,
+        message: "শিক্ষার্থী পাসওয়ার্ড সফলভাবে রিসেট হয়েছে। এখন লগইন করুন।",
+      });
+    }
+
+    return res.status(400).json({
+      ok: false,
+      error: "INVALID_ROLE",
+      message: "সঠিক ভূমিকা নির্বাচন করুন।",
+    });
+  });
+
   app.get("/api/console/access", requireAuth, (req: AuthedRequest, res: Response) => {
     const u = req.authUser!;
     res.json({

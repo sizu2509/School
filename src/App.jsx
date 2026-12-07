@@ -3164,6 +3164,11 @@ function LoginModal({ close, onLogin, activeYear, availableYears, settings = {} 
   const [pass, setPass] = useState("");
   const [confirmPass, setConfirmPass] = useState("");
   const [showPass, setShowPass] = useState(false);
+  const [forgotMode, setForgotMode] = useState(false);
+  const [recKey, setRecKey] = useState("");
+  const [recPhone, setRecPhone] = useState("");
+  const [recDobOrReg, setRecDobOrReg] = useState("");
+  const [noticeMsg, setNoticeMsg] = useState("");
   const [year, setYear] = useState(() => normalizeYearId(activeYear || DEFAULT_ACTIVE_YEAR));
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -3272,15 +3277,102 @@ function LoginModal({ close, onLogin, activeYear, availableYears, settings = {} 
   const switchRole = nextRole => {
     setRole(nextRole);
     setError("");
+    setNoticeMsg("");
     setPass("");
     setConfirmPass("");
+    setRecKey("");
+    setRecPhone("");
+    setRecDobOrReg("");
     if (nextRole === "master") setId(authStatus.masterAdminEmail || MASTER_ADMIN_ID);
     else setId("");
   };
 
-  const submit = async e => {
+  const openForgotMode = () => {
+    setForgotMode(true);
+    setError("");
+    setNoticeMsg("");
+    setPass("");
+    setConfirmPass("");
+  };
+
+  const closeForgotMode = () => {
+    setForgotMode(false);
+    setError("");
+    setPass("");
+    setConfirmPass("");
+  };
+
+  const submitRecover = async e => {
     e.preventDefault();
     setError("");
+    setNoticeMsg("");
+    if (!id.trim()) {
+      setError(L("ইউজার আইডি দিন।", "Please enter your User ID."));
+      return;
+    }
+    const minLen = role === "student" ? 4 : 6;
+    if (!pass || pass.length < minLen) {
+      setError(L(`নতুন পাসওয়ার্ড কমপক্ষে ${minLen} অক্ষরের হতে হবে।`, `New password must be at least ${minLen} characters.`));
+      return;
+    }
+    if (pass !== confirmPass) {
+      setError(L("দুইটি পাসওয়ার্ড মেলেনি — আবার যাচাই করুন।", "Passwords do not match — please recheck."));
+      return;
+    }
+    if (role === "master" && !recKey.trim()) {
+      setError(L("রিকভারি কী / Supabase API Key দিন।", "Please enter Recovery Key / Supabase API Key."));
+      return;
+    }
+    if (role === "admin" && (!recPhone.trim() || !recKey.trim())) {
+      setError(L("নিবন্ধিত মোবাইল নম্বর ও রিকভারি কী দিন।", "Please enter registered mobile number and Recovery Key."));
+      return;
+    }
+    if (role === "student" && (!recPhone.trim() || !recDobOrReg.trim())) {
+      setError(L("নিবন্ধিত মোবাইল নম্বর ও জন্ম তারিখ / জন্ম নিবন্ধন নম্বর দিন।", "Please enter registered mobile number and Date of Birth / Birth Reg No."));
+      return;
+    }
+
+    setBusy(true);
+    try {
+      const res = await fetch("/api/auth/recover-password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          role,
+          id: id.trim(),
+          verificationKey: recKey.trim(),
+          phone: recPhone.trim(),
+          dobOrBirthReg: recDobOrReg.trim(),
+          newPassword: pass,
+        }),
+      });
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok || !payload.ok) {
+        setError(payload.message || L("পাসওয়ার্ড রিসেট করা যায়নি।", "Could not reset password."));
+        return;
+      }
+      setForgotMode(false);
+      setPass("");
+      setConfirmPass("");
+      setRecKey("");
+      setRecPhone("");
+      setRecDobOrReg("");
+      setNoticeMsg(payload.message || L("পাসওয়ার্ড সফলভাবে পরিবর্তন হয়েছে। এখন নতুন পাসওয়ার্ড দিয়ে লগইন করুন।", "Password reset successfully. Please sign in with your new password."));
+    } catch {
+      setError(L("সার্ভারের সাথে সংযোগ করা যায়নি।", "Unable to reach the server."));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const submit = async e => {
+    e.preventDefault();
+    if (forgotMode) {
+      await submitRecover(e);
+      return;
+    }
+    setError("");
+    setNoticeMsg("");
     if (!id.trim() || !pass) {
       setError(L("ইউজার আইডি ও পাসওয়ার্ড উভয়ই দিন।", "Please provide both user ID and password."));
       return;
@@ -3392,12 +3484,7 @@ function LoginModal({ close, onLogin, activeYear, availableYears, settings = {} 
           </div>
 
           <div className="lamp-heading-block">
-            <h2>{L("স্বাগতম।", "Welcome back.")}</h2>
-            <p className="lamp-sub">
-              {lampOn
-                ? L("আপনার জন্য আলো জ্বলছে — নিচে লগইন তথ্য দিন।", "The light's on for you — sign in below.")
-                : L("আলো জ্বালাতে বামের দড়িতে টান দিন বা নিচে লগইন করুন।", "Pull the cord on the left to light up, or sign in below.")}
-            </p>
+            <h2>{forgotMode ? L("পাসওয়ার্ড রিকভারি", "Password Recovery") : L("স্বাগতম।", "Welcome back.")}</h2>
           </div>
 
           <div className="role-tabs three lamp-role-tabs" ref={roleTabsRef}>
@@ -3406,7 +3493,7 @@ function LoginModal({ close, onLogin, activeYear, availableYears, settings = {} 
             <button type="button" className={role === "student" ? "on" : ""} onClick={() => switchRole("student")}>{L("শিক্ষার্থী", "Student")}</button>
           </div>
 
-          {!isStudentTab && (
+          {!forgotMode && !isStudentTab && (
             <div className="lamp-year-box">
               <label>
                 📅 {L("ধাপ ১: সাল / শিক্ষাবর্ষ নির্বাচন করুন *", "Step 1: Select Academic Year *")}
@@ -3431,15 +3518,67 @@ function LoginModal({ close, onLogin, activeYear, availableYears, settings = {} 
             />
           </div>
 
+          {forgotMode && (isMasterTab || role === "admin") && (
+            <>
+              {role === "admin" && (
+                <div className="lamp-field">
+                  <label>{L("নিবন্ধিত মোবাইল নম্বর *", "Registered Mobile Number *")}</label>
+                  <input
+                    type="tel"
+                    value={recPhone}
+                    onChange={e => setRecPhone(e.target.value)}
+                    placeholder={L("যেমন: 017XXXXXXXX", "e.g. 017XXXXXXXX")}
+                    autoComplete="tel"
+                  />
+                </div>
+              )}
+              <div className="lamp-field">
+                <label>{L("রিকভারি কী / Supabase API Key *", "Recovery Key / Supabase API Key *")}</label>
+                <input
+                  type="password"
+                  value={recKey}
+                  onChange={e => setRecKey(e.target.value)}
+                  placeholder={L("MASTER_RECOVERY_KEY বা Supabase Key", "Enter MASTER_RECOVERY_KEY or Supabase Key")}
+                  autoComplete="off"
+                />
+              </div>
+            </>
+          )}
+
+          {forgotMode && isStudentTab && (
+            <>
+              <div className="lamp-field">
+                <label>{L("নিবন্ধিত অভিভাবক মোবাইল নম্বর *", "Registered Guardian Mobile Number *")}</label>
+                <input
+                  type="tel"
+                  value={recPhone}
+                  onChange={e => setRecPhone(e.target.value)}
+                  placeholder={L("ভর্তি আবেদনে দেওয়া মোবাইল নম্বর", "Mobile number used in admission")}
+                  autoComplete="tel"
+                />
+              </div>
+              <div className="lamp-field">
+                <label>{L("জন্ম তারিখ (YYYY-MM-DD) বা জন্ম নিবন্ধন নম্বর *", "Date of Birth (YYYY-MM-DD) or Birth Reg No *")}</label>
+                <input
+                  type="text"
+                  value={recDobOrReg}
+                  onChange={e => setRecDobOrReg(e.target.value)}
+                  placeholder={L("যেমন: 2014-05-12 বা জন্ম নিবন্ধন নম্বর", "e.g. 2014-05-12 or Birth Reg No")}
+                  autoComplete="off"
+                />
+              </div>
+            </>
+          )}
+
           <div className="lamp-field">
-            <label>{showSetup ? L("মাস্টার অ্যাডমিন পাসওয়ার্ড সেট করুন", "Set Master Admin Password") : L("পাসওয়ার্ড", "Password")}</label>
+            <label>{forgotMode ? L("নতুন পাসওয়ার্ড *", "New Password *") : showSetup ? L("মাস্টার অ্যাডমিন পাসওয়ার্ড সেট করুন", "Set Master Admin Password") : L("পাসওয়ার্ড", "Password")}</label>
             <div className="lamp-pass-wrap">
               <input
                 type={showPass ? "text" : "password"}
                 value={pass}
                 onChange={e => setPass(e.target.value)}
-                placeholder={showSetup ? L("নতুন পাসওয়ার্ড লিখুন (কমপক্ষে ৬ অক্ষর)", "Enter new password (min 6 chars)") : L("পাসওয়ার্ড লিখুন", "Enter password")}
-                autoComplete={showSetup ? "new-password" : "current-password"}
+                placeholder={forgotMode || showSetup ? L("নতুন পাসওয়ার্ড লিখুন", "Enter new password") : L("পাসওয়ার্ড লিখুন", "Enter password")}
+                autoComplete={forgotMode || showSetup ? "new-password" : "current-password"}
               />
               <button
                 type="button"
@@ -3453,9 +3592,9 @@ function LoginModal({ close, onLogin, activeYear, availableYears, settings = {} 
             </div>
           </div>
 
-          {showSetup && (
+          {(showSetup || forgotMode) && (
             <div className="lamp-field">
-              <label>{L("পাসওয়ার্ড নিশ্চিত করুন", "Confirm Password")}</label>
+              <label>{L("নতুন পাসওয়ার্ড নিশ্চিত করুন *", "Confirm New Password *")}</label>
               <input
                 type={showPass ? "text" : "password"}
                 value={confirmPass}
@@ -3466,38 +3605,36 @@ function LoginModal({ close, onLogin, activeYear, availableYears, settings = {} 
             </div>
           )}
 
-          {isMasterTab && !showSetup && (
-            <button
-              type="button"
-              className="lamp-quick-fill-btn"
-              onClick={() => { setId(authStatus.masterAdminEmail || MASTER_ADMIN_ID); setError(""); }}
-            >
-              {L("মাস্টার অ্যাডমিন আইডি বসান", "Fill Master Admin ID")} ({authStatus.masterAdminEmail || MASTER_ADMIN_ID})
-            </button>
-          )}
-
           {error && (
             <div role="alert" className="lamp-error-box">
               {error}
             </div>
           )}
 
-          <div className="lamp-note-box">
-            {showSetup
-              ? <><b>{L("প্রথমবার মাস্টার অ্যাডমিন সেটআপ:", "First-time Master Setup:")}</b> {L("সার্ভার পাসওয়ার্ড এখনো নির্ধারিত হয়নি। একবার পাসওয়ার্ড সেট করলে তা এনক্রিপ্টেড (scrypt) অবস্থায় সংরক্ষিত হবে এবং পরবর্তীতে একই আইডি ও পাসওয়ার্ড দিয়ে সব অ্যাক্সেস পাবেন।", "Server password is not set yet. Once created, it is securely encrypted (scrypt) and grants full access.")}</>
-              : isMasterTab
-                ? <><b>{L("পূর্ণ অ্যাক্সেস:", "Full Access:")}</b> {L(`নির্ধারিত মাস্টার অ্যাডমিন আইডি (${authStatus.masterAdminEmail || MASTER_ADMIN_ID}) ও সঠিক পাসওয়ার্ড দিয়ে প্রবেশ করলে স্কুল ও অফিস ম্যানেজমেন্টের সব মডিউল, সেটিংস ও ব্যাকআপ অ্যাক্সেস পাবেন।`, `Sign in with ${authStatus.masterAdminEmail || MASTER_ADMIN_ID} for complete access to all school and office modules, settings, and backups.`)}</>
-                : isStudentTab
-                  ? <><b>{L("শিক্ষার্থী পোর্টাল:", "Student Portal:")}</b> {L("অ্যাডমিন আপনার অনলাইন ভর্তি আবেদন অ্যাপ্রুভ করার পর শ্রেণি ও শাখা ভিত্তিক ইউজার আইডি ও আপনার সেট করা পাসওয়ার্ড দিয়ে লগইন করে সম্পূর্ণ প্রোফাইল ও বকেয়া পরিশোধ করতে পারবেন।", "Once your online admission is approved by Admin, log in with your class/section User ID and your password to view your profile and submit fee receipts.")}</>
-                  : <><b>{L("শিক্ষক / কর্মচারী লগইন:", "Teacher / Staff Login:")}</b> {L("অ্যাডমিন প্যানেলের “শিক্ষক ও কর্মচারী আইডি” থেকে তৈরি ইমেইল (ইউজার আইডি) ও পাসওয়ার্ড দিয়ে প্রবেশ করুন। পূর্ণ অ্যাক্সেসের জন্য মাস্টার অ্যাডমিন হিসেবে লগইন করুন।", "Sign in with the Email (User ID) and password created in Admin Panel → Teacher & Staff IDs. Sign in as Master Admin for full access.")}</>}
-          </div>
+          {noticeMsg && (
+            <div role="status" className="lamp-success-box">
+              {noticeMsg}
+            </div>
+          )}
 
           <div className="lamp-submit-row">
             <button type="submit" className="lamp-submit-btn" disabled={busy || authStatus.loading}>
-              {busy ? L("যাচাই হচ্ছে...", "Verifying...") : showSetup ? L("পাসওয়ার্ড সেট করে প্রবেশ করুন", "Set Password & Enter") : L("লগইন করে কনসোল খুলুন", "Sign In & Open Console")}
+              {forgotMode
+                ? (busy ? L("আপডেট হচ্ছে...", "Resetting...") : L("পাসওয়ার্ড রিসেট করুন", "Reset Password"))
+                : (busy ? L("যাচাই হচ্ছে...", "Verifying...") : showSetup ? L("পাসওয়ার্ড সেট করে প্রবেশ করুন", "Set Password & Enter") : L("লগইন", "Login"))}
             </button>
-            <button type="button" className="lamp-cancel-btn" onClick={close}>{L("বন্ধ করুন", "Close")}</button>
+            <button type="button" className="lamp-cancel-btn" onClick={forgotMode ? closeForgotMode : close}>
+              {forgotMode ? L("← ফিরে যান", "← Back") : L("বন্ধ করুন", "Close")}
+            </button>
           </div>
+
+          {!forgotMode && !showSetup && (
+            <div className="lamp-forgot-row">
+              <button type="button" className="lamp-forgot-btn" onClick={openForgotMode}>
+                {L("পাসওয়ার্ড ভুলে গেছেন?", "Forget Password")}
+              </button>
+            </div>
+          )}
         </form>
       </div>
     </div>

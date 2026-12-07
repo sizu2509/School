@@ -1423,17 +1423,11 @@ code.inline{font-family:var(--mono);background:var(--surface2);padding:1px 6px;b
   color:#fff;
 }
 .lamp-heading-block h2{
-  margin:0;
+  margin:0 0 14px;
   font-size:25px;
   font-weight:800;
   color:#ffffff;
   letter-spacing:-.01em;
-}
-.lamp-sub{
-  margin:4px 0 14px;
-  font-size:13.5px;
-  color:rgba(226,232,240,.74);
-  line-height:1.45;
 }
 .lamp-role-tabs{
   background:rgba(255,255,255,.05);
@@ -1490,6 +1484,15 @@ code.inline{font-family:var(--mono);background:var(--surface2);padding:1px 6px;b
   background:#11131b;
   color:#f8fafc;
 }
+.lamp-glass-card input:-webkit-autofill,
+.lamp-glass-card input:-webkit-autofill:hover,
+.lamp-glass-card input:-webkit-autofill:focus{
+  -webkit-box-shadow:0 0 0 1000px #10131b inset !important;
+  -webkit-text-fill-color:#f8fafc !important;
+  caret-color:#f8fafc;
+  border-color:rgba(255,255,255,.18);
+  transition:background-color 9999s ease-out 0s;
+}
 .lamp-glass-card input::placeholder{color:rgba(148,163,184,.65)}
 .lamp-glass-card input:focus,
 .lamp-glass-card select:focus{
@@ -1542,7 +1545,7 @@ code.inline{font-family:var(--mono);background:var(--surface2);padding:1px 6px;b
   border-color:var(--lamp-accent, #f59e0b);
 }
 .lamp-error-box{
-  margin-top:10px;
+  margin:10px 0 12px;
   padding:9px 12px;
   border-radius:9px;
   background:rgba(220,38,38,.18);
@@ -1551,21 +1554,21 @@ code.inline{font-family:var(--mono);background:var(--surface2);padding:1px 6px;b
   font-size:13px;
   font-weight:600;
 }
-.lamp-note-box{
-  margin:12px 0 14px;
+.lamp-success-box{
+  margin:10px 0 12px;
   padding:9px 12px;
-  border-radius:10px;
-  background:rgba(255,255,255,.04);
-  border:1px solid rgba(255,255,255,.09);
-  color:rgba(226,232,240,.78);
-  font-size:12.5px;
-  line-height:1.48;
+  border-radius:9px;
+  background:rgba(16,185,129,.18);
+  border:1px solid rgba(52,211,153,.4);
+  color:#a7f3d0;
+  font-size:13px;
+  font-weight:600;
 }
-.lamp-note-box b{color:#fff}
 .lamp-submit-row{
   display:flex;
   gap:9px;
   flex-wrap:wrap;
+  margin-top:14px;
 }
 .lamp-submit-btn{
   flex:1;
@@ -1599,6 +1602,27 @@ code.inline{font-family:var(--mono);background:var(--surface2);padding:1px 6px;b
   transition:background .18s ease;
 }
 .lamp-cancel-btn:hover{background:rgba(255,255,255,.12)}
+.lamp-forgot-row{
+  margin-top:12px;
+  display:flex;
+  justify-content:center;
+}
+.lamp-forgot-btn{
+  padding:6px 14px;
+  border-radius:8px;
+  border:1px solid rgba(255,255,255,.12);
+  background:rgba(255,255,255,.04);
+  color:rgba(226,232,240,.84);
+  font-size:13px;
+  font-weight:600;
+  cursor:pointer;
+  transition:color .18s ease, border-color .18s ease, background .18s ease;
+}
+.lamp-forgot-btn:hover{
+  color:#ffffff;
+  border-color:var(--lamp-accent, #f59e0b);
+  background:var(--lamp-accent-soft, rgba(245,158,11,.16));
+}
 
 @media (max-width:820px){
   .lamp-login-stage{

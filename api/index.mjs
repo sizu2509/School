@@ -4672,6 +4672,259 @@ function createApiApp() {
     }
     res.json({ ok: true });
   });
+  const recoverAttempts = /* @__PURE__ */ new Map();
+  const RECOVER_WINDOW_MS = 15 * 60 * 1e3;
+  const RECOVER_MAX_ATTEMPTS = 10;
+  function normalizePhoneDigits(raw) {
+    const bnMap = {
+      "\u09E6": "0",
+      "\u09E7": "1",
+      "\u09E8": "2",
+      "\u09E9": "3",
+      "\u09EA": "4",
+      "\u09EB": "5",
+      "\u09EC": "6",
+      "\u09ED": "7",
+      "\u09EE": "8",
+      "\u09EF": "9"
+    };
+    const ascii = String(raw || "").replace(/[০-৯]/g, (c) => bnMap[c] ?? c);
+    return ascii.replace(/\D/g, "");
+  }
+  function phonesMatch(aRaw, bRaw) {
+    const a = normalizePhoneDigits(aRaw);
+    const b = normalizePhoneDigits(bRaw);
+    if (a.length < 6 || b.length < 6) return false;
+    if (a === b) return true;
+    const ta = a.length >= 10 ? a.slice(-10) : a;
+    const tb = b.length >= 10 ? b.slice(-10) : b;
+    return ta === tb;
+  }
+  function verifyServerRecoveryKey(candidateRaw) {
+    const cand = String(candidateRaw || "").trim();
+    if (!cand || cand.length < 6) return false;
+    const highPriv = [
+      process.env.MASTER_RECOVERY_KEY,
+      process.env.SUPABASE_SERVICE_ROLE_KEY
+    ].map((k) => String(k || "").trim()).filter((k) => k.length >= 6);
+    const validKeys = highPriv.length > 0 ? highPriv : [process.env.SUPABASE_PUBLISHABLE_KEY].map((k) => String(k || "").trim()).filter((k) => k.length >= 6);
+    for (const expected of validKeys) {
+      if (verifyConstantTimeString(cand, expected)) return true;
+    }
+    return false;
+  }
+  app2.post("/api/auth/recover-password", async (req, res) => {
+    const ip = String(req.headers["x-forwarded-for"] || req.socket.remoteAddress || "unknown").split(",")[0].trim() || "unknown";
+    const now = Date.now();
+    const recent = (recoverAttempts.get(ip) || []).filter((ts) => now - ts < RECOVER_WINDOW_MS);
+    if (recent.length >= RECOVER_MAX_ATTEMPTS) {
+      return res.status(429).json({
+        ok: false,
+        error: "TOO_MANY_ATTEMPTS",
+        message: "\u0985\u09A8\u09C7\u0995\u09AC\u09BE\u09B0 \u099A\u09C7\u09B7\u09CD\u099F\u09BE \u0995\u09B0\u09BE \u09B9\u09DF\u09C7\u099B\u09C7 \u2014 \u09E7\u09EB \u09AE\u09BF\u09A8\u09BF\u099F \u09AA\u09B0 \u0986\u09AC\u09BE\u09B0 \u099A\u09C7\u09B7\u09CD\u099F\u09BE \u0995\u09B0\u09C1\u09A8\u0964"
+      });
+    }
+    recent.push(now);
+    recoverAttempts.set(ip, recent);
+    const b = req.body || {};
+    const role = typeof b.role === "string" ? b.role.trim() : "";
+    const rawId = typeof b.id === "string" ? b.id.trim() : "";
+    const newPassword = typeof b.newPassword === "string" ? b.newPassword : "";
+    const verificationKey = typeof b.verificationKey === "string" ? b.verificationKey.trim() : "";
+    const phone = typeof b.phone === "string" ? b.phone.trim() : "";
+    const dobOrBirthReg = typeof b.dobOrBirthReg === "string" ? b.dobOrBirthReg.trim() : "";
+    if (!rawId || !newPassword) {
+      return res.status(400).json({
+        ok: false,
+        error: "MISSING_FIELDS",
+        message: "\u0987\u0989\u099C\u09BE\u09B0 \u0986\u0987\u09A1\u09BF \u0993 \u09A8\u09A4\u09C1\u09A8 \u09AA\u09BE\u09B8\u0993\u09AF\u09BC\u09BE\u09B0\u09CD\u09A1 \u09A6\u09BF\u09A8\u0964"
+      });
+    }
+    const sessionSecret = await resolveSessionSecret();
+    if (role === "master") {
+      if (rawId.toLowerCase() !== MASTER_ADMIN_EMAIL) {
+        return res.status(400).json({
+          ok: false,
+          error: "INVALID_MASTER_ID",
+          message: `\u09AE\u09BE\u09B8\u09CD\u099F\u09BE\u09B0 \u0985\u09CD\u09AF\u09BE\u09A1\u09AE\u09BF\u09A8 \u0986\u0987\u09A1\u09BF \u0985\u09AC\u09B6\u09CD\u09AF\u0987 ${MASTER_ADMIN_EMAIL} \u09B9\u09A4\u09C7 \u09B9\u09AC\u09C7\u0964`
+        });
+      }
+      if (getEnvMasterPassword()) {
+        return res.status(409).json({
+          ok: false,
+          error: "ENV_PASSWORD_MANAGED",
+          message: "\u09B8\u09BE\u09B0\u09CD\u09AD\u09BE\u09B0 Environment (MASTER_ADMIN_PASSWORD) \u09A5\u09C7\u0995\u09C7 \u09AA\u09BE\u09B8\u0993\u09AF\u09BC\u09BE\u09B0\u09CD\u09A1 \u09A8\u09BF\u09B0\u09CD\u09A7\u09BE\u09B0\u09BF\u09A4 \u0986\u099B\u09C7; \u09B8\u09C7\u0996\u09BE\u09A8 \u09A5\u09C7\u0995\u09C7 \u09AA\u09B0\u09BF\u09AC\u09B0\u09CD\u09A4\u09A8 \u0995\u09B0\u09C1\u09A8\u0964"
+        });
+      }
+      if (!verifyServerRecoveryKey(verificationKey)) {
+        return res.status(403).json({
+          ok: false,
+          error: "INVALID_RECOVERY_KEY",
+          message: "\u09B0\u09BF\u0995\u09AD\u09BE\u09B0\u09BF \u0995\u09C0 / Supabase API Key \u09B8\u09A0\u09BF\u0995 \u09A8\u09DF\u0964"
+        });
+      }
+      if (newPassword.length < 6 || newPassword.length > 128) {
+        return res.status(400).json({
+          ok: false,
+          error: "WEAK_PASSWORD",
+          message: "\u09A8\u09A4\u09C1\u09A8 \u09AA\u09BE\u09B8\u0993\u09AF\u09BC\u09BE\u09B0\u09CD\u09A1 \u0995\u09AE\u09AA\u0995\u09CD\u09B7\u09C7 \u09EC \u0985\u0995\u09CD\u09B7\u09B0\u09C7\u09B0 \u09B9\u09A4\u09C7 \u09B9\u09AC\u09C7\u0964"
+        });
+      }
+      const { salt, hash } = await hashPasswordAsync(newPassword);
+      const nextMaster = { email: MASTER_ADMIN_EMAIL, salt, hash };
+      claimedMaster = nextMaster;
+      let savedLocal = false;
+      try {
+        writeAuthStore({
+          email: MASTER_ADMIN_EMAIL,
+          salt,
+          hash,
+          sessionSecret,
+          updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+        });
+        savedLocal = true;
+      } catch {
+      }
+      const savedDb = await saveMasterAuthToSupabase(nextMaster);
+      if (!savedLocal && !savedDb) {
+        return res.status(500).json({
+          ok: false,
+          error: "PERSISTENCE_ERROR",
+          message: "\u09A8\u09A4\u09C1\u09A8 \u09AA\u09BE\u09B8\u0993\u09AF\u09BC\u09BE\u09B0\u09CD\u09A1 \u09B8\u0982\u09B0\u0995\u09CD\u09B7\u09A3 \u0995\u09B0\u09BE \u09AF\u09BE\u09AF\u09BC\u09A8\u09BF\u0964"
+        });
+      }
+      return res.json({
+        ok: true,
+        message: "\u09AE\u09BE\u09B8\u09CD\u099F\u09BE\u09B0 \u0985\u09CD\u09AF\u09BE\u09A1\u09AE\u09BF\u09A8 \u09AA\u09BE\u09B8\u0993\u09AF\u09BC\u09BE\u09B0\u09CD\u09A1 \u09B8\u09AB\u09B2\u09AD\u09BE\u09AC\u09C7 \u09B0\u09BF\u09B8\u09C7\u099F \u09B9\u09DF\u09C7\u099B\u09C7\u0964 \u098F\u0996\u09A8 \u09B2\u0997\u0987\u09A8 \u0995\u09B0\u09C1\u09A8\u0964"
+      });
+    }
+    if (role === "admin") {
+      const normalizedEmail = rawId.toLowerCase();
+      if (!phone || !verificationKey) {
+        return res.status(400).json({
+          ok: false,
+          error: "MISSING_FIELDS",
+          message: "\u0987\u09AE\u09C7\u0987\u09B2, \u09AE\u09CB\u09AC\u09BE\u0987\u09B2 \u09A8\u09AE\u09CD\u09AC\u09B0 \u0993 \u0985\u09CD\u09AF\u09BE\u09A1\u09AE\u09BF\u09A8 \u09B0\u09BF\u0995\u09AD\u09BE\u09B0\u09BF \u0995\u09C0 \u09A6\u09BF\u09A8\u0964"
+        });
+      }
+      if (!verifyServerRecoveryKey(verificationKey)) {
+        return res.status(403).json({
+          ok: false,
+          error: "INVALID_RECOVERY_KEY",
+          message: "\u09B0\u09BF\u0995\u09AD\u09BE\u09B0\u09BF \u0995\u09C0 \u09B8\u09A0\u09BF\u0995 \u09A8\u09DF \u2014 \u0985\u09CD\u09AF\u09BE\u09A1\u09AE\u09BF\u09A8 \u09A5\u09C7\u0995\u09C7 \u09A8\u09A4\u09C1\u09A8 \u09AA\u09BE\u09B8\u0993\u09AF\u09BC\u09BE\u09B0\u09CD\u09A1 \u09AC\u09BE \u09B0\u09BF\u0995\u09AD\u09BE\u09B0\u09BF \u0995\u09C0 \u09A8\u09BF\u09A8\u0964"
+        });
+      }
+      if (newPassword.length < 6 || newPassword.length > 128) {
+        return res.status(400).json({
+          ok: false,
+          error: "WEAK_PASSWORD",
+          message: "\u09A8\u09A4\u09C1\u09A8 \u09AA\u09BE\u09B8\u0993\u09AF\u09BC\u09BE\u09B0\u09CD\u09A1 \u0995\u09AE\u09AA\u0995\u09CD\u09B7\u09C7 \u09EC \u0985\u0995\u09CD\u09B7\u09B0\u09C7\u09B0 \u09B9\u09A4\u09C7 \u09B9\u09AC\u09C7\u0964"
+        });
+      }
+      const staffList = await resolveStaffAccounts();
+      const idx = staffList.findIndex(
+        (acc) => acc && acc.email && acc.email.trim().toLowerCase() === normalizedEmail
+      );
+      const target = idx >= 0 ? staffList[idx] : null;
+      if (!target || target.active === false || !phonesMatch(target.phone, phone)) {
+        return res.status(403).json({
+          ok: false,
+          error: "VERIFICATION_FAILED",
+          message: "\u09AA\u09CD\u09B0\u09A6\u09A4\u09CD\u09A4 \u0987\u09AE\u09C7\u0987\u09B2 \u0993 \u09A8\u09BF\u09AC\u09A8\u09CD\u09A7\u09BF\u09A4 \u09AE\u09CB\u09AC\u09BE\u0987\u09B2 \u09A8\u09AE\u09CD\u09AC\u09B0 \u09AE\u09C7\u09B2\u09C7\u09A8\u09BF\u0964"
+        });
+      }
+      const { salt, hash } = await hashPasswordAsync(newPassword);
+      staffList[idx] = {
+        ...target,
+        salt,
+        hash,
+        updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+      };
+      await persistStaffAccounts(staffList);
+      revokedStaffBefore.set(normalizedEmail, Date.now());
+      return res.json({
+        ok: true,
+        message: "\u09B6\u09BF\u0995\u09CD\u09B7\u0995/\u0995\u09B0\u09CD\u09AE\u099A\u09BE\u09B0\u09C0 \u09AA\u09BE\u09B8\u0993\u09AF\u09BC\u09BE\u09B0\u09CD\u09A1 \u09B8\u09AB\u09B2\u09AD\u09BE\u09AC\u09C7 \u09B0\u09BF\u09B8\u09C7\u099F \u09B9\u09DF\u09C7\u099B\u09C7\u0964 \u098F\u0996\u09A8 \u09B2\u0997\u0987\u09A8 \u0995\u09B0\u09C1\u09A8\u0964"
+      });
+    }
+    if (role === "student") {
+      const studentUid = rawId.toUpperCase();
+      if (!phone || !dobOrBirthReg) {
+        return res.status(400).json({
+          ok: false,
+          error: "MISSING_FIELDS",
+          message: "\u09A8\u09BF\u09AC\u09A8\u09CD\u09A7\u09BF\u09A4 \u09AE\u09CB\u09AC\u09BE\u0987\u09B2 \u09A8\u09AE\u09CD\u09AC\u09B0 \u0993 \u099C\u09A8\u09CD\u09AE \u09A4\u09BE\u09B0\u09BF\u0996 / \u099C\u09A8\u09CD\u09AE \u09A8\u09BF\u09AC\u09A8\u09CD\u09A7\u09A8 \u09A8\u09AE\u09CD\u09AC\u09B0 \u09A6\u09BF\u09A8\u0964"
+        });
+      }
+      if (newPassword.length < 4 || newPassword.length > 128) {
+        return res.status(400).json({
+          ok: false,
+          error: "WEAK_PASSWORD",
+          message: "\u09A8\u09A4\u09C1\u09A8 \u09AA\u09BE\u09B8\u0993\u09AF\u09BC\u09BE\u09B0\u09CD\u09A1 \u0995\u09AE\u09AA\u0995\u09CD\u09B7\u09C7 \u09EA \u0985\u0995\u09CD\u09B7\u09B0\u09C7\u09B0 \u09B9\u09A4\u09C7 \u09B9\u09AC\u09C7\u0964"
+        });
+      }
+      let authMap = await resolveStudentAuthMap();
+      if (!authMap[studentUid]) {
+        await ensureSeededStudentAuthEntriesOnce();
+        authMap = await resolveStudentAuthMap();
+      }
+      const cred = authMap[studentUid];
+      if (!cred) {
+        return res.status(403).json({
+          ok: false,
+          error: "VERIFICATION_FAILED",
+          message: "\u09B6\u09BF\u0995\u09CD\u09B7\u09BE\u09B0\u09CD\u09A5\u09C0 \u0986\u0987\u09A1\u09BF \u09AC\u09BE \u09A4\u09A5\u09CD\u09AF \u09B8\u09A0\u09BF\u0995 \u09A8\u09DF\u0964"
+        });
+      }
+      let admRecord = null;
+      if (getSupabaseConfig().configured && cred.admissionId) {
+        admRecord = await loadAdmissionByIdFromSupabase(cred.admissionId);
+      }
+      if (!admRecord) {
+        const localStore = readLocalSchoolStore();
+        admRecord = localStore.admissions.find(
+          (x) => cred.admissionId && String(x.id || "") === cred.admissionId || String(x.studentUserId || "").trim().toUpperCase() === studentUid
+        ) || null;
+      }
+      if (!admRecord) {
+        return res.status(403).json({
+          ok: false,
+          error: "VERIFICATION_FAILED",
+          message: "\u09AD\u09B0\u09CD\u09A4\u09BF \u0986\u09AC\u09C7\u09A6\u09A8 \u09A4\u09A5\u09CD\u09AF \u0996\u09C1\u0981\u099C\u09C7 \u09AA\u09BE\u0993\u09DF\u09BE \u09AF\u09BE\u09DF\u09A8\u09BF\u0964"
+        });
+      }
+      const phoneOk = phonesMatch(admRecord.phone, phone) || phonesMatch(admRecord.guardianPhone, phone);
+      const cleanVerify = normalizePhoneDigits(dobOrBirthReg);
+      const admDobDigits = normalizePhoneDigits(admRecord.dob || "");
+      const admBirthDigits = normalizePhoneDigits(admRecord.birthReg || "");
+      const admDobStr = String(admRecord.dob || "").trim();
+      const dobOrRegOk = admDobStr && admDobStr === dobOrBirthReg || admDobDigits.length >= 6 && admDobDigits === cleanVerify || admBirthDigits.length >= 6 && admBirthDigits === cleanVerify || !admDobStr && !admBirthDigits && String(admRecord.guardian || "").trim().toLowerCase() === dobOrBirthReg.toLowerCase();
+      if (!phoneOk || !dobOrRegOk) {
+        return res.status(403).json({
+          ok: false,
+          error: "VERIFICATION_FAILED",
+          message: "\u09A8\u09BF\u09AC\u09A8\u09CD\u09A7\u09BF\u09A4 \u09AE\u09CB\u09AC\u09BE\u0987\u09B2 \u09A8\u09AE\u09CD\u09AC\u09B0 \u09AC\u09BE \u099C\u09A8\u09CD\u09AE \u09A4\u09BE\u09B0\u09BF\u0996/\u099C\u09A8\u09CD\u09AE \u09A8\u09BF\u09AC\u09A8\u09CD\u09A7\u09A8 \u09A8\u09AE\u09CD\u09AC\u09B0 \u09AE\u09C7\u09B2\u09C7\u09A8\u09BF\u0964"
+        });
+      }
+      const { salt, hash } = await hashPasswordAsync(newPassword);
+      authMap[studentUid] = {
+        ...cred,
+        salt,
+        hash,
+        encPassword: encryptStudentPassword(newPassword, sessionSecret)
+      };
+      await persistStudentAuthMap(authMap);
+      return res.json({
+        ok: true,
+        message: "\u09B6\u09BF\u0995\u09CD\u09B7\u09BE\u09B0\u09CD\u09A5\u09C0 \u09AA\u09BE\u09B8\u0993\u09AF\u09BC\u09BE\u09B0\u09CD\u09A1 \u09B8\u09AB\u09B2\u09AD\u09BE\u09AC\u09C7 \u09B0\u09BF\u09B8\u09C7\u099F \u09B9\u09DF\u09C7\u099B\u09C7\u0964 \u098F\u0996\u09A8 \u09B2\u0997\u0987\u09A8 \u0995\u09B0\u09C1\u09A8\u0964"
+      });
+    }
+    return res.status(400).json({
+      ok: false,
+      error: "INVALID_ROLE",
+      message: "\u09B8\u09A0\u09BF\u0995 \u09AD\u09C2\u09AE\u09BF\u0995\u09BE \u09A8\u09BF\u09B0\u09CD\u09AC\u09BE\u099A\u09A8 \u0995\u09B0\u09C1\u09A8\u0964"
+    });
+  });
   app2.get("/api/console/access", requireAuth, (req, res) => {
     const u = req.authUser;
     res.json({
