@@ -16,6 +16,17 @@ const power3Out = (t: number): number => 1 - Math.pow(1 - t, 3);
 const power3InOut = (t: number): number =>
   t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
 
+function findDirectChildByClass(container: HTMLElement, className: string): HTMLSpanElement | null {
+  const kids = container.children;
+  for (let i = 0; i < kids.length; i++) {
+    const ch = kids[i];
+    if (ch instanceof HTMLElement && ch.classList.contains(className)) {
+      return ch as HTMLSpanElement;
+    }
+  }
+  return null;
+}
+
 function measureRelativeBounds(container: HTMLElement, el: HTMLElement): RectBounds {
   const cr = container.getBoundingClientRect();
   const er = el.getBoundingClientRect();
@@ -61,7 +72,7 @@ export function useElasticIndicator(
       container.style.position = "relative";
     }
 
-    let pill = container.querySelector(`:scope > .${pillClass}`) as HTMLSpanElement | null;
+    let pill = findDirectChildByClass(container, pillClass);
     const activeEl = container.querySelector(selector) as HTMLElement | null;
 
     if (!activeEl) {
@@ -103,7 +114,7 @@ export function useElasticIndicator(
       rafRef.current = 0;
     }
 
-    if (scrollIntoView && activeEl.scrollIntoView) {
+    if (prev && scrollIntoView && activeEl.scrollIntoView) {
       try {
         activeEl.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "nearest" });
       } catch {
@@ -170,7 +181,7 @@ export function useElasticIndicator(
     const container = containerRef.current;
     if (!container || typeof ResizeObserver === "undefined") return;
     const ro = new ResizeObserver(() => {
-      const pill = container.querySelector(`:scope > .${pillClass}`) as HTMLSpanElement | null;
+      const pill = findDirectChildByClass(container, pillClass);
       const activeEl = container.querySelector(selector) as HTMLElement | null;
       if (!pill || !activeEl || rafRef.current) return;
       const to = measureRelativeBounds(container, activeEl);
@@ -278,18 +289,22 @@ export function useClipReveal(
     for (let i = 0; i < cap; i++) {
       const item = items[i];
       if (!item || typeof item.animate !== "function") continue;
-      item.animate(
-        [
-          { opacity: 0, transform: "translate3d(0, 14px, 0) scale(0.985)" },
-          { opacity: 1, transform: "translate3d(0, 0, 0) scale(1)" },
-        ],
-        {
-          duration: 380,
-          delay: Math.min(i * 34, 340),
-          easing: "cubic-bezier(0.215, 0.61, 0.355, 1)",
-          fill: "backwards",
-        }
-      );
+      try {
+        item.animate(
+          [
+            { opacity: 0, transform: "translate3d(0, 14px, 0) scale(0.985)" },
+            { opacity: 1, transform: "translate3d(0, 0, 0) scale(1)" },
+          ],
+          {
+            duration: 380,
+            delay: Math.min(i * 34, 340),
+            easing: "cubic-bezier(0.215, 0.61, 0.355, 1)",
+            fill: "backwards",
+          }
+        );
+      } catch {
+        // Ignore animation failures in legacy WebViews
+      }
     }
 
     // 3) Subtle cascade on visible table rows (capped to first 12 rows for snappiness)
@@ -298,18 +313,22 @@ export function useClipReveal(
     for (let i = 0; i < rowCap; i++) {
       const row = rows[i];
       if (!row || typeof row.animate !== "function") continue;
-      row.animate(
-        [
-          { opacity: 0, transform: "translate3d(10px, 0, 0)" },
-          { opacity: 1, transform: "translate3d(0, 0, 0)" },
-        ],
-        {
-          duration: 300,
-          delay: 40 + i * 22,
-          easing: "cubic-bezier(0.215, 0.61, 0.355, 1)",
-          fill: "backwards",
-        }
-      );
+      try {
+        row.animate(
+          [
+            { opacity: 0, transform: "translate3d(10px, 0, 0)" },
+            { opacity: 1, transform: "translate3d(0, 0, 0)" },
+          ],
+          {
+            duration: 300,
+            delay: 40 + i * 22,
+            easing: "cubic-bezier(0.215, 0.61, 0.355, 1)",
+            fill: "backwards",
+          }
+        );
+      } catch {
+        // Ignore animation failures in legacy WebViews
+      }
     }
 
     return () => {
