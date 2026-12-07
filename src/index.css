@@ -1123,3 +1123,513 @@ code.inline{font-family:var(--mono);background:var(--surface2);padding:1px 6px;b
 @media (max-width:540px){
   .dash-gauges-row{grid-template-columns:1fr}
 }
+
+/* ---------- অনলাইন ভর্তি ফরম PDF প্রিভিউ ও প্রিন্ট ---------- */
+.full-info-pdf-sheet .esp-sig-line{border-top-color:#18261a;color:#18261a}
+.adm-pdf-sec-heading{margin:12px 0 6px;color:#123f24;font-size:13.5px;font-weight:800;border-bottom:1px solid #cbd5e1;padding-bottom:3px}
+.adm-pdf-blank-line{display:inline-block;min-height:17px;border-bottom:1.4px dotted #64748b;vertical-align:bottom;width:86%}
+.adm-pdf-doc-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.adm-pdf-doc-card{border:1px solid #cbd5e1;border-radius:8px;padding:8px;background:#fafbf8;text-align:center}
+.adm-pdf-doc-card small{display:block;font-size:11px;font-weight:700;color:#46543f;margin-bottom:5px}
+.adm-pdf-doc-card img{width:100%;max-height:175px;object-fit:contain;border-radius:6px;background:#fff}
+.adm-pdf-declaration{margin-top:10px;padding:8px 10px;border-radius:7px;border:1px solid #d8dfd0;background:#f7faf6;font-size:12px;color:#18261a;line-height:1.45}
+@media (max-width:640px){
+  .adm-pdf-doc-grid{grid-template-columns:1fr}
+}
+@media print{
+  body.printing-admission *{visibility:hidden}
+  body.printing-admission .modal-bg,
+  body.printing-admission .modal{position:static!important;overflow:visible!important;max-height:none!important;max-width:none!important;width:100%!important;margin:0!important;padding:0!important;border:none!important;box-shadow:none!important;background:#ffffff!important;transform:none!important;animation:none!important}
+  body.printing-admission .adm-pdf-print-area,
+  body.printing-admission .adm-pdf-print-area *{visibility:visible}
+  body.printing-admission .adm-pdf-print-area{position:relative!important;inset:auto!important;padding:6px;margin:0!important;background:#ffffff!important;color:#111111!important;overflow:visible!important;max-height:none!important;border:none!important}
+  body.printing-admission .no-print{display:none!important}
+  body.printing-admission .full-info-pdf-sheet{box-shadow:none;border:none;padding:4px;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  body.printing-admission .full-info-pdf-table{font-size:10.5px}
+  body.printing-admission .full-info-pdf-table th,
+  body.printing-admission .full-info-pdf-table td{padding:4px 5px}
+}
+
+/* ---------- Lamp Login V5 Interactive Stage & Frosted Glass Card ---------- */
+.lamp-login-backdrop{
+  background:radial-gradient(circle at 28% 36%, rgba(16,18,26,.94) 0%, rgba(7,8,12,.97) 68%, rgba(4,5,8,.99) 100%);
+  backdrop-filter:blur(10px);
+  padding:20px;
+  transition:background .55s cubic-bezier(.16,1,.3,1);
+}
+.lamp-login-backdrop.is-lit{
+  background:radial-gradient(circle at 30% 38%, var(--lamp-accent-soft, rgba(245,158,11,.18)) 0%, rgba(9,10,15,.96) 56%, rgba(5,6,9,.99) 100%);
+}
+.lamp-login-stage{
+  position:relative;
+  margin:auto;
+  width:100%;
+  max-width:920px;
+  display:grid;
+  grid-template-columns:minmax(250px,.88fr) minmax(360px,1.12fr);
+  gap:24px;
+  align-items:center;
+  padding:18px 20px;
+  border-radius:24px;
+  border:1px solid rgba(255,255,255,.08);
+  background:linear-gradient(145deg, rgba(16,18,24,.88) 0%, rgba(10,11,16,.94) 100%);
+  box-shadow:0 30px 90px rgba(0,0,0,.7), 0 0 65px var(--lamp-glow, transparent);
+  overflow:hidden;
+  transition:box-shadow .6s cubic-bezier(.16,1,.3,1), border-color .5s ease;
+}
+.lamp-login-stage.is-lit{
+  border-color:rgba(255,255,255,.14);
+}
+.lamp-scene-col{
+  position:relative;
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  justify-content:center;
+  min-height:430px;
+  padding:10px 6px 4px;
+}
+.lamp-beam{
+  position:absolute;
+  top:92px;
+  left:40%;
+  width:480px;
+  height:370px;
+  background:radial-gradient(ellipse at 12% 16%, var(--lamp-beam, rgba(245,158,11,.28)) 0%, rgba(255,255,255,.02) 52%, transparent 76%);
+  transform:rotate(-8deg);
+  filter:blur(22px);
+  pointer-events:none;
+  transition:opacity .6s cubic-bezier(.16,1,.3,1), background .55s ease;
+}
+.lamp-beam-cone{
+  position:absolute;
+  top:122px;
+  left:24%;
+  width:240px;
+  height:270px;
+  clip-path:polygon(24% 0%, 76% 0%, 100% 100%, 0% 100%);
+  background:linear-gradient(180deg, var(--lamp-beam, rgba(245,158,11,.32)) 0%, rgba(255,255,255,.03) 48%, transparent 100%);
+  filter:blur(16px);
+  pointer-events:none;
+  transition:opacity .55s cubic-bezier(.16,1,.3,1), background .55s ease;
+}
+.lamp-floor-halo{
+  position:absolute;
+  bottom:44px;
+  left:50%;
+  width:210px;
+  height:34px;
+  transform:translateX(-50%);
+  border-radius:999px;
+  background:radial-gradient(ellipse at center, var(--lamp-glow, rgba(245,158,11,.35)) 0%, transparent 72%);
+  filter:blur(12px);
+  pointer-events:none;
+  transition:opacity .55s ease, background .55s ease;
+}
+.lamp-svg-wrap{
+  position:relative;
+  z-index:2;
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+}
+.lamp-svg{
+  width:240px;
+  height:355px;
+  overflow:visible;
+  user-select:none;
+}
+.lamp-cord-hint{
+  margin-top:-10px;
+  padding:4px 10px;
+  border:none;
+  background:transparent;
+  color:rgba(226,232,240,.62);
+  font-size:11.5px;
+  font-weight:600;
+  letter-spacing:.03em;
+  cursor:pointer;
+  transition:color .2s ease, transform .2s ease;
+}
+.lamp-cord-hint:hover{
+  color:#fff;
+  transform:translateY(1px);
+}
+.lamp-controls-bar{
+  position:relative;
+  z-index:2;
+  margin-top:10px;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  gap:12px;
+  flex-wrap:wrap;
+  padding:8px 12px;
+  border-radius:12px;
+  background:rgba(255,255,255,.04);
+  border:1px solid rgba(255,255,255,.09);
+}
+.lamp-power-btn{
+  padding:5px 11px;
+  border-radius:8px;
+  border:1px solid rgba(255,255,255,.14);
+  background:rgba(255,255,255,.06);
+  color:#cbd5e1;
+  font-size:12px;
+  font-weight:700;
+  cursor:pointer;
+  white-space:nowrap;
+  transition:background .2s ease, color .2s ease, border-color .2s ease;
+}
+.lamp-power-btn.is-on{
+  background:var(--lamp-accent-soft);
+  border-color:var(--lamp-accent);
+  color:#fff;
+}
+.lamp-mood-dots{
+  display:flex;
+  align-items:center;
+  gap:7px;
+}
+.lamp-mood-swatch{
+  width:18px;
+  height:18px;
+  border-radius:999px;
+  border:2px solid rgba(255,255,255,.22);
+  background:var(--swatch, #f59e0b);
+  cursor:pointer;
+  padding:0;
+  transition:transform .2s cubic-bezier(.34,1.56,.64,1), border-color .2s ease, box-shadow .2s ease;
+}
+.lamp-mood-swatch:hover{transform:scale(1.16)}
+.lamp-mood-swatch.on{
+  border-color:#fff;
+  transform:scale(1.22);
+  box-shadow:0 0 10px var(--swatch, #f59e0b);
+}
+.lamp-dim-wrap{
+  display:flex;
+  align-items:center;
+  gap:6px;
+  font-size:11.5px;
+  font-weight:600;
+  color:rgba(226,232,240,.75);
+  margin:0;
+}
+.lamp-dim-wrap input[type="range"]{
+  width:68px;
+  accent-color:var(--lamp-accent, #f59e0b);
+  cursor:pointer;
+}
+
+.lamp-glass-card{
+  position:relative;
+  z-index:2;
+  background:rgba(20,21,27,.84);
+  backdrop-filter:blur(22px);
+  -webkit-backdrop-filter:blur(22px);
+  border:1px solid rgba(255,255,255,.11);
+  border-radius:18px;
+  padding:22px 22px 20px;
+  color:#f8fafc;
+  box-shadow:0 22px 54px rgba(0,0,0,.55), inset 1px 0 0 rgba(255,255,255,.1);
+  opacity:.46;
+  transform:translate(-10px, 10px) scale(.975);
+  overflow:hidden;
+  transition:opacity .55s cubic-bezier(.16,1,.3,1), transform .55s cubic-bezier(.22,1,.36,1), border-color .5s ease, box-shadow .5s ease;
+}
+.lamp-glass-card::before{
+  content:"";
+  position:absolute;
+  top:0;
+  left:0;
+  right:20%;
+  height:2px;
+  background:linear-gradient(90deg, var(--lamp-accent, #f59e0b), transparent 88%);
+  opacity:0;
+  pointer-events:none;
+  transition:opacity .45s ease;
+}
+.lamp-glass-card.is-lit{
+  opacity:1;
+  transform:translate(0, 0) scale(1);
+  border-color:rgba(255,255,255,.16);
+  box-shadow:0 24px 60px rgba(0,0,0,.62), -14px 0 40px -14px var(--lamp-glow, rgba(245,158,11,.28)), inset 1px 0 0 rgba(255,255,255,.14);
+}
+.lamp-glass-card.is-lit::before{
+  opacity:.85;
+}
+.lamp-glass-card:focus-within{
+  opacity:1;
+}
+.lamp-card-top{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:10px;
+  margin-bottom:14px;
+}
+.lamp-brand-lockup{
+  display:flex;
+  align-items:center;
+  gap:9px;
+  min-width:0;
+}
+.lamp-brand-emblem{
+  width:32px;
+  height:32px;
+  border-radius:9px;
+  background:rgba(255,255,255,.08);
+  border:1px solid rgba(255,255,255,.16);
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  font-size:17px;
+  overflow:hidden;
+  flex:none;
+}
+.lamp-brand-emblem img{width:100%;height:100%;object-fit:contain}
+.lamp-brand-name{
+  font-size:13.5px;
+  font-weight:700;
+  color:rgba(248,250,252,.9);
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis;
+}
+.lamp-top-actions{
+  display:flex;
+  align-items:center;
+  gap:8px;
+  flex:none;
+}
+.lamp-close-btn{
+  width:38px;
+  height:38px;
+  border-radius:9px;
+  border:1px solid rgba(255,255,255,.14);
+  background:rgba(255,255,255,.06);
+  color:#e2e8f0;
+  font-size:14px;
+  font-weight:700;
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  cursor:pointer;
+  transition:background .18s ease, color .18s ease;
+}
+.lamp-close-btn:hover{
+  background:rgba(255,255,255,.14);
+  color:#fff;
+}
+.lamp-heading-block h2{
+  margin:0;
+  font-size:25px;
+  font-weight:800;
+  color:#ffffff;
+  letter-spacing:-.01em;
+}
+.lamp-sub{
+  margin:4px 0 14px;
+  font-size:13.5px;
+  color:rgba(226,232,240,.74);
+  line-height:1.45;
+}
+.lamp-role-tabs{
+  background:rgba(255,255,255,.05);
+  border:1px solid rgba(255,255,255,.1);
+  border-radius:11px;
+  padding:4px;
+  margin-bottom:14px;
+}
+.lamp-role-tabs button{
+  color:rgba(226,232,240,.75);
+  background:transparent;
+  border-color:transparent;
+  font-size:12.5px;
+  white-space:nowrap;
+}
+.lamp-role-tabs button.on{
+  color:#ffffff;
+}
+.lamp-role-tabs .motion-pill{
+  background:var(--lamp-btn-grad, linear-gradient(135deg,#f59e0b,#ea580c));
+  box-shadow:0 4px 14px var(--lamp-glow, rgba(245,158,11,.3));
+}
+.lamp-year-box{
+  margin-bottom:12px;
+  padding:10px 12px;
+  border-radius:11px;
+  background:rgba(255,255,255,.04);
+  border:1px solid rgba(255,255,255,.11);
+}
+.lamp-year-box label,
+.lamp-field label{
+  display:block;
+  font-size:12.5px;
+  font-weight:700;
+  color:rgba(241,245,249,.88);
+  margin-bottom:5px;
+}
+.lamp-field{
+  margin-bottom:11px;
+}
+.lamp-glass-card input,
+.lamp-glass-card select{
+  width:100%;
+  background:rgba(10,12,16,.72);
+  color:#f8fafc;
+  border:1px solid rgba(255,255,255,.15);
+  border-radius:10px;
+  padding:10px 12px;
+  font-size:14px;
+  outline:none;
+  transition:border-color .2s ease, box-shadow .2s ease;
+}
+.lamp-glass-card select option{
+  background:#11131b;
+  color:#f8fafc;
+}
+.lamp-glass-card input::placeholder{color:rgba(148,163,184,.65)}
+.lamp-glass-card input:focus,
+.lamp-glass-card select:focus{
+  border-color:var(--lamp-accent, #f59e0b);
+  box-shadow:0 0 0 3px var(--lamp-accent-soft, rgba(245,158,11,.22));
+}
+.lamp-pass-wrap{
+  position:relative;
+  display:flex;
+  align-items:center;
+}
+.lamp-pass-wrap input{
+  padding-right:42px;
+}
+.lamp-pass-toggle{
+  position:absolute;
+  right:6px;
+  width:32px;
+  height:32px;
+  border-radius:8px;
+  border:none;
+  background:transparent;
+  color:rgba(226,232,240,.72);
+  font-size:15px;
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  cursor:pointer;
+  transition:background .16s ease, color .16s ease;
+}
+.lamp-pass-toggle:hover{
+  background:rgba(255,255,255,.08);
+  color:#fff;
+}
+.lamp-quick-fill-btn{
+  width:100%;
+  margin-top:4px;
+  padding:8px 12px;
+  border-radius:9px;
+  border:1px dashed rgba(255,255,255,.22);
+  background:rgba(255,255,255,.04);
+  color:rgba(248,250,252,.88);
+  font-size:12.5px;
+  font-weight:600;
+  cursor:pointer;
+  transition:background .18s ease, border-color .18s ease;
+}
+.lamp-quick-fill-btn:hover{
+  background:rgba(255,255,255,.09);
+  border-color:var(--lamp-accent, #f59e0b);
+}
+.lamp-error-box{
+  margin-top:10px;
+  padding:9px 12px;
+  border-radius:9px;
+  background:rgba(220,38,38,.18);
+  border:1px solid rgba(248,113,113,.38);
+  color:#fecaca;
+  font-size:13px;
+  font-weight:600;
+}
+.lamp-note-box{
+  margin:12px 0 14px;
+  padding:9px 12px;
+  border-radius:10px;
+  background:rgba(255,255,255,.04);
+  border:1px solid rgba(255,255,255,.09);
+  color:rgba(226,232,240,.78);
+  font-size:12.5px;
+  line-height:1.48;
+}
+.lamp-note-box b{color:#fff}
+.lamp-submit-row{
+  display:flex;
+  gap:9px;
+  flex-wrap:wrap;
+}
+.lamp-submit-btn{
+  flex:1;
+  min-height:42px;
+  padding:10px 16px;
+  border:none;
+  border-radius:10px;
+  background:var(--lamp-btn-grad, linear-gradient(135deg,#f59e0b,#ea580c));
+  color:#ffffff;
+  font-size:14px;
+  font-weight:700;
+  cursor:pointer;
+  box-shadow:0 8px 24px var(--lamp-glow, rgba(245,158,11,.28));
+  transition:transform .16s ease, filter .18s ease, box-shadow .35s ease;
+}
+.lamp-submit-btn:hover:not(:disabled){
+  transform:translateY(-1px);
+  filter:brightness(1.07);
+}
+.lamp-submit-btn:disabled{opacity:.6;cursor:not-allowed}
+.lamp-cancel-btn{
+  min-height:42px;
+  padding:10px 15px;
+  border-radius:10px;
+  border:1px solid rgba(255,255,255,.16);
+  background:rgba(255,255,255,.06);
+  color:#e2e8f0;
+  font-size:13.5px;
+  font-weight:700;
+  cursor:pointer;
+  transition:background .18s ease;
+}
+.lamp-cancel-btn:hover{background:rgba(255,255,255,.12)}
+
+@media (max-width:820px){
+  .lamp-login-stage{
+    grid-template-columns:1fr;
+    max-width:520px;
+    gap:12px;
+    padding:14px;
+  }
+  .lamp-scene-col{
+    min-height:220px;
+    padding:0;
+  }
+  .lamp-svg{
+    width:165px;
+    height:215px;
+  }
+  .lamp-beam{
+    top:54px;
+    left:34%;
+    width:280px;
+    height:240px;
+  }
+  .lamp-beam-cone{
+    top:72px;
+    left:50%;
+    transform:translateX(-50%);
+    width:170px;
+    height:165px;
+  }
+  .lamp-floor-halo{bottom:42px}
+}
+@media (prefers-reduced-motion: reduce){
+  .lamp-login-backdrop,.lamp-login-stage,.lamp-beam,.lamp-beam-cone,.lamp-floor-halo,.lamp-glass-card,.lamp-glass-card::before,.lamp-submit-btn{transition:none !important}
+}

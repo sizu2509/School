@@ -9,6 +9,8 @@ import HomeworkModule, { HomeworkPublicSection } from "./HomeworkModule.jsx";
 import AchievementsModule, { AchievementsPublicSection } from "./AchievementsModule.jsx";
 import RecruitmentAdminModule, { RecruitmentPublicModal, CertificateViewerModal, safeAssetUrl, isTeacherDesignation } from "./RecruitmentModule.jsx";
 import StaffAccountsModule from "./StaffAccountsModule.jsx";
+import AdmissionFormPdfModal from "./AdmissionFormPdfModal.jsx";
+import LampLoginVisual, { LAMP_MOODS } from "./LampLoginVisual.jsx";
 import { createDefaultRoutineData, normalizeRoutineState } from "./routineUtils.js";
 import { parseSpreadsheetFile, parseStudentsFromRows, parseTeachersFromRows, downloadBulkTemplate, exportStudentsFullInfoExcel } from "./bulkImportUtils.js";
 import { scanBirthCertificateLocally } from "./birthCertOcr.js";
@@ -2088,7 +2090,7 @@ function safeHttpUrl(raw) {
 /* ================================================================
    ল্যান্ডিং পেজ — হেডার, স্লাইডশো বডি, ফুটার
 ================================================================ */
-function Landing({ data, user, goConsole, openLogin, logout, openAdmission, openRecruitment, toast, publicStats, activeYear, availableYears, onChangeYear }) {
+function Landing({ data, user, goConsole, openLogin, logout, openAdmission, openAdmissionPdf, openRecruitment, toast, publicStats, activeYear, availableYears, onChangeYear }) {
   const { lang, L } = useLang();
   const s = data.settings;
   const yrList = sortYearList(availableYears);
@@ -2465,7 +2467,10 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, open
       <div className="card contact-card-admit">
         <h3 style={{ marginTop: 0 }}>{L(`অনলাইন ভর্তি (${fmtYear(curYr, lang)})`, `Online Admission (${fmtYear(curYr, lang)})`)}</h3>
         <p style={{ color: "var(--ink2)" }}>{L("ঘরে বসেই ভর্তির আবেদন করুন। আবেদন স্কুল কর্তৃপক্ষ যাচাই করে অনুমোদন দিলে শিক্ষার্থী তালিকায় নাম যুক্ত হবে।", "Apply online from home. Once reviewed and approved by the school authority, the student will be enrolled.")}</p>
-        <button className="btn btn-brand" onClick={openAdmission}>{L("ভর্তির আবেদন করুন", "Apply for Admission")}</button>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          <button className="btn btn-brand" onClick={openAdmission}>{L("ভর্তির আবেদন করুন", "Apply for Admission")}</button>
+          <button type="button" className="btn btn-ghost" onClick={openAdmissionPdf}>📄 {L("ভর্তি ফরম PDF", "Admission Form PDF")}</button>
+        </div>
       </div>
     </div>
   );
@@ -2866,7 +2871,12 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, open
                   {L("ভর্তি থেকে পুরো বছরের মোট খরচ:", "Total Annual Fee Package:")} {taka(costTypesOf(data).reduce((a, t) => a + (+t.amount || 0), 0))} — {L("খাতভিত্তিক তালিকা ভর্তি ফরমে দেখা যাবে", "Itemized breakdown visible in admission form")}
                 </p>
               )}
-              <div><button className="btn btn-accent" onClick={openAdmission}>{L("এখনই আবেদন করুন", "Apply Now")}</button></div>
+              <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+                <button className="btn btn-accent" onClick={openAdmission}>{L("এখনই আবেদন করুন", "Apply Now")}</button>
+                <button type="button" className="btn btn-ghost" style={{ background: "rgba(255,255,255,.16)", color: "#fff", borderColor: "rgba(255,255,255,.4)" }} onClick={openAdmissionPdf}>
+                  📄 {L("ভর্তি ফরম PDF ডাউনলোড", "Download Form PDF")}
+                </button>
+              </div>
             </div>
           </div>
 
@@ -3052,6 +3062,7 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, open
                 <li><button onClick={() => navTo("teachers")}>› {L("শিক্ষকবৃন্দ", "Teachers")}</button></li>
                 <li><button onClick={() => navTo("principal")}>› {L("প্রধানের বার্তা", "Principal's Message")}</button></li>
                 <li><button onClick={openAdmission}>› {L("অনলাইন ভর্তি", "Online Admission")}</button></li>
+                <li><button onClick={openAdmissionPdf}>› {L("ভর্তি ফরম PDF", "Admission Form PDF")}</button></li>
                 <li>{user ? <button onClick={goConsole}>› {L("কনসোল খুলুন", "Open Console")}</button> : <button onClick={openLogin}>› {L("লগইন", "Login")}</button>}</li>
               </ul>
             </div>
@@ -3145,18 +3156,100 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, open
 ================================================================ */
 const MASTER_ADMIN_ID = "sizu111@gmail.com";
 
-function LoginModal({ close, onLogin, activeYear, availableYears }) {
+function LoginModal({ close, onLogin, activeYear, availableYears, settings = {} }) {
   const { lang, L } = useLang();
   const yrList = sortYearList(availableYears);
   const [role, setRole] = useState("master");
   const [id, setId] = useState(MASTER_ADMIN_ID);
   const [pass, setPass] = useState("");
   const [confirmPass, setConfirmPass] = useState("");
+  const [showPass, setShowPass] = useState(false);
   const [year, setYear] = useState(() => normalizeYearId(activeYear || DEFAULT_ACTIVE_YEAR));
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [authStatus, setAuthStatus] = useState({ loading: true, needsMasterSetup: false, masterAdminEmail: MASTER_ADMIN_ID });
   const roleTabsRef = useElasticIndicator(role);
+
+  useEffect(() => {
+    const onKeyDown = e => {
+      if (e.key === "Escape") close();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [close]);
+
+  const [lampOn, setLampOn] = useState(() => {
+    try {
+      return typeof window !== "undefined" && Boolean(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+    } catch {
+      return false;
+    }
+  });
+  const [moodIndex, setMoodIndex] = useState(0);
+  const [brightness, setBrightness] = useState(92);
+  const [cordTugging, setCordTugging] = useState(false);
+  const tugTimerRef = useRef(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!lampOn) {
+      const t1 = setTimeout(() => {
+        if (!cancelled) setCordTugging(true);
+      }, 120);
+      const t2 = setTimeout(() => {
+        if (!cancelled) setLampOn(true);
+      }, 240);
+      const t3 = setTimeout(() => {
+        if (!cancelled) setCordTugging(false);
+      }, 580);
+      return () => {
+        cancelled = true;
+        clearTimeout(t1);
+        clearTimeout(t2);
+        clearTimeout(t3);
+      };
+    }
+    return undefined;
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (tugTimerRef.current) clearTimeout(tugTimerRef.current);
+    };
+  }, []);
+
+  const triggerCordTug = actionFn => {
+    if (tugTimerRef.current) clearTimeout(tugTimerRef.current);
+    setCordTugging(true);
+    actionFn();
+    tugTimerRef.current = setTimeout(() => setCordTugging(false), 420);
+  };
+
+  const handlePullCord = () => {
+    triggerCordTug(() => {
+      if (!lampOn) {
+        setLampOn(true);
+      } else {
+        setMoodIndex(prev => (prev + 1) % LAMP_MOODS.length);
+      }
+    });
+  };
+
+  const handleTogglePower = () => {
+    triggerCordTug(() => {
+      setLampOn(prev => !prev);
+    });
+  };
+
+  const handleSelectMood = idx => {
+    setLampOn(true);
+    setMoodIndex(idx);
+  };
+
+  const handleChangeBrightness = val => {
+    if (!lampOn) setLampOn(true);
+    setBrightness(val);
+  };
 
   useEffect(() => {
     let active = true;
@@ -3252,96 +3345,161 @@ function LoginModal({ close, onLogin, activeYear, availableYears }) {
   const isMasterTab = role === "master";
   const isStudentTab = role === "student";
   const showSetup = isMasterTab && authStatus.needsMasterSetup;
+  const activeMood = LAMP_MOODS[moodIndex % LAMP_MOODS.length] || LAMP_MOODS[0];
+  const lampCssVars = {
+    "--lamp-accent": lampOn ? activeMood.accent : "#64748b",
+    "--lamp-accent-soft": lampOn ? activeMood.accentSoft : "rgba(100,116,139,0.18)",
+    "--lamp-glow": lampOn ? activeMood.glow : "rgba(0,0,0,0)",
+    "--lamp-beam": lampOn ? activeMood.beam : "rgba(0,0,0,0)",
+    "--lamp-btn-grad": lampOn ? activeMood.btnGrad : "linear-gradient(135deg, #334155 0%, #1e293b 100%)",
+    "--lamp-power": lampOn ? String(Math.max(0.35, Math.min(1, brightness / 100))) : "0",
+  };
+  const schoolLogoUrl = safeAssetUrl(settings?.idLogo || "");
+  const schoolTitle = settings?.name || L("স্কুল ম্যানেজমেন্ট", "School Portal");
 
   return (
-    <div className="modal-bg" onClick={e => { if (e.target === e.currentTarget) close(); }}>
-      <form className="modal" onSubmit={submit}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, marginBottom: 4 }}>
-          <h2 style={{ margin: 0 }}>{L("লগইন করুন", "Sign In")}</h2>
-          <LangSwitch compact />
-        </div>
-        <p className="sub">
-          {isStudentTab
-            ? L("অনলাইন ভর্তি আবেদন অ্যাডমিন অ্যাপ্রুভ করার পর ভর্তির সময় পাওয়া ইউজার আইডি ও আপনার দেওয়া পাসওয়ার্ড দিয়ে প্রবেশ করুন।", "Sign in with your assigned Student User ID and self-created password once your admission is approved.")
-            : L("প্রথমে সাল (শিক্ষাবর্ষ) নির্বাচন করে লগইন করুন। মাস্টার অ্যাডমিন দিয়ে প্রবেশ করলে সকল মডিউলের পূর্ণ অ্যাক্সেস পাবেন।", "Select the Academic Year first to begin. Master Admin gets full access to all modules.")}
-        </p>
-        <div className="role-tabs three" ref={roleTabsRef}>
-          <button type="button" className={role === "master" ? "on" : ""} onClick={() => switchRole("master")}>{L("মাস্টার অ্যাডমিন", "Master Admin")}</button>
-          <button type="button" className={role === "admin" ? "on" : ""} onClick={() => switchRole("admin")}>{L("শিক্ষক / স্টাফ", "Teacher / Staff")}</button>
-          <button type="button" className={role === "student" ? "on" : ""} onClick={() => switchRole("student")}>{L("শিক্ষার্থী", "Student")}</button>
-        </div>
-        {!isStudentTab && (
-          <div style={{ marginBottom: 12, padding: "10px 12px", borderRadius: 10, background: "var(--brand-soft)", border: "1px solid var(--line)" }}>
-            <label style={{ color: "var(--brand-dark)", fontWeight: 700, marginBottom: 5, display: "block" }}>
-              📅 {L("ধাপ ১: সাল / শিক্ষাবর্ষ নির্বাচন করুন *", "Step 1: Select Academic Year *")}
-            </label>
-            <select value={year} onChange={e => setYear(normalizeYearId(e.target.value))}>
-              {yrList.map(y => (
-                <option key={y} value={y}>{L(`শিক্ষাবর্ষ ${fmtYear(y, lang)}`, `Academic Year ${fmtYear(y, lang)}`)}</option>
-              ))}
-            </select>
+    <div
+      className={`modal-bg lamp-login-backdrop ${lampOn ? "is-lit" : "is-dark"}`}
+      style={lampCssVars}
+      onClick={e => { if (e.target === e.currentTarget) close(); }}
+    >
+      <div className={`lamp-login-stage ${lampOn ? "is-lit" : "is-dark"}`}>
+        <LampLoginVisual
+          isOn={lampOn}
+          moodIndex={moodIndex}
+          brightness={brightness}
+          cordTugging={cordTugging}
+          onPullCord={handlePullCord}
+          onSelectMood={handleSelectMood}
+          onTogglePower={handleTogglePower}
+          onChangeBrightness={handleChangeBrightness}
+        />
+
+        <form className={`lamp-glass-card ${lampOn ? "is-lit" : "is-dark"}`} onSubmit={submit}>
+          <div className="lamp-card-top">
+            <div className="lamp-brand-lockup">
+              <div className="lamp-brand-emblem">
+                {schoolLogoUrl ? <img src={schoolLogoUrl} alt={schoolTitle} /> : "🎓"}
+              </div>
+              <span className="lamp-brand-name">{schoolTitle}</span>
+            </div>
+            <div className="lamp-top-actions">
+              <LangSwitch compact dark />
+              <button type="button" className="lamp-close-btn" onClick={close} aria-label={L("বন্ধ করুন", "Close")}>
+                ✕
+              </button>
+            </div>
           </div>
-        )}
-        <div style={{ marginBottom: 12 }}>
-          <label>{isStudentTab ? L("শিক্ষার্থী ইউজার আইডি (যেমন: 26-06A-4821)", "Student User ID (e.g. 26-06A-4821)") : isMasterTab ? L("মাস্টার অ্যাডমিন ইউজার আইডি", "Master Admin User ID") : L("শিক্ষক / স্টাফ ইমেইল (ইউজার আইডি)", "Teacher / Staff Email (User ID)")}</label>
-          <input
-            type={role === "admin" ? "email" : "text"}
-            value={id}
-            onChange={e => setId(e.target.value)}
-            readOnly={showSetup}
-            placeholder={isStudentTab ? L("যেমন: 26-06A-4821", "e.g. 26-06A-4821") : isMasterTab ? authStatus.masterAdminEmail : L("যেমন: teacher@school.com", "e.g. teacher@school.com")}
-            autoComplete="username"
-          />
-        </div>
-        <div style={{ marginBottom: showSetup ? 12 : 0 }}>
-          <label>{showSetup ? L("মাস্টার অ্যাডমিন পাসওয়ার্ড সেট করুন", "Set Master Admin Password") : L("পাসওয়ার্ড", "Password")}</label>
-          <input
-            type="password"
-            value={pass}
-            onChange={e => setPass(e.target.value)}
-            placeholder={showSetup ? L("নতুন পাসওয়ার্ড লিখুন (কমপক্ষে ৬ অক্ষর)", "Enter new password (min 6 chars)") : L("পাসওয়ার্ড লিখুন", "Enter password")}
-            autoComplete={showSetup ? "new-password" : "current-password"}
-          />
-        </div>
-        {showSetup && (
-          <div>
-            <label>{L("পাসওয়ার্ড নিশ্চিত করুন", "Confirm Password")}</label>
+
+          <div className="lamp-heading-block">
+            <h2>{L("স্বাগতম।", "Welcome back.")}</h2>
+            <p className="lamp-sub">
+              {lampOn
+                ? L("আপনার জন্য আলো জ্বলছে — নিচে লগইন তথ্য দিন।", "The light's on for you — sign in below.")
+                : L("আলো জ্বালাতে বামের দড়িতে টান দিন বা নিচে লগইন করুন।", "Pull the cord on the left to light up, or sign in below.")}
+            </p>
+          </div>
+
+          <div className="role-tabs three lamp-role-tabs" ref={roleTabsRef}>
+            <button type="button" className={role === "master" ? "on" : ""} onClick={() => switchRole("master")}>{L("মাস্টার অ্যাডমিন", "Master Admin")}</button>
+            <button type="button" className={role === "admin" ? "on" : ""} onClick={() => switchRole("admin")}>{L("শিক্ষক / স্টাফ", "Teacher / Staff")}</button>
+            <button type="button" className={role === "student" ? "on" : ""} onClick={() => switchRole("student")}>{L("শিক্ষার্থী", "Student")}</button>
+          </div>
+
+          {!isStudentTab && (
+            <div className="lamp-year-box">
+              <label>
+                📅 {L("ধাপ ১: সাল / শিক্ষাবর্ষ নির্বাচন করুন *", "Step 1: Select Academic Year *")}
+              </label>
+              <select value={year} onChange={e => setYear(normalizeYearId(e.target.value))}>
+                {yrList.map(y => (
+                  <option key={y} value={y}>{L(`শিক্ষাবর্ষ ${fmtYear(y, lang)}`, `Academic Year ${fmtYear(y, lang)}`)}</option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          <div className="lamp-field">
+            <label>{isStudentTab ? L("শিক্ষার্থী ইউজার আইডি (যেমন: 26-06A-4821)", "Student User ID (e.g. 26-06A-4821)") : isMasterTab ? L("মাস্টার অ্যাডমিন ইউজার আইডি", "Master Admin User ID") : L("শিক্ষক / স্টাফ ইমেইল (ইউজার আইডি)", "Teacher / Staff Email (User ID)")}</label>
             <input
-              type="password"
-              value={confirmPass}
-              onChange={e => setConfirmPass(e.target.value)}
-              placeholder={L("পাসওয়ার্ডটি আবার লিখুন", "Re-enter password")}
-              autoComplete="new-password"
+              type={role === "admin" ? "email" : "text"}
+              value={id}
+              onChange={e => setId(e.target.value)}
+              readOnly={showSetup}
+              placeholder={isStudentTab ? L("যেমন: 26-06A-4821", "e.g. 26-06A-4821") : isMasterTab ? authStatus.masterAdminEmail : L("যেমন: teacher@school.com", "e.g. teacher@school.com")}
+              autoComplete="username"
             />
           </div>
-        )}
-        {isMasterTab && !showSetup && (
-          <button type="button" className="btn btn-ghost btn-block" style={{ marginTop: 12 }}
-            onClick={() => { setId(authStatus.masterAdminEmail || MASTER_ADMIN_ID); setError(""); }}>
-            {L("মাস্টার অ্যাডমিন আইডি বসান", "Fill Master Admin ID")} ({authStatus.masterAdminEmail || MASTER_ADMIN_ID})
-          </button>
-        )}
-        {error && (
-          <div role="alert" style={{ marginTop: 12, padding: "10px 12px", borderRadius: 8, background: "var(--danger-soft)", color: "var(--danger)", fontSize: "13.5px", fontWeight: 600 }}>
-            {error}
+
+          <div className="lamp-field">
+            <label>{showSetup ? L("মাস্টার অ্যাডমিন পাসওয়ার্ড সেট করুন", "Set Master Admin Password") : L("পাসওয়ার্ড", "Password")}</label>
+            <div className="lamp-pass-wrap">
+              <input
+                type={showPass ? "text" : "password"}
+                value={pass}
+                onChange={e => setPass(e.target.value)}
+                placeholder={showSetup ? L("নতুন পাসওয়ার্ড লিখুন (কমপক্ষে ৬ অক্ষর)", "Enter new password (min 6 chars)") : L("পাসওয়ার্ড লিখুন", "Enter password")}
+                autoComplete={showSetup ? "new-password" : "current-password"}
+              />
+              <button
+                type="button"
+                className="lamp-pass-toggle"
+                onClick={() => setShowPass(p => !p)}
+                aria-label={showPass ? L("পাসওয়ার্ড লুকান", "Hide password") : L("পাসওয়ার্ড দেখুন", "Show password")}
+                title={showPass ? L("পাসওয়ার্ড লুকান", "Hide password") : L("পাসওয়ার্ড দেখুন", "Show password")}
+              >
+                {showPass ? "🙈" : "👁"}
+              </button>
+            </div>
           </div>
-        )}
-        <div className="note-box">
-          {showSetup
-            ? <><b>{L("প্রথমবার মাস্টার অ্যাডমিন সেটআপ:", "First-time Master Setup:")}</b> {L("সার্ভার পাসওয়ার্ড এখনো নির্ধারিত হয়নি। একবার পাসওয়ার্ড সেট করলে তা এনক্রিপ্টেড (scrypt) অবস্থায় সংরক্ষিত হবে এবং পরবর্তীতে একই আইডি ও পাসওয়ার্ড দিয়ে সব অ্যাক্সেস পাবেন।", "Server password is not set yet. Once created, it is securely encrypted (scrypt) and grants full access.")}</>
-            : isMasterTab
-              ? <><b>{L("পূর্ণ অ্যাক্সেস:", "Full Access:")}</b> {L(`নির্ধারিত মাস্টার অ্যাডমিন আইডি (${authStatus.masterAdminEmail || MASTER_ADMIN_ID}) ও সঠিক পাসওয়ার্ড দিয়ে প্রবেশ করলে স্কুল ও অফিস ম্যানেজমেন্টের সব মডিউল, সেটিংস ও ব্যাকআপ অ্যাক্সেস পাবেন।`, `Sign in with ${authStatus.masterAdminEmail || MASTER_ADMIN_ID} for complete access to all school and office modules, settings, and backups.`)}</>
-              : isStudentTab
-                ? <><b>{L("শিক্ষার্থী পোর্টাল:", "Student Portal:")}</b> {L("অ্যাডমিন আপনার অনলাইন ভর্তি আবেদন অ্যাপ্রুভ করার পর শ্রেণি ও শাখা ভিত্তিক ইউজার আইডি ও আপনার সেট করা পাসওয়ার্ড দিয়ে লগইন করে সম্পূর্ণ প্রোফাইল ও বকেয়া পরিশোধ করতে পারবেন।", "Once your online admission is approved by Admin, log in with your class/section User ID and your password to view your profile and submit fee receipts.")}</>
-                : <><b>{L("শিক্ষক / কর্মচারী লগইন:", "Teacher / Staff Login:")}</b> {L("অ্যাডমিন প্যানেলের “শিক্ষক ও কর্মচারী আইডি” থেকে তৈরি ইমেইল (ইউজার আইডি) ও পাসওয়ার্ড দিয়ে প্রবেশ করুন। পূর্ণ অ্যাক্সেসের জন্য মাস্টার অ্যাডমিন হিসেবে লগইন করুন।", "Sign in with the Email (User ID) and password created in Admin Panel → Teacher & Staff IDs. Sign in as Master Admin for full access.")}</>}
-        </div>
-        <div style={{ display: "flex", gap: 9, flexWrap: "wrap" }}>
-          <button type="submit" className="btn btn-brand" style={{ flex: 1 }} disabled={busy || authStatus.loading}>
-            {busy ? L("যাচাই হচ্ছে...", "Verifying...") : showSetup ? L("পাসওয়ার্ড সেট করে প্রবেশ করুন", "Set Password & Enter") : L("লগইন করে কনসোল খুলুন", "Sign In & Open Console")}
-          </button>
-          <button type="button" className="btn btn-ghost" onClick={close}>{L("বন্ধ করুন", "Close")}</button>
-        </div>
-      </form>
+
+          {showSetup && (
+            <div className="lamp-field">
+              <label>{L("পাসওয়ার্ড নিশ্চিত করুন", "Confirm Password")}</label>
+              <input
+                type={showPass ? "text" : "password"}
+                value={confirmPass}
+                onChange={e => setConfirmPass(e.target.value)}
+                placeholder={L("পাসওয়ার্ডটি আবার লিখুন", "Re-enter password")}
+                autoComplete="new-password"
+              />
+            </div>
+          )}
+
+          {isMasterTab && !showSetup && (
+            <button
+              type="button"
+              className="lamp-quick-fill-btn"
+              onClick={() => { setId(authStatus.masterAdminEmail || MASTER_ADMIN_ID); setError(""); }}
+            >
+              {L("মাস্টার অ্যাডমিন আইডি বসান", "Fill Master Admin ID")} ({authStatus.masterAdminEmail || MASTER_ADMIN_ID})
+            </button>
+          )}
+
+          {error && (
+            <div role="alert" className="lamp-error-box">
+              {error}
+            </div>
+          )}
+
+          <div className="lamp-note-box">
+            {showSetup
+              ? <><b>{L("প্রথমবার মাস্টার অ্যাডমিন সেটআপ:", "First-time Master Setup:")}</b> {L("সার্ভার পাসওয়ার্ড এখনো নির্ধারিত হয়নি। একবার পাসওয়ার্ড সেট করলে তা এনক্রিপ্টেড (scrypt) অবস্থায় সংরক্ষিত হবে এবং পরবর্তীতে একই আইডি ও পাসওয়ার্ড দিয়ে সব অ্যাক্সেস পাবেন।", "Server password is not set yet. Once created, it is securely encrypted (scrypt) and grants full access.")}</>
+              : isMasterTab
+                ? <><b>{L("পূর্ণ অ্যাক্সেস:", "Full Access:")}</b> {L(`নির্ধারিত মাস্টার অ্যাডমিন আইডি (${authStatus.masterAdminEmail || MASTER_ADMIN_ID}) ও সঠিক পাসওয়ার্ড দিয়ে প্রবেশ করলে স্কুল ও অফিস ম্যানেজমেন্টের সব মডিউল, সেটিংস ও ব্যাকআপ অ্যাক্সেস পাবেন।`, `Sign in with ${authStatus.masterAdminEmail || MASTER_ADMIN_ID} for complete access to all school and office modules, settings, and backups.`)}</>
+                : isStudentTab
+                  ? <><b>{L("শিক্ষার্থী পোর্টাল:", "Student Portal:")}</b> {L("অ্যাডমিন আপনার অনলাইন ভর্তি আবেদন অ্যাপ্রুভ করার পর শ্রেণি ও শাখা ভিত্তিক ইউজার আইডি ও আপনার সেট করা পাসওয়ার্ড দিয়ে লগইন করে সম্পূর্ণ প্রোফাইল ও বকেয়া পরিশোধ করতে পারবেন।", "Once your online admission is approved by Admin, log in with your class/section User ID and your password to view your profile and submit fee receipts.")}</>
+                  : <><b>{L("শিক্ষক / কর্মচারী লগইন:", "Teacher / Staff Login:")}</b> {L("অ্যাডমিন প্যানেলের “শিক্ষক ও কর্মচারী আইডি” থেকে তৈরি ইমেইল (ইউজার আইডি) ও পাসওয়ার্ড দিয়ে প্রবেশ করুন। পূর্ণ অ্যাক্সেসের জন্য মাস্টার অ্যাডমিন হিসেবে লগইন করুন।", "Sign in with the Email (User ID) and password created in Admin Panel → Teacher & Staff IDs. Sign in as Master Admin for full access.")}</>}
+          </div>
+
+          <div className="lamp-submit-row">
+            <button type="submit" className="lamp-submit-btn" disabled={busy || authStatus.loading}>
+              {busy ? L("যাচাই হচ্ছে...", "Verifying...") : showSetup ? L("পাসওয়ার্ড সেট করে প্রবেশ করুন", "Set Password & Enter") : L("লগইন করে কনসোল খুলুন", "Sign In & Open Console")}
+            </button>
+            <button type="button" className="lamp-cancel-btn" onClick={close}>{L("বন্ধ করুন", "Close")}</button>
+          </div>
+        </form>
+      </div>
     </div>
   );
 }
@@ -3401,7 +3559,7 @@ const BD_MONTHS = [
 
 
 
-function AdmissionModal({ close, submit, showCost, costTypes, classList, classes, activeYear, availableYears, initialClass = "", initialSection = "", isAdminNewStudent = false }) {
+function AdmissionModal({ close, submit, showCost, costTypes, classList, classes, activeYear, availableYears, settings = {}, initialClass = "", initialSection = "", isAdminNewStudent = false }) {
   const { lang, L } = useLang();
   const yrList = sortYearList(availableYears);
   const opts = classList && classList.length ? classList : CLASS_NAMES;
@@ -3452,6 +3610,7 @@ function AdmissionModal({ close, submit, showCost, costTypes, classList, classes
   const [idCopied, setIdCopied] = useState(false);
   const [formErr, setFormErr] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [pdfPreviewOpen, setPdfPreviewOpen] = useState(false);
 
   const generatedUserId = buildStudentUserId(f.year, f.cls, f.section, idSuffix);
 
@@ -3666,9 +3825,12 @@ function AdmissionModal({ close, submit, showCost, costTypes, classList, classes
   return (
     <div className="modal-bg" onClick={e => { if (e.target === e.currentTarget) close(); }}>
       <form className="modal wide" onSubmit={onSubmit}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
           <h2 style={{ margin: 0 }}>{L("অনলাইন ভর্তির আবেদন", "Online Admission Application")}</h2>
-          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setPdfPreviewOpen(true)}>
+              📄 {L("ফরম PDF", "Form PDF")}
+            </button>
             <LangSwitch compact />
             <button type="button" className="btn btn-ghost btn-sm" onClick={close}>{L("বন্ধ করুন", "Close")}</button>
           </div>
@@ -4050,9 +4212,22 @@ function AdmissionModal({ close, submit, showCost, costTypes, classList, classes
           <button type="submit" className="btn btn-brand" style={{ flex: 1 }} disabled={submitting || scanState.status === "loading"}>
             {submitting ? L("জমা হচ্ছে…", "Submitting…") : L("আবেদন জমা দিন", "Submit Application")}
           </button>
+          <button type="button" className="btn btn-ghost" onClick={() => setPdfPreviewOpen(true)}>
+            📄 {L("ফরম PDF ডাউনলোড", "Download Form PDF")}
+          </button>
           <button type="button" className="btn btn-ghost" onClick={close}>{L("বন্ধ করুন", "Close")}</button>
         </div>
       </form>
+      {pdfPreviewOpen && (
+        <AdmissionFormPdfModal
+          admission={{ ...f, year: normalizeYearId(f.year), studentUserId: generatedUserId }}
+          settings={settings}
+          activeYear={f.year}
+          costTypes={costTypes}
+          showCost={showCost}
+          onClose={() => setPdfPreviewOpen(false)}
+        />
+      )}
     </div>
   );
 }
@@ -4473,6 +4648,7 @@ function Console({
   const [viewAdm, setViewAdm] = useState(null);
   const [viewAdmTab, setViewAdmTab] = useState("profile");
   const [editAdm, setEditAdm] = useState(null);
+  const [admFormPdfTarget, setAdmFormPdfTarget] = useState(null);
   const [confirmDelAdmId, setConfirmDelAdmId] = useState(null);
   const [selectedFullInfoIds, setSelectedFullInfoIds] = useState([]);
   const [confirmBulkDelFullInfo, setConfirmBulkDelFullInfo] = useState(false);
@@ -10692,6 +10868,13 @@ function Console({
 
         {mod === "admissions" && <div>
           <h1>{L("ভর্তি আবেদন", "Admission Applications")}</h1>
+          <div className="toolbar">
+            <span className="pill pill-info">{L("মোট আবেদন:", "Total Applications:")} {fmtNum(data.admissions.length, lang)}</span>
+            <span className="sp"></span>
+            <button type="button" className="btn btn-brand btn-sm" onClick={() => setAdmFormPdfTarget({ admission: null, initialBlank: true })}>
+              📄 {L("খালি ভর্তি ফরম PDF", "Blank Admission Form PDF")}
+            </button>
+          </div>
           {data.admissions.length === 0
             ? <div className="card empty"><b>{L("কোনো আবেদন নেই", "No Applications")}</b></div>
             : <div className="table-wrap"><table><thead><tr><th>{L("নাম", "Name")}</th><th>{L("শ্রেণি ও শাখা", "Class & Section")}</th><th>{L("অভিভাবক", "Guardian")}</th><th>{L("মোবাইল", "Phone")}</th><th>{L("অবস্থা", "Status")}</th><th>{L("অ্যাকশন", "Action")}</th></tr></thead><tbody>
@@ -10717,6 +10900,7 @@ function Console({
                   <td>
                     <div className="row-actions">
                       <button className="mini-btn" onClick={() => openViewAdmModal(a, "profile")}>{L("বিস্তারিত", "Details")}</button>
+                      <button className="mini-btn" style={{ background: "var(--brand-soft)", color: "var(--brand-dark)", borderColor: "var(--brand)" }} onClick={() => setAdmFormPdfTarget({ admission: a, initialBlank: false })}>📄 {L("ফরম PDF", "Form PDF")}</button>
                       {canEditMod("admissions") && <button className="mini-btn" style={{ background: "var(--accent-soft)", color: "var(--ink)", borderColor: "var(--accent)" }} onClick={() => setEditAdm(a)}>{L("এডিট", "Edit")}</button>}
                       {canEditMod("admissions") && a.status === "pending" && <>
                         <button className="mini-btn" style={{ background: "var(--brand)", color: "#fff", borderColor: "var(--brand)" }} onClick={() => approveAdmission(a)}>{L("অনুমোদন", "Approve")}</button>
@@ -11178,6 +11362,13 @@ function Console({
                   <button
                     type="button"
                     className="btn btn-brand btn-sm"
+                    onClick={() => setAdmFormPdfTarget({ admission: a, initialBlank: false })}
+                  >
+                    📄 {L("ভর্তি ফরম PDF", "Admission Form PDF")}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
                     onClick={() => {
                       const targetKey = a._entryId || (a._studentId ? ("stu-" + a._studentId) : a.id);
                       setFullInfoDownloadTargetId(targetKey);
@@ -11624,9 +11815,22 @@ function Console({
         />
       )}
 
+      {admFormPdfTarget && (
+        <AdmissionFormPdfModal
+          admission={admFormPdfTarget.admission}
+          settings={S}
+          activeYear={admFormPdfTarget.admission?.year || curYr}
+          costTypes={costTypes}
+          showCost={showCostAtAdmission}
+          initialBlank={Boolean(admFormPdfTarget.initialBlank)}
+          onClose={() => setAdmFormPdfTarget(null)}
+        />
+      )}
+
       {showStudentForm && !editStudent && (
         <AdmissionModal
           isAdminNewStudent
+          settings={S}
           close={() => { setShowStudentForm(false); setEditStudent(null); }}
           submit={async formValues => {
             if (!onAdminAddStudent) return;
@@ -15893,6 +16097,7 @@ function AppInner() {
   const [staffAccounts, setStaffAccounts] = useState([]);
   const [loginOpen, setLoginOpen] = useState(false);
   const [admissionOpen, setAdmissionOpen] = useState(false);
+  const [admPdfModal, setAdmPdfModal] = useState(null);
   const [recruitmentOpen, setRecruitmentOpen] = useState(false);
   const [admConfirmInfo, setAdmConfirmInfo] = useState(null);
   const [toastMsg, setToastMsg] = useState(null);
@@ -17238,6 +17443,7 @@ function AppInner() {
           section: finalAdm.section,
           year: targetYr,
           studentUserId: finalAdm.studentUserId || localAdm.studentUserId || "",
+          admissionRecord: finalAdm,
         });
         toast(L(
           `${fmtYear(targetYr, "bn")} শিক্ষাবর্ষের আবেদন জমা হয়েছে — অ্যাডমিন অ্যাপ্রুভালের অপেক্ষায়`,
@@ -17611,12 +17817,12 @@ function AppInner() {
             onRefreshRecruitmentApplications={refreshRecruitmentApplications}
             staffAccounts={staffAccounts}
             onStaffAccountsChange={setStaffAccounts} />
-        : <Landing data={data} user={user} goConsole={goConsole} openLogin={() => setLoginOpen(true)} logout={logout} openAdmission={() => setAdmissionOpen(true)} openRecruitment={() => setRecruitmentOpen(true)} toast={toast} publicStats={publicStats}
+        : <Landing data={data} user={user} goConsole={goConsole} openLogin={() => setLoginOpen(true)} logout={logout} openAdmission={() => setAdmissionOpen(true)} openAdmissionPdf={() => setAdmPdfModal({ admission: null, initialBlank: true })} openRecruitment={() => setRecruitmentOpen(true)} toast={toast} publicStats={publicStats}
             activeYear={activeYear}
             availableYears={availableYears}
             onChangeYear={switchYear} />}
-      {loginOpen && <LoginModal close={() => setLoginOpen(false)} onLogin={onLogin} activeYear={activeYear} availableYears={availableYears} />}
-      {admissionOpen && <AdmissionModal close={() => setAdmissionOpen(false)} submit={submitAdmission} showCost={data.settings.showYearlyCostAtAdmission !== false} costTypes={costTypesOf(data)} classList={classOptionsOf(data)} classes={data.classes} activeYear={activeYear} availableYears={availableYears} />}
+      {loginOpen && <LoginModal close={() => setLoginOpen(false)} onLogin={onLogin} activeYear={activeYear} availableYears={availableYears} settings={data.settings} />}
+      {admissionOpen && <AdmissionModal close={() => setAdmissionOpen(false)} submit={submitAdmission} showCost={data.settings.showYearlyCostAtAdmission !== false} costTypes={costTypesOf(data)} classList={classOptionsOf(data)} classes={data.classes} activeYear={activeYear} availableYears={availableYears} settings={data.settings} />}
       {recruitmentOpen && (
         <RecruitmentPublicModal
           schoolName={data.settings?.name}
@@ -17665,11 +17871,37 @@ function AppInner() {
             <div className="note-box">
               <b>{L("গুরুত্বপূর্ণ:", "Important:")}</b> {L("অনুগ্রহ করে এই ইউজার আইডিটি সংরক্ষণ করে রাখুন।", "Please save this Student User ID for logging into the Student Portal.")}
             </div>
-            <button type="button" className="btn btn-brand btn-block" onClick={() => setAdmConfirmInfo(null)}>
-              {L("ঠিক আছে", "OK, Got It")}
-            </button>
+            <div style={{ display: "grid", gap: 8 }}>
+              {admConfirmInfo.admissionRecord && (
+                <button
+                  type="button"
+                  className="btn btn-brand btn-block"
+                  onClick={() => setAdmPdfModal({ admission: admConfirmInfo.admissionRecord, initialBlank: false })}
+                >
+                  📄 {L("পূরণকৃত ভর্তি ফরম PDF ডাউনলোড", "Download Submitted Form PDF")}
+                </button>
+              )}
+              <button
+                type="button"
+                className={admConfirmInfo.admissionRecord ? "btn btn-ghost btn-block" : "btn btn-brand btn-block"}
+                onClick={() => setAdmConfirmInfo(null)}
+              >
+                {L("ঠিক আছে", "OK, Got It")}
+              </button>
+            </div>
           </div>
         </div>
+      )}
+      {admPdfModal && (
+        <AdmissionFormPdfModal
+          admission={admPdfModal.admission}
+          settings={data.settings}
+          activeYear={admPdfModal.admission?.year || activeYear}
+          costTypes={costTypesOf(data)}
+          showCost={data.settings.showYearlyCostAtAdmission !== false}
+          initialBlank={Boolean(admPdfModal.initialBlank)}
+          onClose={() => setAdmPdfModal(null)}
+        />
       )}
       {toastMsg && <div className={"toast" + (toastMsg.isErr ? " err" : "")}>{toastMsg.msg}</div>}
     </div>
