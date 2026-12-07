@@ -1,4 +1,5 @@
 import React, { useMemo, useState, useEffect } from "react";
+import { useElasticIndicator } from "./motion";
 import {
   ROUTINE_ALL_DAYS,
   toBnStr,
@@ -1576,6 +1577,8 @@ export default function RoutineModule({
   // View controls
   const [activeTab, setActiveTab] = useState("master"); // master | teacher | class
   const [masterLayout, setMasterLayout] = useState("summary"); // summary (PDF format) | detailed
+  const routineTabsRef = useElasticIndicator(activeTab);
+  const masterLayoutTabsRef = useElasticIndicator(`${masterLayout}|${activeTab}`);
   const [showClassSelector, setShowClassSelector] = useState(true);
   const [showCustomizer, setShowCustomizer] = useState(false);
   const [showPeriodDurations, setShowPeriodDurations] = useState(false);
@@ -2229,7 +2232,7 @@ export default function RoutineModule({
 
       {/* Segmented Navigation Tabs (৩ ধরনের রুটিন) + Builder Controls */}
       <div className="routine-nav-bar">
-        <div className="routine-tabs" role="tablist" aria-label={L("রুটিনের ধরন", "Routine View Type")}>
+        <div className="routine-tabs" ref={routineTabsRef} role="tablist" aria-label={L("রুটিনের ধরন", "Routine View Type")}>
           {[
             { id: "master", label: L("১. মাস্টার রুটিন", "1. Master Routine") },
             { id: "class", label: L("২. শ্রেণি ভিত্তিক রুটিন", "2. Class-wise Routine") },
@@ -2978,7 +2981,7 @@ export default function RoutineModule({
       {activeTab === "master" && (
         <div>
           <div className="toolbar no-print">
-            <div className="routine-tabs" role="group" aria-label={L("মাস্টার রুটিন ফরমেট", "Master Routine Format")}>
+            <div className="routine-tabs" ref={masterLayoutTabsRef} role="group" aria-label={L("মাস্টার রুটিন ফরমেট", "Master Routine Format")}>
               <button
                 type="button"
                 className={`routine-tab-btn ${masterLayout === "summary" ? "on" : ""}`}

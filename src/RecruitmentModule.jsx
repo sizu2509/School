@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from "react";
 import { useLang, fmtNum, fmtDate } from "./i18n.js";
+import { useElasticIndicator } from "./motion";
 
 export const RECRUITMENT_DESIGNATION_OPTIONS = [
   { v: "সহকারী শিক্ষক", bn: "সহকারী শিক্ষক (Teachers)", en: "Assistant Teacher (Teachers)" },
@@ -1577,6 +1578,7 @@ export function RecruitmentAdminModule({
 }) {
   const { lang, L } = useLang();
   const [tab, setTab] = useState("pending"); // "pending" | "provisional" | "approved" | "all"
+  const recTabsRef = useElasticIndicator(tab);
   const [search, setSearch] = useState("");
   const [pdfApp, setPdfApp] = useState(null);
   const [editApp, setEditApp] = useState(null);
@@ -1673,7 +1675,7 @@ export function RecruitmentAdminModule({
       </div>
 
       {/* ট্যাব বার */}
-      <div className="stu-sheet-tabs">
+      <div className="stu-sheet-tabs" ref={recTabsRef}>
         <button
           type="button"
           className={`stu-sheet-tab ${tab === "pending" ? "on" : ""}`}

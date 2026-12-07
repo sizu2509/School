@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useEffect } from "react";
+import { useElasticIndicator } from "./motion";
 import {
   useLang,
   fmtNum,
@@ -195,6 +196,8 @@ export default function ExamSeatPlanModule({
   // Top sub-tabs inside Exam Seat Plan (1. Routine [Master -> Class-wise] -> 2. Select Students & Room -> 3. Seat Plan -> 4. Seat Tags -> 5. Attendance)
   const [subTab, setSubTab] = useState("routine"); // routine | generator | seatplan | tags | attendance
   const [routineView, setRoutineView] = useState("master"); // master | classwise
+  const subTabsRef = useElasticIndicator(subTab);
+  const routineViewTabsRef = useElasticIndicator(`${routineView}|${subTab}`);
 
   // Create new Exam Campaign inline
   const [newExamModal, setNewExamModal] = useState(false);
@@ -1383,7 +1386,7 @@ export default function ExamSeatPlanModule({
 
       {/* Sub-navigation Tabs */}
       <div className="routine-nav-bar no-print">
-        <div className="routine-tabs">
+        <div className="routine-tabs" ref={subTabsRef}>
           <button type="button" className={`routine-tab-btn${subTab === "routine" ? " on" : ""}`} onClick={() => setSubTab("routine")}>
             📅 {L("১. মাস্টার ও ক্লাস ওয়াইজ রুটিন", "1. Master & Class-wise Routine")}
           </button>
@@ -1413,7 +1416,7 @@ export default function ExamSeatPlanModule({
           {/* Master-First -> Class-Wise Step Switcher */}
           <div className="card no-print" style={{ padding: "12px 16px" }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-              <div className="routine-tabs">
+              <div className="routine-tabs" ref={routineViewTabsRef}>
                 <button
                   type="button"
                   className={`routine-tab-btn${routineView === "master" ? " on" : ""}`}

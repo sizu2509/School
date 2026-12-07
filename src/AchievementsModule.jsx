@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useEffect } from "react";
 import { useLang, fmtNum, fmtDate, fmtYear } from "./i18n.js";
+import { useElasticIndicator } from "./motion";
 
 export const ACHIEVEMENT_CATEGORIES = [
   { id: "result", bn: "রেজাল্ট / একাডেমিক সাফল্য", en: "Results & Academic" },
@@ -344,6 +345,8 @@ export function AchievementsPublicSection({
     return active || yearOptions[0] || "all";
   });
   const [selectedCategory, setSelectedCategory] = useState("all");
+  const achYearBarRef = useElasticIndicator(selectedYear);
+  const achCatBarRef = useElasticIndicator(selectedCategory);
   const [search, setSearch] = useState("");
   const [lightboxState, setLightboxState] = useState(null); // { item, photoIdx }
 
@@ -426,7 +429,7 @@ export function AchievementsPublicSection({
             <label htmlFor="ach-pub-year" style={{ marginBottom: 4 }}>
               {L("১. সাল নির্বাচন করুন", "1. Select Year")}
             </label>
-            <div className="ach-year-bar">
+            <div className="ach-year-bar" ref={achYearBarRef}>
               {yearOptions.map(y => (
                 <button
                   key={y}
@@ -463,7 +466,7 @@ export function AchievementsPublicSection({
           <label style={{ marginBottom: 6 }}>
             {L("২. অর্জনের ধরন / বিভাগ", "2. Achievement Category")}
           </label>
-          <div className="edu-filter-bar" style={{ paddingBottom: 4, marginBottom: 0 }}>
+          <div className="edu-filter-bar" ref={achCatBarRef} style={{ paddingBottom: 4, marginBottom: 0 }}>
             <button
               type="button"
               className={`edu-filter-btn${selectedCategory === "all" ? " on" : ""}`}

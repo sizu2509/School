@@ -35,6 +35,7 @@ import {
   buildTenFullInfoStudentsData,
   yearSnapshotNeeds2026TenFullInfoSeed
 } from "./studentSeedUtils.js";
+import { useElasticIndicator, useClipReveal } from "./motion";
 import "./index.css";
 
 /* ছবি: এই ফাইলগুলো প্রজেক্টের public/assets/ ফোল্ডারে রাখুন
@@ -2119,6 +2120,14 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, open
   const [clsSlide, setClsSlide] = useState(0);
   const [clsPaused, setClsPaused] = useState(false);
   const [clsHover, setClsHover] = useState(false);
+  const navWrapRef = useElasticIndicator(page);
+  const noticeTabsRef = useElasticIndicator(`${noticeFilter}|${page}`);
+  const clsJumpRef = useElasticIndicator(`${clsSlide}|${page}`);
+  const eduFilterRef = useElasticIndicator(`${eduLinkCat}|${page}`);
+  const landingStageRef = useClipReveal(page, {
+    axis: "horizontal",
+    order: ["home", "principal", "teachers", "notices", "circulars", "homework", "achievements", "govt-links", "contact"],
+  });
   const loadOfficialNotices = async (refresh = false) => {
     setOfficialLoading(true);
     setOfficialError(false);
@@ -2280,7 +2289,7 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, open
     return (
       <div className="card">
         <div className="notice-bar">
-          <div className="notice-tabs" role="tablist" aria-label={L("নোটিশ উৎস নির্বাচন", "Filter notice source")}>
+          <div className="notice-tabs" ref={noticeTabsRef} role="tablist" aria-label={L("নোটিশ উৎস নির্বাচন", "Filter notice source")}>
             {tabs.map(tb => (
               <button
                 type="button"
@@ -2498,7 +2507,7 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, open
         </div>
       </div></header>
 
-      <nav className="mainnav"><div className="wrap">
+      <nav className="mainnav"><div className="wrap" ref={navWrapRef}>
         <button className={page === "home" ? "on" : ""} onClick={() => navTo("home")}>{L("হোম", "Home")}</button>
         <button className={page === "principal" ? "on" : ""} onClick={() => navTo("principal")}>{L("প্রধানের বার্তা", "Principal's Message")}</button>
         <button className={page === "teachers" ? "on" : ""} onClick={() => navTo("teachers")}>{L("শিক্ষকবৃন্দ", "Teachers")}</button>
@@ -2511,6 +2520,7 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, open
         <button onClick={openAdmission}>{L("অনলাইন ভর্তি", "Online Admission")}</button>
       </div></nav>
 
+      <div className="landing-stage" ref={landingStageRef}>
       {page === "home" && <div className="home-body">
         <div className="slideshow">
           <div className="track" style={{ transform: "translateX(-" + slide * 100 + "%)" }}>
@@ -2638,7 +2648,7 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, open
               ? <div className="card empty"><b>{L("শ্রেণি তথ্য নেই", "No class records")}</b>{L("কনসোল থেকে শ্রেণি যোগ করলে এখানে দেখা যাবে।", "Add classes in console to show them here.")}</div>
               : (
                 <React.Fragment>
-                  <div className="cls-jump-bar" role="tablist" aria-label={L("শ্রেণি নির্বাচন", "Select class slide")}>
+                  <div className="cls-jump-bar" ref={clsJumpRef} role="tablist" aria-label={L("শ্রেণি নির্বাচন", "Select class slide")}>
                     {data.classes.map((c, idx) => (
                       <button
                         type="button"
@@ -2872,7 +2882,7 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, open
           </div>
           <button type="button" className="btn btn-ghost btn-sm" onClick={() => navTo("home")}>{L("← হোমপেজে ফিরুন", "← Back to Home")}</button>
         </div>
-        <div className="edu-filter-bar" role="tablist" aria-label={L("ওয়েবসাইট ক্যাটাগরি", "Website category filter")}>
+        <div className="edu-filter-bar" ref={eduFilterRef} role="tablist" aria-label={L("ওয়েবসাইট ক্যাটাগরি", "Website category filter")}>
           <button
             type="button"
             role="tab"
@@ -3007,6 +3017,7 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, open
       {page === "contact" && <div className="wrap"><section className="section">
         <div className="sec-head"><h2>{L("যোগাযোগ", "Contact")}</h2></div><ContactBlock />
       </section></div>}
+      </div>
 
       {publicTeacherId && (() => {
         const pt = data.teachers.find(x => x.id === publicTeacherId);
@@ -3145,6 +3156,7 @@ function LoginModal({ close, onLogin, activeYear, availableYears }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [authStatus, setAuthStatus] = useState({ loading: true, needsMasterSetup: false, masterAdminEmail: MASTER_ADMIN_ID });
+  const roleTabsRef = useElasticIndicator(role);
 
   useEffect(() => {
     let active = true;
@@ -3253,7 +3265,7 @@ function LoginModal({ close, onLogin, activeYear, availableYears }) {
             ? L("অনলাইন ভর্তি আবেদন অ্যাডমিন অ্যাপ্রুভ করার পর ভর্তির সময় পাওয়া ইউজার আইডি ও আপনার দেওয়া পাসওয়ার্ড দিয়ে প্রবেশ করুন।", "Sign in with your assigned Student User ID and self-created password once your admission is approved.")
             : L("প্রথমে সাল (শিক্ষাবর্ষ) নির্বাচন করে লগইন করুন। মাস্টার অ্যাডমিন দিয়ে প্রবেশ করলে সকল মডিউলের পূর্ণ অ্যাক্সেস পাবেন।", "Select the Academic Year first to begin. Master Admin gets full access to all modules.")}
         </p>
-        <div className="role-tabs three">
+        <div className="role-tabs three" ref={roleTabsRef}>
           <button type="button" className={role === "master" ? "on" : ""} onClick={() => switchRole("master")}>{L("মাস্টার অ্যাডমিন", "Master Admin")}</button>
           <button type="button" className={role === "admin" ? "on" : ""} onClick={() => switchRole("admin")}>{L("শিক্ষক / স্টাফ", "Teacher / Staff")}</button>
           <button type="button" className={role === "student" ? "on" : ""} onClick={() => switchRole("student")}>{L("শিক্ষার্থী", "Student")}</button>
@@ -4438,6 +4450,16 @@ function Console({
   }, [allowedSet, visibleModules, mod]);
   const [search, setSearch] = useState("");
   const [studentSheetTab, setStudentSheetTab] = useState("manage");
+  const modOrder = useMemo(() => visibleModules.map(m => m.id), [visibleModules]);
+  const sideNavRef = useElasticIndicator(mod);
+  const stuTabsRef = useElasticIndicator(`${studentSheetTab}|${mod}`);
+  const mainStageRef = useClipReveal(mod === "students" ? `${mod}|${studentSheetTab}` : mod, {
+    axis: "vertical",
+    order: modOrder,
+  });
+  const attTabsRef = useElasticIndicator(`${attMode}|${mod}`);
+  const resTabsRef = useElasticIndicator(`${resExamType}|${mod}`);
+  const viewAdmTabsRef = useElasticIndicator(`${viewAdmTab}|${Boolean(viewAdm)}`);
   const [studentClassFilter, setStudentClassFilter] = useState("সব");
   const [studentSectionFilter, setStudentSectionFilter] = useState("সব");
   const [pendingClassFilter, setPendingClassFilter] = useState("সব");
@@ -6858,7 +6880,7 @@ function Console({
           <span style={{ fontSize: 12, fontWeight: 700, color: "#fff" }}>📅 {fmtYear(curYr, lang)}</span>
           <LangSwitch compact dark />
         </div>
-        <nav className="side-nav">
+        <nav className="side-nav" ref={sideNavRef}>
           {visibleModules.map(m => (
             <React.Fragment key={m.id}>
               {m.id === firstSchoolId && <div className="side-group">{L("🏫 স্কুল ম্যানেজমেন্ট", "🏫 School Management")}</div>}
@@ -6966,6 +6988,7 @@ function Console({
             </div>
           </div>
         </div>
+        <div className="main-stage" ref={mainStageRef}>
         {mod === "no-access" && (
           <div className="card empty" style={{ marginTop: 24, padding: 28 }}>
             <b>🔒 {L("কোনো মডিউল অ্যাক্সেস দেওয়া হয়নি", "No Module Access Assigned")}</b>
@@ -7439,6 +7462,136 @@ function Console({
             <div className="kpi"><b>{taka(collected)}</b><span>{L("ফি আদায়", "Fees Collected")}</span></div>
             <div className="kpi"><b>{taka(dues)}</b><span>{L("মোট বকেয়া", "Total Dues")}</span></div>
           </div>
+          {(() => {
+            const classOrder = CLASS_NAMES;
+            const countMap = new Map();
+            (data.classes || []).forEach(c => {
+              if (c && c.name && !countMap.has(c.name)) countMap.set(c.name, 0);
+            });
+            (data.students || []).forEach(st => {
+              const clsName = st && st.cls ? st.cls : "";
+              if (clsName) countMap.set(clsName, (countMap.get(clsName) || 0) + 1);
+            });
+            const barRows = Array.from(countMap.entries())
+              .sort((a, b) => {
+                const ia = classOrder.indexOf(a[0]);
+                const ib = classOrder.indexOf(b[0]);
+                return (ia === -1 ? 999 : ia) - (ib === -1 ? 999 : ib);
+              })
+              .map(([name, count]) => ({ name, count }));
+            const maxBar = Math.max(1, ...barRows.map(r => r.count));
+
+            const totalBillable = Math.max(0, (+collected || 0) + (+dues || 0));
+            const feePct = totalBillable > 0 ? Math.min(100, Math.round(((+collected || 0) / totalBillable) * 100)) : 0;
+
+            const todayKeyPrefix = todayStr(curYr);
+            const todayAttKeys = Object.keys(data.attendance || {}).filter(k => k.startsWith(todayKeyPrefix));
+            let markedToday = 0;
+            let presentToday = 0;
+            todayAttKeys.forEach(k => {
+              const rec = (data.attendance && data.attendance[k]) || {};
+              Object.values(rec).forEach(st => {
+                if (st === "P" || st === "A") markedToday += 1;
+                if (st === "P") presentToday += 1;
+              });
+            });
+            const attPct = markedToday > 0
+              ? Math.min(100, Math.round((presentToday / markedToday) * 100))
+              : (data.classes.length > 0 ? Math.min(100, Math.round((todayAttKeys.length / data.classes.length) * 100)) : 0);
+
+            const ringRadius = 42;
+            const ringCirc = Math.round(2 * Math.PI * ringRadius);
+            const feeOffset = Math.round(ringCirc * (1 - feePct / 100));
+            const attOffset = Math.round(ringCirc * (1 - attPct / 100));
+
+            return (
+              <div className="dash-charts-grid">
+                <div className="dash-chart-card">
+                  <div className="dash-chart-head">
+                    <div>
+                      <h3>📊 {L("শ্রেণিভিত্তিক শিক্ষার্থী পরিসংখ্যান", "Class-wise Student Distribution")}</h3>
+                      <small>{L("শিক্ষাবর্ষ", "Session")} {fmtYear(curYr, lang)} · {L("মোট শ্রেণি:", "Classes:")} {fmtNum(barRows.length, lang)}</small>
+                    </div>
+                    <span className="pill pill-ok">{fmtNum(data.students.length, lang)} {L("জন", "Students")}</span>
+                  </div>
+                  {barRows.length === 0 ? (
+                    <div className="empty" style={{ padding: "22px 10px" }}><b>{L("কোনো শ্রেণি তথ্য নেই", "No class records")}</b></div>
+                  ) : (
+                    <div className="dash-bars" role="img" aria-label={L("শ্রেণিভিত্তিক শিক্ষার্থী চার্ট", "Class-wise student chart")}>
+                      {barRows.map((row, idx) => {
+                        const pctH = row.count > 0 ? Math.max(10, Math.round((row.count / maxBar) * 100)) : 6;
+                        return (
+                          <div className="dash-bar-col" key={row.name} title={`${tClass(row.name, lang)}: ${fmtNum(row.count, lang)}`}>
+                            <span className="dash-bar-val">{fmtNum(row.count, lang)}</span>
+                            <div className="dash-bar-track">
+                              <div
+                                className="dash-bar-fill"
+                                style={{ height: `${pctH}%`, animationDelay: `${Math.min(idx * 45, 360)}ms` }}
+                              />
+                            </div>
+                            <span className="dash-bar-lbl">{tClass(row.name, lang)}</span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                <div className="dash-chart-card">
+                  <div className="dash-chart-head">
+                    <div>
+                      <h3>🎯 {L("আর্থিক আদায় ও আজকের হাজিরা", "Fee Collection & Today's Attendance")}</h3>
+                      <small>{bnDate(todayStr(curYr))}</small>
+                    </div>
+                  </div>
+                  <div className="dash-gauges-row">
+                    <div className="dash-gauge-box">
+                      <div className="dash-ring" style={{ "--dash-circ": ringCirc, "--dash-offset": feeOffset }}>
+                        <svg viewBox="0 0 100 100" aria-hidden="true">
+                          <circle className="dash-ring-bg" cx="50" cy="50" r={ringRadius} />
+                          <circle
+                            className="dash-ring-fg"
+                            cx="50"
+                            cy="50"
+                            r={ringRadius}
+                            stroke="#f97316"
+                            strokeDasharray={ringCirc}
+                            strokeDashoffset={feeOffset}
+                          />
+                        </svg>
+                        <span className="dash-ring-val">{fmtNum(feePct, lang)}%</span>
+                      </div>
+                      <b>{L("ফি আদায়ের হার", "Fee Collected")}</b>
+                      <small>{taka(collected)} / {taka(totalBillable)}</small>
+                    </div>
+                    <div className="dash-gauge-box">
+                      <div className="dash-ring" style={{ "--dash-circ": ringCirc, "--dash-offset": attOffset }}>
+                        <svg viewBox="0 0 100 100" aria-hidden="true">
+                          <circle className="dash-ring-bg" cx="50" cy="50" r={ringRadius} />
+                          <circle
+                            className="dash-ring-fg"
+                            cx="50"
+                            cy="50"
+                            r={ringRadius}
+                            stroke="#059669"
+                            strokeDasharray={ringCirc}
+                            strokeDashoffset={attOffset}
+                          />
+                        </svg>
+                        <span className="dash-ring-val">{fmtNum(attPct, lang)}%</span>
+                      </div>
+                      <b>{markedToday > 0 ? L("আজকের উপস্থিতি", "Today's Presence") : L("হাজিরা রেকর্ড", "Recorded Classes")}</b>
+                      <small>
+                        {markedToday > 0
+                          ? `${fmtNum(presentToday, lang)} / ${fmtNum(markedToday, lang)} ${L("জন", "students")}`
+                          : `${fmtNum(todayAttKeys.length, lang)} / ${fmtNum(data.classes.length, lang)} ${L("টি শ্রেণি", "classes")}`}
+                      </small>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
           <div className="grid2">
             <div className="card">
               <h3 style={{ marginTop: 0 }}>{L("এক নজরে", "At a Glance")} ({fmtYear(curYr, lang)})</h3>
@@ -7544,7 +7697,7 @@ function Console({
             <h1>{L("শিক্ষার্থী", "Students")} ({fmtYear(curYr, lang)})</h1>
 
             {!isStudent && (
-              <div className="stu-sheet-tabs" role="tablist">
+              <div className="stu-sheet-tabs" ref={stuTabsRef} role="tablist">
                 <button
                   type="button"
                   role="tab"
@@ -9505,7 +9658,7 @@ function Console({
 
           return <div>
             <h1>{L("দৈনিক হাজিরা ও QR ডিভাইস", "Daily Attendance & QR")}</h1>
-            <div className={canEditMod("attendance") ? "role-tabs three" : "role-tabs"} style={{ maxWidth: 660 }}>
+            <div ref={attTabsRef} className={canEditMod("attendance") ? "role-tabs three" : "role-tabs"} style={{ maxWidth: 660 }}>
               {canEditMod("attendance") && <button type="button" className={effectiveAttMode === "qr" ? "on" : ""} onClick={() => setAttMode("qr")}>{L("📷 হাজিরা ডিভাইস (QR স্ক্যানার)", "📷 Attendance Device (QR Scanner)")}</button>}
               <button type="button" className={effectiveAttMode === "sheet" ? "on" : ""} onClick={() => setAttMode("sheet")}>{L(`📋 হাজিরা শিট (${fmtNum(allSheetRows.length, lang)})`, `📋 Attendance Sheet (${fmtNum(allSheetRows.length, lang)})`)}</button>
               <button type="button" className={effectiveAttMode === "manual" ? "on" : ""} onClick={() => setAttMode("manual")}>{L("✓ শ্রেণিভিত্তিক হাজিরা", "✓ Class-wise Attendance")}</button>
@@ -9697,7 +9850,7 @@ function Console({
           return <div>
             <h1>{L("পরীক্ষা ও ফলাফল", "Exams & Results")}</h1>
 
-            <div className="role-tabs" style={{ maxWidth: 820 }}>
+            <div ref={resTabsRef} className="role-tabs" style={{ maxWidth: 820 }}>
               <button type="button" className={isCt ? "on" : ""} onClick={() => onChangeExamType("classtest")}>
                 {L(
                   `📝 শ্রেণি পরীক্ষা — ${fmtOrdinal(ctNumberNormalized, lang)} (${fmtNum(ctCount, lang)})`,
@@ -10920,6 +11073,7 @@ function Console({
           <SettingsForm data={data} setData={setData} activeYear={curYr} canEdit={canEditMod("settings")} canDelete={canDeleteMod("settings")} toast={toast} onPhoto={onPhoto} photoErr={photoErr} downloadBackup={downloadBackup} importBackup={importBackup} syncStatus={syncStatus} onForceSync={onForceSync} onRefreshFromDb={onRefreshFromDb} />
         </div>}
 
+        </div>
       </main>
 
       {viewAdm && (() => {
@@ -11042,7 +11196,7 @@ function Console({
                 </div>
               </div>
 
-              <div className="role-tabs" style={{ marginTop: 14, marginBottom: 14 }}>
+              <div ref={viewAdmTabsRef} className="role-tabs" style={{ marginTop: 14, marginBottom: 14 }}>
                 <button
                   type="button"
                   className={viewAdmTab === "profile" ? "on" : ""}
@@ -14463,6 +14617,7 @@ function FullInfoDownloadModal({
   const curYr = normalizeYearId(activeYear || data.activeYear || DEFAULT_ACTIVE_YEAR);
   const [selectedYear, setSelectedYear] = useState(curYr);
   const [downloadMode, setDownloadMode] = useState(initialStudentId ? "single" : "all");
+  const downloadModeTabsRef = useElasticIndicator(downloadMode);
   const [clsFilter, setClsFilter] = useState(initialClass || "সব");
   const [secFilter, setSecFilter] = useState(initialSection || "সব");
   const [selectedStudentId, setSelectedStudentId] = useState(initialStudentId || "");
@@ -14574,7 +14729,7 @@ function FullInfoDownloadModal({
           <button type="button" className="btn btn-ghost btn-sm" onClick={close}>{L("বন্ধ করুন", "Close")}</button>
         </div>
 
-        <div className="role-tabs" style={{ marginBottom: 12 }}>
+        <div ref={downloadModeTabsRef} className="role-tabs" style={{ marginBottom: 12 }}>
           <button
             type="button"
             className={downloadMode === "all" ? "on" : ""}

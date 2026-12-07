@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useEffect } from "react";
 import { useLang, fmtNum, fmtDate, fmtShortDate } from "./i18n.js";
+import { useElasticIndicator } from "./motion";
 
 export const CIRCULAR_CATEGORIES = [
   { id: "ভর্তি", bn: "ভর্তি সার্কুলার", en: "Admission Circular" },
@@ -283,6 +284,7 @@ function useCircularPreview() {
 export function CircularsPublicSection({ circulars, onBackHome, canManage, onOpenConsoleCirculars, onOpenRecruitmentForm }) {
   const { lang, L } = useLang();
   const [catFilter, setCatFilter] = useState("all");
+  const catBarRef = useElasticIndicator(catFilter);
   const [search, setSearch] = useState("");
   const { previewItem, previewSrc, previewLoading, openPreview, closePreview } = useCircularPreview();
 
@@ -341,7 +343,7 @@ export function CircularsPublicSection({ circulars, onBackHome, canManage, onOpe
         </div>
       </div>
 
-      <div className="edu-filter-bar" role="tablist" aria-label={L("সার্কুলার ক্যাটাগরি", "Circular category filter")}>
+      <div className="edu-filter-bar" ref={catBarRef} role="tablist" aria-label={L("সার্কুলার ক্যাটাগরি", "Circular category filter")}>
         <button
           type="button"
           role="tab"
