@@ -15912,7 +15912,7 @@ function routineHasContent(r) {
 
 function compactPhotoForYearSync(photoVal) {
   if (typeof photoVal !== "string") return "";
-  if (photoVal.startsWith("data:") && photoVal.length > 120000) return "";
+  if (photoVal.startsWith("data:") && photoVal.length > 4000) return "";
   return photoVal;
 }
 

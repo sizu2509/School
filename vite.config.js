@@ -7,6 +7,20 @@ export default defineConfig({
   server: {
     host: "0.0.0.0",
     port: 3000,
-    allowedHosts: true
-  }
+    allowedHosts: true,
+  },
+  build: {
+    chunkSizeWarningLimit: 4500,
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (!id.includes("node_modules")) return undefined;
+          if (id.includes("jspdf") || id.includes("html2canvas")) return "vendor-pdf";
+          if (id.includes("xlsx")) return "vendor-xlsx";
+          if (id.includes("tesseract.js")) return "vendor-ocr";
+          return undefined;
+        },
+      },
+    },
+  },
 });

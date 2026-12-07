@@ -2329,6 +2329,87 @@ export async function saveMasterAuthToSupabase(
   }
 }
 
+export async function loadSessionSecretFromSupabase(): Promise<string> {
+  const client = getSupabaseClient();
+  if (!client) return "";
+
+  try {
+    const { data, error } = await client
+      .from("app_auth_store")
+      .select("id, hash")
+      .eq("id", "session_secret")
+      .maybeSingle();
+
+    if (!error && data) {
+      const s = String(data.hash || "").trim();
+      if (s.length >= 32) return s;
+    }
+    if (error && !isSchemaMissingError(error)) {
+      return "";
+    }
+  } catch {
+    // Fall through to office_docs fallback
+  }
+
+  try {
+    const { data, error } = await client
+      .from("office_docs")
+      .select("id, category, note")
+      .eq("id", "__session_secret_v1__")
+      .maybeSingle();
+
+    if (error || !data) return "";
+    if (String(data.category || "") !== "__system_auth__") return "";
+    const parsed = JSON.parse(String(data.note || "{}")) as { sessionSecret?: string };
+    const s = String(parsed.sessionSecret || "").trim();
+    return s.length >= 32 ? s : "";
+  } catch {
+    return "";
+  }
+}
+
+export async function saveSessionSecretToSupabase(secret: string): Promise<boolean> {
+  const clean = String(secret || "").trim();
+  if (clean.length < 32) return false;
+  const client = getSupabaseClient();
+  if (!client) return false;
+  const now = new Date().toISOString();
+
+  try {
+    const { error } = await client.from("app_auth_store").upsert(
+      {
+        id: "session_secret",
+        email: "__session_secret__",
+        salt: "v1",
+        hash: clean,
+        updated_at: now,
+      },
+      { onConflict: "id" }
+    );
+    if (!error) return true;
+    if (!isSchemaMissingError(error)) return false;
+  } catch {
+    // Fall through to office_docs fallback
+  }
+
+  try {
+    const { error } = await client.from("office_docs").upsert(
+      {
+        id: "__session_secret_v1__",
+        title: "__session_secret__",
+        category: "__system_auth__",
+        doc_date: now.slice(0, 10),
+        note: JSON.stringify({ sessionSecret: clean }),
+        updated_at: now,
+      },
+      { onConflict: "id" }
+    );
+    return !error;
+  } catch {
+    return false;
+  }
+}
+
 async function loadTeacherMetaMapFromSupabase(
   client: SupabaseClient
 ): Promise<Record<string, Record<string, unknown>>> {
@@ -2610,7 +2691,17 @@ function sanitizePublicYearState(
       settings: snap.settings || null,
       classes: Array.isArray(snap.classes) ? snap.classes : [],
       subjects: Array.isArray(snap.subjects) ? snap.subjects : [],
-      teachers: Array.isArray(snap.teachers) ? snap.teachers : [],
+      teachers: Array.isArray(snap.teachers)
+        ? snap.teachers.map((t) => {
+            if (!t || typeof t !== "object") return t;
+            const tr = t as Record<string, unknown>;
+            const p = typeof tr.photo === "string" ? tr.photo : "";
+            if (p.startsWith("data:") && p.length > 4000) {
+              return { ...tr, photo: "" };
+            }
+            return tr;
+          })
+        : [],
       notices: Array.isArray(snap.notices) ? snap.notices : [],
       books: Array.isArray(snap.books) ? snap.books : [],
       routes: Array.isArray(snap.routes) ? snap.routes : [],

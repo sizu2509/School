@@ -2,6 +2,7 @@
 import express from "express";
 import crypto2 from "crypto";
 import fs2 from "fs";
+import os from "os";
 import path from "path";
 import { GoogleGenAI, Type, ThinkingLevel } from "@google/genai";
 
@@ -2422,6 +2423,69 @@ async function saveMasterAuthToSupabase(cred) {
     return false;
   }
 }
+async function loadSessionSecretFromSupabase() {
+  const client = getSupabaseClient();
+  if (!client) return "";
+  try {
+    const { data, error } = await client.from("app_auth_store").select("id, hash").eq("id", "session_secret").maybeSingle();
+    if (!error && data) {
+      const s = String(data.hash || "").trim();
+      if (s.length >= 32) return s;
+    }
+    if (error && !isSchemaMissingError(error)) {
+      return "";
+    }
+  } catch {
+  }
+  try {
+    const { data, error } = await client.from("office_docs").select("id, category, note").eq("id", "__session_secret_v1__").maybeSingle();
+    if (error || !data) return "";
+    if (String(data.category || "") !== "__system_auth__") return "";
+    const parsed = JSON.parse(String(data.note || "{}"));
+    const s = String(parsed.sessionSecret || "").trim();
+    return s.length >= 32 ? s : "";
+  } catch {
+    return "";
+  }
+}
+async function saveSessionSecretToSupabase(secret) {
+  const clean = String(secret || "").trim();
+  if (clean.length < 32) return false;
+  const client = getSupabaseClient();
+  if (!client) return false;
+  const now = (/* @__PURE__ */ new Date()).toISOString();
+  try {
+    const { error } = await client.from("app_auth_store").upsert(
+      {
+        id: "session_secret",
+        email: "__session_secret__",
+        salt: "v1",
+        hash: clean,
+        updated_at: now
+      },
+      { onConflict: "id" }
+    );
+    if (!error) return true;
+    if (!isSchemaMissingError(error)) return false;
+  } catch {
+  }
+  try {
+    const { error } = await client.from("office_docs").upsert(
+      {
+        id: "__session_secret_v1__",
+        title: "__session_secret__",
+        category: "__system_auth__",
+        doc_date: now.slice(0, 10),
+        note: JSON.stringify({ sessionSecret: clean }),
+        updated_at: now
+      },
+      { onConflict: "id" }
+    );
+    return !error;
+  } catch {
+    return false;
+  }
+}
 async function loadTeacherMetaMapFromSupabase(client) {
   try {
     const { data, error } = await client.from("office_docs").select("id, category, note").eq("id", "__teacher_profiles_v1__").maybeSingle();
@@ -2610,7 +2674,15 @@ function sanitizePublicYearState(raw) {
       settings: snap.settings || null,
       classes: Array.isArray(snap.classes) ? snap.classes : [],
       subjects: Array.isArray(snap.subjects) ? snap.subjects : [],
-      teachers: Array.isArray(snap.teachers) ? snap.teachers : [],
+      teachers: Array.isArray(snap.teachers) ? snap.teachers.map((t) => {
+        if (!t || typeof t !== "object") return t;
+        const tr = t;
+        const p = typeof tr.photo === "string" ? tr.photo : "";
+        if (p.startsWith("data:") && p.length > 4e3) {
+          return { ...tr, photo: "" };
+        }
+        return tr;
+      }) : [],
       notices: Array.isArray(snap.notices) ? snap.notices : [],
       books: Array.isArray(snap.books) ? snap.books : [],
       routes: Array.isArray(snap.routes) ? snap.routes : [],
@@ -3457,7 +3529,7 @@ var STUDENT_MODULES = [
   "achievements"
 ];
 var MASTER_ADMIN_EMAIL = (process.env.MASTER_ADMIN_EMAIL || "sizu111@gmail.com").trim().toLowerCase();
-var AUTH_DATA_DIR = path.resolve(process.cwd(), ".data");
+var AUTH_DATA_DIR = process.env.VERCEL ? path.join(os.tmpdir(), ".school-management-data") : path.resolve(process.cwd(), ".data");
 var AUTH_STORE_FILE = path.join(AUTH_DATA_DIR, "master-auth.json");
 var STUDENT_AUTH_FILE = path.join(AUTH_DATA_DIR, "student-auth.json");
 var STUDENT_FEE_PAYMENTS_FILE = path.join(AUTH_DATA_DIR, "student-fee-payments.json");
@@ -3502,7 +3574,55 @@ function writeJsonFile(filePath, data) {
   }
 }
 var initialStore = readAuthStore();
-var SESSION_SECRET = process.env.SESSION_SECRET || (typeof initialStore.sessionSecret === "string" && initialStore.sessionSecret.length >= 32 ? initialStore.sessionSecret : crypto2.randomBytes(32).toString("hex"));
+var cachedSessionSecret = (process.env.SESSION_SECRET && process.env.SESSION_SECRET.trim().length >= 16 ? process.env.SESSION_SECRET.trim() : "") || (typeof initialStore.sessionSecret === "string" && initialStore.sessionSecret.length >= 32 ? initialStore.sessionSecret : "");
+var sessionSecretPromise = null;
+async function resolveSessionSecret() {
+  if (cachedSessionSecret && cachedSessionSecret.length >= 16) {
+    return cachedSessionSecret;
+  }
+  if (sessionSecretPromise) return sessionSecretPromise;
+  sessionSecretPromise = (async () => {
+    try {
+      const store = readAuthStore();
+      if (typeof store.sessionSecret === "string" && store.sessionSecret.length >= 32) {
+        cachedSessionSecret = store.sessionSecret;
+        return cachedSessionSecret;
+      }
+      if (getSupabaseConfig().configured) {
+        const fromDb = await loadSessionSecretFromSupabase();
+        if (fromDb && fromDb.length >= 32) {
+          cachedSessionSecret = fromDb;
+          try {
+            writeAuthStore({
+              ...store,
+              sessionSecret: fromDb,
+              updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+            });
+          } catch {
+          }
+          return cachedSessionSecret;
+        }
+      }
+      const generated = crypto2.randomBytes(32).toString("hex");
+      cachedSessionSecret = generated;
+      try {
+        writeAuthStore({
+          ...store,
+          sessionSecret: generated,
+          updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+        });
+      } catch {
+      }
+      if (getSupabaseConfig().configured) {
+        await saveSessionSecretToSupabase(generated);
+      }
+      return cachedSessionSecret;
+    } finally {
+      sessionSecretPromise = null;
+    }
+  })();
+  return sessionSecretPromise;
+}
 var TOKEN_TTL_MS = 12 * 60 * 60 * 1e3;
 var claimedMaster = typeof initialStore.email === "string" && initialStore.email.trim().toLowerCase() === MASTER_ADMIN_EMAIL && typeof initialStore.salt === "string" && typeof initialStore.hash === "string" && initialStore.salt && initialStore.hash ? {
   email: MASTER_ADMIN_EMAIL,
@@ -3528,12 +3648,13 @@ async function resolveClaimedMaster() {
   const fromDb = await loadMasterAuthFromSupabase(MASTER_ADMIN_EMAIL);
   if (fromDb) {
     claimedMaster = fromDb;
+    const secret = await resolveSessionSecret();
     try {
       writeAuthStore({
         email: fromDb.email,
         salt: fromDb.salt,
         hash: fromDb.hash,
-        sessionSecret: SESSION_SECRET,
+        sessionSecret: secret,
         updatedAt: (/* @__PURE__ */ new Date()).toISOString()
       });
     } catch {
@@ -3556,19 +3677,19 @@ function hashPasswordAsync(password) {
     });
   });
 }
-function getStudentCredCipherKey() {
-  return crypto2.createHash("sha256").update("stu-cred:" + SESSION_SECRET, "utf8").digest();
+function getStudentCredCipherKey(secret) {
+  return crypto2.createHash("sha256").update("stu-cred:" + secret, "utf8").digest();
 }
-function encryptStudentPassword(plain) {
+function encryptStudentPassword(plain, secret) {
   const clean = String(plain || "");
   if (!clean) return "";
   const iv = crypto2.randomBytes(12);
-  const cipher = crypto2.createCipheriv("aes-256-gcm", getStudentCredCipherKey(), iv);
+  const cipher = crypto2.createCipheriv("aes-256-gcm", getStudentCredCipherKey(secret), iv);
   const encrypted = Buffer.concat([cipher.update(clean, "utf8"), cipher.final()]);
   const tag = cipher.getAuthTag();
   return `${iv.toString("hex")}:${tag.toString("hex")}:${encrypted.toString("hex")}`;
 }
-function decryptStudentPassword(encStr) {
+function decryptStudentPassword(encStr, secret) {
   if (!encStr || typeof encStr !== "string") return "";
   try {
     const parts = encStr.split(":");
@@ -3578,7 +3699,7 @@ function decryptStudentPassword(encStr) {
     const tag = Buffer.from(tagHex, "hex");
     const data = Buffer.from(dataHex, "hex");
     if (iv.length !== 12 || tag.length !== 16 || data.length === 0) return "";
-    const decipher = crypto2.createDecipheriv("aes-256-gcm", getStudentCredCipherKey(), iv);
+    const decipher = crypto2.createDecipheriv("aes-256-gcm", getStudentCredCipherKey(secret), iv);
     decipher.setAuthTag(tag);
     return Buffer.concat([decipher.update(data), decipher.final()]).toString("utf8");
   } catch {
@@ -3711,6 +3832,7 @@ async function ensureSeededStudentAuthEntriesOnce(seedSource) {
       }
       if (missing.length === 0) return;
       const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+      const sessionSecret = await resolveSessionSecret();
       const BATCH_SIZE = 16;
       for (let i = 0; i < missing.length; i += BATCH_SIZE) {
         const chunk = missing.slice(i, i + BATCH_SIZE);
@@ -3721,7 +3843,7 @@ async function ensureSeededStudentAuthEntriesOnce(seedSource) {
               userId: m.userId,
               salt,
               hash,
-              encPassword: encryptStudentPassword(m.password),
+              encPassword: encryptStudentPassword(m.password, sessionSecret),
               admissionId: m.admissionId,
               linkedStudentId: m.linkedStudentId,
               name: m.name,
@@ -3744,11 +3866,11 @@ async function ensureSeededStudentAuthEntriesOnce(seedSource) {
   })();
   await seededStudentAuthPromise;
 }
-function buildAdminStudentPasswordsMap(authMap) {
+function buildAdminStudentPasswordsMap(authMap, secret) {
   const out = {};
   for (const [uid, entry] of Object.entries(authMap)) {
     if (!entry || typeof entry.encPassword !== "string" || !entry.encPassword) continue;
-    const dec = decryptStudentPassword(entry.encPassword);
+    const dec = decryptStudentPassword(entry.encPassword, secret);
     if (dec) {
       out[uid.trim().toUpperCase()] = dec;
     }
@@ -4180,7 +4302,7 @@ function collectRecruitmentStoragePaths(app2) {
   }
   return Array.from(new Set(paths.filter(Boolean)));
 }
-function signToken(user) {
+function signToken(user, secret) {
   const revokedBefore = user.via === "staff" ? revokedStaffBefore.get(String(user.id || "").trim().toLowerCase()) || 0 : 0;
   const now = Math.max(Date.now(), revokedBefore + 1);
   const payload = {
@@ -4192,16 +4314,16 @@ function signToken(user) {
   const encoded = Buffer.from(JSON.stringify(payload), "utf8").toString(
     "base64url"
   );
-  const sig = crypto2.createHmac("sha256", SESSION_SECRET).update(encoded).digest("base64url");
+  const sig = crypto2.createHmac("sha256", secret).update(encoded).digest("base64url");
   return `${encoded}.${sig}`;
 }
-function verifyToken(token) {
+function verifyToken(token, secret) {
   if (!token || typeof token !== "string") return null;
   const parts = token.split(".");
   if (parts.length !== 2) return null;
   const [encoded, sig] = parts;
   if (!encoded || !sig) return null;
-  const expectedSig = crypto2.createHmac("sha256", SESSION_SECRET).update(encoded).digest("base64url");
+  const expectedSig = crypto2.createHmac("sha256", secret).update(encoded).digest("base64url");
   const sigBuf = Buffer.from(sig, "utf8");
   const expectedBuf = Buffer.from(expectedSig, "utf8");
   if (sigBuf.length !== expectedBuf.length) return null;
@@ -4234,9 +4356,10 @@ function extractBearerToken(req) {
   if (!header.startsWith("Bearer ")) return "";
   return header.slice(7).trim();
 }
-function requireAuth(req, res, next) {
+async function requireAuth(req, res, next) {
   const token = extractBearerToken(req);
-  const payload = verifyToken(token);
+  const secret = await resolveSessionSecret();
+  const payload = verifyToken(token, secret);
   if (!payload) {
     return res.status(401).json({
       error: "UNAUTHORIZED",
@@ -4265,7 +4388,8 @@ function createApiApp() {
     const masterConfigured = Boolean(envPw || resolvedMaster);
     const needsMasterSetup = !masterConfigured;
     const token = extractBearerToken(req);
-    const user = token ? verifyToken(token) : null;
+    const secret = await resolveSessionSecret();
+    const user = token ? verifyToken(token, secret) : null;
     res.json({
       masterAdminEmail: MASTER_ADMIN_EMAIL,
       masterConfigured,
@@ -4318,12 +4442,13 @@ function createApiApp() {
     const nextMaster = { email: MASTER_ADMIN_EMAIL, salt, hash };
     claimedMaster = nextMaster;
     let savedLocal = false;
+    const secret = await resolveSessionSecret();
     try {
       writeAuthStore({
         email: MASTER_ADMIN_EMAIL,
         salt,
         hash,
-        sessionSecret: SESSION_SECRET,
+        sessionSecret: secret,
         updatedAt: (/* @__PURE__ */ new Date()).toISOString()
       });
       savedLocal = true;
@@ -4345,7 +4470,7 @@ function createApiApp() {
       allowedModules: ALL_MODULES,
       via: "master"
     };
-    const token = signToken(user);
+    const token = signToken(user, secret);
     return res.json({ token, user });
   });
   app2.post("/api/auth/login", async (req, res) => {
@@ -4397,7 +4522,8 @@ function createApiApp() {
         allowedModules: ALL_MODULES,
         via: "master"
       };
-      const token = signToken(user);
+      const secret = await resolveSessionSecret();
+      const token = signToken(user, secret);
       return res.json({ token, user });
     }
     if (rawRole === "admin") {
@@ -4432,7 +4558,8 @@ function createApiApp() {
         modulePermissions,
         via: "staff"
       };
-      const token = signToken(user);
+      const secret = await resolveSessionSecret();
+      const token = signToken(user, secret);
       return res.json({ token, user });
     }
     if (rawRole === "student") {
@@ -4504,7 +4631,8 @@ function createApiApp() {
         allowedModules: STUDENT_MODULES,
         via: "student"
       };
-      const token = signToken(user);
+      const secret = await resolveSessionSecret();
+      const token = signToken(user, secret);
       return res.json({ token, user });
     }
     return res.status(400).json({
@@ -4535,9 +4663,10 @@ function createApiApp() {
       }
     });
   });
-  app2.post("/api/auth/logout", (req, res) => {
+  app2.post("/api/auth/logout", async (req, res) => {
     const token = extractBearerToken(req);
-    const payload = token ? verifyToken(token) : null;
+    const secret = await resolveSessionSecret();
+    const payload = token ? verifyToken(token, secret) : null;
     if (payload?.jti) {
       revokedTokens.add(payload.jti);
     }
@@ -5075,11 +5204,12 @@ function createApiApp() {
         savedAdmission
       ];
       writeLocalSchoolStore(localStore);
+      const sessionSecret = await resolveSessionSecret();
       existingAuthMap[finalStudentUserId] = {
         userId: finalStudentUserId,
         salt,
         hash,
-        encPassword: encryptStudentPassword(studentPassword),
+        encPassword: encryptStudentPassword(studentPassword, sessionSecret),
         admissionId: String(savedAdmission.id || ""),
         linkedStudentId: "",
         name,
@@ -5149,7 +5279,8 @@ function createApiApp() {
             yearState: d.yearState
           });
           const authMap = await resolveStudentAuthMap();
-          const studentPasswords = buildAdminStudentPasswordsMap(authMap);
+          const sessionSecret = await resolveSessionSecret();
+          const studentPasswords = buildAdminStudentPasswordsMap(authMap, sessionSecret);
           const dbRecs2 = Array.isArray(d.recruitmentApplications) ? d.recruitmentApplications : [];
           const resolvedRecs2 = dbRecs2.length > 0 ? dbRecs2 : await resolveRecruitmentApplications();
           const staffAccounts2 = (await resolveStaffAccounts()).map(sanitizeStaffAccount);
@@ -5257,7 +5388,8 @@ function createApiApp() {
           yearState: localStore.yearState
         });
         const authMap = await resolveStudentAuthMap();
-        adminStudentPasswords = buildAdminStudentPasswordsMap(authMap);
+        const sessionSecret = await resolveSessionSecret();
+        adminStudentPasswords = buildAdminStudentPasswordsMap(authMap, sessionSecret);
       }
       const enrichedLocalHistory = enrichPaymentHistoryWithReceipts(
         localStore.paymentHistory,
@@ -5324,11 +5456,12 @@ function createApiApp() {
       const authMap = await resolveStudentAuthMap();
       const prev = authMap[studentUserId];
       const { salt, hash } = await hashPasswordAsync(newPassword);
+      const sessionSecret = await resolveSessionSecret();
       authMap[studentUserId] = {
         userId: studentUserId,
         salt,
         hash,
-        encPassword: encryptStudentPassword(newPassword),
+        encPassword: encryptStudentPassword(newPassword, sessionSecret),
         admissionId: typeof b.admissionId === "string" && b.admissionId.trim() ? b.admissionId.trim() : prev?.admissionId || "",
         linkedStudentId: typeof b.linkedStudentId === "string" && b.linkedStudentId.trim() ? b.linkedStudentId.trim() : prev?.linkedStudentId || "",
         name: typeof b.name === "string" && b.name.trim() ? b.name.trim() : prev?.name || "",
@@ -6524,6 +6657,14 @@ data: ${JSON.stringify({
       return;
     }
     registerSseClient(res);
+  });
+  app2.use((err, _req, res, _next) => {
+    const e = err;
+    const status = typeof e?.status === "number" && e.status >= 400 && e.status < 600 ? e.status : 500;
+    const msg = e?.type === "entity.too.large" ? "\u0985\u09A8\u09C1\u09B0\u09CB\u09A7\u0995\u09C3\u09A4 \u09A1\u09C7\u099F\u09BE\u09B0 \u0986\u0995\u09BE\u09B0 \u0985\u09A8\u09C7\u0995 \u09AC\u09DC\u0964" : e?.message || "\u09B8\u09BE\u09B0\u09CD\u09AD\u09BE\u09B0\u09C7 \u0985\u09AA\u09CD\u09B0\u09A4\u09CD\u09AF\u09BE\u09B6\u09BF\u09A4 \u09A4\u09CD\u09B0\u09C1\u099F\u09BF \u0998\u099F\u09C7\u099B\u09C7\u0964";
+    if (!res.headersSent) {
+      res.status(status).json({ ok: false, error: e?.type || "SERVER_ERROR", message: msg });
+    }
   });
   return app2;
 }

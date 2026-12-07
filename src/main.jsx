@@ -3,8 +3,105 @@ import ReactDOM from "react-dom/client";
 import App from "./App.jsx";
 import "./index.css";
 
+class AppErrorBoundary extends React.Component {
+  constructor(props) {
+    super(props);
+    this.state = { hasError: false, message: "" };
+  }
+
+  static getDerivedStateFromError(error) {
+    return {
+      hasError: true,
+      message: error && error.message ? String(error.message) : "Unexpected rendering error",
+    };
+  }
+
+  componentDidCatch(error) {
+    console.error("AppErrorBoundary caught:", error);
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div
+          style={{
+            minHeight: "100vh",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: "24px",
+            background: "#0b1117",
+            color: "#f8fafc",
+            fontFamily: "system-ui, sans-serif",
+          }}
+        >
+          <div
+            style={{
+              maxWidth: "460px",
+              width: "100%",
+              padding: "24px",
+              borderRadius: "16px",
+              background: "#131b24",
+              border: "1px solid rgba(255,255,255,0.14)",
+              textAlign: "center",
+            }}
+          >
+            <h2 style={{ margin: "0 0 8px", fontSize: "20px" }}>পৃষ্ঠাটি লোড করতে সমস্যা হয়েছে</h2>
+            <p style={{ margin: "0 0 18px", fontSize: "14px", color: "#cbd5e1", lineHeight: 1.5 }}>
+              অনুগ্রহ করে পুনরায় লোড করুন অথবা লোকাল ক্যাশ পরিষ্কার করে আবার চেষ্টা করুন।
+            </p>
+            <div style={{ display: "flex", gap: "10px", justifyContent: "center", flexWrap: "wrap" }}>
+              <button
+                type="button"
+                onClick={() => window.location.reload()}
+                style={{
+                  padding: "10px 16px",
+                  borderRadius: "10px",
+                  border: "none",
+                  background: "#16a34a",
+                  color: "#fff",
+                  fontWeight: 700,
+                  cursor: "pointer",
+                }}
+              >
+                রিলোড করুন
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  try {
+                    window.localStorage.clear();
+                    window.sessionStorage.clear();
+                  } catch {
+                    // Ignore storage error
+                  }
+                  window.location.reload();
+                }}
+                style={{
+                  padding: "10px 16px",
+                  borderRadius: "10px",
+                  border: "1px solid rgba(255,255,255,0.22)",
+                  background: "transparent",
+                  color: "#e2e8f0",
+                  fontWeight: 600,
+                  cursor: "pointer",
+                }}
+              >
+                ক্যাশ রিসেট করে লোড
+              </button>
+            </div>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 ReactDOM.createRoot(document.getElementById("root")).render(
   <React.StrictMode>
-    <App />
+    <AppErrorBoundary>
+      <App />
+    </AppErrorBoundary>
   </React.StrictMode>
 );
