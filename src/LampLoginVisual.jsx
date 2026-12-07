@@ -106,23 +106,23 @@ export default function LampLoginVisual({
   return (
     <div className="lamp-scene-col">
       <div
-        className={`lamp-beam ${isOn ? "is-on" : ""}`}
+        className={`lamp-beam ${isOn ? "is-on" : "is-dim"}`}
         style={{
-          opacity: isOn ? 0.42 + powerFactor * 0.58 : 0,
+          opacity: isOn ? 0.42 + powerFactor * 0.58 : 0.22,
         }}
         aria-hidden="true"
       />
       <div
-        className={`lamp-beam-cone ${isOn ? "is-on" : ""}`}
+        className={`lamp-beam-cone ${isOn ? "is-on" : "is-dim"}`}
         style={{
-          opacity: isOn ? 0.32 + powerFactor * 0.62 : 0,
+          opacity: isOn ? 0.32 + powerFactor * 0.62 : 0.18,
         }}
         aria-hidden="true"
       />
       <div
         className="lamp-floor-halo"
         style={{
-          opacity: isOn ? 0.3 + powerFactor * 0.68 : 0.05,
+          opacity: isOn ? 0.3 + powerFactor * 0.68 : 0.22,
         }}
         aria-hidden="true"
       />
@@ -137,28 +137,28 @@ export default function LampLoginVisual({
         >
           <defs>
             <linearGradient id="lampShadeGrad" x1="115" y1="36" x2="115" y2="146" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" stopColor={isOn ? mood.shadeTop : "#262830"} />
-              <stop offset="55%" stopColor={isOn ? mood.shadeMid : "#1b1d24"} />
-              <stop offset="100%" stopColor={isOn ? mood.shadeBot : "#121318"} />
+              <stop offset="0%" stopColor={isOn ? mood.shadeTop : "#4a3f2f"} />
+              <stop offset="55%" stopColor={isOn ? mood.shadeMid : "#2f281f"} />
+              <stop offset="100%" stopColor={isOn ? mood.shadeBot : "#1e1a15"} />
             </linearGradient>
             <radialGradient id="lampInnerGlow" cx="0.5" cy="0.72" r="0.72">
-              <stop offset="0%" stopColor={isOn ? "#fffbeb" : "#22252e"} stopOpacity={isOn ? 0.96 : 0.2} />
-              <stop offset="52%" stopColor={isOn ? mood.accent : "#181a20"} stopOpacity={isOn ? 0.68 : 0.1} />
+              <stop offset="0%" stopColor={isOn ? "#fffbeb" : "#f59e0b"} stopOpacity={isOn ? 0.96 : 0.28} />
+              <stop offset="52%" stopColor={isOn ? mood.accent : "#b45309"} stopOpacity={isOn ? 0.68 : 0.16} />
               <stop offset="100%" stopColor="#090a0e" stopOpacity="0" />
             </radialGradient>
             <radialGradient id="lampBulbCore" cx="0.5" cy="0.5" r="0.5">
-              <stop offset="0%" stopColor="#ffffff" stopOpacity={isOn ? 0.98 : 0} />
-              <stop offset="55%" stopColor={mood.shadeTop} stopOpacity={isOn ? 0.9 : 0} />
+              <stop offset="0%" stopColor={isOn ? "#ffffff" : "#fde68a"} stopOpacity={isOn ? 0.98 : 0.45} />
+              <stop offset="55%" stopColor={isOn ? mood.shadeTop : "#f59e0b"} stopOpacity={isOn ? 0.9 : 0.22} />
               <stop offset="100%" stopColor={mood.accent} stopOpacity="0" />
             </radialGradient>
             <linearGradient id="lampPoleGrad" x1="0" y1="0" x2="1" y2="0">
               <stop offset="0%" stopColor="#35312c" />
-              <stop offset="50%" stopColor={isOn ? "#927c5c" : "#4a4b52"} />
+              <stop offset="50%" stopColor={isOn ? "#927c5c" : "#5e564a"} />
               <stop offset="100%" stopColor="#211f1c" />
             </linearGradient>
           </defs>
 
-          {/* Soft ambient halo behind and above shade when lit */}
+          {/* Soft ambient halo behind and above shade (dim warm glow before pull, full glow when lit) */}
           <ellipse
             cx="118"
             cy="112"
@@ -166,14 +166,14 @@ export default function LampLoginVisual({
             ry="82"
             fill="url(#lampInnerGlow)"
             style={{
-              opacity: isOn ? 0.42 + powerFactor * 0.58 : 0,
+              opacity: isOn ? 0.42 + powerFactor * 0.58 : 0.45,
               transition: "opacity 0.45s ease",
             }}
           />
 
           {/* Top brass finial */}
-          <circle cx="118" cy="31" r="4" fill={isOn ? "#d6b376" : "#484a54"} />
-          <rect x="116" y="34" width="4" height="6" rx="1.5" fill={isOn ? "#b58d52" : "#3a3c44"} />
+          <circle cx="118" cy="31" r="4" fill={isOn ? "#d6b376" : "#78654b"} />
+          <rect x="116" y="34" width="4" height="6" rx="1.5" fill={isOn ? "#b58d52" : "#5a4d3c"} />
 
           {/* Lampshade body (clickable to toggle/cycle) */}
           <g
@@ -181,7 +181,7 @@ export default function LampLoginVisual({
             style={{ cursor: "pointer" }}
             role="button"
             tabIndex={0}
-            aria-label={L("ল্যাম্পের আলো পরিবর্তন করুন", "Toggle or change lamp light")}
+            aria-label={isOn ? L("ল্যাম্পের আলো পরিবর্তন করুন", "Change lamp color") : L("সুইচ টেনে লগইন প্যানেল খুলুন", "Pull switch to open login")}
             onKeyDown={e => {
               if (e.key === "Enter" || e.key === " ") {
                 e.preventDefault();
@@ -192,11 +192,11 @@ export default function LampLoginVisual({
             <path
               d="M74 42 C76 38, 160 38, 162 42 L182 140 C183 145, 53 145, 54 140 Z"
               fill="url(#lampShadeGrad)"
-              stroke={isOn ? "rgba(255,255,255,0.28)" : "rgba(255,255,255,0.08)"}
+              stroke={isOn ? "rgba(255,255,255,0.28)" : "rgba(245,198,110,0.22)"}
               strokeWidth="1.2"
             />
             {/* Pleat ribs */}
-            <g stroke={isOn ? "rgba(92,50,12,0.22)" : "rgba(255,255,255,0.06)"} strokeWidth="1.1">
+            <g stroke={isOn ? "rgba(92,50,12,0.22)" : "rgba(245,198,110,0.12)"} strokeWidth="1.1">
               <line x1="88" y1="41" x2="72" y2="142" />
               <line x1="103" y1="40" x2="95" y2="143" />
               <line x1="118" y1="40" x2="118" y2="144" />
@@ -209,8 +209,8 @@ export default function LampLoginVisual({
               cy="143"
               rx="63"
               ry="7"
-              fill={isOn ? "#fffbeb" : "#14161c"}
-              fillOpacity={isOn ? 0.36 + powerFactor * 0.46 : 0.78}
+              fill={isOn ? "#fffbeb" : "#d99b43"}
+              fillOpacity={isOn ? 0.36 + powerFactor * 0.46 : 0.24}
             />
             <circle
               cx="118"
@@ -218,7 +218,7 @@ export default function LampLoginVisual({
               r="14"
               fill="url(#lampBulbCore)"
               style={{
-                opacity: isOn ? 0.55 + powerFactor * 0.45 : 0,
+                opacity: isOn ? 0.55 + powerFactor * 0.45 : 0.42,
                 transition: "opacity 0.35s ease",
               }}
             />
@@ -226,7 +226,7 @@ export default function LampLoginVisual({
 
           {/* Center neck & tripod legs */}
           <rect x="114.5" y="146" width="7" height="22" rx="3" fill="url(#lampPoleGrad)" />
-          <ellipse cx="118" cy="171" rx="11" ry="4.5" fill={isOn ? "#b5915b" : "#3b3e47"} />
+          <ellipse cx="118" cy="171" rx="11" ry="4.5" fill={isOn ? "#b5915b" : "#61533f"} />
           <line x1="114" y1="173" x2="70" y2="368" stroke="url(#lampPoleGrad)" strokeWidth="5.5" strokeLinecap="round" />
           <line x1="118" y1="174" x2="122" y2="354" stroke="#2c2a27" strokeWidth="4.6" strokeLinecap="round" />
           <line x1="122" y1="173" x2="168" y2="368" stroke="url(#lampPoleGrad)" strokeWidth="5.5" strokeLinecap="round" />
@@ -245,35 +245,39 @@ export default function LampLoginVisual({
             style={{ cursor: "grab" }}
           >
             {/* Transparent generous touch target */}
-            <rect x="150" y="138" width="48" height={125 + effectiveCordOffset} fill="transparent" />
+            <rect x="146" y="138" width="56" height={135 + effectiveCordOffset} fill="transparent" />
             <line
               x1="172"
               y1="142"
               x2="172"
               y2={206 + effectiveCordOffset}
-              stroke={isOn ? "#e7d8be" : "#6c7280"}
-              strokeWidth="1.6"
+              stroke={isOn ? "#e7d8be" : "#cbb389"}
+              strokeWidth="1.7"
               strokeDasharray="2.5 2"
               style={{
                 transition: dragPull > 0 ? "none" : "all 0.45s cubic-bezier(0.34, 1.56, 0.64, 1)",
               }}
             />
             <g
+              className={!isOn ? "lamp-cord-knob-invite" : ""}
               style={{
                 transform: `translateY(${effectiveCordOffset}px)`,
                 transition: dragPull > 0 ? "none" : "transform 0.45s cubic-bezier(0.34, 1.56, 0.64, 1)",
               }}
             >
-              <circle cx="172" cy="208" r="3" fill={isOn ? mood.accent : "#5b6170"} />
+              {!isOn && (
+                <circle cx="172" cy="218" r="14" fill="rgba(245, 158, 11, 0.22)" />
+              )}
+              <circle cx="172" cy="208" r="3.2" fill={isOn ? mood.accent : "#f59e0b"} />
               <rect
-                x="167.5"
+                x="167"
                 y="211"
-                width="9"
-                height="16"
-                rx="4.5"
-                fill={isOn ? "#f5d796" : "#4b505d"}
-                stroke="rgba(255,255,255,0.28)"
-                strokeWidth="0.9"
+                width="10"
+                height="17"
+                rx="5"
+                fill={isOn ? "#f5d796" : "#fbbf24"}
+                stroke="rgba(255,255,255,0.42)"
+                strokeWidth="1"
               />
             </g>
           </g>
@@ -281,52 +285,54 @@ export default function LampLoginVisual({
 
         <button
           type="button"
-          className="lamp-cord-hint"
+          className={`lamp-cord-hint ${!isOn ? "is-dim-cta" : ""}`}
           onClick={onPullCord}
         >
           {isOn
-            ? L("দড়িতে টান দিন / ক্লিক করুন", "Pull cord or click lamp")
-            : L("বাতি জ্বালাতে ক্লিক করুন", "Pull cord to turn on")}
+            ? L("দড়িতে টান দিন / রঙ বদলান", "Pull cord to change color")
+            : L("সুইচের দড়ি টানুন — লগইন খুলুন", "Pull switch cord to open login")}
         </button>
       </div>
 
-      {/* Clean Lamp Mood & Dimmer Strip */}
-      <div className="lamp-controls-bar">
-        <button
-          type="button"
-          className={`lamp-power-btn ${isOn ? "is-on" : ""}`}
-          onClick={onTogglePower}
-          title={isOn ? L("বাতি বন্ধ করুন", "Turn off lamp") : L("বাতি জ্বালান", "Turn on lamp")}
-        >
-          {isOn ? L("💡 চালু", "💡 On") : L("⏻ বন্ধ", "⏻ Off")}
-        </button>
+      {/* Clean Lamp Mood & Dimmer Strip (shown once lit) */}
+      {isOn && (
+        <div className="lamp-controls-bar">
+          <button
+            type="button"
+            className="lamp-power-btn is-on"
+            onClick={onTogglePower}
+            title={L("বাতি বন্ধ করুন", "Turn off lamp")}
+          >
+            {L("💡 চালু", "💡 On")}
+          </button>
 
-        <div className="lamp-mood-dots" role="group" aria-label={L("আলোর রঙ", "Light color")}>
-          {LAMP_MOODS.map((m, idx) => (
-            <button
-              key={m.id}
-              type="button"
-              className={`lamp-mood-swatch ${isOn && moodIndex === idx ? "on" : ""}`}
-              style={{ "--swatch": m.accent }}
-              onClick={() => onSelectMood(idx)}
-              title={L(m.bn, m.en)}
-              aria-label={L(m.bn, m.en)}
+          <div className="lamp-mood-dots" role="group" aria-label={L("আলোর রঙ", "Light color")}>
+            {LAMP_MOODS.map((m, idx) => (
+              <button
+                key={m.id}
+                type="button"
+                className={`lamp-mood-swatch ${moodIndex === idx ? "on" : ""}`}
+                style={{ "--swatch": m.accent }}
+                onClick={() => onSelectMood(idx)}
+                title={L(m.bn, m.en)}
+                aria-label={L(m.bn, m.en)}
+              />
+            ))}
+          </div>
+
+          <label className="lamp-dim-wrap" title={L("আলোর উজ্জ্বলতা", "Dimmer brightness")}>
+            <span className="lamp-dim-lbl">{L("আলো", "Dim")}</span>
+            <input
+              type="range"
+              min="35"
+              max="100"
+              value={brightness}
+              onChange={e => onChangeBrightness(Number(e.target.value))}
+              aria-label={L("আলোর উজ্জ্বলতা", "Lamp brightness")}
             />
-          ))}
+          </label>
         </div>
-
-        <label className="lamp-dim-wrap" title={L("আলোর উজ্জ্বলতা", "Dimmer brightness")}>
-          <span className="lamp-dim-lbl">{L("আলো", "Dim")}</span>
-          <input
-            type="range"
-            min="35"
-            max="100"
-            value={isOn ? brightness : 35}
-            onChange={e => onChangeBrightness(Number(e.target.value))}
-            aria-label={L("আলোর উজ্জ্বলতা", "Lamp brightness")}
-          />
-        </label>
-      </div>
+      )}
     </div>
   );
 }

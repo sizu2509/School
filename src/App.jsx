@@ -3183,39 +3183,11 @@ function LoginModal({ close, onLogin, activeYear, availableYears, settings = {} 
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [close]);
 
-  const [lampOn, setLampOn] = useState(() => {
-    try {
-      return typeof window !== "undefined" && Boolean(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
-    } catch {
-      return false;
-    }
-  });
+  const [lampOn, setLampOn] = useState(false);
   const [moodIndex, setMoodIndex] = useState(0);
   const [brightness, setBrightness] = useState(92);
   const [cordTugging, setCordTugging] = useState(false);
   const tugTimerRef = useRef(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    if (!lampOn) {
-      const t1 = setTimeout(() => {
-        if (!cancelled) setCordTugging(true);
-      }, 120);
-      const t2 = setTimeout(() => {
-        if (!cancelled) setLampOn(true);
-      }, 240);
-      const t3 = setTimeout(() => {
-        if (!cancelled) setCordTugging(false);
-      }, 580);
-      return () => {
-        cancelled = true;
-        clearTimeout(t1);
-        clearTimeout(t2);
-        clearTimeout(t3);
-      };
-    }
-    return undefined;
-  }, []);
 
   useEffect(() => {
     return () => {
@@ -3439,12 +3411,12 @@ function LoginModal({ close, onLogin, activeYear, availableYears, settings = {} 
   const showSetup = isMasterTab && authStatus.needsMasterSetup;
   const activeMood = LAMP_MOODS[moodIndex % LAMP_MOODS.length] || LAMP_MOODS[0];
   const lampCssVars = {
-    "--lamp-accent": lampOn ? activeMood.accent : "#64748b",
-    "--lamp-accent-soft": lampOn ? activeMood.accentSoft : "rgba(100,116,139,0.18)",
-    "--lamp-glow": lampOn ? activeMood.glow : "rgba(0,0,0,0)",
-    "--lamp-beam": lampOn ? activeMood.beam : "rgba(0,0,0,0)",
+    "--lamp-accent": lampOn ? activeMood.accent : "#f59e0b",
+    "--lamp-accent-soft": lampOn ? activeMood.accentSoft : "rgba(245,158,11,0.1)",
+    "--lamp-glow": lampOn ? activeMood.glow : "rgba(245,158,11,0.14)",
+    "--lamp-beam": lampOn ? activeMood.beam : "rgba(245,158,11,0.15)",
     "--lamp-btn-grad": lampOn ? activeMood.btnGrad : "linear-gradient(135deg, #334155 0%, #1e293b 100%)",
-    "--lamp-power": lampOn ? String(Math.max(0.35, Math.min(1, brightness / 100))) : "0",
+    "--lamp-power": lampOn ? String(Math.max(0.35, Math.min(1, brightness / 100))) : "0.25",
   };
   const schoolLogoUrl = safeAssetUrl(settings?.idLogo || "");
   const schoolTitle = settings?.name || L("স্কুল ম্যানেজমেন্ট", "School Portal");
@@ -3456,6 +3428,15 @@ function LoginModal({ close, onLogin, activeYear, availableYears, settings = {} 
       onClick={e => { if (e.target === e.currentTarget) close(); }}
     >
       <div className={`lamp-login-stage ${lampOn ? "is-lit" : "is-dark"}`}>
+        {!lampOn && (
+          <div className="lamp-dim-top-actions">
+            <LangSwitch compact dark />
+            <button type="button" className="lamp-close-btn" onClick={close} aria-label={L("বন্ধ করুন", "Close")}>
+              ✕
+            </button>
+          </div>
+        )}
+
         <LampLoginVisual
           isOn={lampOn}
           moodIndex={moodIndex}
@@ -3467,7 +3448,8 @@ function LoginModal({ close, onLogin, activeYear, availableYears, settings = {} 
           onChangeBrightness={handleChangeBrightness}
         />
 
-        <form className={`lamp-glass-card ${lampOn ? "is-lit" : "is-dark"}`} onSubmit={submit}>
+        {lampOn && (
+        <form className="lamp-glass-card is-lit" onSubmit={submit}>
           <div className="lamp-card-top">
             <div className="lamp-brand-lockup">
               <div className="lamp-brand-emblem">
@@ -3636,6 +3618,7 @@ function LoginModal({ close, onLogin, activeYear, availableYears, settings = {} 
             </div>
           )}
         </form>
+        )}
       </div>
     </div>
   );
