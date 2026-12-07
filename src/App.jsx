@@ -4457,9 +4457,6 @@ function Console({
     axis: "vertical",
     order: modOrder,
   });
-  const attTabsRef = useElasticIndicator(`${attMode}|${mod}`);
-  const resTabsRef = useElasticIndicator(`${resExamType}|${mod}`);
-  const viewAdmTabsRef = useElasticIndicator(`${viewAdmTab}|${Boolean(viewAdm)}`);
   const [studentClassFilter, setStudentClassFilter] = useState("সব");
   const [studentSectionFilter, setStudentSectionFilter] = useState("সব");
   const [pendingClassFilter, setPendingClassFilter] = useState("সব");
@@ -4559,6 +4556,9 @@ function Console({
   const [historyStudentId, setHistoryStudentId] = useState(null);
   const [idCardStudentId, setIdCardStudentId] = useState(null);
   const [resExamType, setResExamType] = useState("halfyearly");
+  const attTabsRef = useElasticIndicator(`${attMode}|${mod}`);
+  const resTabsRef = useElasticIndicator(`${resExamType}|${mod}`);
+  const viewAdmTabsRef = useElasticIndicator(`${viewAdmTab}|${Boolean(viewAdm)}`);
   const [ctNumber, setCtNumber] = useState("1");
   const [resClass, setResClass] = useState("");
   const [resSection, setResSection] = useState("");

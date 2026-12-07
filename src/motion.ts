@@ -82,7 +82,7 @@ export function useElasticIndicator(
       pill = document.createElement("span");
       pill.className = pillClass;
       pill.setAttribute("aria-hidden", "true");
-      container.insertBefore(pill, container.firstChild);
+      container.appendChild(pill);
     }
 
     const to = measureRelativeBounds(container, activeEl);
