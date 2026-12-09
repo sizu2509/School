@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import {
   useLang,
   fmtNum,
@@ -92,14 +92,70 @@ export const FIN_CATEGORIES = [
       { bn: "স্টেশনারি ও প্রিন্টিং", en: "Stationery & Printing" },
       { bn: "মেরামত ও রক্ষণাবেক্ষণ", en: "Repair & Maintenance" },
       { bn: "আসবাবপত্র ও সরঞ্জাম ক্রয়", en: "Furniture & Equipment Purchase" },
-      { bn: "পরিবহন ও যাতায়াত", en: "Transport & Conveyance" },
       { bn: "আপ্যায়ন ও মিটিং খরচ", en: "Hospitality & Meeting Expense" },
       { bn: "অন্যান্য অফিস ব্যয়", en: "Other Office Expense" },
+    ],
+  },
+  {
+    id: "transport_income",
+    kind: "income",
+    bn: "পরিবহণ বাবদ আয়",
+    en: "Transport Income",
+    shortBn: "পরিবহণ আয়",
+    shortEn: "Transport Income",
+    subBn: "শিক্ষার্থী বাস ভাড়া, মাসিক পরিবহণ ফি, বিশেষ ট্রিপ ও যানবাহন আয়",
+    subEn: "Student bus fares, monthly transport fees, trips & vehicle income",
+    accent: "#0d9488",
+    subHeads: [
+      { bn: "শিক্ষার্থী পরিবহণ / বাস ভাড়া", en: "Student Transport / Bus Fare" },
+      { bn: "মাসিক পরিবহণ পাস", en: "Monthly Transport Pass" },
+      { bn: "স্টাফ / বিশেষ ট্রিপ ভাড়া", en: "Staff / Special Trip Fare" },
+      { bn: "গাড়ি ভাড়া / চার্টার আয়", en: "Vehicle Charter / Rental Income" },
+      { bn: "পরিবহণ নিবন্ধন ফি", en: "Transport Registration Fee" },
+      { bn: "অন্যান্য পরিবহণ আয়", en: "Other Transport Income" },
+    ],
+  },
+  {
+    id: "transport_expense",
+    kind: "expense",
+    bn: "পরিবহণ বাবদ ব্যয়",
+    en: "Transport Expense",
+    shortBn: "পরিবহণ ব্যয়",
+    shortEn: "Transport Expense",
+    subBn: "জ্বালানি, চালক ও হেল্পার খরচ, মেরামত, টায়ার, টোল ও গ্যারেজ ব্যয়",
+    subEn: "Fuel, driver & helper costs, repairs, tyres, tolls & garage expense",
+    accent: "#ea580c",
+    subHeads: [
+      { bn: "জ্বালানি (ডিজেল / পেট্রোল / সিএনজি)", en: "Fuel (Diesel / Petrol / CNG)" },
+      { bn: "চালক ও হেল্পার বেতন/ভাতা", en: "Driver & Helper Salary/Allowance" },
+      { bn: "যানবাহন মেরামত ও সার্ভিসিং", en: "Vehicle Repair & Servicing" },
+      { bn: "টায়ার, ব্যাটারি ও যন্ত্রাংশ", en: "Tyres, Battery & Spare Parts" },
+      { bn: "টোল, পার্কিং ও রুট ফিটনেস", en: "Toll, Parking & Route Fitness" },
+      { bn: "গাড়ি / গ্যারেজ ভাড়া", en: "Vehicle / Garage Rent" },
+      { bn: "অন্যান্য পরিবহণ ব্যয়", en: "Other Transport Expense" },
     ],
   },
 ];
 
 const CATEGORY_BY_ID = Object.fromEntries(FIN_CATEGORIES.map((c) => [c.id, c]));
+
+export function isTransportPaymentRow(p) {
+  if (!p) return false;
+  const ct = String(p.costTypeId || "").trim().toLowerCase();
+  const head = String(p.head || "").trim();
+  if (ct === "ct-transport") return true;
+  return /পরিবহ[নণ]|বাস\s*ভা[ড়ড]া|transport|bus\s*(fee|fare)/i.test(head);
+}
+
+export function isTransportExpenseRow(x) {
+  if (!x) return false;
+  const cat = String(x.category || "").trim();
+  const title = String(x.title || "").trim();
+  if (/^(পরিবহ[নণ]|transport)$/i.test(cat)) return true;
+  return /পরিবহ[নণ]|জ্বালানি|ডিজেল|পেট্রোল|সিএনজি|গ্যারেজ|টোল|রুট\s*পারমিট|বাস\s*(মেরামত|ভা[ড়ড]া)|transport|fuel|diesel/i.test(
+    `${cat} ${title}`
+  );
+}
 
 const PAYMENT_METHODS = [
   { id: "নগদ", bn: "নগদ", en: "Cash" },
@@ -140,13 +196,19 @@ export default function FinancialAccountsModule({
   activeYear,
   canEdit = true,
   canDelete = true,
+  initialTab = "all",
   onNavigateModule,
   toast,
 }) {
   const { lang, L } = useLang();
   const curYr = normalizeYearId(activeYear || data?.activeYear || "2026");
 
-  const [activeTab, setActiveTab] = useState("all"); // all | student_income | student_expense | office_income | office_expense
+  const [activeTab, setActiveTab] = useState(initialTab || "all");
+  useEffect(() => {
+    if (initialTab && (initialTab === "all" || CATEGORY_BY_ID[initialTab])) {
+      setActiveTab(initialTab);
+    }
+  }, [initialTab]);
   const [search, setSearch] = useState("");
   const [monthFilter, setMonthFilter] = useState("all");
   const [sourceFilter, setSourceFilter] = useState("all"); // all | manual | fees | payroll | expenses
@@ -159,6 +221,7 @@ export default function FinancialAccountsModule({
 
   const students = Array.isArray(data?.students) ? data.students : [];
   const employees = Array.isArray(data?.employees) ? data.employees : [];
+  const routes = Array.isArray(data?.routes) ? data.routes : [];
   const paymentHistory = Array.isArray(data?.paymentHistory) ? data.paymentHistory : [];
   const expenses = Array.isArray(data?.expenses) ? data.expenses : [];
   const payroll = Array.isArray(data?.payroll) ? data.payroll : [];
@@ -195,16 +258,17 @@ export default function FinancialAccountsModule({
       const st = studentById.get(sid);
       explicitPaidByStu.set(sid, (explicitPaidByStu.get(sid) || 0) + amt);
       const dateStr = String(p.date || st?.admissionDate || `${curYr}-01-01`).slice(0, 10);
+      const isTransFee = isTransportPaymentRow(p);
       list.push({
         id: `ph-${p.id || idx}`,
         rawId: p.id || "",
-        categoryType: "student_income",
+        categoryType: isTransFee ? "transport_income" : "student_income",
         kind: "income",
         source: "fees",
-        sourceBn: "ফি ও বকেয়া",
-        sourceEn: "Fees & Dues",
+        sourceBn: isTransFee ? "পরিবহণ ফি আদায়" : "ফি ও বকেয়া",
+        sourceEn: isTransFee ? "Transport Fee" : "Fees & Dues",
         title: tCostHead(p.head || "শিক্ষার্থী ফি", lang),
-        subCategory: tCostHead(p.head || "টিউশন ফি", lang),
+        subCategory: tCostHead(p.head || (isTransFee ? "পরিবহন ফি" : "টিউশন ফি"), lang),
         partyName: st
           ? `${st.name} (${tClass(st.cls, lang)}${st.section ? ` - ${tSection(st.section, lang)}` : ""}${st.roll ? `, ${L("রোল", "Roll")} ${fmtNum(st.roll, lang)}` : ""})`
           : sid || L("শিক্ষার্থী", "Student"),
@@ -215,7 +279,7 @@ export default function FinancialAccountsModule({
         voucherNo: p.paymentTxId || "",
         note: p.note || "",
         editable: false,
-        linkedModule: "fees",
+        linkedModule: isTransFee ? "transport" : "fees",
       });
     });
 
@@ -251,7 +315,7 @@ export default function FinancialAccountsModule({
       }
     });
 
-    // 2. Office Expenses from `data.expenses`
+    // 2. Office & Transport Expenses from `data.expenses`
     expenses.forEach((x, idx) => {
       if (!x) return;
       if (x.year && normalizeYearId(x.year) !== curYr) return;
@@ -259,17 +323,18 @@ export default function FinancialAccountsModule({
       const dt = x.date && /^\d{4}-\d{2}-\d{2}/.test(String(x.date))
         ? String(x.date).slice(0, 10)
         : `${curYr}-01-01`;
+      const isTransExp = isTransportExpenseRow(x);
       list.push({
         id: `exp-${x.id || idx}`,
         rawId: x.id || "",
-        categoryType: "office_expense",
+        categoryType: isTransExp ? "transport_expense" : "office_expense",
         kind: "expense",
         source: "expenses",
-        sourceBn: "অফিস খরচ",
-        sourceEn: "Office Expenses",
-        title: x.title || L("অফিস খরচ", "Office Expense"),
+        sourceBn: isTransExp ? "পরিবহণ খরচ" : "অফিস খরচ",
+        sourceEn: isTransExp ? "Transport Expense" : "Office Expenses",
+        title: x.title || (isTransExp ? L("পরিবহণ খরচ", "Transport Expense") : L("অফিস খরচ", "Office Expense")),
         subCategory: tStatus(x.category || "অন্যান্য", lang),
-        partyName: L("বিদ্যালয় অফিস", "School Office"),
+        partyName: isTransExp ? L("বিদ্যালয় পরিবহণ", "School Transport") : L("বিদ্যালয় অফিস", "School Office"),
         date: dt,
         displayDate: x.date || dt,
         amount: amt,
@@ -277,7 +342,7 @@ export default function FinancialAccountsModule({
         voucherNo: "",
         note: x.note || "",
         editable: false,
-        linkedModule: "expenses",
+        linkedModule: isTransExp ? "transport" : "expenses",
       });
     });
 
@@ -347,25 +412,31 @@ export default function FinancialAccountsModule({
     return list;
   }, [paymentHistory, students, expenses, payroll, customEntries, studentById, employeeById, curYr, lang, L]);
 
-  // Totals for the 4 categories + overall metrics
+  // Totals for the 6 categories (Student, Office, Transport) + overall metrics
   const summary = useMemo(() => {
     const totals = {
       student_income: 0,
       student_expense: 0,
       office_income: 0,
       office_expense: 0,
+      transport_income: 0,
+      transport_expense: 0,
     };
     const counts = {
       student_income: 0,
       student_expense: 0,
       office_income: 0,
       office_expense: 0,
+      transport_income: 0,
+      transport_expense: 0,
     };
     const subBreakdowns = {
       student_income: new Map(),
       student_expense: new Map(),
       office_income: new Map(),
       office_expense: new Map(),
+      transport_income: new Map(),
+      transport_expense: new Map(),
     };
     const byMonth = new Map();
 
@@ -385,6 +456,8 @@ export default function FinancialAccountsModule({
         student_expense: 0,
         office_income: 0,
         office_expense: 0,
+        transport_income: 0,
+        transport_expense: 0,
         income: 0,
         expense: 0,
       };
@@ -394,11 +467,12 @@ export default function FinancialAccountsModule({
       byMonth.set(mk, curM);
     });
 
-    const totalIncome = totals.student_income + totals.office_income;
-    const totalExpense = totals.student_expense + totals.office_expense;
+    const totalIncome = totals.student_income + totals.office_income + totals.transport_income;
+    const totalExpense = totals.student_expense + totals.office_expense + totals.transport_expense;
     const netBalance = totalIncome - totalExpense;
     const studentNet = totals.student_income - totals.student_expense;
     const officeNet = totals.office_income - totals.office_expense;
+    const transportNet = totals.transport_income - totals.transport_expense;
     const studentTotalDue = students.reduce(
       (sum, s) => sum + Math.max(0, (Number(s.payable) || 0) - (Number(s.paid) || 0)),
       0
@@ -425,12 +499,15 @@ export default function FinancialAccountsModule({
       netBalance,
       studentNet,
       officeNet,
+      transportNet,
       studentTotalDue,
       topHeads: {
         student_income: topHeadsOf("student_income"),
         student_expense: topHeadsOf("student_expense"),
         office_income: topHeadsOf("office_income"),
         office_expense: topHeadsOf("office_expense"),
+        transport_income: topHeadsOf("transport_income"),
+        transport_expense: topHeadsOf("transport_expense"),
       },
       monthlySeries,
       maxMonthlyVal,
@@ -651,13 +728,7 @@ export default function FinancialAccountsModule({
     return Math.round((part / whole) * 100);
   };
 
-  const maxCatBar = Math.max(
-    1,
-    summary.totals.student_income,
-    summary.totals.student_expense,
-    summary.totals.office_income,
-    summary.totals.office_expense
-  );
+  const maxCatBar = Math.max(1, ...FIN_CATEGORIES.map((c) => summary.totals[c.id] || 0));
 
   return (
     <div className="fin-root finance-print-area">
@@ -669,17 +740,17 @@ export default function FinancialAccountsModule({
           </h1>
           <p className="fin-subtitle">
             {L(
-              "শিক্ষার্থী বাবদ আয়-ব্যয় এবং অফিস বাবদ আয়-ব্যয়ের সমন্বিত ড্যাশবোর্ড ও সকল লেনদেনের পূর্ণাঙ্গ হিসাব",
-              "Unified financial dashboard covering student income & expenses alongside office income & expenses"
+              "শিক্ষার্থী, অফিস এবং পরিবহণ বাবদ সকল আয়-ব্যয়ের সমন্বিত ড্যাশবোর্ড ও পূর্ণাঙ্গ হিসাব",
+              "Unified financial dashboard covering student, office, and transport income & expenses"
             )}
           </p>
         </div>
         <div className="fin-top-actions">
           <button type="button" className="btn btn-ghost btn-sm" onClick={handleExportCsv}>
-            📥 {L("CSV ডাউনলোড", "Export CSV")}
+            {L("CSV ডাউনলোড", "Export CSV")}
           </button>
           <button type="button" className="btn btn-ghost btn-sm" onClick={handlePrintReport}>
-            🖨 {L("প্রিন্ট রিপোর্ট", "Print Report")}
+            {L("প্রিন্ট রিপোর্ট", "Print Report")}
           </button>
           {canEdit && (
             <button
@@ -706,17 +777,17 @@ export default function FinancialAccountsModule({
       {/* Overall Summary KPI Strip */}
       <div className="fin-kpis">
         <div className="fin-kpi fin-kpi-inc">
-          <span className="fin-kpi-label">{L("সর্বমোট আয় (শিক্ষার্থী + অফিস)", "Total Income (Student + Office)")}</span>
+          <span className="fin-kpi-label">{L("সর্বমোট আয় (শিক্ষার্থী + অফিস + পরিবহণ)", "Total Income (Student + Office + Transport)")}</span>
           <b className="tabular-nums">{fmtMoney(summary.totalIncome, lang)}</b>
           <small className="fin-kpi-meta">
-            {L("শিক্ষার্থী:", "Student:")} {fmtMoney(summary.totals.student_income, lang)} · {L("অফিস:", "Office:")} {fmtMoney(summary.totals.office_income, lang)}
+            {L("শিক্ষার্থী:", "Student:")} {fmtMoney(summary.totals.student_income, lang)} · {L("অফিস:", "Office:")} {fmtMoney(summary.totals.office_income, lang)} · {L("পরিবহণ:", "Transport:")} {fmtMoney(summary.totals.transport_income, lang)}
           </small>
         </div>
         <div className="fin-kpi fin-kpi-exp">
-          <span className="fin-kpi-label">{L("সর্বমোট ব্যয় (শিক্ষার্থী + অফিস)", "Total Expense (Student + Office)")}</span>
+          <span className="fin-kpi-label">{L("সর্বমোট ব্যয় (শিক্ষার্থী + অফিস + পরিবহণ)", "Total Expense (Student + Office + Transport)")}</span>
           <b className="tabular-nums">{fmtMoney(summary.totalExpense, lang)}</b>
           <small className="fin-kpi-meta">
-            {L("শিক্ষার্থী:", "Student:")} {fmtMoney(summary.totals.student_expense, lang)} · {L("অফিস:", "Office:")} {fmtMoney(summary.totals.office_expense, lang)}
+            {L("শিক্ষার্থী:", "Student:")} {fmtMoney(summary.totals.student_expense, lang)} · {L("অফিস:", "Office:")} {fmtMoney(summary.totals.office_expense, lang)} · {L("পরিবহণ:", "Transport:")} {fmtMoney(summary.totals.transport_expense, lang)}
           </small>
         </div>
         <div className={`fin-kpi ${summary.netBalance >= 0 ? "fin-kpi-net-pos" : "fin-kpi-net-neg"}`}>
@@ -730,6 +801,9 @@ export default function FinancialAccountsModule({
             {fmtMoney(Math.abs(summary.netBalance), lang)}
           </b>
           <small className="fin-kpi-meta">
+            {L("পরিবহণ নিট:", "Transport Net:")}{" "}
+            {summary.transportNet < 0 ? "−" : "+"}
+            {fmtMoney(Math.abs(summary.transportNet), lang)} ·{" "}
             {summary.netBalance >= 0 ? L("অবস্থা: উদ্বৃত্ত", "Status: Surplus") : L("অবস্থা: ঘাটতি", "Status: Deficit")}
           </small>
         </div>
@@ -821,7 +895,7 @@ export default function FinancialAccountsModule({
       <div className="fin-charts-grid">
         <div className="card fin-chart-card">
           <div className="fin-panel-head">
-            <h3>{L("৪ খাতের তুলনামূলক চিত্র", "4-Category Comparison")}</h3>
+            <h3>{L("খাতভিত্তিক তুলনামূলক চিত্র", "Category-wise Comparison")}</h3>
             <span className="fin-muted-line">
               {L("শিক্ষার্থী নিট:", "Student Net:")}{" "}
               <strong className={summary.studentNet >= 0 ? "fin-pos" : "fin-neg"}>
@@ -832,6 +906,11 @@ export default function FinancialAccountsModule({
               <strong className={summary.officeNet >= 0 ? "fin-pos" : "fin-neg"}>
                 {summary.officeNet < 0 ? "−" : "+"}
                 {fmtMoney(Math.abs(summary.officeNet), lang)}
+              </strong>{" "}
+              · {L("পরিবহণ নিট:", "Transport Net:")}{" "}
+              <strong className={summary.transportNet >= 0 ? "fin-pos" : "fin-neg"}>
+                {summary.transportNet < 0 ? "−" : "+"}
+                {fmtMoney(Math.abs(summary.transportNet), lang)}
               </strong>
             </span>
           </div>
@@ -1157,6 +1236,7 @@ export default function FinancialAccountsModule({
           initial={formModal.item}
           students={students}
           employees={employees}
+          routes={routes}
           close={() => setFormModal(null)}
           save={handleSaveEntry}
         />
@@ -1165,7 +1245,7 @@ export default function FinancialAccountsModule({
   );
 }
 
-function FinancialEntryModal({ mode, initial, students, employees, close, save }) {
+function FinancialEntryModal({ mode, initial, students, employees, routes, close, save }) {
   const { lang, L } = useLang();
   const [f, setF] = useState(initial);
 
@@ -1202,12 +1282,12 @@ function FinancialEntryModal({ mode, initial, students, employees, close, save }
         </h2>
         <p className="sub">
           {L(
-            "শিক্ষার্থী বাবদ আয়/ব্যয় অথবা অফিস বাবদ আয়/ব্যয়ের যেকোনো খাতে এন্ট্রি সংরক্ষণ করুন।",
-            "Record income or expense under Student or Office financial categories."
+            "শিক্ষার্থী, অফিস বা পরিবহণ বাবদ আয় ও ব্যয়ের যেকোনো খাতে এন্ট্রি সংরক্ষণ করুন।",
+            "Record income or expense under Student, Office, or Transport categories."
           )}
         </p>
 
-        {/* 4 Category Picker */}
+        {/* 6 Category Picker */}
         <div className="fin-modal-cat-grid">
           {FIN_CATEGORIES.map((cat) => {
             const on = f.categoryType === cat.id;
@@ -1240,7 +1320,11 @@ function FinancialEntryModal({ mode, initial, students, employees, close, save }
                     ? L("যেমন: মেধা বৃত্তি / প্রশ্নপত্র ছাপা", "e.g. Merit Scholarship / Exam Paper Print")
                     : f.categoryType === "office_income"
                       ? L("যেমন: সরকারি অনুদান / ক্যান্টিন ভাড়া", "e.g. Govt. Grant / Canteen Rent")
-                      : L("যেমন: অফিস আসবাব ক্রয় / ইন্টারনেট বিল", "e.g. Office Furniture / Internet Bill")
+                      : f.categoryType === "office_expense"
+                        ? L("যেমন: অফিস আসবাব ক্রয় / ইন্টারনেট বিল", "e.g. Office Furniture / Internet Bill")
+                        : f.categoryType === "transport_income"
+                          ? L("যেমন: বাস ভাড়া আদায় / রুট ১ মাসিক ফি", "e.g. Bus Fare Collection / Route 1 Fee")
+                          : L("যেমন: বাসের ডিজেল ক্রয় / গাড়ি মেরামত", "e.g. Bus Diesel Fuel / Vehicle Repair")
               }
             />
           </div>
@@ -1289,7 +1373,9 @@ function FinancialEntryModal({ mode, initial, students, employees, close, save }
             <label>
               {f.categoryType.startsWith("student")
                 ? L("শিক্ষার্থী / শ্রেণি (ঐচ্ছিক)", "Student / Class (Optional)")
-                : L("সংশ্লিষ্ট ব্যক্তি / প্রতিষ্ঠান (ঐচ্ছিক)", "Party / Payee / Payer (Optional)")}
+                : f.categoryType.startsWith("transport")
+                  ? L("রুট / যানবাহন / চালক (ঐচ্ছিক)", "Route / Vehicle / Driver (Optional)")
+                  : L("সংশ্লিষ্ট ব্যক্তি / প্রতিষ্ঠান (ঐচ্ছিক)", "Party / Payee / Payer (Optional)")}
             </label>
             <input
               list="fin-party-suggestions"
@@ -1298,7 +1384,9 @@ function FinancialEntryModal({ mode, initial, students, employees, close, save }
               placeholder={
                 f.categoryType.startsWith("student")
                   ? L("শিক্ষার্থীর নাম বা শ্রেণি লিখুন…", "Student name or class…")
-                  : L("দাতা, প্রাপক বা প্রতিষ্ঠানের নাম…", "Donor, vendor, or staff name…")
+                  : f.categoryType.startsWith("transport")
+                    ? L("রুট, বাস নং বা চালকের নাম…", "Route, vehicle, or driver name…")
+                    : L("দাতা, প্রাপক বা প্রতিষ্ঠানের নাম…", "Donor, vendor, or staff name…")
               }
             />
             <datalist id="fin-party-suggestions">
@@ -1309,9 +1397,16 @@ function FinancialEntryModal({ mode, initial, students, employees, close, save }
                       value={`${s.name} (${tClass(s.cls, lang)}${s.roll ? `, ${L("রোল", "Roll")} ${s.roll}` : ""})`}
                     />
                   ))
-                : employees.slice(0, 40).map((emp) => (
-                    <option key={emp.id} value={emp.name} />
-                  ))}
+                : f.categoryType.startsWith("transport")
+                  ? routes.map((r) => (
+                      <option
+                        key={r.id}
+                        value={`${r.name}${r.vehicle ? ` — ${r.vehicle}` : ""}${r.driver ? ` (${r.driver})` : ""}`}
+                      />
+                    ))
+                  : employees.slice(0, 40).map((emp) => (
+                      <option key={emp.id} value={emp.name} />
+                    ))}
             </datalist>
           </div>
 

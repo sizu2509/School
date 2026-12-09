@@ -9,7 +9,10 @@ import HomeworkModule, { HomeworkPublicSection } from "./HomeworkModule.jsx";
 import AchievementsModule, { AchievementsPublicSection } from "./AchievementsModule.jsx";
 import RecruitmentAdminModule, { RecruitmentPublicModal, CertificateViewerModal, safeAssetUrl, isTeacherDesignation } from "./RecruitmentModule.jsx";
 import StaffAccountsModule from "./StaffAccountsModule.jsx";
-import FinancialAccountsModule from "./FinancialAccountsModule.jsx";
+import FinancialAccountsModule, {
+  isTransportPaymentRow,
+  isTransportExpenseRow,
+} from "./FinancialAccountsModule.jsx";
 import AdmissionFormPdfModal from "./AdmissionFormPdfModal.jsx";
 import LampLoginVisual, { LAMP_MOODS } from "./LampLoginVisual.jsx";
 import { createDefaultRoutineData, normalizeRoutineState } from "./routineUtils.js";
@@ -4798,6 +4801,7 @@ function Console({
   }, [allowedSet, visibleModules, mod]);
   const [search, setSearch] = useState("");
   const [studentSheetTab, setStudentSheetTab] = useState("manage");
+  const [finFocusTab, setFinFocusTab] = useState("all");
   const modOrder = useMemo(() => visibleModules.map(m => m.id), [visibleModules]);
   const sideNavRef = useElasticIndicator(mod);
   const stuTabsRef = useElasticIndicator(`${studentSheetTab}|${mod}`);
@@ -7234,7 +7238,7 @@ function Console({
             <React.Fragment key={m.id}>
               {m.id === firstSchoolId && <div className="side-group">{L("🏫 স্কুল ম্যানেজমেন্ট", "🏫 School Management")}</div>}
               {m.id === firstOfficeId && <div className="side-group">{L("🏢 অফিস ম্যানেজমেন্ট", "🏢 Office Management")}</div>}
-              <button className={mod === m.id ? "on" : ""} onClick={() => { setMod(m.id); setSearch(""); }}>
+              <button className={mod === m.id ? "on" : ""} onClick={() => { if (m.id === "financial-accounts") setFinFocusTab("all"); setMod(m.id); setSearch(""); }}>
                 <span className="ic">{m.icon}</span>{L(m.label, m.labelEn || m.label)}
                 {m.id === "students" && (curYrPendingAdm.length + curYrPendingFeePayments.length) > 0 && <span className="pill pill-warn" style={{ marginLeft: "auto" }}>{fmtNum(curYrPendingAdm.length + curYrPendingFeePayments.length, lang)}</span>}
                 {m.id === "admissions" && pendingAdm.length > 0 && <span className="pill pill-warn" style={{ marginLeft: "auto" }}>{fmtNum(pendingAdm.length, lang)}</span>}
@@ -7984,7 +7988,7 @@ function Console({
               <button className="btn btn-ghost btn-sm" onClick={() => setMod("payroll")}>{L("বেতন শিট", "Payroll Sheet")}</button>
               <button className="btn btn-ghost btn-sm" onClick={() => setMod("expenses")}>{L("অফিস খরচ", "Office Expenses")}</button>
               <button className="btn btn-ghost btn-sm" onClick={() => setMod("student-costs")}>{L("শিক্ষার্থীর বার্ষিক খরচ", "Student Annual Costs")}</button>
-              <button className="btn btn-brand btn-sm" onClick={() => setMod("financial-accounts")}>💹 {L("আর্থিক হিসাব", "Financial Accounts")}</button>
+              <button className="btn btn-brand btn-sm" onClick={() => { setFinFocusTab("all"); setMod("financial-accounts"); }}>💹 {L("আর্থিক হিসাব", "Financial Accounts")}</button>
             </div>
           </div>}
           {data.notices.length > 0 && <div className="card" style={{ marginTop: 16 }}>
@@ -11028,17 +11032,69 @@ function Console({
           </div>
         </div>}
 
-        {mod === "transport" && <div>
-          <h1>{L("পরিবহন", "Transport")}</h1>
-          {canEditMod("transport") && <div className="toolbar"><span className="sp"></span><button className="btn btn-brand" onClick={() => setRouteForm(true)}>{L("+ নতুন রুট", "+ New Route")}</button></div>}
-          {data.routes.length === 0
-            ? <div className="card empty"><b>{L("কোনো রুট নেই", "No Routes")}</b>{L("“নতুন রুট” বোতামে যোগ করুন।", "Click “+ New Route” to add transport routes.")}</div>
-            : <div className="grid3">{data.routes.map(r => (
-              <div className="card" key={r.id}><h3 style={{ margin: "0 0 4px" }}>🚌 {r.name}</h3>
-                <p style={{ margin: 0, color: "var(--ink2)", fontSize: "14.5px" }}>{L("যান:", "Vehicle:")} {r.vehicle}<br />{L("চালক:", "Driver:")} {r.driver}<br />{L("স্টপেজ:", "Stops:")} {r.stops}</p>
-                {canDeleteMod("transport") && <button className="mini-btn red" style={{ marginTop: 10 }} onClick={() => patch({ routes: data.routes.filter(x => x.id !== r.id) })}>{L("মুছুন", "Delete")}</button>}</div>))}
-              </div>}
-        </div>}
+        {mod === "transport" && (() => {
+          const transFeeInc = (data.paymentHistory || []).reduce((s, p) => {
+            if (!p || (p.year && normalizeYearId(p.year) !== curYr) || !isTransportPaymentRow(p)) return s;
+            return s + Math.max(0, Number(p.amount) || 0);
+          }, 0);
+          const transManualInc = (data.financialAccounts || []).reduce((s, item) => {
+            if (!item || (item.year && normalizeYearId(item.year) !== curYr) || item.categoryType !== "transport_income") return s;
+            return s + Math.max(0, Number(item.amount) || 0);
+          }, 0);
+          const transExpMod = (data.expenses || []).reduce((s, x) => {
+            if (!x || (x.year && normalizeYearId(x.year) !== curYr) || !isTransportExpenseRow(x)) return s;
+            return s + Math.max(0, Number(x.amount) || 0);
+          }, 0);
+          const transManualExp = (data.financialAccounts || []).reduce((s, item) => {
+            if (!item || (item.year && normalizeYearId(item.year) !== curYr) || item.categoryType !== "transport_expense") return s;
+            return s + Math.max(0, Number(item.amount) || 0);
+          }, 0);
+          const totalTransInc = transFeeInc + transManualInc;
+          const totalTransExp = transExpMod + transManualExp;
+          const totalTransNet = totalTransInc - totalTransExp;
+          return <div>
+            <h1>{L("পরিবহন", "Transport")}</h1>
+            <div className="fin-kpis" style={{ marginBottom: 16 }}>
+              <div className="fin-kpi fin-kpi-inc">
+                <span className="fin-kpi-label">{L("পরিবহণ বাবদ আয়", "Transport Income")} ({fmtYear(curYr, lang)})</span>
+                <b className="tabular-nums">{taka(totalTransInc)}</b>
+                <small className="fin-kpi-meta">{L("পরিবহন ফি:", "Transport Fee:")} {taka(transFeeInc)} · {L("অন্যান্য:", "Other:")} {taka(transManualInc)}</small>
+              </div>
+              <div className="fin-kpi fin-kpi-exp">
+                <span className="fin-kpi-label">{L("পরিবহণ বাবদ ব্যয়", "Transport Expense")} ({fmtYear(curYr, lang)})</span>
+                <b className="tabular-nums">{taka(totalTransExp)}</b>
+                <small className="fin-kpi-meta">{L("খরচ খাত:", "Expenses:")} {taka(transExpMod)} · {L("আর্থিক এন্ট্রি:", "Accounts:")} {taka(transManualExp)}</small>
+              </div>
+              <div className={`fin-kpi ${totalTransNet >= 0 ? "fin-kpi-net-pos" : "fin-kpi-net-neg"}`}>
+                <span className="fin-kpi-label">{L("পরিবহণ নিট ব্যালেন্স", "Transport Net Balance")}</span>
+                <b className="tabular-nums">{totalTransNet < 0 ? "−" : ""}{taka(Math.abs(totalTransNet))}</b>
+                <small className="fin-kpi-meta">{totalTransNet >= 0 ? L("অবস্থা: উদ্বৃত্ত", "Status: Surplus") : L("অবস্থা: ঘাটতি", "Status: Deficit")}</small>
+              </div>
+              <div className="fin-kpi fin-kpi-due">
+                <span className="fin-kpi-label">{L("সক্রিয় রুট ও যানবাহন", "Active Routes & Vehicles")}</span>
+                <b className="tabular-nums">{fmtNum(data.routes.length, lang)} {L("টি", "")}</b>
+                {allowedSet.has("financial-accounts") && (
+                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 4 }}>
+                    <button type="button" className="mini-btn" onClick={() => { setFinFocusTab("transport_income"); setMod("financial-accounts"); }}>
+                      {L("পরিবহণ আয়", "Income Sheet")}
+                    </button>
+                    <button type="button" className="mini-btn" onClick={() => { setFinFocusTab("transport_expense"); setMod("financial-accounts"); }}>
+                      {L("পরিবহণ ব্যয়", "Expense Sheet")}
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+            {canEditMod("transport") && <div className="toolbar"><span className="sp"></span><button className="btn btn-brand" onClick={() => setRouteForm(true)}>{L("+ নতুন রুট", "+ New Route")}</button></div>}
+            {data.routes.length === 0
+              ? <div className="card empty"><b>{L("কোনো রুট নেই", "No Routes")}</b>{L("“নতুন রুট” বোতামে যোগ করুন।", "Click “+ New Route” to add transport routes.")}</div>
+              : <div className="grid3">{data.routes.map(r => (
+                <div className="card" key={r.id}><h3 style={{ margin: "0 0 4px" }}>🚌 {r.name}</h3>
+                  <p style={{ margin: 0, color: "var(--ink2)", fontSize: "14.5px" }}>{L("যান:", "Vehicle:")} {r.vehicle}<br />{L("চালক:", "Driver:")} {r.driver}<br />{L("স্টপেজ:", "Stops:")} {r.stops}</p>
+                  {canDeleteMod("transport") && <button className="mini-btn red" style={{ marginTop: 10 }} onClick={() => patch({ routes: data.routes.filter(x => x.id !== r.id) })}>{L("মুছুন", "Delete")}</button>}</div>))}
+                </div>}
+          </div>;
+        })()}
 
         {mod === "admissions" && <div>
           <h1>{L("ভর্তি আবেদন", "Admission Applications")}</h1>
@@ -11256,6 +11312,7 @@ function Console({
             activeYear={curYr}
             canEdit={canEditMod("financial-accounts")}
             canDelete={canDeleteMod("financial-accounts")}
+            initialTab={finFocusTab}
             onNavigateModule={targetMod => {
               if (allowedSet.has(targetMod)) setMod(targetMod);
             }}
