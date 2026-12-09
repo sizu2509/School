@@ -342,6 +342,11 @@ export default function FinancialAccountsModule({
   const tabsWrapRef = useElasticIndicator(`${activeTab}|${curYr}`);
 
   const students = Array.isArray(data?.students) ? data.students : [];
+  const activeStudentCount = useMemo(
+    () =>
+      students.filter((st) => st && (!st.year || normalizeYearId(st.year) === curYr)).length,
+    [students, curYr]
+  );
   const studentCosts = Array.isArray(data?.studentCosts) ? data.studentCosts : [];
   const costTypes =
     Array.isArray(data?.costTypes) && data.costTypes.length
@@ -701,6 +706,7 @@ export default function FinancialAccountsModule({
           .forEach((ct) => {
             const aliases = costAliasesForHead(ct);
             const displayLabel = tCostHead(ct.name, lang);
+            const unitPrice = Math.max(0, Number(ct.amount) || 0);
             let amt = 0;
             let cnt = 0;
             for (const [k, stat] of subMap.entries()) {
@@ -713,7 +719,9 @@ export default function FinancialAccountsModule({
             rows.push({
               key: `ct-${ct.id || ct.name}`,
               label: displayLabel,
-              unitPrice: Math.max(0, Number(ct.amount) || 0),
+              unitPrice,
+              allStudentsTotal: unitPrice * activeStudentCount,
+              allStudentsCount: activeStudentCount,
               matchValues: aliases,
               amount: amt,
               count: cnt,
@@ -728,6 +736,9 @@ export default function FinancialAccountsModule({
         catOptions.forEach((opt) => {
           const displayLabel = lang === "en" ? opt.en : opt.bn;
           const isTransportSub = isProtectedTransportSyncOption(catId, opt);
+          const resolvedUnitPrice = isTransportSub
+            ? transportUnitPrice
+            : Math.max(0, Number(opt.defaultPrice) || 0);
           const matchVals = isTransportSub && transportCost
             ? Array.from(new Set([opt.bn.toLowerCase(), opt.en.toLowerCase(), ...costAliasesForHead(transportCost)]))
             : Array.from(new Set([opt.bn.toLowerCase(), opt.en.toLowerCase()]));
@@ -747,7 +758,9 @@ export default function FinancialAccountsModule({
             bn: opt.bn,
             en: opt.en,
             label: displayLabel,
-            unitPrice: isTransportSub ? transportUnitPrice : Math.max(0, Number(opt.defaultPrice) || 0),
+            unitPrice: resolvedUnitPrice,
+            allStudentsTotal: isTransportSub ? resolvedUnitPrice * activeStudentCount : 0,
+            allStudentsCount: isTransportSub ? activeStudentCount : 0,
             matchValues: matchVals,
             amount: amt,
             count: cnt,
@@ -811,7 +824,7 @@ export default function FinancialAccountsModule({
       monthlySeries,
       maxMonthlyVal,
     };
-  }, [allEntries, students, costTypes, resolvedOptionsByCat, hiddenValuesByCat, curYr, lang, L]);
+  }, [allEntries, students, activeStudentCount, costTypes, resolvedOptionsByCat, hiddenValuesByCat, curYr, lang, L]);
 
   const annualCostCatalog = useMemo(() => {
     const incomeEntries = allEntries.filter(
@@ -839,6 +852,8 @@ export default function FinancialAccountsModule({
         label: tCostHead(ct.name, lang),
         targetOptLabel,
         unitPrice,
+        allStudentsCount: activeStudentCount,
+        allStudentsTotal: unitPrice * activeStudentCount,
         isCustom: Boolean(ct.isCustom),
         isTransport: isTrans,
         targetCategory: isTrans ? "transport_income" : "student_income",
@@ -851,8 +866,19 @@ export default function FinancialAccountsModule({
     const transportRows = rows.filter((r) => r.isTransport);
     const perStudentTotal = studentRows.reduce((sum, r) => sum + r.unitPrice, 0);
     const perTransportTotal = transportRows.reduce((sum, r) => sum + r.unitPrice, 0);
-    return { rows, studentRows, transportRows, perStudentTotal, perTransportTotal };
-  }, [costTypes, allEntries, lang, L]);
+    const allStudentsPackageTotal = perStudentTotal * activeStudentCount;
+    const allTransportPackageTotal = perTransportTotal * activeStudentCount;
+    return {
+      rows,
+      studentRows,
+      transportRows,
+      perStudentTotal,
+      perTransportTotal,
+      allStudentsPackageTotal,
+      allTransportPackageTotal,
+      activeStudentCount,
+    };
+  }, [costTypes, allEntries, activeStudentCount, lang, L]);
 
   const monthOptions = useMemo(() => {
     const keys = new Set(allEntries.map((e) => extractMonthKey(e.date, curYr)));
@@ -1571,6 +1597,17 @@ export default function FinancialAccountsModule({
                               {fmtMoney(opt.unitPrice, lang)}
                             </span>
                           )}
+                          {(opt.isAnnualCost || opt.isProtectedSync) && (
+                            <span
+                              className="fin-opt-all-total tabular-nums"
+                              title={L(
+                                `সকল শ্রেণির ${fmtNum(opt.allStudentsCount, lang)} জন শিক্ষার্থীর মোট (${fmtMoney(opt.unitPrice, lang)} × ${fmtNum(opt.allStudentsCount, lang)})`,
+                                `Total across all ${fmtNum(opt.allStudentsCount, lang)} students (${fmtMoney(opt.unitPrice, lang)} × ${fmtNum(opt.allStudentsCount, lang)})`
+                              )}
+                            >
+                              {L("মোট", "Total")} {fmtMoney(opt.allStudentsTotal, lang)} ({fmtNum(opt.allStudentsCount, lang)})
+                            </span>
+                          )}
                           {opt.count > 0 && (
                             <span className="fin-opt-cnt">· {fmtNum(opt.count, lang)} {L("টি", "")}</span>
                           )}
@@ -1871,7 +1908,14 @@ export default function FinancialAccountsModule({
                 <p>
                   {L("শিক্ষার্থী আয় প্যাকেজ:", "Student Income Package:")}{" "}
                   <strong className="tabular-nums">{fmtMoney(annualCostCatalog.perStudentTotal, lang)}</strong> ·{" "}
-                  {fmtNum(annualCostCatalog.studentRows.length, lang)} {L("টি নির্ধারিত খাত", "configured fee heads")}
+                  {L(
+                    `সকল শ্রেণি (${fmtNum(annualCostCatalog.activeStudentCount, lang)} জন):`,
+                    `All Classes (${fmtNum(annualCostCatalog.activeStudentCount, lang)} students):`
+                  )}{" "}
+                  <strong className="tabular-nums fin-pos">
+                    {fmtMoney(annualCostCatalog.allStudentsPackageTotal, lang)}
+                  </strong>{" "}
+                  · {fmtNum(annualCostCatalog.studentRows.length, lang)} {L("টি নির্ধারিত খাত", "configured fee heads")}
                 </p>
               </div>
               {onNavigateModule && (
@@ -1891,6 +1935,12 @@ export default function FinancialAccountsModule({
                   <tr>
                     <th>{L("খরচের খাত", "Cost Head")}</th>
                     <th className="num">{L("নির্ধারিত মূল্য (বার্ষিক)", "Unit Price (Annual)")}</th>
+                    <th className="num">
+                      {L(
+                        `সকল শিক্ষার্থীর মোট (${fmtNum(annualCostCatalog.activeStudentCount, lang)} জন)`,
+                        `All Students Total (${fmtNum(annualCostCatalog.activeStudentCount, lang)})`
+                      )}
+                    </th>
                     <th>{L("ধরন", "Type")}</th>
                     <th className="num">{L("আদায়কৃত আয়", "Collected Income")}</th>
                     {canEdit && <th className="no-print">{L("অ্যাকশন", "Action")}</th>}
@@ -1921,6 +1971,9 @@ export default function FinancialAccountsModule({
                         </td>
                         <td className="num">
                           <b>{fmtMoney(row.unitPrice, lang)}</b>
+                        </td>
+                        <td className="num">
+                          <b className="fin-pos tabular-nums">{fmtMoney(row.allStudentsTotal, lang)}</b>
                         </td>
                         <td>
                           {row.isCustom ? (
@@ -1955,10 +2008,15 @@ export default function FinancialAccountsModule({
                   })}
                   <tr className="fin-annual-total-row">
                     <td>
-                      <b>{L("মোট (প্রতি শিক্ষার্থী, পুরো বছর)", "Total (Per Student, Full Year)")}</b>
+                      <b>{L("মোট (প্রতি শিক্ষার্থী ও সকল শিক্ষার্থী)", "Total (Per Student & All Students)")}</b>
                     </td>
                     <td className="num">
                       <b>{fmtMoney(annualCostCatalog.perStudentTotal, lang)}</b>
+                    </td>
+                    <td className="num">
+                      <b className="fin-pos tabular-nums">
+                        {fmtMoney(annualCostCatalog.allStudentsPackageTotal, lang)}
+                      </b>
                     </td>
                     <td />
                     <td className="num">
@@ -1988,7 +2046,14 @@ export default function FinancialAccountsModule({
                 <p>
                   {L("বার্ষিক নির্ধারিত পরিবহণ ফি:", "Annual Transport Fee Price:")}{" "}
                   <strong className="tabular-nums">{fmtMoney(annualCostCatalog.perTransportTotal, lang)}</strong> ·{" "}
-                  {L("“শিক্ষার্থী পরিবহণ / বাস ভাড়া” অপশনে সংযুক্ত", "Linked to Student Transport / Bus Fare")}
+                  {L(
+                    `সকল শ্রেণি (${fmtNum(annualCostCatalog.activeStudentCount, lang)} জন):`,
+                    `All Classes (${fmtNum(annualCostCatalog.activeStudentCount, lang)} students):`
+                  )}{" "}
+                  <strong className="tabular-nums fin-pos">
+                    {fmtMoney(annualCostCatalog.allTransportPackageTotal, lang)}
+                  </strong>{" "}
+                  · {L("“শিক্ষার্থী পরিবহণ / বাস ভাড়া” অপশনে সংযুক্ত", "Linked to Student Transport / Bus Fare")}
                 </p>
               </div>
               {onNavigateModule && (
@@ -2009,6 +2074,12 @@ export default function FinancialAccountsModule({
                     <th>{L("বার্ষিক খরচ খাত", "Annual Cost Head")}</th>
                     <th>{L("পরিবহণ আয় অপশন", "Transport Income Option")}</th>
                     <th className="num">{L("নির্ধারিত মূল্য (বার্ষিক)", "Unit Price (Annual)")}</th>
+                    <th className="num">
+                      {L(
+                        `সকল শিক্ষার্থীর মোট (${fmtNum(annualCostCatalog.activeStudentCount, lang)} জন)`,
+                        `All Students Total (${fmtNum(annualCostCatalog.activeStudentCount, lang)})`
+                      )}
+                    </th>
                     <th className="num">{L("আদায়কৃত আয়", "Collected Income")}</th>
                     {canEdit && <th className="no-print">{L("অ্যাকশন", "Action")}</th>}
                   </tr>
@@ -2035,6 +2106,9 @@ export default function FinancialAccountsModule({
                         </td>
                         <td className="num">
                           <b>{fmtMoney(row.unitPrice, lang)}</b>
+                        </td>
+                        <td className="num">
+                          <b className="fin-pos tabular-nums">{fmtMoney(row.allStudentsTotal, lang)}</b>
                         </td>
                         <td className="num">
                           <span className={row.collected > 0 ? "fin-pos" : "fin-opt-zero"}>
@@ -2113,6 +2187,9 @@ export default function FinancialAccountsModule({
                     >
                       {opt.label}
                       {opt.unitPrice > 0 ? ` (${fmtMoney(opt.unitPrice, lang)})` : ""}
+                      {opt.isProtectedSync
+                        ? ` · ${L("মোট", "Total")} ${fmtMoney(opt.allStudentsTotal, lang)} (${fmtNum(opt.allStudentsCount, lang)})`
+                        : ""}
                       {opt.amount > 0 ? ` · ${fmtMoney(opt.amount, lang)}` : ""}
                     </button>
 
