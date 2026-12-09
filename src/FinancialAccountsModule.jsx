@@ -153,6 +153,20 @@ export function isStudentFlowCategory(catId) {
   return catId === "student_income" || catId === "student_expense" || catId === "transport_income";
 }
 
+const FIN_OPTION_CFG_ID = "__fin_option_config_v1__";
+
+export function isOptionEditableCategory(catId) {
+  return Boolean(catId && catId !== "student_income" && CATEGORY_BY_ID[catId]);
+}
+
+export function isProtectedTransportSyncOption(catId, opt) {
+  if (catId !== "transport_income" || !opt) return false;
+  if (opt.locked) return true;
+  const bn = String(opt.bn || "").trim();
+  const en = String(opt.en || "").trim().toLowerCase();
+  return bn === "শিক্ষার্থী পরিবহণ / বাস ভাড়া" || en === "student transport / bus fare";
+}
+
 const FIN_DEFAULT_COST_TYPES = [
   { id: "ct-admission", name: "ভর্তি ফি", amount: 5000 },
   { id: "ct-uniform", name: "পোশাক / ইউনিফর্ম", amount: 2500 },
@@ -322,6 +336,8 @@ export default function FinancialAccountsModule({
   const [dateTo, setDateTo] = useState("");
   const [formModal, setFormModal] = useState(null); // null | { mode: 'add' | 'edit', item }
   const [confirmDelId, setConfirmDelId] = useState("");
+  const [optionModal, setOptionModal] = useState(null); // null | { mode: 'add' | 'edit', catId, ... }
+  const [confirmOptDel, setConfirmOptDel] = useState("");
 
   const tabsWrapRef = useElasticIndicator(`${activeTab}|${curYr}`);
 
@@ -337,7 +353,83 @@ export default function FinancialAccountsModule({
   const paymentHistory = Array.isArray(data?.paymentHistory) ? data.paymentHistory : [];
   const expenses = Array.isArray(data?.expenses) ? data.expenses : [];
   const payroll = Array.isArray(data?.payroll) ? data.payroll : [];
-  const customEntries = Array.isArray(data?.financialAccounts) ? data.financialAccounts : [];
+  const rawFinancialRows = Array.isArray(data?.financialAccounts) ? data.financialAccounts : [];
+  const optionConfigRecord = useMemo(
+    () =>
+      rawFinancialRows.find(
+        (x) => x && (String(x.id || "") === FIN_OPTION_CFG_ID || x.recordType === "option_config")
+      ) || null,
+    [rawFinancialRows]
+  );
+  const customEntries = useMemo(
+    () =>
+      rawFinancialRows.filter(
+        (x) => x && String(x.id || "") !== FIN_OPTION_CFG_ID && x.recordType !== "option_config"
+      ),
+    [rawFinancialRows]
+  );
+
+  const { resolvedOptionsByCat, hiddenValuesByCat } = useMemo(() => {
+    const optsMap = {};
+    const hiddenMap = {};
+    const savedOpts = optionConfigRecord?.optionsByCategory || {};
+    const savedHidden = optionConfigRecord?.hiddenValuesByCategory || {};
+
+    FIN_CATEGORIES.forEach((cat) => {
+      if (cat.id === "student_income") {
+        optsMap[cat.id] = [];
+        hiddenMap[cat.id] = new Set();
+        return;
+      }
+      const listRaw = Array.isArray(savedOpts[cat.id])
+        ? savedOpts[cat.id]
+        : (cat.subHeads || []).map((sh, idx) => ({
+            id: `def-${cat.id}-${idx}`,
+            bn: sh.bn,
+            en: sh.en,
+            defaultPrice: 0,
+            isCustom: false,
+            locked: cat.id === "transport_income" && sh.bn === "শিক্ষার্থী পরিবহণ / বাস ভাড়া",
+          }));
+
+      const cleaned = listRaw
+        .filter((o) => o && (String(o.bn || "").trim() || String(o.en || "").trim()))
+        .map((o, idx) => {
+          const bn = String(o.bn || o.en || "").trim();
+          const en = String(o.en || o.bn || "").trim();
+          const locked = isProtectedTransportSyncOption(cat.id, { bn, en, locked: o.locked });
+          return {
+            id: String(o.id || `opt-${cat.id}-${idx}`),
+            bn,
+            en,
+            defaultPrice: Math.max(0, Number(o.defaultPrice) || 0),
+            isCustom: Boolean(o.isCustom),
+            locked,
+          };
+        });
+
+      if (cat.id === "transport_income" && !cleaned.some((o) => isProtectedTransportSyncOption("transport_income", o))) {
+        const defTrans = cat.subHeads[0];
+        cleaned.unshift({
+          id: "def-transport_income-0",
+          bn: defTrans.bn,
+          en: defTrans.en,
+          defaultPrice: 0,
+          isCustom: false,
+          locked: true,
+        });
+      }
+
+      optsMap[cat.id] = cleaned;
+      hiddenMap[cat.id] = new Set(
+        (Array.isArray(savedHidden[cat.id]) ? savedHidden[cat.id] : [])
+          .map((v) => String(v || "").trim().toLowerCase())
+          .filter(Boolean)
+      );
+    });
+
+    return { resolvedOptionsByCat: optsMap, hiddenValuesByCat: hiddenMap };
+  }, [optionConfigRecord]);
 
   const studentById = useMemo(() => {
     const m = new Map();
@@ -629,17 +721,16 @@ export default function FinancialAccountsModule({
               isAnnualCost: true,
             });
           });
-      } else if (catMeta && Array.isArray(catMeta.subHeads)) {
+      } else if (catMeta) {
         const transportCost = costTypes.find((ct) => isTransportCostTypeRow(ct));
         const transportUnitPrice = transportCost ? Math.max(0, Number(transportCost.amount) || 0) : 0;
-        catMeta.subHeads.forEach((sh) => {
-          const displayLabel = lang === "en" ? sh.en : sh.bn;
-          const isTransportSub =
-            catId === "transport_income" &&
-            (sh.bn === "শিক্ষার্থী পরিবহণ / বাস ভাড়া" || sh.en === "Student Transport / Bus Fare");
+        const catOptions = resolvedOptionsByCat[catId] || [];
+        catOptions.forEach((opt) => {
+          const displayLabel = lang === "en" ? opt.en : opt.bn;
+          const isTransportSub = isProtectedTransportSyncOption(catId, opt);
           const matchVals = isTransportSub && transportCost
-            ? Array.from(new Set([sh.bn.toLowerCase(), sh.en.toLowerCase(), ...costAliasesForHead(transportCost)]))
-            : [sh.bn.toLowerCase(), sh.en.toLowerCase()];
+            ? Array.from(new Set([opt.bn.toLowerCase(), opt.en.toLowerCase(), ...costAliasesForHead(transportCost)]))
+            : Array.from(new Set([opt.bn.toLowerCase(), opt.en.toLowerCase()]));
           let amt = 0;
           let cnt = 0;
           for (const [k, stat] of subMap.entries()) {
@@ -651,28 +742,38 @@ export default function FinancialAccountsModule({
             }
           }
           rows.push({
-            key: sh.bn,
+            key: opt.id || opt.bn,
+            optionId: opt.id || opt.bn,
+            bn: opt.bn,
+            en: opt.en,
             label: displayLabel,
-            unitPrice: isTransportSub ? transportUnitPrice : 0,
+            unitPrice: isTransportSub ? transportUnitPrice : Math.max(0, Number(opt.defaultPrice) || 0),
             matchValues: matchVals,
             amount: amt,
             count: cnt,
-            isPredefined: true,
+            isPredefined: !opt.isCustom,
+            isCustom: Boolean(opt.isCustom),
+            isProtectedSync: isTransportSub,
           });
         });
       }
 
+      const hiddenSet = hiddenValuesByCat[catId] || new Set();
       const extras = [];
       for (const [k, stat] of subMap.entries()) {
         if (consumedKeys.has(k)) continue;
+        if (hiddenSet.has(k.toLowerCase())) continue;
         extras.push({
-          key: k,
+          key: `extra-${k}`,
           label: k,
+          bn: k,
+          en: k,
           unitPrice: 0,
           matchValues: [k.toLowerCase()],
           amount: stat.amount,
           count: stat.count,
           isPredefined: false,
+          isExtraRow: true,
         });
       }
       extras.sort((a, b) => b.amount - a.amount);
@@ -710,7 +811,7 @@ export default function FinancialAccountsModule({
       monthlySeries,
       maxMonthlyVal,
     };
-  }, [allEntries, students, costTypes, curYr, lang, L]);
+  }, [allEntries, students, costTypes, resolvedOptionsByCat, hiddenValuesByCat, curYr, lang, L]);
 
   const annualCostCatalog = useMemo(() => {
     const incomeEntries = allEntries.filter(
@@ -836,6 +937,184 @@ export default function FinancialAccountsModule({
     setDateTo("");
   };
 
+  const persistCategoryOptions = (
+    catId,
+    nextCatList,
+    {
+      oldMatchValues = [],
+      newDisplayLabel = "",
+      addHiddenValues = [],
+      clearHiddenValues = [],
+    } = {}
+  ) => {
+    const oldSet = new Set(oldMatchValues.map((v) => String(v || "").trim().toLowerCase()).filter(Boolean));
+    setData((prev) => {
+      const existing = Array.isArray(prev?.financialAccounts) ? prev.financialAccounts : [];
+      const prevCfg =
+        existing.find(
+          (x) => x && (String(x.id || "") === FIN_OPTION_CFG_ID || x.recordType === "option_config")
+        ) || {};
+      const nextOptsByCat = { ...(prevCfg.optionsByCategory || {}) };
+      nextOptsByCat[catId] = nextCatList;
+
+      const nextHiddenByCat = { ...(prevCfg.hiddenValuesByCategory || {}) };
+      const curHidden = new Set(
+        (Array.isArray(nextHiddenByCat[catId]) ? nextHiddenByCat[catId] : [])
+          .map((v) => String(v || "").trim().toLowerCase())
+          .filter(Boolean)
+      );
+      addHiddenValues.forEach((v) => {
+        const s = String(v || "").trim().toLowerCase();
+        if (s) curHidden.add(s);
+      });
+      clearHiddenValues.forEach((v) => {
+        curHidden.delete(String(v || "").trim().toLowerCase());
+      });
+      nextHiddenByCat[catId] = Array.from(curHidden);
+
+      const nextCfgRecord = {
+        id: FIN_OPTION_CFG_ID,
+        title: "__FIN_OPTION_CONFIG__",
+        recordType: "option_config",
+        optionsByCategory: nextOptsByCat,
+        hiddenValuesByCategory: nextHiddenByCat,
+        updatedAt: new Date().toISOString(),
+      };
+
+      const bodyRows = existing
+        .filter((x) => x && String(x.id || "") !== FIN_OPTION_CFG_ID && x.recordType !== "option_config")
+        .map((row) => {
+          if (
+            oldSet.size > 0 &&
+            newDisplayLabel &&
+            row.categoryType === catId &&
+            oldSet.has(String(row.subCategory || "").trim().toLowerCase())
+          ) {
+            return { ...row, subCategory: newDisplayLabel };
+          }
+          return row;
+        });
+
+      return { ...prev, financialAccounts: [nextCfgRecord, ...bodyRows] };
+    });
+  };
+
+  const openAddOptionModal = (catId) => {
+    if (!isOptionEditableCategory(catId)) return;
+    setOptionModal({
+      mode: "add",
+      catId,
+      optionId: "",
+      oldMatchValues: [],
+      bn: "",
+      en: "",
+      defaultPrice: "",
+    });
+  };
+
+  const openEditOptionModal = (catId, opt) => {
+    if (!isOptionEditableCategory(catId) || isProtectedTransportSyncOption(catId, opt)) return;
+    setOptionModal({
+      mode: "edit",
+      catId,
+      optionId: opt.optionId || opt.key,
+      oldMatchValues: opt.matchValues || [],
+      bn: opt.bn || opt.label || "",
+      en: opt.en || opt.label || "",
+      defaultPrice: opt.unitPrice > 0 ? String(opt.unitPrice) : "",
+    });
+  };
+
+  const handleSaveOption = (draft) => {
+    const catId = draft.catId;
+    if (!isOptionEditableCategory(catId)) return;
+    const rawPrimary = lang === "en" ? draft.en || draft.bn : draft.bn || draft.en;
+    if (!String(rawPrimary || "").trim()) {
+      if (toast) toast(L("অনুগ্রহ করে অপশনের নাম লিখুন", "Please enter the option name"), true);
+      return;
+    }
+    const cleanBn = String(draft.bn || draft.en || "").trim();
+    const cleanEn = String(draft.en || draft.bn || "").trim();
+    const defaultPrice = Math.max(0, parseFloat(draft.defaultPrice) || 0);
+
+    const curList = resolvedOptionsByCat[catId] || [];
+    const checkNames = [cleanBn.toLowerCase(), cleanEn.toLowerCase()];
+    const dup = curList.find((o) => {
+      if (draft.mode === "edit" && String(o.id) === String(draft.optionId)) return false;
+      return (
+        checkNames.includes(String(o.bn || "").trim().toLowerCase()) ||
+        checkNames.includes(String(o.en || "").trim().toLowerCase())
+      );
+    });
+    if (dup) {
+      if (toast) toast(L("এই নামে একটি অপশন ইতিমধ্যেই রয়েছে", "An option with this name already exists"), true);
+      return;
+    }
+
+    if (draft.mode === "edit") {
+      const foundInList = curList.some((o) => String(o.id) === String(draft.optionId));
+      const newOpt = {
+        id: draft.optionId || `opt-${Date.now().toString(36)}`,
+        bn: cleanBn,
+        en: cleanEn,
+        defaultPrice,
+        isCustom: true,
+        locked: false,
+      };
+      const nextList = foundInList
+        ? curList.map((o) => (String(o.id) === String(draft.optionId) ? { ...o, bn: cleanBn, en: cleanEn, defaultPrice } : o))
+        : [...curList, newOpt];
+      const newDisplay = lang === "en" ? cleanEn : cleanBn;
+      persistCategoryOptions(catId, nextList, {
+        oldMatchValues: draft.oldMatchValues || [],
+        newDisplayLabel: newDisplay,
+        clearHiddenValues: [cleanBn, cleanEn],
+      });
+      if (
+        subHeadFilter &&
+        (draft.oldMatchValues || []).includes(subHeadFilter.trim().toLowerCase())
+      ) {
+        setSubHeadFilter(newDisplay);
+      }
+      if (toast) toast(L("অপশন আপডেট হয়েছে", "Option updated"));
+    } else {
+      const newOpt = {
+        id: `opt-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+        bn: cleanBn,
+        en: cleanEn,
+        defaultPrice,
+        isCustom: true,
+        locked: false,
+      };
+      persistCategoryOptions(catId, [...curList, newOpt], {
+        clearHiddenValues: [cleanBn, cleanEn],
+      });
+      if (toast) toast(L("নতুন অপশন যোগ হয়েছে", "Option added"));
+    }
+    setOptionModal(null);
+  };
+
+  const handleDeleteOption = (catId, opt) => {
+    if (!isOptionEditableCategory(catId) || isProtectedTransportSyncOption(catId, opt)) return;
+    const curList = resolvedOptionsByCat[catId] || [];
+    const optId = String(opt.optionId || opt.key || "");
+    const nextList = curList.filter(
+      (o) =>
+        String(o.id) !== optId &&
+        !(opt.matchValues || []).includes(String(o.bn || "").trim().toLowerCase())
+    );
+    const hideVals = opt.matchValues || [opt.bn, opt.en, opt.label];
+    persistCategoryOptions(catId, nextList, { addHiddenValues: hideVals });
+    if (
+      subHeadFilter &&
+      (opt.matchValues || []).includes(subHeadFilter.trim().toLowerCase())
+    ) {
+      setSubHeadFilter("");
+    }
+    setConfirmOptDel("");
+    if (toast) toast(L("অপশন মুছে ফেলা হয়েছে", "Option removed"));
+  };
+
   const openAddModal = (presetCategory = "student_income", presetSubCategory = "", presetPrice = 0) => {
     const catMeta = CATEGORY_BY_ID[presetCategory] || FIN_CATEGORIES[0];
     const firstCostHead =
@@ -844,21 +1123,29 @@ export default function FinancialAccountsModule({
         : catMeta.id === "transport_income"
           ? costTypes.find((ct) => isTransportCostTypeRow(ct))
           : null;
+    const catCustomOpts = resolvedOptionsByCat[catMeta.id] || [];
+    const firstCustomOpt = catCustomOpts[0];
     const defaultSub =
       presetSubCategory ||
       (catMeta.id === "student_income" && firstCostHead
         ? tCostHead(firstCostHead.name, lang)
-        : catMeta.subHeads[0]
+        : firstCustomOpt
           ? lang === "en"
-            ? catMeta.subHeads[0].en
-            : catMeta.subHeads[0].bn
-          : "");
+            ? firstCustomOpt.en
+            : firstCustomOpt.bn
+          : catMeta.subHeads[0]
+            ? lang === "en"
+              ? catMeta.subHeads[0].en
+              : catMeta.subHeads[0].bn
+            : "");
     const resolvedPrice =
       Number(presetPrice) > 0
         ? Number(presetPrice)
         : !presetSubCategory && firstCostHead && Number(firstCostHead.amount) > 0
           ? Number(firstCostHead.amount)
-          : 0;
+          : !presetSubCategory && firstCustomOpt && Number(firstCustomOpt.defaultPrice) > 0
+            ? Number(firstCustomOpt.defaultPrice)
+            : 0;
     setFormModal({
       mode: "add",
       item: {
@@ -1257,6 +1544,9 @@ export default function FinancialAccountsModule({
                       activeTab === cat.id &&
                       subHeadFilter &&
                       opt.matchValues.includes(subHeadFilter.toLowerCase());
+                    const canManageThisOpt = isOptionEditableCategory(cat.id) && !opt.isProtectedSync;
+                    const delToken = `${cat.id}::${opt.key}`;
+                    const isConfirmingDel = confirmOptDel === delToken;
                     return (
                       <div
                         className={`fin-opt-row${isOptActive ? " is-active" : ""}`}
@@ -1293,6 +1583,55 @@ export default function FinancialAccountsModule({
                           >
                             {fmtMoney(opt.amount, lang)}
                           </span>
+                          {canManageThisOpt && (canEdit || canDelete) && (
+                            isConfirmingDel ? (
+                              <span className="fin-opt-confirm no-print">
+                                <button
+                                  type="button"
+                                  className="fin-opt-ico ok"
+                                  onClick={() => handleDeleteOption(cat.id, opt)}
+                                  title={L("নিশ্চিত মুছুন", "Confirm Delete")}
+                                  aria-label={L("নিশ্চিত মুছুন", "Confirm Delete")}
+                                >
+                                  ✓
+                                </button>
+                                <button
+                                  type="button"
+                                  className="fin-opt-ico"
+                                  onClick={() => setConfirmOptDel("")}
+                                  title={L("বাতিল", "Cancel")}
+                                  aria-label={L("বাতিল", "Cancel")}
+                                >
+                                  ✕
+                                </button>
+                              </span>
+                            ) : (
+                              <span className="fin-opt-ops no-print">
+                                {canEdit && (
+                                  <button
+                                    type="button"
+                                    className="fin-opt-ico"
+                                    onClick={() => openEditOptionModal(cat.id, opt)}
+                                    title={L("অপশন এডিট করুন", "Edit option")}
+                                    aria-label={L(`${opt.label} এডিট`, `Edit ${opt.label}`)}
+                                  >
+                                    ✎
+                                  </button>
+                                )}
+                                {canDelete && (
+                                  <button
+                                    type="button"
+                                    className="fin-opt-ico del"
+                                    onClick={() => setConfirmOptDel(delToken)}
+                                    title={L("অপশন মুছুন", "Delete option")}
+                                    aria-label={L(`${opt.label} মুছুন`, `Delete ${opt.label}`)}
+                                  >
+                                    ×
+                                  </button>
+                                )}
+                              </span>
+                            )
+                          )}
                           {canEdit && (
                             <button
                               type="button"
@@ -1325,15 +1664,26 @@ export default function FinancialAccountsModule({
                   >
                     {isSelected ? L("সকল খাত দেখুন", "Show All") : L("তালিকা দেখুন", "View Entries")}
                   </button>
-                  {canEdit && (
-                    <button
-                      type="button"
-                      className="mini-btn fin-add-inline-btn"
-                      onClick={() => openAddModal(cat.id)}
-                    >
-                      + {L("যোগ করুন", "Add")}
-                    </button>
-                  )}
+                  <div className="fin-cat-foot-actions">
+                    {isOptionEditableCategory(cat.id) && canEdit && (
+                      <button
+                        type="button"
+                        className="mini-btn"
+                        onClick={() => openAddOptionModal(cat.id)}
+                      >
+                        + {L("অপশন", "Option")}
+                      </button>
+                    )}
+                    {canEdit && (
+                      <button
+                        type="button"
+                        className="mini-btn fin-add-inline-btn"
+                        onClick={() => openAddModal(cat.id)}
+                      >
+                        + {L("যোগ করুন", "Add")}
+                      </button>
+                    )}
+                  </div>
                 </div>
               </section>
             );
@@ -1716,6 +2066,120 @@ export default function FinancialAccountsModule({
           </div>
         )}
 
+        {/* Manageable Options Bar inside Office Income, Transport Income & Expense Tabs */}
+        {isOptionEditableCategory(activeTab) && (
+          <div className="fin-tab-opts-box no-print">
+            <div className="fin-tab-opts-head">
+              <div>
+                <strong>
+                  {lang === "en" ? CATEGORY_BY_ID[activeTab]?.en : CATEGORY_BY_ID[activeTab]?.bn} —{" "}
+                  {L("অপশন সমূহ", "Options")} ({fmtNum((summary.optionRows[activeTab] || []).length, lang)})
+                </strong>
+                {activeTab === "transport_income" && (
+                  <span style={{ marginLeft: 8 }}>
+                    · {L("“শিক্ষার্থী পরিবহণ / বাস ভাড়া” ছাড়া সকল অপশন এডিট/ডিলিট/যোগ করা যাবে", "All options except Student Transport / Bus Fare can be edited, deleted, or added")}
+                  </span>
+                )}
+              </div>
+              {canEdit && (
+                <button
+                  type="button"
+                  className="mini-btn"
+                  onClick={() => openAddOptionModal(activeTab)}
+                >
+                  + {L("নতুন অপশন যোগ", "Add Option")}
+                </button>
+              )}
+            </div>
+
+            <div className="fin-tab-opts-chips">
+              {(summary.optionRows[activeTab] || []).map((opt) => {
+                const isOptActive =
+                  subHeadFilter && opt.matchValues.includes(subHeadFilter.trim().toLowerCase());
+                const canManageThisOpt = !opt.isProtectedSync && (canEdit || canDelete);
+                const delToken = `tab-${activeTab}::${opt.key}`;
+                const isConfirmingDel = confirmOptDel === delToken;
+
+                return (
+                  <div
+                    key={`tab-opt-${activeTab}-${opt.key}`}
+                    className={`fin-tab-opt-chip${isOptActive ? " on" : ""}`}
+                  >
+                    <button
+                      type="button"
+                      className="fin-tab-opt-lbl"
+                      onClick={() => setSubHeadFilter(isOptActive ? "" : opt.label)}
+                      title={L("এই অপশনের লেনদেন ফিল্টার করুন", "Filter ledger by this option")}
+                    >
+                      {opt.label}
+                      {opt.unitPrice > 0 ? ` (${fmtMoney(opt.unitPrice, lang)})` : ""}
+                      {opt.amount > 0 ? ` · ${fmtMoney(opt.amount, lang)}` : ""}
+                    </button>
+
+                    {opt.isProtectedSync && (
+                      <span
+                        className="fin-opt-cnt"
+                        title={L("🧮Student Annual Costs থেকে স্বয়ংক্রিয়ভাবে সংযুক্ত", "Auto-synced from Student Annual Costs")}
+                      >
+                        🔒
+                      </span>
+                    )}
+
+                    {canManageThisOpt &&
+                      (isConfirmingDel ? (
+                        <span className="fin-opt-confirm">
+                          <button
+                            type="button"
+                            className="fin-opt-ico ok"
+                            onClick={() => handleDeleteOption(activeTab, opt)}
+                            title={L("নিশ্চিত মুছুন", "Confirm Delete")}
+                            aria-label={L("নিশ্চিত মুছুন", "Confirm Delete")}
+                          >
+                            ✓
+                          </button>
+                          <button
+                            type="button"
+                            className="fin-opt-ico"
+                            onClick={() => setConfirmOptDel("")}
+                            title={L("বাতিল", "Cancel")}
+                            aria-label={L("বাতিল", "Cancel")}
+                          >
+                            ✕
+                          </button>
+                        </span>
+                      ) : (
+                        <span className="fin-opt-ops">
+                          {canEdit && (
+                            <button
+                              type="button"
+                              className="fin-opt-ico"
+                              onClick={() => openEditOptionModal(activeTab, opt)}
+                              title={L("অপশন এডিট করুন", "Edit option")}
+                              aria-label={L(`${opt.label} এডিট`, `Edit ${opt.label}`)}
+                            >
+                              ✎
+                            </button>
+                          )}
+                          {canDelete && (
+                            <button
+                              type="button"
+                              className="fin-opt-ico del"
+                              onClick={() => setConfirmOptDel(delToken)}
+                              title={L("অপশন মুছুন", "Delete option")}
+                              aria-label={L(`${opt.label} মুছুন`, `Delete ${opt.label}`)}
+                            >
+                              ×
+                            </button>
+                          )}
+                        </span>
+                      ))}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
         {/* Search & Filter Controls */}
         <div className="fin-filter-bar no-print">
           <input
@@ -1922,6 +2386,7 @@ export default function FinancialAccountsModule({
           students={students}
           studentCosts={studentCosts}
           costTypes={costTypes}
+          resolvedOptionsByCat={resolvedOptionsByCat}
           allEntries={allEntries}
           employees={employees}
           routes={routes}
@@ -1929,6 +2394,111 @@ export default function FinancialAccountsModule({
           save={handleSaveEntry}
         />
       )}
+
+      {/* Add / Edit Category Option Modal */}
+      {optionModal && (
+        <FinancialOptionModal
+          draft={optionModal}
+          close={() => setOptionModal(null)}
+          save={handleSaveOption}
+        />
+      )}
+    </div>
+  );
+}
+
+function FinancialOptionModal({ draft, close, save }) {
+  const { lang, L } = useLang();
+  const [f, setF] = useState(draft);
+  const catMeta = CATEGORY_BY_ID[f.catId] || FIN_CATEGORIES[1];
+
+  return (
+    <div
+      className="modal-bg"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) close();
+      }}
+    >
+      <form
+        className="modal"
+        onSubmit={(e) => {
+          e.preventDefault();
+          save(f);
+        }}
+      >
+        <h2>
+          {f.mode === "edit"
+            ? L("অপশন সম্পাদনা করুন", "Edit Option")
+            : L("নতুন অপশন যোগ করুন", "Add New Option")}
+        </h2>
+        <p className="sub">
+          {lang === "en" ? catMeta.en : catMeta.bn} —{" "}
+          {catMeta.kind === "income" ? L("আয় খাত", "Income Category") : L("ব্যয় খাত", "Expense Category")}
+        </p>
+
+        <div className="form-grid">
+          <div className="full">
+            <label>
+              {lang === "en" ? L("অপশনের নাম (ইংরেজি) *", "Option Name *") : L("অপশনের নাম (বাংলা) *", "Option Name (Bangla) *")}
+            </label>
+            <input
+              required
+              autoFocus
+              value={lang === "en" ? f.en : f.bn}
+              onChange={(e) => {
+                const v = e.target.value;
+                setF((prev) => (lang === "en" ? { ...prev, en: v } : { ...prev, bn: v }));
+              }}
+              placeholder={
+                lang === "en"
+                  ? "e.g. Canteen Lease / Generator Fuel"
+                  : "যেমন: ক্যান্টিন ভাড়া / জেনারেটর তেল"
+              }
+            />
+          </div>
+
+          <div className="full">
+            <label>
+              {lang === "en"
+                ? L("বাংলা নাম (ঐচ্ছিক)", "Bangla Label (Optional)")
+                : L("ইংরেজি নাম (ঐচ্ছিক)", "English Label (Optional)")}
+            </label>
+            <input
+              value={lang === "en" ? f.bn : f.en}
+              onChange={(e) => {
+                const v = e.target.value;
+                setF((prev) => (lang === "en" ? { ...prev, bn: v } : { ...prev, en: v }));
+              }}
+              placeholder={
+                lang === "en"
+                  ? "যেমন: ক্যান্টিন ভাড়া (খালি রাখলে উপরের নাম ব্যবহার হবে)"
+                  : "Optional English name (auto-uses main name if blank)"
+              }
+            />
+          </div>
+
+          <div className="full">
+            <label>{L("নির্ধারিত টাকার পরিমাণ (ঐচ্ছিক, ৳)", "Default Amount (Optional, ৳)")}</label>
+            <input
+              type="number"
+              min="0"
+              step="any"
+              value={f.defaultPrice}
+              onChange={(e) => setF((prev) => ({ ...prev, defaultPrice: e.target.value }))}
+              placeholder="0"
+            />
+          </div>
+        </div>
+
+        <div style={{ display: "flex", gap: 9, marginTop: 16, flexWrap: "wrap" }}>
+          <button type="submit" className="btn btn-brand" style={{ flex: 1 }}>
+            {f.mode === "edit" ? L("অপশন আপডেট করুন", "Save Option") : L("অপশন যোগ করুন", "Add Option")}
+          </button>
+          <button type="button" className="btn btn-ghost" onClick={close}>
+            {L("বাতিল", "Cancel")}
+          </button>
+        </div>
+      </form>
     </div>
   );
 }
@@ -1940,6 +2510,7 @@ function FinancialEntryModal({
   students,
   studentCosts,
   costTypes,
+  resolvedOptionsByCat,
   allEntries,
   employees,
   routes,
@@ -2073,44 +2644,76 @@ function FinancialEntryModal({
       f.categoryType === "transport_income"
         ? (costTypes || []).find((ct) => isTransportCostTypeRow(ct))
         : null;
-    const opts = (activeCat.subHeads || []).map((sh) => {
+    const catList =
+      resolvedOptionsByCat && Array.isArray(resolvedOptionsByCat[f.categoryType])
+        ? resolvedOptionsByCat[f.categoryType]
+        : activeCat.subHeads || [];
+    const opts = catList.map((sh) => {
       const label = lang === "en" ? sh.en : sh.bn;
-      const isTransFee =
-        f.categoryType === "transport_income" &&
-        (sh.bn === "শিক্ষার্থী পরিবহণ / বাস ভাড়া" || sh.en === "Student Transport / Bus Fare");
+      const isTransFee = isProtectedTransportSyncOption(f.categoryType, sh);
       return {
-        key: sh.bn,
+        key: sh.id || sh.bn,
         label,
-        unitPrice: isTransFee && transCost ? Math.max(0, Number(transCost.amount) || 0) : 0,
+        unitPrice:
+          isTransFee && transCost
+            ? Math.max(0, Number(transCost.amount) || 0)
+            : Math.max(0, Number(sh.defaultPrice) || 0),
       };
     });
     if (f.subCategory && !opts.some((o) => o.label === f.subCategory)) {
       opts.unshift({ key: `cur-${f.subCategory}`, label: f.subCategory, unitPrice: 0 });
     }
     return opts;
-  }, [f.categoryType, f.subCategory, activeCat, costTypes, lang]);
+  }, [f.categoryType, f.subCategory, activeCat, costTypes, resolvedOptionsByCat, lang]);
 
   const handleCategoryChange = (nextCatId) => {
     const nextMeta = CATEGORY_BY_ID[nextCatId] || FIN_CATEGORIES[0];
     const firstCostHead =
       nextCatId === "student_income"
         ? (costTypes || []).find((ct) => ct && !isTransportCostTypeRow(ct))
-        : null;
-    const nextSub = firstCostHead
-      ? tCostHead(firstCostHead.name, lang)
-      : nextMeta.subHeads[0]
-        ? lang === "en"
-          ? nextMeta.subHeads[0].en
-          : nextMeta.subHeads[0].bn
-        : "";
+        : nextCatId === "transport_income"
+          ? (costTypes || []).find((ct) => isTransportCostTypeRow(ct))
+          : null;
+    const catList =
+      resolvedOptionsByCat && Array.isArray(resolvedOptionsByCat[nextCatId])
+        ? resolvedOptionsByCat[nextCatId]
+        : nextMeta.subHeads || [];
+    const firstOpt = catList[0];
+    const nextSub =
+      nextCatId === "student_income" && firstCostHead
+        ? tCostHead(firstCostHead.name, lang)
+        : firstOpt
+          ? lang === "en"
+            ? firstOpt.en
+            : firstOpt.bn
+          : "";
+    const nextDefaultPrice =
+      nextCatId === "student_income" && firstCostHead
+        ? Math.max(0, Number(firstCostHead.amount) || 0)
+        : firstOpt && isProtectedTransportSyncOption(nextCatId, firstOpt) && firstCostHead
+          ? Math.max(0, Number(firstCostHead.amount) || 0)
+          : Math.max(0, Number(firstOpt?.defaultPrice) || 0);
+    const prevOpt = modalSubOptions.find((o) => o.label === f.subCategory);
     const wasStudent = isStudentFlowCategory(f.categoryType);
     const willBeStudent = isStudentFlowCategory(nextCatId);
-    setF((prev) => ({
-      ...prev,
-      categoryType: nextCatId,
-      subCategory: nextSub,
-      partyName: wasStudent !== willBeStudent ? "" : prev.partyName,
-    }));
+    setF((prev) => {
+      const next = {
+        ...prev,
+        categoryType: nextCatId,
+        subCategory: nextSub,
+        partyName: wasStudent !== willBeStudent ? "" : prev.partyName,
+      };
+      if (mode === "add") {
+        const prevAmtStr = String(prev.amount || "").trim();
+        const wasAutoAmt =
+          !prevAmtStr ||
+          (prevOpt && prevOpt.unitPrice > 0 && prevAmtStr === String(prevOpt.unitPrice));
+        if (wasAutoAmt) {
+          next.amount = nextDefaultPrice > 0 ? String(nextDefaultPrice) : "";
+        }
+      }
+      return next;
+    });
   };
 
   const handleSubCategoryChange = (nextSubLabel) => {
