@@ -204,9 +204,17 @@ export default function FinancialAccountsModule({
   const curYr = normalizeYearId(activeYear || data?.activeYear || "2026");
 
   const [activeTab, setActiveTab] = useState(initialTab || "all");
+  const [flowMode, setFlowMode] = useState(() =>
+    initialTab && CATEGORY_BY_ID[initialTab] ? CATEGORY_BY_ID[initialTab].kind : "income"
+  );
+  const [subHeadFilter, setSubHeadFilter] = useState("");
   useEffect(() => {
     if (initialTab && (initialTab === "all" || CATEGORY_BY_ID[initialTab])) {
       setActiveTab(initialTab);
+      if (CATEGORY_BY_ID[initialTab]) {
+        setFlowMode(CATEGORY_BY_ID[initialTab].kind);
+      }
+      setSubHeadFilter("");
     }
   }, [initialTab]);
   const [search, setSearch] = useState("");
@@ -446,8 +454,12 @@ export default function FinancialAccountsModule({
         totals[cat] += e.amount;
         counts[cat] += 1;
         const subMap = subBreakdowns[cat];
-        const subKey = e.subCategory || e.title || L("অন্যান্য", "Other");
-        subMap.set(subKey, (subMap.get(subKey) || 0) + e.amount);
+        const subKey = String(e.subCategory || e.title || L("অন্যান্য", "Other")).trim();
+        const prevSub = subMap.get(subKey) || { amount: 0, count: 0 };
+        subMap.set(subKey, {
+          amount: prevSub.amount + e.amount,
+          count: prevSub.count + 1,
+        });
       }
       const mk = extractMonthKey(e.date, curYr);
       const curM = byMonth.get(mk) || {
@@ -478,10 +490,60 @@ export default function FinancialAccountsModule({
       0
     );
 
-    const topHeadsOf = (cat) =>
-      Array.from(subBreakdowns[cat].entries())
-        .sort((a, b) => b[1] - a[1])
-        .slice(0, 3);
+    const buildOptionRowsForCat = (catId) => {
+      const catMeta = CATEGORY_BY_ID[catId];
+      const subMap = subBreakdowns[catId];
+      const consumedKeys = new Set();
+      const rows = [];
+
+      if (catMeta && Array.isArray(catMeta.subHeads)) {
+        catMeta.subHeads.forEach((sh) => {
+          const displayLabel = lang === "en" ? sh.en : sh.bn;
+          let amt = 0;
+          let cnt = 0;
+          for (const [k, stat] of subMap.entries()) {
+            const kl = k.toLowerCase();
+            if (kl === sh.bn.toLowerCase() || kl === sh.en.toLowerCase()) {
+              amt += stat.amount;
+              cnt += stat.count;
+              consumedKeys.add(k);
+            }
+          }
+          rows.push({
+            key: sh.bn,
+            label: displayLabel,
+            matchValues: [sh.bn.toLowerCase(), sh.en.toLowerCase()],
+            amount: amt,
+            count: cnt,
+            isPredefined: true,
+          });
+        });
+      }
+
+      const extras = [];
+      for (const [k, stat] of subMap.entries()) {
+        if (consumedKeys.has(k)) continue;
+        extras.push({
+          key: k,
+          label: k,
+          matchValues: [k.toLowerCase()],
+          amount: stat.amount,
+          count: stat.count,
+          isPredefined: false,
+        });
+      }
+      extras.sort((a, b) => b.amount - a.amount);
+      return [...rows, ...extras];
+    };
+
+    const optionRows = {
+      student_income: buildOptionRowsForCat("student_income"),
+      student_expense: buildOptionRowsForCat("student_expense"),
+      office_income: buildOptionRowsForCat("office_income"),
+      office_expense: buildOptionRowsForCat("office_expense"),
+      transport_income: buildOptionRowsForCat("transport_income"),
+      transport_expense: buildOptionRowsForCat("transport_expense"),
+    };
 
     const monthlySeries = Array.from(byMonth.values()).sort((a, b) =>
       a.monthKey.localeCompare(b.monthKey)
@@ -501,18 +563,11 @@ export default function FinancialAccountsModule({
       officeNet,
       transportNet,
       studentTotalDue,
-      topHeads: {
-        student_income: topHeadsOf("student_income"),
-        student_expense: topHeadsOf("student_expense"),
-        office_income: topHeadsOf("office_income"),
-        office_expense: topHeadsOf("office_expense"),
-        transport_income: topHeadsOf("transport_income"),
-        transport_expense: topHeadsOf("transport_expense"),
-      },
+      optionRows,
       monthlySeries,
       maxMonthlyVal,
     };
-  }, [allEntries, students, curYr, L]);
+  }, [allEntries, students, curYr, lang, L]);
 
   const monthOptions = useMemo(() => {
     const keys = new Set(allEntries.map((e) => extractMonthKey(e.date, curYr)));
@@ -521,8 +576,23 @@ export default function FinancialAccountsModule({
 
   const filteredEntries = useMemo(() => {
     const q = search.trim().toLowerCase();
+    const subLower = subHeadFilter.trim().toLowerCase();
     return allEntries.filter((e) => {
       if (activeTab !== "all" && e.categoryType !== activeTab) return false;
+      if (subLower) {
+        const entrySub = String(e.subCategory || e.title || "").trim().toLowerCase();
+        const catMeta = CATEGORY_BY_ID[e.categoryType];
+        const matchedOpt = catMeta?.subHeads?.find(
+          (sh) => sh.bn.toLowerCase() === subLower || sh.en.toLowerCase() === subLower
+        );
+        if (matchedOpt) {
+          if (entrySub !== matchedOpt.bn.toLowerCase() && entrySub !== matchedOpt.en.toLowerCase()) {
+            return false;
+          }
+        } else if (entrySub !== subLower) {
+          return false;
+        }
+      }
       if (sourceFilter !== "all" && e.source !== sourceFilter) return false;
       if (monthFilter !== "all" && extractMonthKey(e.date, curYr) !== monthFilter) return false;
       if (dateFrom && e.date < dateFrom) return false;
@@ -544,7 +614,7 @@ export default function FinancialAccountsModule({
       }
       return true;
     });
-  }, [allEntries, activeTab, sourceFilter, monthFilter, dateFrom, dateTo, search, curYr]);
+  }, [allEntries, activeTab, subHeadFilter, sourceFilter, monthFilter, dateFrom, dateTo, search, curYr]);
 
   const filteredSummary = useMemo(() => {
     let income = 0;
@@ -562,18 +632,19 @@ export default function FinancialAccountsModule({
   }, [filteredEntries]);
 
   const hasActiveFilters = Boolean(
-    search.trim() || monthFilter !== "all" || sourceFilter !== "all" || dateFrom || dateTo
+    search.trim() || subHeadFilter || monthFilter !== "all" || sourceFilter !== "all" || dateFrom || dateTo
   );
 
   const resetFilters = () => {
     setSearch("");
+    setSubHeadFilter("");
     setMonthFilter("all");
     setSourceFilter("all");
     setDateFrom("");
     setDateTo("");
   };
 
-  const openAddModal = (presetCategory = "student_income") => {
+  const openAddModal = (presetCategory = "student_income", presetSubCategory = "") => {
     const catMeta = CATEGORY_BY_ID[presetCategory] || FIN_CATEGORIES[0];
     const firstSub = catMeta.subHeads[0];
     setFormModal({
@@ -582,7 +653,7 @@ export default function FinancialAccountsModule({
         id: "",
         categoryType: catMeta.id,
         title: "",
-        subCategory: lang === "en" ? firstSub.en : firstSub.bn,
+        subCategory: presetSubCategory || (lang === "en" ? firstSub.en : firstSub.bn),
         partyName: "",
         date: getTodayIsoForYear(curYr),
         amount: "",
@@ -816,79 +887,176 @@ export default function FinancialAccountsModule({
         </div>
       </div>
 
-      {/* The 4 Core Category Dashboards: শিক্ষার্থী বাবদ আয়, শিক্ষার্থী ব্যয়, অফিস বাবদ আয়, অফিস বাবদ ব্যয় */}
-      <div className="fin-four-grid">
-        {FIN_CATEGORIES.map((cat) => {
-          const amount = summary.totals[cat.id] || 0;
-          const count = summary.counts[cat.id] || 0;
-          const topHeads = summary.topHeads[cat.id] || [];
-          const isIncome = cat.kind === "income";
-          const sharePct = isIncome
-            ? pctShare(amount, summary.totalIncome)
-            : pctShare(amount, summary.totalExpense);
-          const isSelected = activeTab === cat.id;
+      {/* Income (আয়) & Expense (ব্যয়) Two-Button Explorer */}
+      <div className="fin-flow-section">
+        <div className="fin-flow-bar no-print" role="tablist" aria-label={L("আয় ও ব্যয় খাত নির্বাচন", "Select Income or Expense")}>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={flowMode === "income"}
+            className={`fin-flow-btn fin-flow-inc${flowMode === "income" ? " on" : ""}`}
+            onClick={() => {
+              setFlowMode("income");
+              if (activeTab !== "all" && CATEGORY_BY_ID[activeTab]?.kind !== "income") {
+                setActiveTab("all");
+                setSubHeadFilter("");
+              }
+            }}
+          >
+            <span className="fin-flow-btn-title">{L("আয়", "Income")}</span>
+            <span className="fin-flow-btn-sep" aria-hidden="true">·</span>
+            <span className="fin-flow-btn-amt tabular-nums">{fmtMoney(summary.totalIncome, lang)}</span>
+            <span className="fin-flow-btn-meta">
+              ({fmtNum(summary.counts.student_income + summary.counts.office_income + summary.counts.transport_income, lang)} {L("টি এন্ট্রি", "entries")})
+            </span>
+          </button>
 
-          return (
-            <section
-              key={cat.id}
-              className={`fin-cat-card${isSelected ? " is-selected" : ""}`}
-              style={{ "--cat-color": cat.accent }}
-            >
-              <div className="fin-cat-head">
-                <div>
-                  <div className="fin-cat-kicker">
-                    <span>{isIncome ? L("আয় খাত", "Income Ledger") : L("ব্যয় খাত", "Expense Ledger")}</span>
-                    <span aria-hidden="true">·</span>
-                    <span>{fmtNum(count, lang)} {L("টি এন্ট্রি", "entries")}</span>
-                    <span aria-hidden="true">·</span>
-                    <span>{fmtNum(sharePct, lang)}%</span>
-                  </div>
-                  <h3>{lang === "en" ? cat.en : cat.bn}</h3>
-                </div>
-                <div className={`fin-cat-amount tabular-nums ${isIncome ? "is-income" : "is-expense"}`}>
-                  {fmtMoney(amount, lang)}
-                </div>
-              </div>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={flowMode === "expense"}
+            className={`fin-flow-btn fin-flow-exp${flowMode === "expense" ? " on" : ""}`}
+            onClick={() => {
+              setFlowMode("expense");
+              if (activeTab !== "all" && CATEGORY_BY_ID[activeTab]?.kind !== "expense") {
+                setActiveTab("all");
+                setSubHeadFilter("");
+              }
+            }}
+          >
+            <span className="fin-flow-btn-title">{L("ব্যয়", "Expense")}</span>
+            <span className="fin-flow-btn-sep" aria-hidden="true">·</span>
+            <span className="fin-flow-btn-amt tabular-nums">{fmtMoney(summary.totalExpense, lang)}</span>
+            <span className="fin-flow-btn-meta">
+              ({fmtNum(summary.counts.student_expense + summary.counts.office_expense + summary.counts.transport_expense, lang)} {L("টি এন্ট্রি", "entries")})
+            </span>
+          </button>
+        </div>
 
-              <p className="fin-cat-sub">{lang === "en" ? cat.subEn : cat.subBn}</p>
+        {/* Category cards under selected Income (আয়) or Expense (ব্যয়) with EVERY option and amount */}
+        <div className="fin-three-grid">
+          {FIN_CATEGORIES.filter((cat) => cat.kind === flowMode).map((cat) => {
+            const amount = summary.totals[cat.id] || 0;
+            const count = summary.counts[cat.id] || 0;
+            const optRows = summary.optionRows[cat.id] || [];
+            const isIncome = cat.kind === "income";
+            const sharePct = isIncome
+              ? pctShare(amount, summary.totalIncome)
+              : pctShare(amount, summary.totalExpense);
+            const isSelected = activeTab === cat.id && !subHeadFilter;
 
-              {/* Top breakdown lines inside the category */}
-              <div className="fin-cat-breakdown">
-                {topHeads.length === 0 ? (
-                  <div className="fin-cat-empty">
-                    {L("এখনো কোনো লেনদেন যোগ করা হয়নি", "No transactions recorded yet")}
-                  </div>
-                ) : (
-                  topHeads.map(([headName, headAmt]) => (
-                    <div className="fin-cat-brow" key={headName}>
-                      <span className="fin-cat-bname">{headName}</span>
-                      <span className="fin-cat-bval tabular-nums">{fmtMoney(headAmt, lang)}</span>
+            return (
+              <section
+                key={cat.id}
+                className={`fin-cat-card${activeTab === cat.id ? " is-selected" : ""}`}
+                style={{ "--cat-color": cat.accent }}
+              >
+                <div className="fin-cat-head">
+                  <div>
+                    <div className="fin-cat-kicker">
+                      <span>{isIncome ? L("আয় খাত", "Income Ledger") : L("ব্যয় খাত", "Expense Ledger")}</span>
+                      <span aria-hidden="true">·</span>
+                      <span>{fmtNum(count, lang)} {L("টি এন্ট্রি", "entries")}</span>
+                      <span aria-hidden="true">·</span>
+                      <span>{fmtNum(sharePct, lang)}%</span>
                     </div>
-                  ))
-                )}
-              </div>
+                    <h3>{lang === "en" ? cat.en : cat.bn}</h3>
+                  </div>
+                  <div className={`fin-cat-amount tabular-nums ${isIncome ? "is-income" : "is-expense"}`}>
+                    {fmtMoney(amount, lang)}
+                  </div>
+                </div>
 
-              <div className="fin-cat-foot no-print">
-                <button
-                  type="button"
-                  className={`mini-btn${isSelected ? " active-chip" : ""}`}
-                  onClick={() => setActiveTab(isSelected ? "all" : cat.id)}
-                >
-                  {isSelected ? L("সকল খাত দেখুন", "Show All") : L("তালিকা দেখুন", "View Entries")}
-                </button>
-                {canEdit && (
+                <p className="fin-cat-sub">{lang === "en" ? cat.subEn : cat.subBn}</p>
+
+                {/* Every option (sub-head) inside this category with its exact income/expense amount */}
+                <div className="fin-opt-list">
+                  <div className="fin-opt-list-head">
+                    <span>{L("অপশনসমূহ", "Options")} ({fmtNum(optRows.length, lang)})</span>
+                    <span>{isIncome ? L("আয়ের পরিমাণ", "Income") : L("ব্যয়ের পরিমাণ", "Expense")}</span>
+                  </div>
+                  {optRows.map((opt) => {
+                    const isOptActive =
+                      activeTab === cat.id &&
+                      subHeadFilter &&
+                      opt.matchValues.includes(subHeadFilter.toLowerCase());
+                    return (
+                      <div
+                        className={`fin-opt-row${isOptActive ? " is-active" : ""}`}
+                        key={`${cat.id}-${opt.key}`}
+                      >
+                        <button
+                          type="button"
+                          className="fin-opt-pick"
+                          onClick={() => {
+                            if (isOptActive) {
+                              setSubHeadFilter("");
+                            } else {
+                              setActiveTab(cat.id);
+                              setSubHeadFilter(opt.label);
+                            }
+                          }}
+                          title={L("এই অপশনের লেনদেন দেখুন", "Filter ledger by this option")}
+                        >
+                          <span className="fin-opt-name">{opt.label}</span>
+                          {opt.count > 0 && (
+                            <span className="fin-opt-cnt">· {fmtNum(opt.count, lang)} {L("টি", "")}</span>
+                          )}
+                        </button>
+                        <div className="fin-opt-right">
+                          <span
+                            className={`fin-opt-val tabular-nums ${
+                              opt.amount > 0 ? (isIncome ? "fin-pos" : "fin-neg") : "fin-opt-zero"
+                            }`}
+                          >
+                            {fmtMoney(opt.amount, lang)}
+                          </span>
+                          {canEdit && (
+                            <button
+                              type="button"
+                              className="fin-opt-add no-print"
+                              onClick={() => openAddModal(cat.id, opt.label)}
+                              title={L(`${opt.label}-এ নতুন এন্ট্রি যোগ করুন`, `Add entry to ${opt.label}`)}
+                              aria-label={L(`${opt.label}-এ যোগ করুন`, `Add ${opt.label}`)}
+                            >
+                              +
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div className="fin-cat-foot no-print">
                   <button
                     type="button"
-                    className="mini-btn fin-add-inline-btn"
-                    onClick={() => openAddModal(cat.id)}
+                    className={`mini-btn${isSelected ? " active-chip" : ""}`}
+                    onClick={() => {
+                      if (activeTab === cat.id && !subHeadFilter) {
+                        setActiveTab("all");
+                      } else {
+                        setActiveTab(cat.id);
+                        setSubHeadFilter("");
+                      }
+                    }}
                   >
-                    + {L("যোগ করুন", "Add")}
+                    {isSelected ? L("সকল খাত দেখুন", "Show All") : L("তালিকা দেখুন", "View Entries")}
                   </button>
-                )}
-              </div>
-            </section>
-          );
-        })}
+                  {canEdit && (
+                    <button
+                      type="button"
+                      className="mini-btn fin-add-inline-btn"
+                      onClick={() => openAddModal(cat.id)}
+                    >
+                      + {L("যোগ করুন", "Add")}
+                    </button>
+                  )}
+                </div>
+              </section>
+            );
+          })}
+        </div>
       </div>
 
       {/* Analytics Comparison & Monthly Cashflow Panel */}
@@ -990,6 +1158,18 @@ export default function FinancialAccountsModule({
                 {filteredSummary.net < 0 ? "−" : "+"}
                 {fmtMoney(Math.abs(filteredSummary.net), lang)}
               </b>
+              {subHeadFilter ? (
+                <>
+                  {" · "}
+                  <button
+                    type="button"
+                    className="fin-sub-clear no-print"
+                    onClick={() => setSubHeadFilter("")}
+                  >
+                    {L("অপশন:", "Option:")} {subHeadFilter} ×
+                  </button>
+                </>
+              ) : null}
             </p>
           </div>
           {canEdit && (
@@ -997,7 +1177,16 @@ export default function FinancialAccountsModule({
               <button
                 type="button"
                 className="btn btn-brand btn-sm"
-                onClick={() => openAddModal(activeTab === "all" ? "student_income" : activeTab)}
+                onClick={() =>
+                  openAddModal(
+                    activeTab === "all"
+                      ? flowMode === "expense"
+                        ? "student_expense"
+                        : "student_income"
+                      : activeTab,
+                    subHeadFilter
+                  )
+                }
               >
                 + {L("এন্ট্রি যোগ", "Add Entry")}
               </button>
@@ -1012,7 +1201,10 @@ export default function FinancialAccountsModule({
             role="tab"
             aria-selected={activeTab === "all"}
             className={`stu-sheet-tab${activeTab === "all" ? " on" : ""}`}
-            onClick={() => setActiveTab("all")}
+            onClick={() => {
+              setActiveTab("all");
+              setSubHeadFilter("");
+            }}
           >
             <span>{L("সকল আয় ও ব্যয়", "All Income & Expense")}</span>
             <span className="stu-tab-badge">{fmtNum(allEntries.length, lang)}</span>
@@ -1024,7 +1216,11 @@ export default function FinancialAccountsModule({
               role="tab"
               aria-selected={activeTab === cat.id}
               className={`stu-sheet-tab${activeTab === cat.id ? " on" : ""}`}
-              onClick={() => setActiveTab(cat.id)}
+              onClick={() => {
+                setActiveTab(cat.id);
+                setFlowMode(cat.kind);
+                setSubHeadFilter("");
+              }}
             >
               <span>{lang === "en" ? cat.en : cat.bn}</span>
               <span className="stu-tab-badge">{fmtNum(summary.counts[cat.id] || 0, lang)}</span>
