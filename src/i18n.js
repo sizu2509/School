@@ -379,6 +379,7 @@ export function tDesignation(d, lang = getAppLang()) {
 }
 
 const COST_HEAD_MAP_EN = {
+  "ভর্তি ফি": "Admission Fee",
   "পোশাক / ইউনিফর্ম": "Uniform",
   "টিউশন ফি (বার্ষিক)": "Tuition Fee (Annual)",
   "স্টেশনারি (খাতা, কলম ও সহায়ক সামগ্রী)": "Stationery (Notebooks, Pens & Supplies)",

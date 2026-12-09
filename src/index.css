@@ -2377,6 +2377,66 @@ code.inline{font-family:var(--mono);background:var(--surface2);padding:1px 6px;b
   font-variant-numeric:tabular-nums;
   white-space:nowrap;
 }
+.fin-opt-price{
+  font-size:11.5px;
+  font-weight:700;
+  color:var(--brand-dark);
+  padding:1px 6px;
+  border-radius:5px;
+  background:var(--surface2);
+  border:1px solid var(--line);
+  white-space:nowrap;
+  flex-shrink:0;
+}
+.fin-annual-costs-box{
+  margin-bottom:14px;
+  padding:12px 14px;
+  border-radius:12px;
+  border:1px solid var(--line);
+  background:var(--surface2);
+}
+.fin-annual-costs-head{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:10px;
+  flex-wrap:wrap;
+  margin-bottom:10px;
+}
+.fin-annual-costs-head h3{
+  margin:0 0 2px;
+  font-size:15.5px;
+  color:var(--ink);
+}
+.fin-annual-costs-head p{
+  margin:0;
+  font-size:12.5px;
+  color:var(--ink2);
+}
+.fin-annual-pick{
+  border:none;
+  background:transparent;
+  padding:0;
+  font:inherit;
+  color:var(--ink);
+  cursor:pointer;
+  text-align:left;
+}
+.fin-annual-pick:hover{
+  color:var(--brand-dark);
+  text-decoration:underline;
+}
+.fin-annual-note{
+  font-size:11.5px;
+  color:var(--muted);
+}
+.fin-annual-row-active td{
+  background:var(--surface);
+}
+.fin-annual-total-row td{
+  border-top:2px solid var(--line);
+  background:var(--surface);
+}
 
 @media (max-width:1100px){
   .fin-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
