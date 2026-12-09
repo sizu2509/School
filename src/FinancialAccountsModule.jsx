@@ -157,6 +157,63 @@ export function isTransportExpenseRow(x) {
   );
 }
 
+export function isStudentFlowCategory(catId) {
+  return catId === "student_income" || catId === "student_expense" || catId === "transport_income";
+}
+
+const FIN_CLASS_ORDER = [
+  "প্লে",
+  "নার্সারি",
+  "কেজি",
+  "প্রথম",
+  "দ্বিতীয়",
+  "তৃতীয়",
+  "চতুর্থ",
+  "পঞ্চম",
+  "ষষ্ঠ",
+  "সপ্তম",
+  "অষ্টম",
+  "নবম",
+  "দশম",
+  "একাদশ",
+  "দ্বাদশ",
+];
+const FIN_SECTION_DEFAULTS = ["ক", "খ", "গ"];
+const FIN_GROUP_CLASSES = ["নবম", "দশম", "একাদশ", "দ্বাদশ"];
+const FIN_GROUP_SECTIONS = ["সাইন্স", "ইকমার্স", "মানবিক"];
+
+function extractClassSections(clsObj, clsName) {
+  const defSecs = FIN_GROUP_CLASSES.includes(String(clsName || "").trim())
+    ? FIN_GROUP_SECTIONS
+    : FIN_SECTION_DEFAULTS;
+  if (clsObj && Array.isArray(clsObj.sectionDetails) && clsObj.sectionDetails.length > 0) {
+    return clsObj.sectionDetails
+      .map((s) => String((s && s.name) || "").trim())
+      .filter(Boolean);
+  }
+  if (clsObj && clsObj.sections) {
+    const split = String(clsObj.sections)
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (split.length > 0) return split;
+  }
+  return defSecs;
+}
+
+function formatStudentPartyLabel(st, lang, L) {
+  if (!st) return "";
+  const clsTxt = st.cls ? tClass(st.cls, lang) : "";
+  const secTxt = st.section ? tSection(st.section, lang) : "";
+  const rollTxt = st.roll ? `${L("রোল", "Roll")} ${fmtNum(st.roll, lang)}` : "";
+  const metaParts = [];
+  if (clsTxt || secTxt) {
+    metaParts.push([clsTxt, secTxt].filter(Boolean).join(" - "));
+  }
+  if (rollTxt) metaParts.push(rollTxt);
+  return metaParts.length > 0 ? `${st.name} (${metaParts.join(", ")})` : String(st.name || "");
+}
+
 const PAYMENT_METHODS = [
   { id: "নগদ", bn: "নগদ", en: "Cash" },
   { id: "ব্যাংক", bn: "ব্যাংক", en: "Bank" },
@@ -228,6 +285,7 @@ export default function FinancialAccountsModule({
   const tabsWrapRef = useElasticIndicator(`${activeTab}|${curYr}`);
 
   const students = Array.isArray(data?.students) ? data.students : [];
+  const classes = Array.isArray(data?.classes) ? data.classes : [];
   const employees = Array.isArray(data?.employees) ? data.employees : [];
   const routes = Array.isArray(data?.routes) ? data.routes : [];
   const paymentHistory = Array.isArray(data?.paymentHistory) ? data.paymentHistory : [];
@@ -655,6 +713,10 @@ export default function FinancialAccountsModule({
         title: "",
         subCategory: presetSubCategory || (lang === "en" ? firstSub.en : firstSub.bn),
         partyName: "",
+        studentId: "",
+        studentCls: "",
+        studentSection: "",
+        studentName: "",
         date: getTodayIsoForYear(curYr),
         amount: "",
         method: "নগদ",
@@ -667,11 +729,37 @@ export default function FinancialAccountsModule({
 
   const openEditModal = (entry) => {
     if (!entry || !entry.rawRecord) return;
+    const raw = entry.rawRecord;
+    let studentId = String(raw.studentId || "");
+    let studentCls = String(raw.studentCls || "");
+    let studentSection = String(raw.studentSection || "");
+    let studentName = String(raw.studentName || "");
+    if (isStudentFlowCategory(raw.categoryType)) {
+      let matchedStu = studentId ? studentById.get(studentId) : null;
+      if (!matchedStu && raw.partyName) {
+        const rawParty = String(raw.partyName).trim();
+        matchedStu = students.find((s) => {
+          if (!s || !s.name) return false;
+          const nm = String(s.name).trim();
+          return rawParty === nm || rawParty.startsWith(`${nm} (`);
+        }) || null;
+      }
+      if (matchedStu) {
+        studentId = String(matchedStu.id || "");
+        studentCls = studentCls || String(matchedStu.cls || "");
+        studentSection = studentSection || String(matchedStu.section || "");
+        studentName = studentName || String(matchedStu.name || "");
+      }
+    }
     setFormModal({
       mode: "edit",
       item: {
-        ...entry.rawRecord,
-        amount: String(entry.rawRecord.amount ?? ""),
+        ...raw,
+        studentId,
+        studentCls,
+        studentSection,
+        studentName,
+        amount: String(raw.amount ?? ""),
       },
     });
   };
@@ -687,12 +775,42 @@ export default function FinancialAccountsModule({
       if (toast) toast(L("সঠিক টাকার পরিমাণ লিখুন", "Please enter a valid positive amount"), true);
       return;
     }
+    const categoryType = CATEGORY_BY_ID[draft.categoryType] ? draft.categoryType : "office_expense";
+    const studentFlow = isStudentFlowCategory(categoryType);
+    const matchedStu = studentFlow && draft.studentId ? studentById.get(String(draft.studentId)) : null;
+    const studentCls = studentFlow
+      ? String((matchedStu && matchedStu.cls) || draft.studentCls || "").trim()
+      : "";
+    const studentSection = studentFlow
+      ? String((matchedStu && matchedStu.section) || draft.studentSection || "").trim()
+      : "";
+    const studentName = studentFlow
+      ? String((matchedStu && matchedStu.name) || draft.studentName || "").trim()
+      : "";
+
+    let partyName = String(draft.partyName || "").trim();
+    if (studentFlow) {
+      if (matchedStu) {
+        partyName = formatStudentPartyLabel(matchedStu, lang, L);
+      } else if (studentCls) {
+        const clsLabel = tClass(studentCls, lang);
+        const secLabel = studentSection ? tSection(studentSection, lang) : "";
+        partyName = secLabel ? `${clsLabel} - ${secLabel}` : clsLabel;
+      } else if (studentSection) {
+        partyName = `${L("শাখা", "Section")}: ${tSection(studentSection, lang)}`;
+      }
+    }
+
     const cleanRecord = {
       id: formModal?.mode === "edit" && draft.id ? String(draft.id) : makeFinId(),
-      categoryType: CATEGORY_BY_ID[draft.categoryType] ? draft.categoryType : "office_expense",
+      categoryType,
       title,
       subCategory: String(draft.subCategory || "").trim() || L("অন্যান্য", "Other"),
-      partyName: String(draft.partyName || "").trim(),
+      partyName,
+      studentId: studentFlow && matchedStu ? String(matchedStu.id) : "",
+      studentCls,
+      studentSection,
+      studentName,
       date: draft.date ? String(draft.date).slice(0, 10) : getTodayIsoForYear(curYr),
       amount,
       method: String(draft.method || "নগদ").trim(),
@@ -1430,6 +1548,7 @@ export default function FinancialAccountsModule({
         <FinancialEntryModal
           mode={formModal.mode}
           initial={formModal.item}
+          classes={classes}
           students={students}
           employees={employees}
           routes={routes}
@@ -1441,19 +1560,129 @@ export default function FinancialAccountsModule({
   );
 }
 
-function FinancialEntryModal({ mode, initial, students, employees, routes, close, save }) {
+function FinancialEntryModal({ mode, initial, classes, students, employees, routes, close, save }) {
   const { lang, L } = useLang();
   const [f, setF] = useState(initial);
 
   const activeCat = CATEGORY_BY_ID[f.categoryType] || FIN_CATEGORIES[0];
+  const isStudentFlow = isStudentFlowCategory(f.categoryType);
+
+  const classOptions = useMemo(() => {
+    const fromClasses = (classes || []).map((c) => String(c?.name || "").trim()).filter(Boolean);
+    const fromStudents = (students || []).map((s) => String(s?.cls || "").trim()).filter(Boolean);
+    return Array.from(new Set([...FIN_CLASS_ORDER, ...fromClasses, ...fromStudents]));
+  }, [classes, students]);
+
+  const sectionsForClass = (clsVal) => {
+    if (!clsVal) {
+      const fromClasses = (classes || []).flatMap((c) => extractClassSections(c, c?.name));
+      const fromStudents = (students || []).map((s) => String(s?.section || "").trim()).filter(Boolean);
+      return Array.from(new Set([...FIN_SECTION_DEFAULTS, ...FIN_GROUP_SECTIONS, ...fromClasses, ...fromStudents]));
+    }
+    const matchedCls = (classes || []).find((c) => String(c?.name || "").trim() === clsVal);
+    const fromCls = extractClassSections(matchedCls, clsVal);
+    const fromStu = (students || [])
+      .filter((s) => String(s?.cls || "").trim() === clsVal)
+      .map((s) => String(s?.section || "").trim())
+      .filter(Boolean);
+    return Array.from(new Set([...fromCls, ...fromStu]));
+  };
+
+  const sectionOptions = useMemo(
+    () => sectionsForClass(f.studentCls),
+    [f.studentCls, classes, students]
+  );
+
+  const filteredStudents = useMemo(() => {
+    return (students || [])
+      .filter((s) => {
+        if (!s || !s.name) return false;
+        if (f.studentCls && String(s.cls || "").trim() !== f.studentCls) return false;
+        if (f.studentSection) {
+          const secVal = String(s.section || "ক").trim();
+          if (secVal !== f.studentSection) return false;
+        }
+        return true;
+      })
+      .slice()
+      .sort((a, b) => {
+        const ca = FIN_CLASS_ORDER.indexOf(String(a.cls || ""));
+        const cb = FIN_CLASS_ORDER.indexOf(String(b.cls || ""));
+        if (ca !== cb) return (ca === -1 ? 999 : ca) - (cb === -1 ? 999 : cb);
+        const sa = String(a.section || "").localeCompare(String(b.section || ""));
+        if (sa !== 0) return sa;
+        const ra = Number(a.roll);
+        const rb = Number(b.roll);
+        if (!Number.isNaN(ra) && !Number.isNaN(rb) && ra !== rb) return ra - rb;
+        return String(a.name || "").localeCompare(String(b.name || ""));
+      });
+  }, [students, f.studentCls, f.studentSection]);
 
   const handleCategoryChange = (nextCatId) => {
     const nextMeta = CATEGORY_BY_ID[nextCatId] || FIN_CATEGORIES[0];
     const firstSub = nextMeta.subHeads[0];
+    const wasStudent = isStudentFlowCategory(f.categoryType);
+    const willBeStudent = isStudentFlowCategory(nextCatId);
     setF((prev) => ({
       ...prev,
       categoryType: nextCatId,
       subCategory: lang === "en" ? firstSub.en : firstSub.bn,
+      partyName: wasStudent !== willBeStudent ? "" : prev.partyName,
+    }));
+  };
+
+  const handleClassChange = (nextCls) => {
+    const validSecs = sectionsForClass(nextCls);
+    const keepSec = f.studentSection && validSecs.includes(f.studentSection) ? f.studentSection : "";
+    const curStu = f.studentId
+      ? (students || []).find((s) => String(s?.id || "") === String(f.studentId))
+      : null;
+    const stuMatches =
+      curStu &&
+      (!nextCls || String(curStu.cls || "").trim() === nextCls) &&
+      (!keepSec || String(curStu.section || "ক").trim() === keepSec);
+    setF((prev) => ({
+      ...prev,
+      studentCls: nextCls,
+      studentSection: keepSec,
+      studentId: stuMatches ? prev.studentId : "",
+      studentName: stuMatches ? prev.studentName : "",
+    }));
+  };
+
+  const handleSectionChange = (nextSec) => {
+    const curStu = f.studentId
+      ? (students || []).find((s) => String(s?.id || "") === String(f.studentId))
+      : null;
+    const stuMatches =
+      curStu &&
+      (!f.studentCls || String(curStu.cls || "").trim() === f.studentCls) &&
+      (!nextSec || String(curStu.section || "ক").trim() === nextSec);
+    setF((prev) => ({
+      ...prev,
+      studentSection: nextSec,
+      studentId: stuMatches ? prev.studentId : "",
+      studentName: stuMatches ? prev.studentName : "",
+    }));
+  };
+
+  const handleStudentChange = (nextStuId) => {
+    if (!nextStuId) {
+      setF((prev) => ({
+        ...prev,
+        studentId: "",
+        studentName: "",
+      }));
+      return;
+    }
+    const st = (students || []).find((s) => String(s?.id || "") === String(nextStuId));
+    if (!st) return;
+    setF((prev) => ({
+      ...prev,
+      studentId: String(st.id || ""),
+      studentName: String(st.name || ""),
+      studentCls: String(st.cls || prev.studentCls || ""),
+      studentSection: String(st.section || prev.studentSection || ""),
     }));
   };
 
@@ -1565,35 +1794,79 @@ function FinancialEntryModal({ mode, initial, students, employees, routes, close
             />
           </div>
 
-          <div>
-            <label>
-              {f.categoryType.startsWith("student")
-                ? L("শিক্ষার্থী / শ্রেণি (ঐচ্ছিক)", "Student / Class (Optional)")
-                : f.categoryType.startsWith("transport")
+          {isStudentFlow ? (
+            <div className="full fin-student-cascade">
+              <div>
+                <label>{L("শ্রেণি (ঐচ্ছিক)", "Class (Optional)")}</label>
+                <select
+                  value={f.studentCls || ""}
+                  onChange={(e) => handleClassChange(e.target.value)}
+                >
+                  <option value="">{L("সকল শ্রেণি / শ্রেণি বাছুন", "All Classes / Select Class")}</option>
+                  {classOptions.map((clsName) => (
+                    <option key={clsName} value={clsName}>
+                      {tClass(clsName, lang)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label>{L("শাখা (ঐচ্ছিক)", "Section (Optional)")}</label>
+                <select
+                  value={f.studentSection || ""}
+                  onChange={(e) => handleSectionChange(e.target.value)}
+                >
+                  <option value="">{L("সকল শাখা / শাখা বাছুন", "All Sections / Select Section")}</option>
+                  {sectionOptions.map((secName) => (
+                    <option key={secName} value={secName}>
+                      {tSection(secName, lang)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label>
+                  {L("শিক্ষার্থী (ঐচ্ছিক)", "Student (Optional)")}
+                  {filteredStudents.length > 0 ? ` (${fmtNum(filteredStudents.length, lang)})` : ""}
+                </label>
+                <select
+                  value={f.studentId || ""}
+                  onChange={(e) => handleStudentChange(e.target.value)}
+                >
+                  <option value="">
+                    {filteredStudents.length === 0
+                      ? L("এই শ্রেণি/শাখায় কোনো শিক্ষার্থী নেই", "No students in this class/section")
+                      : L("শিক্ষার্থী বাছুন (ঐচ্ছিক)", "Select Student (Optional)")}
+                  </option>
+                  {filteredStudents.map((s) => (
+                    <option key={s.id} value={String(s.id)}>
+                      {formatStudentPartyLabel(s, lang, L)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          ) : (
+            <div>
+              <label>
+                {f.categoryType === "transport_expense"
                   ? L("রুট / যানবাহন / চালক (ঐচ্ছিক)", "Route / Vehicle / Driver (Optional)")
                   : L("সংশ্লিষ্ট ব্যক্তি / প্রতিষ্ঠান (ঐচ্ছিক)", "Party / Payee / Payer (Optional)")}
-            </label>
-            <input
-              list="fin-party-suggestions"
-              value={f.partyName}
-              onChange={(e) => setF({ ...f, partyName: e.target.value })}
-              placeholder={
-                f.categoryType.startsWith("student")
-                  ? L("শিক্ষার্থীর নাম বা শ্রেণি লিখুন…", "Student name or class…")
-                  : f.categoryType.startsWith("transport")
+              </label>
+              <input
+                list="fin-party-suggestions"
+                value={f.partyName}
+                onChange={(e) => setF({ ...f, partyName: e.target.value })}
+                placeholder={
+                  f.categoryType === "transport_expense"
                     ? L("রুট, বাস নং বা চালকের নাম…", "Route, vehicle, or driver name…")
                     : L("দাতা, প্রাপক বা প্রতিষ্ঠানের নাম…", "Donor, vendor, or staff name…")
-              }
-            />
-            <datalist id="fin-party-suggestions">
-              {f.categoryType.startsWith("student")
-                ? students.slice(0, 60).map((s) => (
-                    <option
-                      key={s.id}
-                      value={`${s.name} (${tClass(s.cls, lang)}${s.roll ? `, ${L("রোল", "Roll")} ${s.roll}` : ""})`}
-                    />
-                  ))
-                : f.categoryType.startsWith("transport")
+                }
+              />
+              <datalist id="fin-party-suggestions">
+                {f.categoryType === "transport_expense"
                   ? routes.map((r) => (
                       <option
                         key={r.id}
@@ -1603,8 +1876,9 @@ function FinancialEntryModal({ mode, initial, students, employees, routes, close
                   : employees.slice(0, 40).map((emp) => (
                       <option key={emp.id} value={emp.name} />
                     ))}
-            </datalist>
-          </div>
+              </datalist>
+            </div>
+          )}
 
           <div>
             <label>{L("লেনদেনের মাধ্যম", "Payment Method")}</label>
