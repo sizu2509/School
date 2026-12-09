@@ -1078,6 +1078,20 @@ async function loadFullSnapshot(includeOfficeSensitive) {
         questionBank = await loadQuestionBankFromSupabase(client);
       }
     }
+    let financialAccounts = [];
+    if (includeOfficeSensitive) {
+      const finDocRow = docsRes.rows.find((r) => String(r.id || "") === "__school_financial_accounts_v1__");
+      if (finDocRow && finDocRow.note) {
+        try {
+          const parsed = JSON.parse(String(finDocRow.note || "[]"));
+          if (Array.isArray(parsed)) financialAccounts = parsed;
+        } catch {
+          financialAccounts = [];
+        }
+      } else {
+        financialAccounts = await loadFinancialAccountsFromSupabase(client);
+      }
+    }
     const admDocRow = docsRes.rows.find((r) => String(r.id || "") === "__admission_details_v1__");
     let admissionDetailsMap = {};
     if (admDocRow && admDocRow.note) {
@@ -1125,7 +1139,7 @@ async function loadFullSnapshot(includeOfficeSensitive) {
       data: {
         ...pub.data,
         yearState: includeOfficeSensitive ? fullYearState : pub.data.yearState,
-        ...includeOfficeSensitive ? { questionBank, studentFeePayments, recruitmentApplications } : {},
+        ...includeOfficeSensitive ? { questionBank, financialAccounts, studentFeePayments, recruitmentApplications } : {},
         teachers: teachersWithDetails,
         students: studentsRes.rows.map((r) => ({
           id: String(r.id || ""),
@@ -1241,7 +1255,7 @@ async function loadFullSnapshot(includeOfficeSensitive) {
           (r) => {
             const id = String(r.id || "");
             const cat = String(r.category || "");
-            return id !== "__master_auth_v1__" && cat !== "__system_auth__" && id !== "__teacher_profiles_v1__" && cat !== "__system_teacher_meta__" && id !== "__class_routine_v1__" && cat !== "__system_routine__" && id !== "__exam_seat_plans_v1__" && cat !== "__system_exam_seat_plans__" && id !== "__question_bank_v1__" && cat !== "__system_question_bank__" && id !== "__school_circulars_v1__" && cat !== "__system_circulars__" && id !== "__school_homework_v1__" && cat !== "__system_homework__" && id !== "__school_achievements_v1__" && cat !== "__system_achievements__" && id !== "__admission_details_v1__" && cat !== "__system_admission_details__" && id !== "__student_auth_v1__" && cat !== "__system_student_auth__" && id !== "__student_fee_payments_v1__" && cat !== "__system_student_fee_payments__" && id !== "__school_recruitment_v1__" && cat !== "__system_recruitment__" && id !== "__staff_auth_v1__" && cat !== "__system_staff_auth__" && id !== "__school_years_v1__" && cat !== "__system_years__" && id !== "__seed_2026_full10_v1__" && cat !== "__system_seed__";
+            return id !== "__master_auth_v1__" && cat !== "__system_auth__" && id !== "__teacher_profiles_v1__" && cat !== "__system_teacher_meta__" && id !== "__class_routine_v1__" && cat !== "__system_routine__" && id !== "__exam_seat_plans_v1__" && cat !== "__system_exam_seat_plans__" && id !== "__question_bank_v1__" && cat !== "__system_question_bank__" && id !== "__school_circulars_v1__" && cat !== "__system_circulars__" && id !== "__school_homework_v1__" && cat !== "__system_homework__" && id !== "__school_achievements_v1__" && cat !== "__system_achievements__" && id !== "__admission_details_v1__" && cat !== "__system_admission_details__" && id !== "__student_auth_v1__" && cat !== "__system_student_auth__" && id !== "__student_fee_payments_v1__" && cat !== "__system_student_fee_payments__" && id !== "__school_recruitment_v1__" && cat !== "__system_recruitment__" && id !== "__staff_auth_v1__" && cat !== "__system_staff_auth__" && id !== "__school_years_v1__" && cat !== "__system_years__" && id !== "__school_financial_accounts_v1__" && cat !== "__system_financial_accounts__" && id !== "__seed_2026_full10_v1__" && cat !== "__system_seed__";
           }
         ).map((r) => ({
           id: String(r.id || ""),
@@ -1689,6 +1703,23 @@ async function syncSlicesToSupabase(changes, removals, options) {
       await saveQuestionBankToSupabase(client, nextItems);
       touchedTables.push("office_docs");
     }
+    if (canEditSlice("financialAccounts") && Array.isArray(changes.financialAccounts)) {
+      const prevFin = await loadFinancialAccountsFromSupabase(client);
+      const nextFin = changes.financialAccounts.filter(
+        (x) => x && typeof x === "object" && x.id && x.title
+      );
+      if (!canDeleteSlice("financialAccounts")) {
+        const nextIds = new Set(nextFin.map((x) => String(x.id)));
+        for (const p of prevFin) {
+          if (p && p.id && !nextIds.has(String(p.id))) {
+            nextFin.push(p);
+            nextIds.add(String(p.id));
+          }
+        }
+      }
+      await saveFinancialAccountsToSupabase(client, nextFin);
+      touchedTables.push("office_docs");
+    }
     if (canEditSlice("circulars") && Array.isArray(changes.circulars)) {
       const prevCirculars = await loadCircularsFromSupabase(client);
       let nextCirculars = changes.circulars.filter(
@@ -2075,7 +2106,7 @@ async function syncSlicesToSupabase(changes, removals, options) {
     if (canDeleteSlice("officeDocs") && Array.isArray(removals.officeDocs) && removals.officeDocs.length) {
       const safeIds = removals.officeDocs.filter((id) => {
         const s = String(id || "");
-        return s !== "__master_auth_v1__" && s !== "__teacher_profiles_v1__" && s !== "__class_routine_v1__" && s !== "__exam_seat_plans_v1__" && s !== "__question_bank_v1__" && s !== "__school_circulars_v1__" && s !== "__school_homework_v1__" && s !== "__school_achievements_v1__" && s !== "__admission_details_v1__" && s !== "__student_auth_v1__" && s !== "__student_fee_payments_v1__" && s !== "__school_recruitment_v1__" && s !== "__staff_auth_v1__" && s !== "__school_years_v1__" && s !== "__seed_2026_full10_v1__";
+        return s !== "__master_auth_v1__" && s !== "__teacher_profiles_v1__" && s !== "__class_routine_v1__" && s !== "__exam_seat_plans_v1__" && s !== "__question_bank_v1__" && s !== "__school_circulars_v1__" && s !== "__school_homework_v1__" && s !== "__school_achievements_v1__" && s !== "__admission_details_v1__" && s !== "__student_auth_v1__" && s !== "__student_fee_payments_v1__" && s !== "__school_recruitment_v1__" && s !== "__staff_auth_v1__" && s !== "__school_years_v1__" && s !== "__school_financial_accounts_v1__" && s !== "__seed_2026_full10_v1__";
       });
       if (safeIds.length) {
         await deleteIdsInChunks(client, "office_docs", safeIds);
@@ -2087,7 +2118,7 @@ async function syncSlicesToSupabase(changes, removals, options) {
         (r) => {
           const id = String(r.id || "");
           const cat = String(r.category || "");
-          return id !== "__master_auth_v1__" && cat !== "__system_auth__" && id !== "__teacher_profiles_v1__" && cat !== "__system_teacher_meta__" && id !== "__class_routine_v1__" && cat !== "__system_routine__" && id !== "__exam_seat_plans_v1__" && cat !== "__system_exam_seat_plans__" && id !== "__question_bank_v1__" && cat !== "__system_question_bank__" && id !== "__school_circulars_v1__" && cat !== "__system_circulars__" && id !== "__school_homework_v1__" && cat !== "__system_homework__" && id !== "__school_achievements_v1__" && cat !== "__system_achievements__" && id !== "__admission_details_v1__" && cat !== "__system_admission_details__" && id !== "__student_auth_v1__" && cat !== "__system_student_auth__" && id !== "__student_fee_payments_v1__" && cat !== "__system_student_fee_payments__" && id !== "__school_recruitment_v1__" && cat !== "__system_recruitment__" && id !== "__staff_auth_v1__" && cat !== "__system_staff_auth__" && id !== "__school_years_v1__" && cat !== "__system_years__" && id !== "__seed_2026_full10_v1__" && cat !== "__system_seed__";
+          return id !== "__master_auth_v1__" && cat !== "__system_auth__" && id !== "__teacher_profiles_v1__" && cat !== "__system_teacher_meta__" && id !== "__class_routine_v1__" && cat !== "__system_routine__" && id !== "__exam_seat_plans_v1__" && cat !== "__system_exam_seat_plans__" && id !== "__question_bank_v1__" && cat !== "__system_question_bank__" && id !== "__school_circulars_v1__" && cat !== "__system_circulars__" && id !== "__school_homework_v1__" && cat !== "__system_homework__" && id !== "__school_achievements_v1__" && cat !== "__system_achievements__" && id !== "__admission_details_v1__" && cat !== "__system_admission_details__" && id !== "__student_auth_v1__" && cat !== "__system_student_auth__" && id !== "__student_fee_payments_v1__" && cat !== "__system_student_fee_payments__" && id !== "__school_recruitment_v1__" && cat !== "__system_recruitment__" && id !== "__staff_auth_v1__" && cat !== "__system_staff_auth__" && id !== "__school_years_v1__" && cat !== "__system_years__" && id !== "__school_financial_accounts_v1__" && cat !== "__system_financial_accounts__" && id !== "__seed_2026_full10_v1__" && cat !== "__system_seed__";
         }
       );
       await upsertInChunks(
@@ -2645,6 +2676,32 @@ async function saveAchievementsToSupabase(client, items) {
       id: "__school_achievements_v1__",
       title: "School Achievements & Gallery Archive",
       category: "__system_achievements__",
+      doc_date: now.slice(0, 10),
+      note: JSON.stringify(items),
+      updated_at: now
+    },
+    { onConflict: "id" }
+  );
+  if (error) throw error;
+}
+async function loadFinancialAccountsFromSupabase(client) {
+  try {
+    const { data, error } = await client.from("office_docs").select("id, category, note").eq("id", "__school_financial_accounts_v1__").maybeSingle();
+    if (error || !data) return [];
+    if (String(data.category || "") !== "__system_financial_accounts__") return [];
+    const parsed = JSON.parse(String(data.note || "[]"));
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+async function saveFinancialAccountsToSupabase(client, items) {
+  const now = (/* @__PURE__ */ new Date()).toISOString();
+  const { error } = await client.from("office_docs").upsert(
+    {
+      id: "__school_financial_accounts_v1__",
+      title: "School Financial Accounts Archive",
+      category: "__system_financial_accounts__",
       doc_date: now.slice(0, 10),
       note: JSON.stringify(items),
       updated_at: now
@@ -3494,6 +3551,7 @@ var ALL_MODULES = [
   "tasks",
   "expenses",
   "student-costs",
+  "financial-accounts",
   "office-docs",
   "settings"
 ];
@@ -3883,6 +3941,7 @@ function readLocalSchoolStore() {
     students: [],
     studentCosts: [],
     paymentHistory: [],
+    financialAccounts: [],
     results: {}
   });
 }
@@ -4116,6 +4175,7 @@ var SYNC_SLICE_TO_MODULES = {
   payroll: ["payroll"],
   tasks: ["tasks"],
   expenses: ["expenses"],
+  financialAccounts: ["financial-accounts"],
   officeDocs: ["office-docs"],
   yearState: ["settings", "students", "classes", "teachers", "results", "fees", "admissions"]
 };
@@ -4157,9 +4217,10 @@ function filterYearStateForUser(yearStateRaw, u) {
     "library",
     "transport",
     "student-costs",
+    "financial-accounts",
     "dashboard"
   ]);
-  const allowFeesAndCosts = canViewAnyModule(u, ["students", "fees", "student-costs", "dashboard"]);
+  const allowFeesAndCosts = canViewAnyModule(u, ["students", "fees", "student-costs", "financial-accounts", "dashboard"]);
   const allowAdmissions = canViewAnyModule(u, ["admissions", "students"]);
   const allowEmployees = canViewAnyModule(u, [
     "employees",
@@ -4167,7 +4228,8 @@ function filterYearStateForUser(yearStateRaw, u) {
     "leaves",
     "payroll",
     "tasks",
-    "recruitment"
+    "recruitment",
+    "financial-accounts"
   ]);
   const allowLoans = canViewAnyModule(u, ["library"]);
   const allowAttendance = canViewAnyModule(u, ["attendance", "dashboard"]);
@@ -4175,9 +4237,10 @@ function filterYearStateForUser(yearStateRaw, u) {
   const allowDepartments = canViewAnyModule(u, ["departments", "employees"]);
   const allowOfficeAtt = canViewAnyModule(u, ["office-attendance"]);
   const allowLeaves = canViewAnyModule(u, ["leaves"]);
-  const allowPayroll = canViewAnyModule(u, ["payroll"]);
+  const allowPayroll = canViewAnyModule(u, ["payroll", "financial-accounts"]);
   const allowTasks = canViewAnyModule(u, ["tasks"]);
-  const allowExpenses = canViewAnyModule(u, ["expenses", "dashboard"]);
+  const allowExpenses = canViewAnyModule(u, ["expenses", "financial-accounts", "dashboard"]);
+  const allowFinancialAccounts = canViewAnyModule(u, ["financial-accounts"]);
   const allowOfficeDocs = canViewAnyModule(u, ["office-docs"]);
   const filteredSnaps = {};
   for (const [yrKey, yrVal] of Object.entries(rawSnaps)) {
@@ -4205,6 +4268,7 @@ function filterYearStateForUser(yearStateRaw, u) {
     if (!allowPayroll) snap.payroll = [];
     if (!allowTasks) snap.tasks = [];
     if (!allowExpenses) snap.expenses = [];
+    if (!allowFinancialAccounts) snap.financialAccounts = [];
     if (!allowOfficeDocs) snap.officeDocs = [];
     if (snap.settings) snap.settings = scrubSettingsForRestricted(snap.settings);
     filteredSnaps[yrKey] = snap;
@@ -5563,9 +5627,10 @@ function createApiApp() {
           "library",
           "transport",
           "student-costs",
+          "financial-accounts",
           "dashboard"
         ]);
-        const allowFeesAndCosts = canViewAnyModule(u, ["students", "fees", "student-costs", "dashboard"]);
+        const allowFeesAndCosts = canViewAnyModule(u, ["students", "fees", "student-costs", "financial-accounts", "dashboard"]);
         const allowAdmissions = canViewAnyModule(u, ["admissions", "students"]);
         const allowFeeSubs = canViewAnyModule(u, ["fees", "admissions", "students", "student-costs"]);
         const allowEmployees = canViewAnyModule(u, [
@@ -5574,7 +5639,8 @@ function createApiApp() {
           "leaves",
           "payroll",
           "tasks",
-          "recruitment"
+          "recruitment",
+          "financial-accounts"
         ]);
         return res.json({
           ...snap,
@@ -5596,9 +5662,10 @@ function createApiApp() {
             employees: allowEmployees ? safeStaffD.employees : [],
             officeAttendance: canViewAnyModule(u, ["office-attendance"]) ? safeStaffD.officeAttendance : {},
             leaves: canViewAnyModule(u, ["leaves"]) ? safeStaffD.leaves : [],
-            payroll: canViewAnyModule(u, ["payroll"]) ? safeStaffD.payroll : [],
+            payroll: canViewAnyModule(u, ["payroll", "financial-accounts"]) ? safeStaffD.payroll : [],
             tasks: canViewAnyModule(u, ["tasks"]) ? safeStaffD.tasks : [],
-            expenses: canViewAnyModule(u, ["expenses", "dashboard"]) ? safeStaffD.expenses : [],
+            expenses: canViewAnyModule(u, ["expenses", "financial-accounts", "dashboard"]) ? safeStaffD.expenses : [],
+            financialAccounts: canViewAnyModule(u, ["financial-accounts"]) ? safeStaffD.financialAccounts : [],
             officeDocs: canViewAnyModule(u, ["office-docs"]) ? safeStaffD.officeDocs : [],
             questionBank: canViewAnyModule(u, ["question-bank"]) ? safeStaffD.questionBank : []
           }
@@ -5658,10 +5725,12 @@ function createApiApp() {
         "library",
         "transport",
         "student-costs",
+        "financial-accounts",
         "dashboard"
       ]);
-      const allowFeesLocal = isMasterUser || canViewAnyModule(u, ["students", "fees", "student-costs", "dashboard"]);
+      const allowFeesLocal = isMasterUser || canViewAnyModule(u, ["students", "fees", "student-costs", "financial-accounts", "dashboard"]);
       const allowAdmissionsLocal = isMasterUser || canViewAnyModule(u, ["admissions", "students"]);
+      const allowFinLocal = isMasterUser || canViewAnyModule(u, ["financial-accounts"]);
       return res.json({
         ok: true,
         configured: snap.configured,
@@ -5671,6 +5740,7 @@ function createApiApp() {
           students: allowStudentsLocal ? localStore.students : [],
           studentCosts: allowFeesLocal ? localStore.studentCosts : [],
           paymentHistory: allowFeesLocal ? enrichedLocalHistory : [],
+          financialAccounts: allowFinLocal ? Array.isArray(localStore.financialAccounts) ? localStore.financialAccounts : [] : [],
           studentFeePayments: feePayments,
           ...canViewAnyModule(u, ["recruitment"]) ? { recruitmentApplications } : {},
           ...adminStudentPasswords ? { studentPasswords: adminStudentPasswords } : {},
@@ -5873,6 +5943,24 @@ function createApiApp() {
           localStore.students = [];
           localStore.studentCosts = [];
         }
+      }
+      if (Array.isArray(changes.financialAccounts)) {
+        const allowDeleteFin = isMasterUser || Boolean(allowedDeleteSlices?.has("financialAccounts"));
+        const prevFin = Array.isArray(localStore.financialAccounts) ? localStore.financialAccounts : [];
+        let nextFin = changes.financialAccounts.filter(
+          (x) => x && typeof x === "object" && x.id && x.title
+        );
+        if (!allowDeleteFin) {
+          const nextIds = new Set(nextFin.map((x) => String(x.id)));
+          for (const prevItem of prevFin) {
+            const pid = String(prevItem?.id || "");
+            if (pid && !nextIds.has(pid)) {
+              nextFin.push(prevItem);
+              nextIds.add(pid);
+            }
+          }
+        }
+        localStore.financialAccounts = nextFin;
       }
       writeLocalSchoolStore(localStore);
       const sbCfg = getSupabaseConfig();

@@ -1,0 +1,1363 @@
+import React, { useState, useMemo } from "react";
+import {
+  useLang,
+  fmtNum,
+  fmtDate,
+  fmtYear,
+  fmtMoney,
+  tClass,
+  tSection,
+  tStatus,
+  tCostHead,
+  tMonthName,
+  normalizeYearId,
+} from "./i18n.js";
+import { useElasticIndicator } from "./motion";
+
+export const FIN_CATEGORIES = [
+  {
+    id: "student_income",
+    kind: "income",
+    bn: "শিক্ষার্থী বাবদ আয়",
+    en: "Student Income",
+    shortBn: "শিক্ষার্থী আয়",
+    shortEn: "Student Income",
+    subBn: "ভর্তি, টিউশন, পরীক্ষা ফি ও অন্যান্য শিক্ষার্থী ফি আদায়",
+    subEn: "Admission, tuition, exam & other student fee collections",
+    accent: "#059669",
+    subHeads: [
+      { bn: "টিউশন ফি", en: "Tuition Fee" },
+      { bn: "ভর্তি / সেশন ফি", en: "Admission / Session Fee" },
+      { bn: "পরীক্ষা ফি", en: "Exam Fee" },
+      { bn: "সার্টিফিকেট / প্রশংসাপত্র ফি", en: "Certificate / Testimonial Fee" },
+      { bn: "কোচিং / বিশেষ ক্লাস ফি", en: "Coaching / Special Class Fee" },
+      { bn: "জরিমানা / লেট ফি", en: "Fine / Late Fee" },
+      { bn: "অন্যান্য শিক্ষার্থী আয়", en: "Other Student Income" },
+    ],
+  },
+  {
+    id: "student_expense",
+    kind: "expense",
+    bn: "শিক্ষার্থী ব্যয়",
+    en: "Student Expense",
+    shortBn: "শিক্ষার্থী ব্যয়",
+    shortEn: "Student Expense",
+    subBn: "বৃত্তি, প্রশ্নপত্র, পুরস্কার, শিক্ষা সফর ও শিক্ষার্থী কল্যাণ",
+    subEn: "Scholarships, exam papers, prizes, tours & student welfare",
+    accent: "#d97706",
+    subHeads: [
+      { bn: "বৃত্তি ও উপবৃত্তি", en: "Scholarship & Stipend" },
+      { bn: "দরিদ্র তহবিল ও সহায়তা", en: "Poor Fund & Student Aid" },
+      { bn: "প্রশ্নপত্র ও খাতা ছাপা", en: "Exam Papers & Answer Scripts" },
+      { bn: "পুরস্কার ও ক্রীড়া সামগ্রী", en: "Prizes & Sports Equipment" },
+      { bn: "শিক্ষা সফর ও সাংস্কৃতিক অনুষ্ঠান", en: "Study Tour & Cultural Event" },
+      { bn: "বই, খাতা ও ইউনিফর্ম সহায়তা", en: "Books, Stationery & Uniform Aid" },
+      { bn: "চিকিৎসা ও আপ্যায়ন", en: "Medical & Refreshment" },
+      { bn: "অন্যান্য শিক্ষার্থী ব্যয়", en: "Other Student Expense" },
+    ],
+  },
+  {
+    id: "office_income",
+    kind: "income",
+    bn: "অফিস বাবদ আয়",
+    en: "Office Income",
+    shortBn: "অফিস আয়",
+    shortEn: "Office Income",
+    subBn: "অনুদান, সরকারি বরাদ্দ, ভাড়া, বিক্রয় ও অফিস বিবিধ আয়",
+    subEn: "Grants, donations, rent, sales & institutional income",
+    accent: "#2563eb",
+    subHeads: [
+      { bn: "সরকারি অনুদান / এমপিও বরাদ্দ", en: "Govt. Grant / MPO Allocation" },
+      { bn: "দাতা ও কমিটি অনুদান", en: "Donor & Committee Donation" },
+      { bn: "দোকান / হল / ক্যান্টিন ভাড়া", en: "Shop / Hall / Canteen Rent" },
+      { bn: "ফরম ও প্রসপেক্টাস বিক্রয়", en: "Form & Prospectus Sale" },
+      { bn: "পুরাতন সামগ্রী / কাগজ বিক্রয়", en: "Scrap / Used Asset Sale" },
+      { bn: "ব্যাংক মুনাফা / সুদ", en: "Bank Profit / Interest" },
+      { bn: "অন্যান্য অফিস আয়", en: "Other Office Income" },
+    ],
+  },
+  {
+    id: "office_expense",
+    kind: "expense",
+    bn: "অফিস বাবদ ব্যয়",
+    en: "Office Expense",
+    shortBn: "অফিস ব্যয়",
+    shortEn: "Office Expense",
+    subBn: "কর্মী বেতন/পেরোল, অফিস বিল, রক্ষণাবেক্ষণ ও প্রশাসনিক ব্যয়",
+    subEn: "Staff payroll, utility bills, maintenance & admin expenses",
+    accent: "#dc2626",
+    subHeads: [
+      { bn: "বেতন ও ভাতা", en: "Salary & Allowance" },
+      { bn: "ইউটিলিটি (বিদ্যুৎ/পানি/ইন্টারনেট)", en: "Utilities (Power/Water/Internet)" },
+      { bn: "স্টেশনারি ও প্রিন্টিং", en: "Stationery & Printing" },
+      { bn: "মেরামত ও রক্ষণাবেক্ষণ", en: "Repair & Maintenance" },
+      { bn: "আসবাবপত্র ও সরঞ্জাম ক্রয়", en: "Furniture & Equipment Purchase" },
+      { bn: "পরিবহন ও যাতায়াত", en: "Transport & Conveyance" },
+      { bn: "আপ্যায়ন ও মিটিং খরচ", en: "Hospitality & Meeting Expense" },
+      { bn: "অন্যান্য অফিস ব্যয়", en: "Other Office Expense" },
+    ],
+  },
+];
+
+const CATEGORY_BY_ID = Object.fromEntries(FIN_CATEGORIES.map((c) => [c.id, c]));
+
+const PAYMENT_METHODS = [
+  { id: "নগদ", bn: "নগদ", en: "Cash" },
+  { id: "ব্যাংক", bn: "ব্যাংক", en: "Bank" },
+  { id: "বিকাশ", bn: "বিকাশ", en: "bKash" },
+  { id: "নগদ (মোবাইল)", bn: "নগদ (মোবাইল)", en: "Nagad" },
+  { id: "রকেট", bn: "রকেট", en: "Rocket" },
+  { id: "চেক", bn: "চেক", en: "Cheque" },
+];
+
+function makeFinId() {
+  return `fin-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+}
+
+function getTodayIsoForYear(yr) {
+  const now = new Date();
+  const y = normalizeYearId(yr || String(now.getFullYear()));
+  const m = String(now.getMonth() + 1).padStart(2, "0");
+  const d = String(now.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function extractMonthKey(dateStr, fallbackYr) {
+  const raw = String(dateStr || "").trim();
+  const m = raw.match(/^(\d{4})-(\d{2})/);
+  if (m) return `${m[1]}-${m[2]}`;
+  return `${normalizeYearId(fallbackYr)}-01`;
+}
+
+function formatCsvCell(val) {
+  const s = String(val == null ? "" : val);
+  return `"${s.replace(/"/g, '""')}"`;
+}
+
+export default function FinancialAccountsModule({
+  data,
+  setData,
+  activeYear,
+  canEdit = true,
+  canDelete = true,
+  onNavigateModule,
+  toast,
+}) {
+  const { lang, L } = useLang();
+  const curYr = normalizeYearId(activeYear || data?.activeYear || "2026");
+
+  const [activeTab, setActiveTab] = useState("all"); // all | student_income | student_expense | office_income | office_expense
+  const [search, setSearch] = useState("");
+  const [monthFilter, setMonthFilter] = useState("all");
+  const [sourceFilter, setSourceFilter] = useState("all"); // all | manual | fees | payroll | expenses
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
+  const [formModal, setFormModal] = useState(null); // null | { mode: 'add' | 'edit', item }
+  const [confirmDelId, setConfirmDelId] = useState("");
+
+  const tabsWrapRef = useElasticIndicator(`${activeTab}|${curYr}`);
+
+  const students = Array.isArray(data?.students) ? data.students : [];
+  const employees = Array.isArray(data?.employees) ? data.employees : [];
+  const paymentHistory = Array.isArray(data?.paymentHistory) ? data.paymentHistory : [];
+  const expenses = Array.isArray(data?.expenses) ? data.expenses : [];
+  const payroll = Array.isArray(data?.payroll) ? data.payroll : [];
+  const customEntries = Array.isArray(data?.financialAccounts) ? data.financialAccounts : [];
+
+  const studentById = useMemo(() => {
+    const m = new Map();
+    students.forEach((s) => {
+      if (s && s.id) m.set(String(s.id), s);
+    });
+    return m;
+  }, [students]);
+
+  const employeeById = useMemo(() => {
+    const m = new Map();
+    employees.forEach((e) => {
+      if (e && e.id) m.set(String(e.id), e);
+    });
+    return m;
+  }, [employees]);
+
+  // Unified ledger combining live Fees, Expenses, Payroll, and Financial Accounts custom entries
+  const allEntries = useMemo(() => {
+    const list = [];
+
+    // 1. Student Income from Fee Payment History + any unlogged opening paid balance
+    const explicitPaidByStu = new Map();
+    paymentHistory.forEach((p, idx) => {
+      if (!p) return;
+      if (p.year && normalizeYearId(p.year) !== curYr) return;
+      const amt = Math.max(0, Number(p.amount) || 0);
+      if (amt <= 0) return;
+      const sid = String(p.studentId || "");
+      const st = studentById.get(sid);
+      explicitPaidByStu.set(sid, (explicitPaidByStu.get(sid) || 0) + amt);
+      const dateStr = String(p.date || st?.admissionDate || `${curYr}-01-01`).slice(0, 10);
+      list.push({
+        id: `ph-${p.id || idx}`,
+        rawId: p.id || "",
+        categoryType: "student_income",
+        kind: "income",
+        source: "fees",
+        sourceBn: "ফি ও বকেয়া",
+        sourceEn: "Fees & Dues",
+        title: tCostHead(p.head || "শিক্ষার্থী ফি", lang),
+        subCategory: tCostHead(p.head || "টিউশন ফি", lang),
+        partyName: st
+          ? `${st.name} (${tClass(st.cls, lang)}${st.section ? ` - ${tSection(st.section, lang)}` : ""}${st.roll ? `, ${L("রোল", "Roll")} ${fmtNum(st.roll, lang)}` : ""})`
+          : sid || L("শিক্ষার্থী", "Student"),
+        date: /^\d{4}-\d{2}-\d{2}/.test(dateStr) ? dateStr : `${curYr}-01-01`,
+        displayDate: p.date || st?.admissionDate || "",
+        amount: amt,
+        method: p.paymentMethod || L("নগদ", "Cash"),
+        voucherNo: p.paymentTxId || "",
+        note: p.note || "",
+        editable: false,
+        linkedModule: "fees",
+      });
+    });
+
+    students.forEach((st) => {
+      if (!st) return;
+      const paidTotal = Math.max(0, Number(st.paid) || 0);
+      const loggedTotal = explicitPaidByStu.get(String(st.id || "")) || 0;
+      const unloggedDiff = paidTotal - loggedTotal;
+      if (unloggedDiff > 0.5) {
+        const dt = st.admissionDate && /^\d{4}-\d{2}-\d{2}/.test(st.admissionDate)
+          ? st.admissionDate.slice(0, 10)
+          : `${curYr}-01-01`;
+        list.push({
+          id: `stu-open-${st.id}`,
+          rawId: st.id,
+          categoryType: "student_income",
+          kind: "income",
+          source: "fees",
+          sourceBn: "ভর্তি / পূর্ববর্তী জমা",
+          sourceEn: "Admission / Prior Paid",
+          title: L("শিক্ষার্থী ফি (ভর্তি / পূর্ববর্তী জমা)", "Student Fee (Admission / Prior)"),
+          subCategory: L("ভর্তি / সেশন ফি", "Admission / Session Fee"),
+          partyName: `${st.name} (${tClass(st.cls, lang)}${st.section ? ` - ${tSection(st.section, lang)}` : ""}${st.roll ? `, ${L("রোল", "Roll")} ${fmtNum(st.roll, lang)}` : ""})`,
+          date: dt,
+          displayDate: st.admissionDate || dt,
+          amount: Math.round(unloggedDiff),
+          method: L("নগদ", "Cash"),
+          voucherNo: "",
+          note: L("শিক্ষার্থীর প্রোফাইল থেকে সমন্বিত জমা", "Reconciled from student fee ledger"),
+          editable: false,
+          linkedModule: "fees",
+        });
+      }
+    });
+
+    // 2. Office Expenses from `data.expenses`
+    expenses.forEach((x, idx) => {
+      if (!x) return;
+      if (x.year && normalizeYearId(x.year) !== curYr) return;
+      const amt = Math.max(0, Number(x.amount) || 0);
+      const dt = x.date && /^\d{4}-\d{2}-\d{2}/.test(String(x.date))
+        ? String(x.date).slice(0, 10)
+        : `${curYr}-01-01`;
+      list.push({
+        id: `exp-${x.id || idx}`,
+        rawId: x.id || "",
+        categoryType: "office_expense",
+        kind: "expense",
+        source: "expenses",
+        sourceBn: "অফিস খরচ",
+        sourceEn: "Office Expenses",
+        title: x.title || L("অফিস খরচ", "Office Expense"),
+        subCategory: tStatus(x.category || "অন্যান্য", lang),
+        partyName: L("বিদ্যালয় অফিস", "School Office"),
+        date: dt,
+        displayDate: x.date || dt,
+        amount: amt,
+        method: x.method || L("নগদ", "Cash"),
+        voucherNo: "",
+        note: x.note || "",
+        editable: false,
+        linkedModule: "expenses",
+      });
+    });
+
+    // 3. Office Expenses from `data.payroll`
+    payroll.forEach((pr, idx) => {
+      if (!pr) return;
+      if (pr.year && normalizeYearId(pr.year) !== curYr) return;
+      const net = Math.max(0, (Number(pr.basic) || 0) + (Number(pr.allowance) || 0) - (Number(pr.deduction) || 0));
+      const emp = employeeById.get(String(pr.empId || ""));
+      const mStr = /^\d{4}-\d{2}/.test(String(pr.month || "")) ? String(pr.month).slice(0, 7) : `${curYr}-01`;
+      const mIdx = Math.max(0, Math.min(11, (parseInt(mStr.slice(5, 7), 10) || 1) - 1));
+      list.push({
+        id: `pay-${pr.id || idx}`,
+        rawId: pr.id || "",
+        categoryType: "office_expense",
+        kind: "expense",
+        source: "payroll",
+        sourceBn: "বেতন / পেরোল",
+        sourceEn: "Payroll",
+        title: `${emp ? emp.name : L("কর্মী", "Staff")} — ${tMonthName(mIdx, lang)} ${L("বেতন", "Salary")}`,
+        subCategory: L("বেতন ও ভাতা", "Salary & Allowance"),
+        partyName: emp ? `${emp.name}${emp.dept ? ` (${emp.dept})` : ""}` : L("অফিস কর্মী", "Office Staff"),
+        date: `${mStr}-01`,
+        displayDate: `${mStr}-01`,
+        amount: net,
+        method: L("ব্যাংক / নগদ", "Bank / Cash"),
+        voucherNo: "",
+        note: `${L("মূল:", "Basic:")} ${fmtMoney(pr.basic || 0, lang)} · ${L("ভাতা:", "Allowance:")} ${fmtMoney(pr.allowance || 0, lang)} · ${L("কর্তন:", "Deduction:")} ${fmtMoney(pr.deduction || 0, lang)}`,
+        editable: false,
+        linkedModule: "payroll",
+      });
+    });
+
+    // 4. Custom Financial Accounts Entries (`data.financialAccounts`) across ALL 4 categories
+    customEntries.forEach((item, idx) => {
+      if (!item) return;
+      const itemYr = item.year ? normalizeYearId(item.year) : curYr;
+      if (itemYr !== curYr) return;
+      const catMeta = CATEGORY_BY_ID[item.categoryType] || CATEGORY_BY_ID.office_expense;
+      const dt = item.date && /^\d{4}-\d{2}-\d{2}/.test(String(item.date))
+        ? String(item.date).slice(0, 10)
+        : `${curYr}-01-01`;
+      list.push({
+        id: String(item.id || `fin-row-${idx}`),
+        rawId: String(item.id || ""),
+        categoryType: catMeta.id,
+        kind: catMeta.kind,
+        source: "manual",
+        sourceBn: "আর্থিক হিসাব এন্ট্রি",
+        sourceEn: "Accounts Entry",
+        title: item.title || (lang === "en" ? catMeta.en : catMeta.bn),
+        subCategory: item.subCategory || (lang === "en" ? catMeta.en : catMeta.bn),
+        partyName: item.partyName || "",
+        date: dt,
+        displayDate: item.date || dt,
+        amount: Math.max(0, Number(item.amount) || 0),
+        method: item.method || L("নগদ", "Cash"),
+        voucherNo: item.voucherNo || "",
+        note: item.note || "",
+        editable: true,
+        linkedModule: "",
+        rawRecord: item,
+      });
+    });
+
+    list.sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")));
+    return list;
+  }, [paymentHistory, students, expenses, payroll, customEntries, studentById, employeeById, curYr, lang, L]);
+
+  // Totals for the 4 categories + overall metrics
+  const summary = useMemo(() => {
+    const totals = {
+      student_income: 0,
+      student_expense: 0,
+      office_income: 0,
+      office_expense: 0,
+    };
+    const counts = {
+      student_income: 0,
+      student_expense: 0,
+      office_income: 0,
+      office_expense: 0,
+    };
+    const subBreakdowns = {
+      student_income: new Map(),
+      student_expense: new Map(),
+      office_income: new Map(),
+      office_expense: new Map(),
+    };
+    const byMonth = new Map();
+
+    allEntries.forEach((e) => {
+      const cat = e.categoryType;
+      if (totals[cat] !== undefined) {
+        totals[cat] += e.amount;
+        counts[cat] += 1;
+        const subMap = subBreakdowns[cat];
+        const subKey = e.subCategory || e.title || L("অন্যান্য", "Other");
+        subMap.set(subKey, (subMap.get(subKey) || 0) + e.amount);
+      }
+      const mk = extractMonthKey(e.date, curYr);
+      const curM = byMonth.get(mk) || {
+        monthKey: mk,
+        student_income: 0,
+        student_expense: 0,
+        office_income: 0,
+        office_expense: 0,
+        income: 0,
+        expense: 0,
+      };
+      curM[cat] = (curM[cat] || 0) + e.amount;
+      if (e.kind === "income") curM.income += e.amount;
+      else curM.expense += e.amount;
+      byMonth.set(mk, curM);
+    });
+
+    const totalIncome = totals.student_income + totals.office_income;
+    const totalExpense = totals.student_expense + totals.office_expense;
+    const netBalance = totalIncome - totalExpense;
+    const studentNet = totals.student_income - totals.student_expense;
+    const officeNet = totals.office_income - totals.office_expense;
+    const studentTotalDue = students.reduce(
+      (sum, s) => sum + Math.max(0, (Number(s.payable) || 0) - (Number(s.paid) || 0)),
+      0
+    );
+
+    const topHeadsOf = (cat) =>
+      Array.from(subBreakdowns[cat].entries())
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 3);
+
+    const monthlySeries = Array.from(byMonth.values()).sort((a, b) =>
+      a.monthKey.localeCompare(b.monthKey)
+    );
+    const maxMonthlyVal = Math.max(
+      1,
+      ...monthlySeries.map((m) => Math.max(m.income, m.expense))
+    );
+
+    return {
+      totals,
+      counts,
+      totalIncome,
+      totalExpense,
+      netBalance,
+      studentNet,
+      officeNet,
+      studentTotalDue,
+      topHeads: {
+        student_income: topHeadsOf("student_income"),
+        student_expense: topHeadsOf("student_expense"),
+        office_income: topHeadsOf("office_income"),
+        office_expense: topHeadsOf("office_expense"),
+      },
+      monthlySeries,
+      maxMonthlyVal,
+    };
+  }, [allEntries, students, curYr, L]);
+
+  const monthOptions = useMemo(() => {
+    const keys = new Set(allEntries.map((e) => extractMonthKey(e.date, curYr)));
+    return Array.from(keys).sort().reverse();
+  }, [allEntries, curYr]);
+
+  const filteredEntries = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return allEntries.filter((e) => {
+      if (activeTab !== "all" && e.categoryType !== activeTab) return false;
+      if (sourceFilter !== "all" && e.source !== sourceFilter) return false;
+      if (monthFilter !== "all" && extractMonthKey(e.date, curYr) !== monthFilter) return false;
+      if (dateFrom && e.date < dateFrom) return false;
+      if (dateTo && e.date > dateTo) return false;
+      if (q) {
+        const hay = [
+          e.title,
+          e.subCategory,
+          e.partyName,
+          e.note,
+          e.method,
+          e.voucherNo,
+          e.sourceBn,
+          e.sourceEn,
+        ]
+          .join(" ")
+          .toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [allEntries, activeTab, sourceFilter, monthFilter, dateFrom, dateTo, search, curYr]);
+
+  const filteredSummary = useMemo(() => {
+    let income = 0;
+    let expense = 0;
+    filteredEntries.forEach((e) => {
+      if (e.kind === "income") income += e.amount;
+      else expense += e.amount;
+    });
+    return {
+      income,
+      expense,
+      net: income - expense,
+      count: filteredEntries.length,
+    };
+  }, [filteredEntries]);
+
+  const hasActiveFilters = Boolean(
+    search.trim() || monthFilter !== "all" || sourceFilter !== "all" || dateFrom || dateTo
+  );
+
+  const resetFilters = () => {
+    setSearch("");
+    setMonthFilter("all");
+    setSourceFilter("all");
+    setDateFrom("");
+    setDateTo("");
+  };
+
+  const openAddModal = (presetCategory = "student_income") => {
+    const catMeta = CATEGORY_BY_ID[presetCategory] || FIN_CATEGORIES[0];
+    const firstSub = catMeta.subHeads[0];
+    setFormModal({
+      mode: "add",
+      item: {
+        id: "",
+        categoryType: catMeta.id,
+        title: "",
+        subCategory: lang === "en" ? firstSub.en : firstSub.bn,
+        partyName: "",
+        date: getTodayIsoForYear(curYr),
+        amount: "",
+        method: "নগদ",
+        voucherNo: "",
+        note: "",
+        year: curYr,
+      },
+    });
+  };
+
+  const openEditModal = (entry) => {
+    if (!entry || !entry.rawRecord) return;
+    setFormModal({
+      mode: "edit",
+      item: {
+        ...entry.rawRecord,
+        amount: String(entry.rawRecord.amount ?? ""),
+      },
+    });
+  };
+
+  const handleSaveEntry = (draft) => {
+    const title = String(draft.title || "").trim();
+    const amount = Math.max(0, parseFloat(draft.amount) || 0);
+    if (!title) {
+      if (toast) toast(L("অনুগ্রহ করে খাত বা বিবরণ লিখুন", "Please enter an item title/head"), true);
+      return;
+    }
+    if (amount <= 0) {
+      if (toast) toast(L("সঠিক টাকার পরিমাণ লিখুন", "Please enter a valid positive amount"), true);
+      return;
+    }
+    const cleanRecord = {
+      id: formModal?.mode === "edit" && draft.id ? String(draft.id) : makeFinId(),
+      categoryType: CATEGORY_BY_ID[draft.categoryType] ? draft.categoryType : "office_expense",
+      title,
+      subCategory: String(draft.subCategory || "").trim() || L("অন্যান্য", "Other"),
+      partyName: String(draft.partyName || "").trim(),
+      date: draft.date ? String(draft.date).slice(0, 10) : getTodayIsoForYear(curYr),
+      amount,
+      method: String(draft.method || "নগদ").trim(),
+      voucherNo: String(draft.voucherNo || "").trim(),
+      note: String(draft.note || "").trim(),
+      year: curYr,
+      updatedAt: new Date().toISOString(),
+    };
+    setData((prev) => {
+      const existing = Array.isArray(prev?.financialAccounts) ? prev.financialAccounts : [];
+      const next =
+        formModal?.mode === "edit"
+          ? existing.map((x) => (String(x?.id) === cleanRecord.id ? { ...x, ...cleanRecord } : x))
+          : [cleanRecord, ...existing];
+      return { ...prev, financialAccounts: next };
+    });
+    setFormModal(null);
+    if (toast) {
+      toast(
+        formModal?.mode === "edit"
+          ? L("হিসাব এন্ট্রি আপডেট হয়েছে", "Financial entry updated")
+          : L("নতুন আর্থিক এন্ট্রি সংরক্ষিত হয়েছে", "Financial entry saved")
+      );
+    }
+  };
+
+  const handleDeleteEntry = (entryId) => {
+    setData((prev) => {
+      const existing = Array.isArray(prev?.financialAccounts) ? prev.financialAccounts : [];
+      return {
+        ...prev,
+        financialAccounts: existing.filter((x) => String(x?.id) !== String(entryId)),
+      };
+    });
+    setConfirmDelId("");
+    if (toast) toast(L("হিসাব এন্ট্রি মুছে ফেলা হয়েছে", "Financial entry deleted"));
+  };
+
+  const handleExportCsv = () => {
+    const headers = [
+      L("তারিখ", "Date"),
+      L("বিভাগ", "Account Category"),
+      L("ধরন", "Type"),
+      L("খাত ও বিবরণ", "Head & Title"),
+      L("উপ-খাত", "Sub-Category"),
+      L("সংশ্লিষ্ট ব্যক্তি/পক্ষ", "Party"),
+      L("উৎস", "Source"),
+      L("মাধ্যম", "Method"),
+      L("রসিদ/ভাউচার নং", "Voucher/TxID"),
+      L("পরিমাণ (টাকা)", "Amount (BDT)"),
+      L("নোট", "Note"),
+    ];
+    const rows = filteredEntries.map((e) => {
+      const cat = CATEGORY_BY_ID[e.categoryType];
+      return [
+        e.date,
+        lang === "en" ? cat.en : cat.bn,
+        e.kind === "income" ? L("আয়", "Income") : L("ব্যয়", "Expense"),
+        e.title,
+        e.subCategory,
+        e.partyName,
+        lang === "en" ? e.sourceEn : e.sourceBn,
+        e.method,
+        e.voucherNo,
+        e.amount,
+        e.note,
+      ]
+        .map(formatCsvCell)
+        .join(",");
+    });
+    const csv = "\uFEFF" + [headers.map(formatCsvCell).join(","), ...rows].join("\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `financial-accounts-${curYr}-${activeTab}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    if (toast) toast(L("আর্থিক হিসাবের CSV ডাউনলোড হচ্ছে", "Downloading Financial Accounts CSV"));
+  };
+
+  const handlePrintReport = () => {
+    document.body.classList.add("printing-finance");
+    setTimeout(() => {
+      window.print();
+      setTimeout(() => document.body.classList.remove("printing-finance"), 400);
+    }, 60);
+  };
+
+  const monthLabel = (ym) => {
+    const parts = String(ym || "").split("-");
+    const idx = Math.max(0, Math.min(11, (parseInt(parts[1], 10) || 1) - 1));
+    return `${tMonthName(idx, lang)} ${fmtYear(parts[0] || curYr, lang)}`;
+  };
+
+  const shortMonthLabel = (ym) => {
+    const parts = String(ym || "").split("-");
+    const idx = Math.max(0, Math.min(11, (parseInt(parts[1], 10) || 1) - 1));
+    return tMonthName(idx, lang);
+  };
+
+  const pctShare = (part, whole) => {
+    if (!whole || whole <= 0) return 0;
+    return Math.round((part / whole) * 100);
+  };
+
+  const maxCatBar = Math.max(
+    1,
+    summary.totals.student_income,
+    summary.totals.student_expense,
+    summary.totals.office_income,
+    summary.totals.office_expense
+  );
+
+  return (
+    <div className="fin-root finance-print-area">
+      {/* Header & Top Action Bar */}
+      <div className="fin-header no-print">
+        <div>
+          <h1 style={{ margin: "0 0 4px" }}>
+            {L("আর্থিক হিসাব", "Financial Accounts")} ({fmtYear(curYr, lang)})
+          </h1>
+          <p className="fin-subtitle">
+            {L(
+              "শিক্ষার্থী বাবদ আয়-ব্যয় এবং অফিস বাবদ আয়-ব্যয়ের সমন্বিত ড্যাশবোর্ড ও সকল লেনদেনের পূর্ণাঙ্গ হিসাব",
+              "Unified financial dashboard covering student income & expenses alongside office income & expenses"
+            )}
+          </p>
+        </div>
+        <div className="fin-top-actions">
+          <button type="button" className="btn btn-ghost btn-sm" onClick={handleExportCsv}>
+            📥 {L("CSV ডাউনলোড", "Export CSV")}
+          </button>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={handlePrintReport}>
+            🖨 {L("প্রিন্ট রিপোর্ট", "Print Report")}
+          </button>
+          {canEdit && (
+            <button
+              type="button"
+              className="btn btn-brand"
+              onClick={() => openAddModal(activeTab === "all" ? "student_income" : activeTab)}
+            >
+              + {L("নতুন হিসাব এন্ট্রি", "Add Financial Entry")}
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Print-only header */}
+      <div className="fin-print-only-head">
+        <h2>{data?.settings?.name || L("আমার স্কুল", "My School")} — {L("আর্থিক হিসাব প্রতিবেদন", "Financial Accounts Report")} ({fmtYear(curYr, lang)})</h2>
+        <p>
+          {L("সর্বমোট আয়:", "Total Income:")} {fmtMoney(summary.totalIncome, lang)} ·{" "}
+          {L("সর্বমোট ব্যয়:", "Total Expense:")} {fmtMoney(summary.totalExpense, lang)} ·{" "}
+          {L("নিট ব্যালেন্স:", "Net Balance:")} {fmtMoney(summary.netBalance, lang)}
+        </p>
+      </div>
+
+      {/* Overall Summary KPI Strip */}
+      <div className="fin-kpis">
+        <div className="fin-kpi fin-kpi-inc">
+          <span className="fin-kpi-label">{L("সর্বমোট আয় (শিক্ষার্থী + অফিস)", "Total Income (Student + Office)")}</span>
+          <b className="tabular-nums">{fmtMoney(summary.totalIncome, lang)}</b>
+          <small className="fin-kpi-meta">
+            {L("শিক্ষার্থী:", "Student:")} {fmtMoney(summary.totals.student_income, lang)} · {L("অফিস:", "Office:")} {fmtMoney(summary.totals.office_income, lang)}
+          </small>
+        </div>
+        <div className="fin-kpi fin-kpi-exp">
+          <span className="fin-kpi-label">{L("সর্বমোট ব্যয় (শিক্ষার্থী + অফিস)", "Total Expense (Student + Office)")}</span>
+          <b className="tabular-nums">{fmtMoney(summary.totalExpense, lang)}</b>
+          <small className="fin-kpi-meta">
+            {L("শিক্ষার্থী:", "Student:")} {fmtMoney(summary.totals.student_expense, lang)} · {L("অফিস:", "Office:")} {fmtMoney(summary.totals.office_expense, lang)}
+          </small>
+        </div>
+        <div className={`fin-kpi ${summary.netBalance >= 0 ? "fin-kpi-net-pos" : "fin-kpi-net-neg"}`}>
+          <span className="fin-kpi-label">
+            {summary.netBalance >= 0
+              ? L("নিট উদ্বৃত্ত (আয় - ব্যয়)", "Net Surplus (Income - Expense)")
+              : L("নিট ঘাটতি (আয় - ব্যয়)", "Net Deficit (Income - Expense)")}
+          </span>
+          <b className="tabular-nums">
+            {summary.netBalance < 0 ? "−" : ""}
+            {fmtMoney(Math.abs(summary.netBalance), lang)}
+          </b>
+          <small className="fin-kpi-meta">
+            {summary.netBalance >= 0 ? L("অবস্থা: উদ্বৃত্ত", "Status: Surplus") : L("অবস্থা: ঘাটতি", "Status: Deficit")}
+          </small>
+        </div>
+        <div className="fin-kpi fin-kpi-due">
+          <span className="fin-kpi-label">{L("শিক্ষার্থীদের মোট বকেয়া ও লেনদেন", "Receivable Dues & Entries")}</span>
+          <b className="tabular-nums">{fmtMoney(summary.studentTotalDue, lang)}</b>
+          <small className="fin-kpi-meta">
+            {L("মোট লেনদেন:", "Total Entries:")} {fmtNum(allEntries.length, lang)} {L("টি", "")}
+          </small>
+        </div>
+      </div>
+
+      {/* The 4 Core Category Dashboards: শিক্ষার্থী বাবদ আয়, শিক্ষার্থী ব্যয়, অফিস বাবদ আয়, অফিস বাবদ ব্যয় */}
+      <div className="fin-four-grid">
+        {FIN_CATEGORIES.map((cat) => {
+          const amount = summary.totals[cat.id] || 0;
+          const count = summary.counts[cat.id] || 0;
+          const topHeads = summary.topHeads[cat.id] || [];
+          const isIncome = cat.kind === "income";
+          const sharePct = isIncome
+            ? pctShare(amount, summary.totalIncome)
+            : pctShare(amount, summary.totalExpense);
+          const isSelected = activeTab === cat.id;
+
+          return (
+            <section
+              key={cat.id}
+              className={`fin-cat-card${isSelected ? " is-selected" : ""}`}
+              style={{ "--cat-color": cat.accent }}
+            >
+              <div className="fin-cat-head">
+                <div>
+                  <div className="fin-cat-kicker">
+                    <span>{isIncome ? L("আয় খাত", "Income Ledger") : L("ব্যয় খাত", "Expense Ledger")}</span>
+                    <span aria-hidden="true">·</span>
+                    <span>{fmtNum(count, lang)} {L("টি এন্ট্রি", "entries")}</span>
+                    <span aria-hidden="true">·</span>
+                    <span>{fmtNum(sharePct, lang)}%</span>
+                  </div>
+                  <h3>{lang === "en" ? cat.en : cat.bn}</h3>
+                </div>
+                <div className={`fin-cat-amount tabular-nums ${isIncome ? "is-income" : "is-expense"}`}>
+                  {fmtMoney(amount, lang)}
+                </div>
+              </div>
+
+              <p className="fin-cat-sub">{lang === "en" ? cat.subEn : cat.subBn}</p>
+
+              {/* Top breakdown lines inside the category */}
+              <div className="fin-cat-breakdown">
+                {topHeads.length === 0 ? (
+                  <div className="fin-cat-empty">
+                    {L("এখনো কোনো লেনদেন যোগ করা হয়নি", "No transactions recorded yet")}
+                  </div>
+                ) : (
+                  topHeads.map(([headName, headAmt]) => (
+                    <div className="fin-cat-brow" key={headName}>
+                      <span className="fin-cat-bname">{headName}</span>
+                      <span className="fin-cat-bval tabular-nums">{fmtMoney(headAmt, lang)}</span>
+                    </div>
+                  ))
+                )}
+              </div>
+
+              <div className="fin-cat-foot no-print">
+                <button
+                  type="button"
+                  className={`mini-btn${isSelected ? " active-chip" : ""}`}
+                  onClick={() => setActiveTab(isSelected ? "all" : cat.id)}
+                >
+                  {isSelected ? L("সকল খাত দেখুন", "Show All") : L("তালিকা দেখুন", "View Entries")}
+                </button>
+                {canEdit && (
+                  <button
+                    type="button"
+                    className="mini-btn fin-add-inline-btn"
+                    onClick={() => openAddModal(cat.id)}
+                  >
+                    + {L("যোগ করুন", "Add")}
+                  </button>
+                )}
+              </div>
+            </section>
+          );
+        })}
+      </div>
+
+      {/* Analytics Comparison & Monthly Cashflow Panel */}
+      <div className="fin-charts-grid">
+        <div className="card fin-chart-card">
+          <div className="fin-panel-head">
+            <h3>{L("৪ খাতের তুলনামূলক চিত্র", "4-Category Comparison")}</h3>
+            <span className="fin-muted-line">
+              {L("শিক্ষার্থী নিট:", "Student Net:")}{" "}
+              <strong className={summary.studentNet >= 0 ? "fin-pos" : "fin-neg"}>
+                {summary.studentNet < 0 ? "−" : "+"}
+                {fmtMoney(Math.abs(summary.studentNet), lang)}
+              </strong>{" "}
+              · {L("অফিস নিট:", "Office Net:")}{" "}
+              <strong className={summary.officeNet >= 0 ? "fin-pos" : "fin-neg"}>
+                {summary.officeNet < 0 ? "−" : "+"}
+                {fmtMoney(Math.abs(summary.officeNet), lang)}
+              </strong>
+            </span>
+          </div>
+          <div className="fin-bar-list">
+            {FIN_CATEGORIES.map((cat) => {
+              const val = summary.totals[cat.id] || 0;
+              const widthPct = val > 0 ? Math.max(4, Math.round((val / maxCatBar) * 100)) : 0;
+              return (
+                <div className="fin-bar-row" key={cat.id}>
+                  <div className="fin-bar-meta">
+                    <span>{lang === "en" ? cat.en : cat.bn}</span>
+                    <b className="tabular-nums">{fmtMoney(val, lang)}</b>
+                  </div>
+                  <div className="fin-bar-track">
+                    <div
+                      className="fin-bar-fill"
+                      style={{ width: `${widthPct}%`, background: cat.accent }}
+                    />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="card fin-chart-card">
+          <div className="fin-panel-head">
+            <h3>{L("মাসভিত্তিক আয় ও ব্যয় প্রবাহ", "Monthly Income vs Expense")}</h3>
+            <span className="fin-muted-line">
+              <span className="fin-leg-item"><i style={{ background: "#059669" }} /> {L("আয়", "Income")}</span>
+              {" · "}
+              <span className="fin-leg-item"><i style={{ background: "#dc2626" }} /> {L("ব্যয়", "Expense")}</span>
+            </span>
+          </div>
+          {summary.monthlySeries.length === 0 ? (
+            <div className="empty" style={{ padding: "24px 12px" }}>
+              <b>{L("মাসিক তথ্য নেই", "No Monthly Data Yet")}</b>
+              {L("আয় বা ব্যয়ের এন্ট্রি যোগ হলে এখানে মাসভিত্তিক তুলনা দেখা যাবে।", "Monthly cashflow bars will appear once entries exist.")}
+            </div>
+          ) : (
+            <div className="fin-monthly-bars">
+              {summary.monthlySeries.map((m) => {
+                const incH = m.income > 0 ? Math.max(8, Math.round((m.income / summary.maxMonthlyVal) * 110)) : 2;
+                const expH = m.expense > 0 ? Math.max(8, Math.round((m.expense / summary.maxMonthlyVal) * 110)) : 2;
+                return (
+                  <div className="fin-m-col" key={m.monthKey} title={`${monthLabel(m.monthKey)} | ${L("আয়:", "Income:")} ${fmtMoney(m.income, lang)} | ${L("ব্যয়:", "Expense:")} ${fmtMoney(m.expense, lang)}`}>
+                    <div className="fin-m-sticks">
+                      <div className="fin-m-stick inc" style={{ height: `${incH}px` }} />
+                      <div className="fin-m-stick exp" style={{ height: `${expH}px` }} />
+                    </div>
+                    <div className="fin-m-lbl">{shortMonthLabel(m.monthKey)}</div>
+                    <div className="fin-m-vals tabular-nums">
+                      <span className="fin-pos">+{fmtMoney(m.income, lang)}</span>
+                      <span className="fin-neg">−{fmtMoney(m.expense, lang)}</span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Unified All-Income & Expense Ledger */}
+      <div className="card fin-ledger-card">
+        <div className="fin-ledger-head">
+          <div>
+            <h2 style={{ margin: "0 0 4px", fontSize: 18 }}>
+              {L("সকল ধরনের আয় ও ব্যয়ের বিস্তারিত খাতা", "Complete Income & Expense Ledger")}
+            </h2>
+            <p className="fin-muted-line" style={{ margin: 0 }}>
+              {L("বর্তমান তালিকা:", "Showing:")} <b>{fmtNum(filteredSummary.count, lang)}</b> {L("টি লেনদেন", "entries")} ·{" "}
+              {L("আয়:", "Income:")} <b className="fin-pos tabular-nums">{fmtMoney(filteredSummary.income, lang)}</b> ·{" "}
+              {L("ব্যয়:", "Expense:")} <b className="fin-neg tabular-nums">{fmtMoney(filteredSummary.expense, lang)}</b> ·{" "}
+              {L("নিট:", "Net:")}{" "}
+              <b className={`tabular-nums ${filteredSummary.net >= 0 ? "fin-pos" : "fin-neg"}`}>
+                {filteredSummary.net < 0 ? "−" : "+"}
+                {fmtMoney(Math.abs(filteredSummary.net), lang)}
+              </b>
+            </p>
+          </div>
+          {canEdit && (
+            <div className="fin-quick-add-row no-print">
+              <button
+                type="button"
+                className="btn btn-brand btn-sm"
+                onClick={() => openAddModal(activeTab === "all" ? "student_income" : activeTab)}
+              >
+                + {L("এন্ট্রি যোগ", "Add Entry")}
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* Category Filter Segmented Tabs */}
+        <div className="stu-sheet-tabs no-print" ref={tabsWrapRef} role="tablist">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "all"}
+            className={`stu-sheet-tab${activeTab === "all" ? " on" : ""}`}
+            onClick={() => setActiveTab("all")}
+          >
+            <span>{L("সকল আয় ও ব্যয়", "All Income & Expense")}</span>
+            <span className="stu-tab-badge">{fmtNum(allEntries.length, lang)}</span>
+          </button>
+          {FIN_CATEGORIES.map((cat) => (
+            <button
+              key={cat.id}
+              type="button"
+              role="tab"
+              aria-selected={activeTab === cat.id}
+              className={`stu-sheet-tab${activeTab === cat.id ? " on" : ""}`}
+              onClick={() => setActiveTab(cat.id)}
+            >
+              <span>{lang === "en" ? cat.en : cat.bn}</span>
+              <span className="stu-tab-badge">{fmtNum(summary.counts[cat.id] || 0, lang)}</span>
+            </button>
+          ))}
+        </div>
+
+        {/* Search & Filter Controls */}
+        <div className="fin-filter-bar no-print">
+          <input
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder={L("খাত, নাম, রসিদ নং বা নোট খুঁজুন…", "Search head, party, voucher, or note…")}
+          />
+          <select value={monthFilter} onChange={(e) => setMonthFilter(e.target.value)}>
+            <option value="all">{L("সকল মাস", "All Months")}</option>
+            {monthOptions.map((mk) => (
+              <option key={mk} value={mk}>
+                {monthLabel(mk)}
+              </option>
+            ))}
+          </select>
+          <select value={sourceFilter} onChange={(e) => setSourceFilter(e.target.value)}>
+            <option value="all">{L("সকল উৎস", "All Sources")}</option>
+            <option value="manual">{L("আর্থিক হিসাব এন্ট্রি", "Accounts Entry")}</option>
+            <option value="fees">{L("শিক্ষার্থী ফি ও বকেয়া", "Fees & Dues")}</option>
+            <option value="expenses">{L("অফিস খরচ মডিউল", "Office Expenses")}</option>
+            <option value="payroll">{L("বেতন / পেরোল মডিউল", "Payroll Module")}</option>
+          </select>
+          <input
+            type="date"
+            aria-label={L("শুরুর তারিখ", "From date")}
+            value={dateFrom}
+            onChange={(e) => setDateFrom(e.target.value)}
+            title={L("শুরুর তারিখ", "From Date")}
+          />
+          <input
+            type="date"
+            aria-label={L("শেষ তারিখ", "To date")}
+            value={dateTo}
+            onChange={(e) => setDateTo(e.target.value)}
+            title={L("শেষ তারিখ", "To Date")}
+          />
+          {hasActiveFilters && (
+            <button type="button" className="btn btn-ghost btn-sm" onClick={resetFilters}>
+              {L("রিসেট", "Reset")}
+            </button>
+          )}
+        </div>
+
+        {/* High-Density Ledger Table */}
+        {filteredEntries.length === 0 ? (
+          <div className="empty">
+            <b>{L("কোনো লেনদেন পাওয়া যায়নি", "No Transactions Found")}</b>
+            <p style={{ margin: "4px 0 12px" }}>
+              {hasActiveFilters
+                ? L("ফিল্টার পরিবর্তন করে আবার দেখুন।", "Try adjusting or resetting your active filters.")
+                : L("এই বিভাগে এখনো কোনো আয় বা ব্যয় রেকর্ড করা হয়নি।", "No income or expense entries recorded in this view yet.")}
+            </p>
+            {canEdit && (
+              <button
+                type="button"
+                className="btn btn-brand btn-sm"
+                onClick={() => openAddModal(activeTab === "all" ? "student_income" : activeTab)}
+              >
+                + {L("প্রথম এন্ট্রি যোগ করুন", "Log First Entry")}
+              </button>
+            )}
+          </div>
+        ) : (
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>{L("তারিখ", "Date")}</th>
+                  <th>{L("আর্থিক বিভাগ", "Category")}</th>
+                  <th>{L("খাত ও বিবরণ", "Head & Details")}</th>
+                  <th>{L("উৎস ও মাধ্যম", "Source & Method")}</th>
+                  <th style={{ textAlign: "right" }}>{L("পরিমাণ (৳)", "Amount (৳)")}</th>
+                  <th className="no-print">{L("অ্যাকশন", "Action")}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filteredEntries.map((entry) => {
+                  const cat = CATEGORY_BY_ID[entry.categoryType] || FIN_CATEGORIES[0];
+                  const isInc = entry.kind === "income";
+                  return (
+                    <tr key={entry.id}>
+                      <td className="tabular-nums" style={{ whiteSpace: "nowrap" }}>
+                        {entry.displayDate ? fmtDate(entry.displayDate, lang) : fmtDate(entry.date, lang)}
+                      </td>
+                      <td>
+                        <div className="fin-cat-cell">
+                          <span className="fin-cat-title" style={{ color: cat.accent }}>
+                            {lang === "en" ? cat.en : cat.bn}
+                          </span>
+                          <span className="fin-cat-kind">
+                            {isInc ? L("আয়", "Income") : L("ব্যয়", "Expense")}
+                            {entry.subCategory ? ` · ${entry.subCategory}` : ""}
+                          </span>
+                        </div>
+                      </td>
+                      <td>
+                        <div>
+                          <b>{entry.title}</b>
+                        </div>
+                        {(entry.partyName || entry.note) && (
+                          <div className="fin-row-sub">
+                            {entry.partyName ? <span>{entry.partyName}</span> : null}
+                            {entry.partyName && entry.note ? <span aria-hidden="true"> · </span> : null}
+                            {entry.note ? <span>{entry.note}</span> : null}
+                          </div>
+                        )}
+                      </td>
+                      <td>
+                        <div className="fin-row-meta">
+                          <span>{lang === "en" ? entry.sourceEn : entry.sourceBn}</span>
+                          {entry.method ? (
+                            <>
+                              <span aria-hidden="true"> · </span>
+                              <span>{tStatus(entry.method, lang)}</span>
+                            </>
+                          ) : null}
+                          {entry.voucherNo ? (
+                            <div className="fin-row-sub tabular-nums">
+                              {L("রসিদ/ভাউচার:", "Ref:")} {entry.voucherNo}
+                            </div>
+                          ) : null}
+                        </div>
+                      </td>
+                      <td
+                        className={`tabular-nums ${isInc ? "fin-pos" : "fin-neg"}`}
+                        style={{ textAlign: "right", fontWeight: 700, whiteSpace: "nowrap" }}
+                      >
+                        {isInc ? "+" : "−"}
+                        {fmtMoney(entry.amount, lang)}
+                      </td>
+                      <td className="no-print">
+                        <div className="row-actions">
+                          {entry.editable ? (
+                            <>
+                              {canEdit && (
+                                <button
+                                  type="button"
+                                  className="mini-btn"
+                                  onClick={() => openEditModal(entry)}
+                                >
+                                  {L("এডিট", "Edit")}
+                                </button>
+                              )}
+                              {canDelete &&
+                                (confirmDelId === entry.id ? (
+                                  <>
+                                    <button
+                                      type="button"
+                                      className="mini-btn red"
+                                      onClick={() => handleDeleteEntry(entry.rawId || entry.id)}
+                                    >
+                                      {L("নিশ্চিত মুছুন", "Confirm")}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="mini-btn"
+                                      onClick={() => setConfirmDelId("")}
+                                    >
+                                      {L("না", "No")}
+                                    </button>
+                                  </>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    className="mini-btn red"
+                                    onClick={() => setConfirmDelId(entry.id)}
+                                  >
+                                    {L("মুছুন", "Delete")}
+                                  </button>
+                                ))}
+                              {!canEdit && !canDelete && (
+                                <span style={{ fontSize: 12, color: "var(--muted)" }}>—</span>
+                              )}
+                            </>
+                          ) : entry.linkedModule && onNavigateModule ? (
+                            <button
+                              type="button"
+                              className="mini-btn"
+                              onClick={() => onNavigateModule(entry.linkedModule)}
+                            >
+                              {L("মূল শীটে দেখুন", "Open Sheet")}
+                            </button>
+                          ) : (
+                            <span style={{ fontSize: 12, color: "var(--muted)" }}>—</span>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {/* Add / Edit Entry Modal */}
+      {formModal && (
+        <FinancialEntryModal
+          mode={formModal.mode}
+          initial={formModal.item}
+          students={students}
+          employees={employees}
+          close={() => setFormModal(null)}
+          save={handleSaveEntry}
+        />
+      )}
+    </div>
+  );
+}
+
+function FinancialEntryModal({ mode, initial, students, employees, close, save }) {
+  const { lang, L } = useLang();
+  const [f, setF] = useState(initial);
+
+  const activeCat = CATEGORY_BY_ID[f.categoryType] || FIN_CATEGORIES[0];
+
+  const handleCategoryChange = (nextCatId) => {
+    const nextMeta = CATEGORY_BY_ID[nextCatId] || FIN_CATEGORIES[0];
+    const firstSub = nextMeta.subHeads[0];
+    setF((prev) => ({
+      ...prev,
+      categoryType: nextCatId,
+      subCategory: lang === "en" ? firstSub.en : firstSub.bn,
+    }));
+  };
+
+  return (
+    <div
+      className="modal-bg"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) close();
+      }}
+    >
+      <form
+        className="modal wide"
+        onSubmit={(e) => {
+          e.preventDefault();
+          save(f);
+        }}
+      >
+        <h2>
+          {mode === "edit"
+            ? L("আর্থিক হিসাব সম্পাদনা", "Edit Financial Entry")
+            : L("নতুন আর্থিক হিসাব যোগ করুন", "Add Financial Entry")}
+        </h2>
+        <p className="sub">
+          {L(
+            "শিক্ষার্থী বাবদ আয়/ব্যয় অথবা অফিস বাবদ আয়/ব্যয়ের যেকোনো খাতে এন্ট্রি সংরক্ষণ করুন।",
+            "Record income or expense under Student or Office financial categories."
+          )}
+        </p>
+
+        {/* 4 Category Picker */}
+        <div className="fin-modal-cat-grid">
+          {FIN_CATEGORIES.map((cat) => {
+            const on = f.categoryType === cat.id;
+            return (
+              <button
+                key={cat.id}
+                type="button"
+                className={`fin-modal-cat-btn${on ? " on" : ""}`}
+                style={{ "--cat-color": cat.accent }}
+                onClick={() => handleCategoryChange(cat.id)}
+              >
+                <b>{lang === "en" ? cat.en : cat.bn}</b>
+                <small>{cat.kind === "income" ? L("আয় (+)", "Income (+)") : L("ব্যয় (−)", "Expense (−)")}</small>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="form-grid" style={{ marginTop: 14 }}>
+          <div>
+            <label>{L("খাতের শিরোনাম / বিবরণ *", "Title / Head *")}</label>
+            <input
+              required
+              value={f.title}
+              onChange={(e) => setF({ ...f, title: e.target.value })}
+              placeholder={
+                f.categoryType === "student_income"
+                  ? L("যেমন: প্রশংসাপত্র ফি / বিশেষ কোচিং ফি", "e.g. Certificate Fee / Special Coaching")
+                  : f.categoryType === "student_expense"
+                    ? L("যেমন: মেধা বৃত্তি / প্রশ্নপত্র ছাপা", "e.g. Merit Scholarship / Exam Paper Print")
+                    : f.categoryType === "office_income"
+                      ? L("যেমন: সরকারি অনুদান / ক্যান্টিন ভাড়া", "e.g. Govt. Grant / Canteen Rent")
+                      : L("যেমন: অফিস আসবাব ক্রয় / ইন্টারনেট বিল", "e.g. Office Furniture / Internet Bill")
+              }
+            />
+          </div>
+
+          <div>
+            <label>{L("উপ-খাত (Category)", "Sub-Category")}</label>
+            <select
+              value={f.subCategory}
+              onChange={(e) => setF({ ...f, subCategory: e.target.value })}
+            >
+              {activeCat.subHeads.map((sh) => {
+                const label = lang === "en" ? sh.en : sh.bn;
+                return (
+                  <option key={sh.bn} value={label}>
+                    {label}
+                  </option>
+                );
+              })}
+            </select>
+          </div>
+
+          <div>
+            <label>{L("টাকার পরিমাণ (৳) *", "Amount (৳) *")}</label>
+            <input
+              type="number"
+              min="1"
+              step="any"
+              required
+              value={f.amount}
+              onChange={(e) => setF({ ...f, amount: e.target.value })}
+              placeholder="0"
+            />
+          </div>
+
+          <div>
+            <label>{L("তারিখ *", "Date *")}</label>
+            <input
+              type="date"
+              required
+              value={f.date}
+              onChange={(e) => setF({ ...f, date: e.target.value })}
+            />
+          </div>
+
+          <div>
+            <label>
+              {f.categoryType.startsWith("student")
+                ? L("শিক্ষার্থী / শ্রেণি (ঐচ্ছিক)", "Student / Class (Optional)")
+                : L("সংশ্লিষ্ট ব্যক্তি / প্রতিষ্ঠান (ঐচ্ছিক)", "Party / Payee / Payer (Optional)")}
+            </label>
+            <input
+              list="fin-party-suggestions"
+              value={f.partyName}
+              onChange={(e) => setF({ ...f, partyName: e.target.value })}
+              placeholder={
+                f.categoryType.startsWith("student")
+                  ? L("শিক্ষার্থীর নাম বা শ্রেণি লিখুন…", "Student name or class…")
+                  : L("দাতা, প্রাপক বা প্রতিষ্ঠানের নাম…", "Donor, vendor, or staff name…")
+              }
+            />
+            <datalist id="fin-party-suggestions">
+              {f.categoryType.startsWith("student")
+                ? students.slice(0, 60).map((s) => (
+                    <option
+                      key={s.id}
+                      value={`${s.name} (${tClass(s.cls, lang)}${s.roll ? `, ${L("রোল", "Roll")} ${s.roll}` : ""})`}
+                    />
+                  ))
+                : employees.slice(0, 40).map((emp) => (
+                    <option key={emp.id} value={emp.name} />
+                  ))}
+            </datalist>
+          </div>
+
+          <div>
+            <label>{L("লেনদেনের মাধ্যম", "Payment Method")}</label>
+            <select
+              value={f.method}
+              onChange={(e) => setF({ ...f, method: e.target.value })}
+            >
+              {PAYMENT_METHODS.map((pm) => (
+                <option key={pm.id} value={pm.id}>
+                  {lang === "en" ? pm.en : pm.bn}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label>{L("ভাউচার / রসিদ নং (ঐচ্ছিক)", "Voucher / Receipt No (Optional)")}</label>
+            <input
+              value={f.voucherNo}
+              onChange={(e) => setF({ ...f, voucherNo: e.target.value })}
+              placeholder={L("যেমন: VCH-2026-014", "e.g. VCH-2026-014")}
+            />
+          </div>
+
+          <div className="full">
+            <label>{L("বিস্তারিত নোট (ঐচ্ছিক)", "Note (Optional)")}</label>
+            <textarea
+              rows={2}
+              value={f.note}
+              onChange={(e) => setF({ ...f, note: e.target.value })}
+              placeholder={L("প্রয়োজনীয় মন্তব্য বা বিবরণ লিখুন…", "Add additional details…")}
+            />
+          </div>
+        </div>
+
+        <div style={{ display: "flex", gap: 9, marginTop: 16, flexWrap: "wrap" }}>
+          <button type="submit" className="btn btn-brand" style={{ flex: 1 }}>
+            {mode === "edit" ? L("আপডেট সংরক্ষণ করুন", "Save Changes") : L("হিসাব সংরক্ষণ করুন", "Save Entry")}
+          </button>
+          <button type="button" className="btn btn-ghost" onClick={close}>
+            {L("বাতিল", "Cancel")}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}

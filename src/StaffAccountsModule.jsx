@@ -86,6 +86,7 @@ const ASSIGNABLE_MODULES = [
   { id: "tasks", icon: "✅", bn: "অফিসের কাজ", en: "Office Tasks", group: "office" },
   { id: "expenses", icon: "🧾", bn: "অফিস খরচ", en: "Office Expenses", group: "office" },
   { id: "student-costs", icon: "🧮", bn: "শিক্ষার্থীর বার্ষিক খরচ", en: "Student Annual Costs", group: "office" },
+  { id: "financial-accounts", icon: "💹", bn: "আর্থিক হিসাব", en: "Financial Accounts", group: "office" },
   { id: "office-docs", icon: "🗂", bn: "নথি ও অফিস নোটিশ", en: "Docs & Office Notices", group: "office" },
   { id: "settings", icon: "⚙", bn: "সেটিংস", en: "Settings", group: "office" },
 ];

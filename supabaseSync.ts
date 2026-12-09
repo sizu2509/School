@@ -687,6 +687,21 @@ export async function loadFullSnapshot(includeOfficeSensitive: boolean) {
       }
     }
 
+    let financialAccounts: Record<string, unknown>[] = [];
+    if (includeOfficeSensitive) {
+      const finDocRow = docsRes.rows.find((r) => String(r.id || "") === "__school_financial_accounts_v1__");
+      if (finDocRow && finDocRow.note) {
+        try {
+          const parsed = JSON.parse(String(finDocRow.note || "[]"));
+          if (Array.isArray(parsed)) financialAccounts = parsed as Record<string, unknown>[];
+        } catch {
+          financialAccounts = [];
+        }
+      } else {
+        financialAccounts = await loadFinancialAccountsFromSupabase(client);
+      }
+    }
+
     const admDocRow = docsRes.rows.find((r) => String(r.id || "") === "__admission_details_v1__");
     let admissionDetailsMap: Record<string, Record<string, unknown>> = {};
     if (admDocRow && admDocRow.note) {
@@ -738,7 +753,7 @@ export async function loadFullSnapshot(includeOfficeSensitive: boolean) {
       data: {
         ...pub.data,
         yearState: includeOfficeSensitive ? fullYearState : pub.data.yearState,
-        ...(includeOfficeSensitive ? { questionBank, studentFeePayments, recruitmentApplications } : {}),
+        ...(includeOfficeSensitive ? { questionBank, financialAccounts, studentFeePayments, recruitmentApplications } : {}),
         teachers: teachersWithDetails,
         students: studentsRes.rows
           .map((r) => ({
@@ -888,6 +903,8 @@ export async function loadFullSnapshot(includeOfficeSensitive: boolean) {
                 cat !== "__system_staff_auth__" &&
                 id !== "__school_years_v1__" &&
                 cat !== "__system_years__" &&
+                id !== "__school_financial_accounts_v1__" &&
+                cat !== "__system_financial_accounts__" &&
                 id !== "__seed_2026_full10_v1__" &&
                 cat !== "__system_seed__"
               );
@@ -1406,6 +1423,25 @@ export async function syncSlicesToSupabase(
       touchedTables.push("office_docs");
     }
 
+    // ৯.৭বি আর্থিক হিসাব ড্যাশবোর্ড (শিক্ষার্থী আয়/ব্যয় ও অফিস আয়/ব্যয়)
+    if (canEditSlice("financialAccounts") && Array.isArray(changes.financialAccounts)) {
+      const prevFin = await loadFinancialAccountsFromSupabase(client);
+      const nextFin = (changes.financialAccounts as Record<string, unknown>[]).filter(
+        (x) => x && typeof x === "object" && x.id && x.title
+      );
+      if (!canDeleteSlice("financialAccounts")) {
+        const nextIds = new Set(nextFin.map((x) => String(x.id)));
+        for (const p of prevFin) {
+          if (p && p.id && !nextIds.has(String(p.id))) {
+            nextFin.push(p);
+            nextIds.add(String(p.id));
+          }
+        }
+      }
+      await saveFinancialAccountsToSupabase(client, nextFin);
+      touchedTables.push("office_docs");
+    }
+
     // ৯.৮ প্রতিষ্ঠানের সার্কুলার (অ্যাডমিন/স্টাফ আপলোড -> হোমপেজের হেডার "সার্কুলার" বাটনে লাইভ প্রদর্শন)
     if (canEditSlice("circulars") && Array.isArray(changes.circulars)) {
       const prevCirculars = await loadCircularsFromSupabase(client);
@@ -1840,6 +1876,7 @@ export async function syncSlicesToSupabase(
           s !== "__school_recruitment_v1__" &&
           s !== "__staff_auth_v1__" &&
           s !== "__school_years_v1__" &&
+          s !== "__school_financial_accounts_v1__" &&
           s !== "__seed_2026_full10_v1__"
         );
       });
@@ -1882,6 +1919,8 @@ export async function syncSlicesToSupabase(
             cat !== "__system_staff_auth__" &&
             id !== "__school_years_v1__" &&
             cat !== "__system_years__" &&
+            id !== "__school_financial_accounts_v1__" &&
+            cat !== "__system_financial_accounts__" &&
             id !== "__seed_2026_full10_v1__" &&
             cat !== "__system_seed__"
           );
@@ -2647,6 +2686,43 @@ async function saveAchievementsToSupabase(
       id: "__school_achievements_v1__",
       title: "School Achievements & Gallery Archive",
       category: "__system_achievements__",
+      doc_date: now.slice(0, 10),
+      note: JSON.stringify(items),
+      updated_at: now,
+    },
+    { onConflict: "id" }
+  );
+  if (error) throw error;
+}
+
+async function loadFinancialAccountsFromSupabase(
+  client: SupabaseClient
+): Promise<Record<string, unknown>[]> {
+  try {
+    const { data, error } = await client
+      .from("office_docs")
+      .select("id, category, note")
+      .eq("id", "__school_financial_accounts_v1__")
+      .maybeSingle();
+    if (error || !data) return [];
+    if (String(data.category || "") !== "__system_financial_accounts__") return [];
+    const parsed = JSON.parse(String(data.note || "[]"));
+    return Array.isArray(parsed) ? (parsed as Record<string, unknown>[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+async function saveFinancialAccountsToSupabase(
+  client: SupabaseClient,
+  items: Record<string, unknown>[]
+): Promise<void> {
+  const now = new Date().toISOString();
+  const { error } = await client.from("office_docs").upsert(
+    {
+      id: "__school_financial_accounts_v1__",
+      title: "School Financial Accounts Archive",
+      category: "__system_financial_accounts__",
       doc_date: now.slice(0, 10),
       note: JSON.stringify(items),
       updated_at: now,

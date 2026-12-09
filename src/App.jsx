@@ -9,6 +9,7 @@ import HomeworkModule, { HomeworkPublicSection } from "./HomeworkModule.jsx";
 import AchievementsModule, { AchievementsPublicSection } from "./AchievementsModule.jsx";
 import RecruitmentAdminModule, { RecruitmentPublicModal, CertificateViewerModal, safeAssetUrl, isTeacherDesignation } from "./RecruitmentModule.jsx";
 import StaffAccountsModule from "./StaffAccountsModule.jsx";
+import FinancialAccountsModule from "./FinancialAccountsModule.jsx";
 import AdmissionFormPdfModal from "./AdmissionFormPdfModal.jsx";
 import LampLoginVisual, { LAMP_MOODS } from "./LampLoginVisual.jsx";
 import { createDefaultRoutineData, normalizeRoutineState } from "./routineUtils.js";
@@ -1461,6 +1462,7 @@ const QUESTION_BANK_BACKUP_KEY = "school_question_bank_backup_v1";
 const CIRCULARS_BACKUP_KEY = "school_circulars_backup_v1";
 const HOMEWORK_BACKUP_KEY = "school_homework_backup_v1";
 const ACHIEVEMENTS_BACKUP_KEY = "school_achievements_backup_v1";
+const FIN_ACCOUNTS_BACKUP_KEY = "school_financial_accounts_backup_v1";
 const YEAR_SCOPED_KEYS = [
   "settings", "students", "teachers", "classes", "subjects", "routine",
   "notices", "admissions", "attendance", "attendanceTimes", "results",
@@ -1632,6 +1634,27 @@ function loadAchievementsBackup() {
     return Array.isArray(parsed) ? parsed : [];
   } catch {
     return [];
+  }
+}
+
+function loadFinancialAccountsBackup() {
+  try {
+    if (typeof window === "undefined" || !window.localStorage) return [];
+    const raw = window.localStorage.getItem(FIN_ACCOUNTS_BACKUP_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveFinancialAccountsBackup(items) {
+  try {
+    if (typeof window === "undefined" || !window.localStorage || !Array.isArray(items)) return;
+    window.localStorage.setItem(FIN_ACCOUNTS_BACKUP_KEY, JSON.stringify(items));
+  } catch {
+    // Ignore storage quota errors
   }
 }
 
@@ -1885,7 +1908,7 @@ function emptyData(activeYear = DEFAULT_ACTIVE_YEAR) {
     notices: [], admissions, attendance: {}, attendanceTimes: {}, results: {},
     books: [], loans: [], routes: [],
     employees: [], departments: [], officeAttendance: {}, leaves: [], payroll: [], tasks: [], expenses: [], officeDocs: [],
-    costTypes, studentCosts, paymentHistory, studentFeePayments: [], media: [], questionBank: [], circulars: [], homework: [], achievements: [], recruitmentApplications: []
+    costTypes, studentCosts, paymentHistory, studentFeePayments: [], media: [], questionBank: [], circulars: [], homework: [], achievements: [], financialAccounts: [], recruitmentApplications: []
   };
 }
 
@@ -4655,6 +4678,7 @@ const MODULES = [
   { id: "tasks", label: "অফিসের কাজ", labelEn: "Office Tasks", icon: "✅", office: true },
   { id: "expenses", label: "অফিস খরচ", labelEn: "Office Expenses", icon: "🧾", office: true },
   { id: "student-costs", label: "শিক্ষার্থীর বার্ষিক খরচ", labelEn: "Student Annual Costs", icon: "🧮", office: true },
+  { id: "financial-accounts", label: "আর্থিক হিসাব", labelEn: "Financial Accounts", icon: "💹", office: true },
   { id: "office-docs", label: "নথি ও অফিস নোটিশ", labelEn: "Docs & Office Notices", icon: "🗂", office: true },
   { id: "settings", label: "সেটিংস", labelEn: "Settings", icon: "⚙" },
 ];
@@ -7960,6 +7984,7 @@ function Console({
               <button className="btn btn-ghost btn-sm" onClick={() => setMod("payroll")}>{L("বেতন শিট", "Payroll Sheet")}</button>
               <button className="btn btn-ghost btn-sm" onClick={() => setMod("expenses")}>{L("অফিস খরচ", "Office Expenses")}</button>
               <button className="btn btn-ghost btn-sm" onClick={() => setMod("student-costs")}>{L("শিক্ষার্থীর বার্ষিক খরচ", "Student Annual Costs")}</button>
+              <button className="btn btn-brand btn-sm" onClick={() => setMod("financial-accounts")}>💹 {L("আর্থিক হিসাব", "Financial Accounts")}</button>
             </div>
           </div>}
           {data.notices.length > 0 && <div className="card" style={{ marginTop: 16 }}>
@@ -11223,6 +11248,20 @@ function Console({
                 {canDeleteMod("expenses") && <td><button className="mini-btn red" onClick={() => patch({ expenses: data.expenses.filter(e2 => e2.id !== x.id) })}>{L("মুছুন", "Delete")}</button></td>}</tr>))}
               </tbody></table></div>}
         </div>}
+
+        {mod === "financial-accounts" && !isStudent && (
+          <FinancialAccountsModule
+            data={data}
+            setData={setData}
+            activeYear={curYr}
+            canEdit={canEditMod("financial-accounts")}
+            canDelete={canDeleteMod("financial-accounts")}
+            onNavigateModule={targetMod => {
+              if (allowedSet.has(targetMod)) setMod(targetMod);
+            }}
+            toast={toast}
+          />
+        )}
 
         {mod === "student-costs" && <div>
           <h1>{L("শিক্ষার্থীর বার্ষিক খরচ", "Student Annual Costs")}</h1>
@@ -15980,6 +16019,11 @@ function computeSliceDiff(prevSnap, nextSnap) {
     hasAny = true;
   }
 
+  if (prevSnap.financialAccounts !== nextSnap.financialAccounts && Array.isArray(nextSnap.financialAccounts)) {
+    changes.financialAccounts = nextSnap.financialAccounts;
+    hasAny = true;
+  }
+
   return { changes, removals, hasAny };
 }
 
@@ -16139,6 +16183,7 @@ function AppInner() {
     const circLocal = loadCircularsBackup();
     const hwLocal = loadHomeworkBackup();
     const achLocal = loadAchievementsBackup();
+    const finLocal = loadFinancialAccountsBackup();
     const yr = normalizeYearId(loc?.activeYear || DEFAULT_ACTIVE_YEAR);
     const av = sortYearList(loc?.availableYears);
     const snaps = loc?.yearSnapshots && typeof loc.yearSnapshots === "object" ? { ...loc.yearSnapshots } : {};
@@ -16198,7 +16243,7 @@ function AppInner() {
         yr,
         av,
         snaps,
-        initData: { ...built, questionBank: qbLocal, circulars: circLocal, homework: hwLocal, achievements: achLocal, recruitmentApplications: [] },
+        initData: { ...built, questionBank: qbLocal, circulars: circLocal, homework: hwLocal, achievements: achLocal, financialAccounts: finLocal, recruitmentApplications: [] },
       };
     }
     const base = emptyData(yr);
@@ -16223,6 +16268,7 @@ function AppInner() {
         circulars: circLocal,
         homework: hwLocal,
         achievements: achLocal,
+        financialAccounts: finLocal,
         recruitmentApplications: [],
         settings: {
           ...base.settings,
@@ -16328,6 +16374,9 @@ function AppInner() {
       }
       if (Array.isArray(dataRef.current?.achievements)) {
         saveAchievementsBackup(dataRef.current.achievements);
+      }
+      if (Array.isArray(dataRef.current?.financialAccounts)) {
+        saveFinancialAccountsBackup(dataRef.current.financialAccounts);
       }
     }, 150);
     return () => clearTimeout(timer);
@@ -16447,6 +16496,7 @@ function AppInner() {
         circulars: nextCirc,
         homework: nextHw,
         achievements: nextAch,
+        financialAccounts: Array.isArray(prev.financialAccounts) ? prev.financialAccounts : loadFinancialAccountsBackup(),
         recruitmentApplications: authTokenRef.current && Array.isArray(prev.recruitmentApplications) ? prev.recruitmentApplications : [],
       };
 
@@ -16790,12 +16840,25 @@ function AppInner() {
       const nextAch = isRestrictedStaff
         ? (Array.isArray(snapData.achievements) ? snapData.achievements : [])
         : (keepLocalAch ? prevAch : (serverAch || prevAch));
+      const prevFin = Array.isArray(prev.financialAccounts) ? prev.financialAccounts : loadFinancialAccountsBackup();
+      const serverFin = Array.isArray(snapData.financialAccounts) ? snapData.financialAccounts : null;
+      const keepLocalFin = Boolean(
+        isMasterReader &&
+        prevFin.length > 0 &&
+        (!serverFin || (recentLocalWrite && serverFin.length === 0))
+      );
+      const nextFin = !isAdminReader
+        ? []
+        : isRestrictedStaff
+        ? (Array.isArray(snapData.financialAccounts) ? snapData.financialAccounts : [])
+        : (keepLocalFin ? prevFin : (serverFin || prevFin));
       const next = {
         ...built,
         questionBank: nextQb,
         circulars: nextCirc,
         homework: nextHw,
         achievements: nextAch,
+        financialAccounts: nextFin,
         studentFeePayments: isRestrictedStaff
           ? (Array.isArray(snapData.studentFeePayments) ? snapData.studentFeePayments : [])
           : (Array.isArray(snapData.studentFeePayments) ? snapData.studentFeePayments : (prev.studentFeePayments || [])),
@@ -16860,6 +16923,12 @@ function AppInner() {
         syncBaseline = {
           ...syncBaseline,
           achievements: serverAch || [],
+        };
+      }
+      if (keepLocalFin) {
+        syncBaseline = {
+          ...syncBaseline,
+          financialAccounts: serverFin || [],
         };
       }
       lastSyncedRef.current = syncBaseline;
@@ -17056,6 +17125,7 @@ function AppInner() {
       circulars: Array.isArray(dataRef.current?.circulars) ? dataRef.current.circulars : [],
       homework: Array.isArray(dataRef.current?.homework) ? dataRef.current.homework : [],
       achievements: Array.isArray(dataRef.current?.achievements) ? dataRef.current.achievements : [],
+      financialAccounts: Array.isArray(dataRef.current?.financialAccounts) ? dataRef.current.financialAccounts : [],
       recruitmentApplications: Array.isArray(dataRef.current?.recruitmentApplications) ? dataRef.current.recruitmentApplications : [],
     };
     if (!existingTarget) {
@@ -17434,6 +17504,9 @@ function AppInner() {
     }
     if (Array.isArray(cur.achievements) && cur.achievements.length > 0) {
       fullChanges.achievements = cur.achievements;
+    }
+    if (Array.isArray(cur.financialAccounts) && cur.financialAccounts.length > 0) {
+      fullChanges.financialAccounts = cur.financialAccounts;
     }
     const nextRef = { ...cur, settings: syncedSettings };
     const ok = await sendSyncPayload(fullChanges, {}, nextRef);
