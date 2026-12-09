@@ -22,18 +22,10 @@ export const FIN_CATEGORIES = [
     en: "Student Income",
     shortBn: "শিক্ষার্থী আয়",
     shortEn: "Student Income",
-    subBn: "ভর্তি, টিউশন, পরীক্ষা ফি ও অন্যান্য শিক্ষার্থী ফি আদায়",
-    subEn: "Admission, tuition, exam & other student fee collections",
+    subBn: "শিক্ষার্থীর বার্ষিক খরচ শীট থেকে স্বয়ংক্রিয়ভাবে আসা ফি ও আদায়",
+    subEn: "Auto-synced from Student Annual Costs sheet",
     accent: "#059669",
-    subHeads: [
-      { bn: "টিউশন ফি", en: "Tuition Fee" },
-      { bn: "ভর্তি / সেশন ফি", en: "Admission / Session Fee" },
-      { bn: "পরীক্ষা ফি", en: "Exam Fee" },
-      { bn: "সার্টিফিকেট / প্রশংসাপত্র ফি", en: "Certificate / Testimonial Fee" },
-      { bn: "কোচিং / বিশেষ ক্লাস ফি", en: "Coaching / Special Class Fee" },
-      { bn: "জরিমানা / লেট ফি", en: "Fine / Late Fee" },
-      { bn: "অন্যান্য শিক্ষার্থী আয়", en: "Other Student Income" },
-    ],
+    subHeads: [],
   },
   {
     id: "student_expense",
@@ -610,12 +602,10 @@ export default function FinancialAccountsModule({
       const rows = [];
 
       if (catId === "student_income") {
-        const coveredAliases = new Set();
         costTypes
           .filter((ct) => ct && !isTransportCostTypeRow(ct))
           .forEach((ct) => {
             const aliases = costAliasesForHead(ct);
-            aliases.forEach((a) => coveredAliases.add(a));
             const displayLabel = tCostHead(ct.name, lang);
             let amt = 0;
             let cnt = 0;
@@ -637,34 +627,6 @@ export default function FinancialAccountsModule({
               isAnnualCost: true,
             });
           });
-
-        if (catMeta && Array.isArray(catMeta.subHeads)) {
-          catMeta.subHeads.forEach((sh) => {
-            const bnLow = sh.bn.toLowerCase();
-            const enLow = sh.en.toLowerCase();
-            if (coveredAliases.has(bnLow) || coveredAliases.has(enLow)) return;
-            const displayLabel = lang === "en" ? sh.en : sh.bn;
-            let amt = 0;
-            let cnt = 0;
-            for (const [k, stat] of subMap.entries()) {
-              const kl = k.toLowerCase();
-              if (kl === bnLow || kl === enLow) {
-                amt += stat.amount;
-                cnt += stat.count;
-                consumedKeys.add(k);
-              }
-            }
-            rows.push({
-              key: sh.bn,
-              label: displayLabel,
-              unitPrice: 0,
-              matchValues: [bnLow, enLow],
-              amount: amt,
-              count: cnt,
-              isPredefined: true,
-            });
-          });
-        }
       } else if (catMeta && Array.isArray(catMeta.subHeads)) {
         const transportCost = costTypes.find((ct) => isTransportCostTypeRow(ct));
         const transportUnitPrice = transportCost ? Math.max(0, Number(transportCost.amount) || 0) : 0;
@@ -873,7 +835,13 @@ export default function FinancialAccountsModule({
         : null;
     const defaultSub =
       presetSubCategory ||
-      (firstCostHead ? tCostHead(firstCostHead.name, lang) : lang === "en" ? catMeta.subHeads[0].en : catMeta.subHeads[0].bn);
+      (firstCostHead
+        ? tCostHead(firstCostHead.name, lang)
+        : catMeta.subHeads[0]
+          ? lang === "en"
+            ? catMeta.subHeads[0].en
+            : catMeta.subHeads[0].bn
+          : "");
     const resolvedPrice =
       Number(presetPrice) > 0
         ? Number(presetPrice)
@@ -1994,12 +1962,10 @@ function FinancialEntryModal({
 
   const modalSubOptions = useMemo(() => {
     if (f.categoryType === "student_income") {
-      const covered = new Set();
       const opts = [];
       (costTypes || [])
         .filter((ct) => ct && !isTransportCostTypeRow(ct))
         .forEach((ct) => {
-          costAliasesForHead(ct).forEach((a) => covered.add(a));
           const label = tCostHead(ct.name, lang);
           opts.push({
             key: `ct-${ct.id || ct.name}`,
@@ -2007,14 +1973,6 @@ function FinancialEntryModal({
             unitPrice: Math.max(0, Number(ct.amount) || 0),
           });
         });
-      (activeCat.subHeads || []).forEach((sh) => {
-        if (covered.has(sh.bn.toLowerCase()) || covered.has(sh.en.toLowerCase())) return;
-        opts.push({
-          key: sh.bn,
-          label: lang === "en" ? sh.en : sh.bn,
-          unitPrice: 0,
-        });
-      });
       if (f.subCategory && !opts.some((o) => o.label === f.subCategory)) {
         opts.unshift({ key: `cur-${f.subCategory}`, label: f.subCategory, unitPrice: 0 });
       }
@@ -2049,9 +2007,11 @@ function FinancialEntryModal({
         : null;
     const nextSub = firstCostHead
       ? tCostHead(firstCostHead.name, lang)
-      : lang === "en"
-        ? nextMeta.subHeads[0].en
-        : nextMeta.subHeads[0].bn;
+      : nextMeta.subHeads[0]
+        ? lang === "en"
+          ? nextMeta.subHeads[0].en
+          : nextMeta.subHeads[0].bn
+        : "";
     const wasStudent = isStudentFlowCategory(f.categoryType);
     const willBeStudent = isStudentFlowCategory(nextCatId);
     setF((prev) => ({
@@ -2194,7 +2154,7 @@ function FinancialEntryModal({
               onChange={(e) => setF({ ...f, title: e.target.value })}
               placeholder={
                 f.categoryType === "student_income"
-                  ? L("যেমন: প্রশংসাপত্র ফি / বিশেষ কোচিং ফি", "e.g. Certificate Fee / Special Coaching")
+                  ? L("যেমন: ভর্তি ফি / টিউশন ফি / পরীক্ষা ফি", "e.g. Admission Fee / Tuition Fee / Exam Fee")
                   : f.categoryType === "student_expense"
                     ? L("যেমন: মেধা বৃত্তি / প্রশ্নপত্র ছাপা", "e.g. Merit Scholarship / Exam Paper Print")
                     : f.categoryType === "office_income"
