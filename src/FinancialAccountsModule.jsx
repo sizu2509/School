@@ -191,6 +191,8 @@ function costAliasesForHead(t) {
     set.add("tuition fee (annual)");
   }
   if (isTransportCostTypeRow(t)) {
+    set.add("শিক্ষার্থী পরিবহণ / বাস ভাড়া");
+    set.add("student transport / bus fare");
     set.add("পরিবহন ফি");
     set.add("পরিবহণ ফি");
     set.add("মাসিক পরিবহণ ফি");
@@ -634,7 +636,7 @@ export default function FinancialAccountsModule({
           const displayLabel = lang === "en" ? sh.en : sh.bn;
           const isTransportSub =
             catId === "transport_income" &&
-            (sh.bn === "মাসিক পরিবহণ ফি" || sh.en === "Monthly Transport Fee");
+            (sh.bn === "শিক্ষার্থী পরিবহণ / বাস ভাড়া" || sh.en === "Student Transport / Bus Fare");
           const matchVals = isTransportSub && transportCost
             ? Array.from(new Set([sh.bn.toLowerCase(), sh.en.toLowerCase(), ...costAliasesForHead(transportCost)]))
             : [sh.bn.toLowerCase(), sh.en.toLowerCase()];
@@ -727,10 +729,14 @@ export default function FinancialAccountsModule({
           count += 1;
         }
       });
+      const targetOptLabel = isTrans
+        ? L("শিক্ষার্থী পরিবহণ / বাস ভাড়া", "Student Transport / Bus Fare")
+        : tCostHead(ct.name, lang);
       return {
         id: String(ct.id || `ct-${idx}`),
         rawName: ct.name,
         label: tCostHead(ct.name, lang),
+        targetOptLabel,
         unitPrice,
         isCustom: Boolean(ct.isCustom),
         isTransport: isTrans,
@@ -740,9 +746,12 @@ export default function FinancialAccountsModule({
         count,
       };
     });
-    const perStudentTotal = rows.reduce((sum, r) => sum + r.unitPrice, 0);
-    return { rows, perStudentTotal };
-  }, [costTypes, allEntries, lang]);
+    const studentRows = rows.filter((r) => !r.isTransport);
+    const transportRows = rows.filter((r) => r.isTransport);
+    const perStudentTotal = studentRows.reduce((sum, r) => sum + r.unitPrice, 0);
+    const perTransportTotal = transportRows.reduce((sum, r) => sum + r.unitPrice, 0);
+    return { rows, studentRows, transportRows, perStudentTotal, perTransportTotal };
+  }, [costTypes, allEntries, lang, L]);
 
   const monthOptions = useMemo(() => {
     const keys = new Set(allEntries.map((e) => extractMonthKey(e.date, curYr)));
@@ -831,11 +840,13 @@ export default function FinancialAccountsModule({
     const catMeta = CATEGORY_BY_ID[presetCategory] || FIN_CATEGORIES[0];
     const firstCostHead =
       catMeta.id === "student_income"
-        ? costTypes.find((ct) => !isTransportCostTypeRow(ct))
-        : null;
+        ? costTypes.find((ct) => ct && !isTransportCostTypeRow(ct))
+        : catMeta.id === "transport_income"
+          ? costTypes.find((ct) => isTransportCostTypeRow(ct))
+          : null;
     const defaultSub =
       presetSubCategory ||
-      (firstCostHead
+      (catMeta.id === "student_income" && firstCostHead
         ? tCostHead(firstCostHead.name, lang)
         : catMeta.subHeads[0]
           ? lang === "en"
@@ -1508,9 +1519,9 @@ export default function FinancialAccountsModule({
                   🧮 {L("শিক্ষার্থীর বার্ষিক খরচের তালিকা ও নির্ধারিত মূল্য", "Student Annual Costs — Fee List & Prices")}
                 </h3>
                 <p>
-                  {L("প্রতি শিক্ষার্থী বার্ষিক প্যাকেজ:", "Per Student Annual Package:")}{" "}
+                  {L("শিক্ষার্থী আয় প্যাকেজ:", "Student Income Package:")}{" "}
                   <strong className="tabular-nums">{fmtMoney(annualCostCatalog.perStudentTotal, lang)}</strong> ·{" "}
-                  {fmtNum(annualCostCatalog.rows.length, lang)} {L("টি নির্ধারিত খাত", "configured fee heads")}
+                  {fmtNum(annualCostCatalog.studentRows.length, lang)} {L("টি নির্ধারিত খাত", "configured fee heads")}
                 </p>
               </div>
               {onNavigateModule && (
@@ -1536,7 +1547,7 @@ export default function FinancialAccountsModule({
                   </tr>
                 </thead>
                 <tbody>
-                  {annualCostCatalog.rows.map((row) => {
+                  {annualCostCatalog.studentRows.map((row) => {
                     const isFiltered =
                       subHeadFilter &&
                       row.matchValues.includes(subHeadFilter.trim().toLowerCase());
@@ -1550,22 +1561,13 @@ export default function FinancialAccountsModule({
                               if (isFiltered) {
                                 setSubHeadFilter("");
                               } else {
-                                if (row.isTransport) {
-                                  setActiveTab("transport_income");
-                                  setFlowMode("income");
-                                }
-                                setSubHeadFilter(row.label);
+                                setSubHeadFilter(row.targetOptLabel);
                               }
                             }}
                             title={L("এই খাতের লেনদেন ফিল্টার করুন", "Filter ledger by this fee head")}
                           >
                             <b>{row.label}</b>
                           </button>
-                          {row.isTransport && (
-                            <span className="fin-annual-note">
-                              {" "}({L("পরিবহণ আয়", "Transport Income")})
-                            </span>
-                          )}
                         </td>
                         <td className="num">
                           <b>{fmtMoney(row.unitPrice, lang)}</b>
@@ -1592,7 +1594,7 @@ export default function FinancialAccountsModule({
                             <button
                               type="button"
                               className="mini-btn"
-                              onClick={() => openAddModal(row.targetCategory, row.label, row.unitPrice)}
+                              onClick={() => openAddModal(row.targetCategory, row.targetOptLabel, row.unitPrice)}
                             >
                               + {L("জমা নিন", "Add Income")}
                             </button>
@@ -1612,13 +1614,102 @@ export default function FinancialAccountsModule({
                     <td className="num">
                       <b className="fin-pos">
                         {fmtMoney(
-                          annualCostCatalog.rows.reduce((sum, r) => sum + r.collected, 0),
+                          annualCostCatalog.studentRows.reduce((sum, r) => sum + r.collected, 0),
                           lang
                         )}
                       </b>
                     </td>
                     {canEdit && <td className="no-print" />}
                   </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {/* Transport Fee from Student Annual Costs -> Student Transport / Bus Fare */}
+        {activeTab === "transport_income" && annualCostCatalog.transportRows.length > 0 && (
+          <div className="fin-annual-costs-box">
+            <div className="fin-annual-costs-head">
+              <div>
+                <h3>
+                  🧮 {L("শিক্ষার্থীর বার্ষিক পরিবহণ ফি → শিক্ষার্থী পরিবহণ / বাস ভাড়া", "Student Annual Costs Transport Fee → Student Transport / Bus Fare")}
+                </h3>
+                <p>
+                  {L("বার্ষিক নির্ধারিত পরিবহণ ফি:", "Annual Transport Fee Price:")}{" "}
+                  <strong className="tabular-nums">{fmtMoney(annualCostCatalog.perTransportTotal, lang)}</strong> ·{" "}
+                  {L("“শিক্ষার্থী পরিবহণ / বাস ভাড়া” অপশনে সংযুক্ত", "Linked to Student Transport / Bus Fare")}
+                </p>
+              </div>
+              {onNavigateModule && (
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm no-print"
+                  onClick={() => onNavigateModule("student-costs")}
+                >
+                  🧮 {L("বার্ষিক খরচ শীট খুলুন", "Open Annual Costs Sheet")}
+                </button>
+              )}
+            </div>
+
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>{L("বার্ষিক খরচ খাত", "Annual Cost Head")}</th>
+                    <th>{L("পরিবহণ আয় অপশন", "Transport Income Option")}</th>
+                    <th className="num">{L("নির্ধারিত মূল্য (বার্ষিক)", "Unit Price (Annual)")}</th>
+                    <th className="num">{L("আদায়কৃত আয়", "Collected Income")}</th>
+                    {canEdit && <th className="no-print">{L("অ্যাকশন", "Action")}</th>}
+                  </tr>
+                </thead>
+                <tbody>
+                  {annualCostCatalog.transportRows.map((row) => {
+                    const isFiltered =
+                      subHeadFilter &&
+                      row.matchValues.includes(subHeadFilter.trim().toLowerCase());
+                    return (
+                      <tr key={row.id} className={isFiltered ? "fin-annual-row-active" : ""}>
+                        <td>
+                          <b>{row.label}</b>
+                        </td>
+                        <td>
+                          <button
+                            type="button"
+                            className="fin-annual-pick"
+                            onClick={() => setSubHeadFilter(isFiltered ? "" : row.targetOptLabel)}
+                            title={L("এই খাতের লেনদেন ফিল্টার করুন", "Filter ledger by Student Transport / Bus Fare")}
+                          >
+                            <b>{row.targetOptLabel}</b>
+                          </button>
+                        </td>
+                        <td className="num">
+                          <b>{fmtMoney(row.unitPrice, lang)}</b>
+                        </td>
+                        <td className="num">
+                          <span className={row.collected > 0 ? "fin-pos" : "fin-opt-zero"}>
+                            {fmtMoney(row.collected, lang)}
+                          </span>
+                          {row.count > 0 && (
+                            <small style={{ color: "var(--muted)", marginLeft: 5 }}>
+                              ({fmtNum(row.count, lang)} {L("টি", "")})
+                            </small>
+                          )}
+                        </td>
+                        {canEdit && (
+                          <td className="no-print">
+                            <button
+                              type="button"
+                              className="mini-btn"
+                              onClick={() => openAddModal("transport_income", row.targetOptLabel, row.unitPrice)}
+                            >
+                              + {L("জমা নিন", "Add Income")}
+                            </button>
+                          </td>
+                        )}
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -1986,7 +2077,7 @@ function FinancialEntryModal({
       const label = lang === "en" ? sh.en : sh.bn;
       const isTransFee =
         f.categoryType === "transport_income" &&
-        (sh.bn === "মাসিক পরিবহণ ফি" || sh.en === "Monthly Transport Fee");
+        (sh.bn === "শিক্ষার্থী পরিবহণ / বাস ভাড়া" || sh.en === "Student Transport / Bus Fare");
       return {
         key: sh.bn,
         label,
