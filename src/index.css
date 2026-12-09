@@ -89,14 +89,18 @@ img{max-width:100%;display:block}
 .head-actions{margin-left:auto;display:flex;gap:9px;flex-wrap:wrap;align-items:center}
 .head-year-chip{display:inline-flex;align-items:center;gap:6px;min-height:38px;padding:5px 12px;border-radius:8px;background:var(--c-sapphire-soft);color:var(--c-sapphire);border:1px solid rgba(37,99,235,.22);font-size:13.5px;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
 .mainnav{background:linear-gradient(95deg,#0e5834 0%,#0f6b5c 38%,#1d4ed8 76%,#5b21b6 100%);background-size:180% 100%;animation:prismFlow 18s ease infinite;position:sticky;top:0;z-index:40;box-shadow:0 6px 20px rgba(13,46,70,.2);border-bottom:2px solid rgba(251,191,36,.45)}
-.mainnav .wrap{position:relative;display:flex;gap:4px;overflow-x:auto;scrollbar-width:none;padding-top:4px;padding-bottom:4px}
-.mainnav .wrap::-webkit-scrollbar{display:none}
-.mainnav button{position:relative;z-index:1;background:none;border:none;color:#eefbf3;font-weight:700;font-size:14.5px;padding:10px 14px;min-height:44px;white-space:nowrap;flex-shrink:0;border-radius:10px;border-bottom:3px solid transparent;transition:color .2s ease,background .2s ease,transform .16s ease,border-color .2s ease}
-.mainnav button:hover{color:#fff;background:rgba(255,255,255,.12);transform:translateY(-1px)}
-.mainnav button.on{color:#fff;border-bottom-color:#fbbf24;background:linear-gradient(180deg,rgba(255,255,255,.06),rgba(255,255,255,.2))}
-.mainnav .wrap[data-motion-ready="1"] button.on{background:transparent;border-bottom-color:transparent}
-.mainnav .wrap > .motion-pill{position:absolute;top:0;left:0;z-index:0;pointer-events:none;border-radius:10px;background:linear-gradient(135deg,rgba(249,115,22,.92) 0%,rgba(245,158,11,.9) 55%,rgba(16,185,129,.88) 100%);box-shadow:0 6px 18px rgba(249,115,22,.32),inset 0 -2px 0 rgba(254,240,138,.85);transition:opacity .18s ease,filter .18s ease}
-.mainnav .wrap > .motion-pill.is-moving{filter:brightness(1.12)}
+.mainnav .mainnav-outer{display:flex;align-items:center;gap:8px;padding-top:4px;padding-bottom:4px}
+.mainnav-links{position:relative;display:flex;gap:4px;overflow-x:auto;scrollbar-width:none;flex:1;min-width:0}
+.mainnav-links::-webkit-scrollbar{display:none}
+.mainnav-links button{position:relative;z-index:1;background:none;border:none;color:#eefbf3;font-weight:700;font-size:14.5px;padding:10px 14px;min-height:44px;white-space:nowrap;flex-shrink:0;border-radius:10px;border-bottom:3px solid transparent;transition:color .2s ease,background .2s ease,transform .16s ease,border-color .2s ease}
+.mainnav-links button:hover{color:#fff;background:rgba(255,255,255,.12);transform:translateY(-1px)}
+.mainnav-links button.on{color:#fff;border-bottom-color:#fbbf24;background:linear-gradient(180deg,rgba(255,255,255,.06),rgba(255,255,255,.2))}
+.mainnav-links[data-motion-ready="1"] button.on{background:transparent;border-bottom-color:transparent}
+.mainnav-links > .motion-pill{position:absolute;top:0;left:0;z-index:0;pointer-events:none;border-radius:10px;background:linear-gradient(135deg,rgba(249,115,22,.92) 0%,rgba(245,158,11,.9) 55%,rgba(16,185,129,.88) 100%);box-shadow:0 6px 18px rgba(249,115,22,.32),inset 0 -2px 0 rgba(254,240,138,.85);transition:opacity .18s ease,filter .18s ease}
+.mainnav-links > .motion-pill.is-moving{filter:brightness(1.12)}
+.mainnav-auth{flex:none;display:flex;align-items:center}
+.mainnav-auth-btn{min-height:36px;padding:6px 14px;border-radius:9px;border:1px solid rgba(255,255,255,.28);background:#ffffff;color:#0d4629;font-size:13.5px;font-weight:700;white-space:nowrap;flex-shrink:0;box-shadow:0 4px 12px rgba(0,0,0,.18);transition:transform .16s ease,background .18s ease}
+.mainnav-auth-btn:hover{background:#fef3c7;transform:translateY(-1px)}
 
 /* ---------- Home body atmosphere ---------- */
 .home-body{
@@ -528,14 +532,16 @@ code.inline{font-family:var(--mono);background:var(--surface2);padding:1px 6px;b
   .main{padding:16px 14px 50px}
 }
 @media (prefers-reduced-motion: reduce){
-  .slideshow .track,.slide img,.admit-banner img,.why-item,.why-ic,.card,.dev-card,.dev-soc-btn,.socials a,.btn,.mainnav button,.side-nav button,.kpi,.dash-bar-fill{transition:none !important}
+  .slideshow .track,.slide img,.admit-banner img,.why-item,.why-ic,.card,.dev-card,.dev-soc-btn,.socials a,.btn,.mainnav-links button,.side-nav button,.kpi,.dash-bar-fill{transition:none !important}
   .topbar,.head-prism-line,.mainnav,.foot-prism-bar,.dev-card::before,.slide.is-active img,.slide.is-active .cap h2,.slide.is-active .cap p,.stat,.section,.dash-bar-fill,.dash-ring-fg{animation:none !important}
   .motion-pill{display:none !important}
   html{scroll-behavior:auto}
 }
 @media (max-width:900px){
-  .mainnav .wrap{flex-wrap:wrap;overflow-x:visible}
-  .mainnav button{flex:1 1 33%;text-align:center;padding-left:6px;padding-right:6px}
+  .mainnav .mainnav-outer{flex-wrap:wrap}
+  .mainnav-links{flex-wrap:wrap;overflow-x:visible;flex:1 1 100%}
+  .mainnav-links button{flex:1 1 33%;text-align:center;padding-left:6px;padding-right:6px}
+  .mainnav-auth{margin-left:auto}
 }
 
 /* ---------- শিক্ষার্থী হিস্টোরি, আইডি কার্ড ও QR হাজিরা ডিভাইস ---------- */

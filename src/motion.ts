@@ -114,11 +114,13 @@ export function useElasticIndicator(
       rafRef.current = 0;
     }
 
-    if (prev && scrollIntoView && activeEl.scrollIntoView) {
-      try {
-        activeEl.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "nearest" });
-      } catch {
-        // Ignore on unsupported environments
+    if (prev && scrollIntoView && container.scrollWidth > container.clientWidth + 2) {
+      const viewLeft = container.scrollLeft;
+      const viewRight = viewLeft + container.clientWidth;
+      if (to.l < viewLeft + 8) {
+        container.scrollTo({ left: Math.max(0, to.l - 12), behavior: "smooth" });
+      } else if (to.r > viewRight - 8) {
+        container.scrollTo({ left: Math.max(0, to.r - container.clientWidth + 12), behavior: "smooth" });
       }
     }
 

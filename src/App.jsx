@@ -2117,11 +2117,27 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, open
   const [officialError, setOfficialError] = useState(false);
   const [noticeFilter, setNoticeFilter] = useState("all"); // all | school | rajshahi | dme | dshe
   const tRef = useRef(null);
+  const siteHeadRef = useRef(null);
   const clsTrackRef = useRef(null);
   const clsManualScrollLockRef = useRef(0);
+  const clsTrackUserScrollRef = useRef(false);
+  const [headScrolledOut, setHeadScrolledOut] = useState(false);
   const [clsSlide, setClsSlide] = useState(0);
   const [clsPaused, setClsPaused] = useState(false);
   const [clsHover, setClsHover] = useState(false);
+  useEffect(() => {
+    const el = siteHeadRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") return;
+    const io = new IntersectionObserver(
+      entries => {
+        const entry = entries[0];
+        if (entry) setHeadScrolledOut(!entry.isIntersecting && entry.boundingClientRect.bottom <= 0);
+      },
+      { threshold: 0 }
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
   const navWrapRef = useElasticIndicator(page);
   const noticeTabsRef = useElasticIndicator(`${noticeFilter}|${page}`);
   const clsJumpRef = useElasticIndicator(`${clsSlide}|${page}`);
@@ -2178,31 +2194,30 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, open
       setClsSlide(prev => {
         const total = data.classes.length;
         if (total <= 1) return 0;
-        const next = (prev + 1) % total;
-        clsManualScrollLockRef.current = Date.now() + 550;
-        const el = clsTrackRef.current;
-        if (el && el.children[next]) {
-          const maxLeft = Math.max(0, el.scrollWidth - el.clientWidth);
-          const nextLeft = Math.min(maxLeft, Math.max(0, el.children[next].offsetLeft - 2));
-          el.scrollTo({ left: nextLeft, behavior: "smooth" });
-        }
-        return next;
+        return (prev + 1) % total;
       });
     }, 5000);
     return () => clearInterval(timer);
   }, [page, data.classes.length, clsPaused, clsHover, openLandingSec]);
+  useEffect(() => {
+    if (page !== "home") return;
+    if (clsTrackUserScrollRef.current) {
+      clsTrackUserScrollRef.current = false;
+      return;
+    }
+    const el = clsTrackRef.current;
+    if (!el || !el.children[clsSlide]) return;
+    clsManualScrollLockRef.current = Date.now() + 650;
+    const maxLeft = Math.max(0, el.scrollWidth - el.clientWidth);
+    const nextLeft = Math.min(maxLeft, Math.max(0, el.children[clsSlide].offsetLeft - 2));
+    el.scrollTo({ left: nextLeft, behavior: "smooth" });
+  }, [clsSlide, page, data.classes.length]);
   const goToClassSlide = idx => {
     const total = data.classes.length;
     if (!total) return;
     const target = ((idx % total) + total) % total;
+    clsTrackUserScrollRef.current = false;
     setClsSlide(target);
-    clsManualScrollLockRef.current = Date.now() + 550;
-    const el = clsTrackRef.current;
-    if (el && el.children[target]) {
-      const maxLeft = Math.max(0, el.scrollWidth - el.clientWidth);
-      const nextLeft = Math.min(maxLeft, Math.max(0, el.children[target].offsetLeft - 2));
-      el.scrollTo({ left: nextLeft, behavior: "smooth" });
-    }
   };
   const stepClassSlide = dir => {
     const total = data.classes.length;
@@ -2223,7 +2238,10 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, open
         bestIdx = i;
       }
     }
-    if (bestIdx !== clsSlide) setClsSlide(bestIdx);
+    if (bestIdx !== clsSlide) {
+      clsTrackUserScrollRef.current = true;
+      setClsSlide(bestIdx);
+    }
   };
   const useServerCounts = Boolean(publicStats && publicStats.fromServer && (!user || user.role === "student"));
   const issued = useServerCounts && typeof publicStats.issuedLoansCount === "number"
@@ -2486,7 +2504,7 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, open
       </div></div>
 
       <div className="head-prism-line" aria-hidden="true" />
-      <header className="site-head"><div className="wrap">
+      <header className="site-head" ref={siteHeadRef}><div className="wrap">
         <div className="logo-badge">🎓</div>
         <div>
           <h1 className="school-name">{s.name}</h1>
@@ -2512,17 +2530,28 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, open
         </div>
       </div></header>
 
-      <nav className="mainnav"><div className="wrap" ref={navWrapRef}>
-        <button className={page === "home" ? "on" : ""} onClick={() => navTo("home")}>{L("হোম", "Home")}</button>
-        <button className={page === "principal" ? "on" : ""} onClick={() => navTo("principal")}>{L("প্রধানের বার্তা", "Principal's Message")}</button>
-        <button className={page === "teachers" ? "on" : ""} onClick={() => navTo("teachers")}>{L("শিক্ষকবৃন্দ", "Teachers")}</button>
-        <button className={page === "notices" ? "on" : ""} onClick={() => navTo("notices")}>{L("নোটিশ বোর্ড", "Notice Board")}</button>
-        <button className={page === "circulars" ? "on" : ""} onClick={() => navTo("circulars")}>{L("সার্কুলার", "Circulars")}</button>
-        <button className={page === "homework" ? "on" : ""} onClick={() => navTo("homework")}>{L("বাড়ির কাজ", "Homework")}</button>
-        <button className={page === "achievements" ? "on" : ""} onClick={() => navTo("achievements")}>{L("আমাদের অর্জনসমূহ", "Achievements")}</button>
-        <button className={page === "govt-links" ? "on" : ""} onClick={() => navTo("govt-links")}>{L("সরকারি লিংক", "Govt. Links")}</button>
-        <button className={page === "contact" ? "on" : ""} onClick={() => navTo("contact")}>{L("যোগাযোগ", "Contact")}</button>
-        <button onClick={openAdmission}>{L("অনলাইন ভর্তি", "Online Admission")}</button>
+      <nav className="mainnav"><div className="wrap mainnav-outer">
+        <div className="mainnav-links" ref={navWrapRef}>
+          <button className={page === "home" ? "on" : ""} onClick={() => navTo("home")}>{L("হোম", "Home")}</button>
+          <button className={page === "principal" ? "on" : ""} onClick={() => navTo("principal")}>{L("প্রধানের বার্তা", "Principal's Message")}</button>
+          <button className={page === "teachers" ? "on" : ""} onClick={() => navTo("teachers")}>{L("শিক্ষকবৃন্দ", "Teachers")}</button>
+          <button className={page === "notices" ? "on" : ""} onClick={() => navTo("notices")}>{L("নোটিশ বোর্ড", "Notice Board")}</button>
+          <button className={page === "circulars" ? "on" : ""} onClick={() => navTo("circulars")}>{L("সার্কুলার", "Circulars")}</button>
+          <button className={page === "homework" ? "on" : ""} onClick={() => navTo("homework")}>{L("বাড়ির কাজ", "Homework")}</button>
+          <button className={page === "achievements" ? "on" : ""} onClick={() => navTo("achievements")}>{L("আমাদের অর্জনসমূহ", "Achievements")}</button>
+          <button className={page === "govt-links" ? "on" : ""} onClick={() => navTo("govt-links")}>{L("সরকারি লিংক", "Govt. Links")}</button>
+          <button className={page === "contact" ? "on" : ""} onClick={() => navTo("contact")}>{L("যোগাযোগ", "Contact")}</button>
+          <button onClick={openAdmission}>{L("অনলাইন ভর্তি", "Online Admission")}</button>
+        </div>
+        {headScrolledOut && (
+          <div className="mainnav-auth">
+            {user ? (
+              <button type="button" className="mainnav-auth-btn" onClick={goConsole}>{L("কনসোল", "Console")}</button>
+            ) : (
+              <button type="button" className="mainnav-auth-btn" onClick={openLogin}>{L("লগইন করুন", "Login")}</button>
+            )}
+          </div>
+        )}
       </div></nav>
 
       <div className="landing-stage" ref={landingStageRef}>
