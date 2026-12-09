@@ -285,6 +285,7 @@ export default function FinancialAccountsModule({
   const tabsWrapRef = useElasticIndicator(`${activeTab}|${curYr}`);
 
   const students = Array.isArray(data?.students) ? data.students : [];
+  const studentCosts = Array.isArray(data?.studentCosts) ? data.studentCosts : [];
   const classes = Array.isArray(data?.classes) ? data.classes : [];
   const employees = Array.isArray(data?.employees) ? data.employees : [];
   const routes = Array.isArray(data?.routes) ? data.routes : [];
@@ -328,6 +329,7 @@ export default function FinancialAccountsModule({
       list.push({
         id: `ph-${p.id || idx}`,
         rawId: p.id || "",
+        studentId: sid,
         categoryType: isTransFee ? "transport_income" : "student_income",
         kind: "income",
         source: "fees",
@@ -361,6 +363,7 @@ export default function FinancialAccountsModule({
         list.push({
           id: `stu-open-${st.id}`,
           rawId: st.id,
+          studentId: String(st.id || ""),
           categoryType: "student_income",
           kind: "income",
           source: "fees",
@@ -454,6 +457,7 @@ export default function FinancialAccountsModule({
       list.push({
         id: String(item.id || `fin-row-${idx}`),
         rawId: String(item.id || ""),
+        studentId: String(item.studentId || ""),
         categoryType: catMeta.id,
         kind: catMeta.kind,
         source: "manual",
@@ -1550,6 +1554,8 @@ export default function FinancialAccountsModule({
           initial={formModal.item}
           classes={classes}
           students={students}
+          studentCosts={studentCosts}
+          allEntries={allEntries}
           employees={employees}
           routes={routes}
           close={() => setFormModal(null)}
@@ -1560,7 +1566,18 @@ export default function FinancialAccountsModule({
   );
 }
 
-function FinancialEntryModal({ mode, initial, classes, students, employees, routes, close, save }) {
+function FinancialEntryModal({
+  mode,
+  initial,
+  classes,
+  students,
+  studentCosts,
+  allEntries,
+  employees,
+  routes,
+  close,
+  save,
+}) {
   const { lang, L } = useLang();
   const [f, setF] = useState(initial);
 
@@ -1617,6 +1634,54 @@ function FinancialEntryModal({ mode, initial, classes, students, employees, rout
         return String(a.name || "").localeCompare(String(b.name || ""));
       });
   }, [students, f.studentCls, f.studentSection]);
+
+  const selectedStudent = useMemo(() => {
+    if (!isStudentFlow || !f.studentId) return null;
+    return (students || []).find((s) => String(s?.id || "") === String(f.studentId)) || null;
+  }, [isStudentFlow, f.studentId, students]);
+
+  const selectedStudentHistory = useMemo(() => {
+    if (!selectedStudent) return null;
+    const sid = String(selectedStudent.id || "");
+    const stName = String(selectedStudent.name || "").trim();
+    const entries = (allEntries || []).filter((e) => {
+      if (!e) return false;
+      if (e.studentId && String(e.studentId) === sid) return true;
+      if (e.rawId && String(e.rawId) === sid && String(e.id || "").startsWith("stu-open-")) return true;
+      if (!e.studentId && isStudentFlowCategory(e.categoryType) && stName && e.partyName) {
+        const pn = String(e.partyName).trim();
+        return pn === stName || pn.startsWith(`${stName} (`);
+      }
+      return false;
+    });
+
+    let stuIncome = 0;
+    let stuExpense = 0;
+    let transIncome = 0;
+    entries.forEach((e) => {
+      const amt = Math.max(0, Number(e.amount) || 0);
+      if (e.categoryType === "student_income") stuIncome += amt;
+      else if (e.categoryType === "student_expense") stuExpense += amt;
+      else if (e.categoryType === "transport_income") transIncome += amt;
+    });
+
+    const stuCostRows = (studentCosts || []).filter((c) => c && String(c.studentId || "") === sid);
+    const costsTotal = stuCostRows.reduce((sum, c) => sum + Math.max(0, Number(c.amount) || 0), 0);
+    const costsPaid = stuCostRows.reduce((sum, c) => sum + Math.max(0, Number(c.paid) || 0), 0);
+    const feeTotal = costsTotal > 0 ? costsTotal : Math.max(0, Number(selectedStudent.totalFee) || 0);
+    const feePaid = Math.max(0, Number(selectedStudent.paid) || costsPaid || 0);
+    const feeDue = Math.max(0, feeTotal - feePaid);
+
+    return {
+      entries,
+      stuIncome,
+      stuExpense,
+      transIncome,
+      feeTotal,
+      feePaid,
+      feeDue,
+    };
+  }, [selectedStudent, allEntries, studentCosts]);
 
   const handleCategoryChange = (nextCatId) => {
     const nextMeta = CATEGORY_BY_ID[nextCatId] || FIN_CATEGORIES[0];
@@ -1847,6 +1912,100 @@ function FinancialEntryModal({ mode, initial, classes, students, employees, rout
                   ))}
                 </select>
               </div>
+
+              {selectedStudent && selectedStudentHistory && (
+                <div className="fin-stu-history-panel">
+                  <div className="fin-stu-history-head">
+                    <div>
+                      <strong>{L("শিক্ষার্থীর আর্থিক হিস্টোরি", "Selected Student History")}</strong>
+                      <span>
+                        {selectedStudent.name} · {tClass(selectedStudent.cls, lang)}
+                        {selectedStudent.section ? ` - ${tSection(selectedStudent.section, lang)}` : ""}
+                        {selectedStudent.roll ? ` · ${L("রোল", "Roll")} ${fmtNum(selectedStudent.roll, lang)}` : ""}
+                      </span>
+                    </div>
+                    <span className="fin-stu-history-count">
+                      {fmtNum(selectedStudentHistory.entries.length, lang)} {L("টি লেনদেন", "entries")}
+                    </span>
+                  </div>
+
+                  <div className="fin-stu-history-stats">
+                    {(selectedStudentHistory.feeTotal > 0 || selectedStudentHistory.feePaid > 0) && (
+                      <>
+                        <div className="fin-stu-hstat">
+                          <small>{L("নির্ধারিত মোট ফি", "Total Fee")}</small>
+                          <b>{fmtMoney(selectedStudentHistory.feeTotal, lang)}</b>
+                        </div>
+                        <div className="fin-stu-hstat">
+                          <small>{L("বকেয়া", "Due Balance")}</small>
+                          <b className={selectedStudentHistory.feeDue > 0 ? "fin-neg" : "fin-pos"}>
+                            {fmtMoney(selectedStudentHistory.feeDue, lang)}
+                          </b>
+                        </div>
+                      </>
+                    )}
+                    <div className="fin-stu-hstat">
+                      <small>{L("শিক্ষার্থী আয়", "Student Income")}</small>
+                      <b className="fin-pos">{fmtMoney(selectedStudentHistory.stuIncome, lang)}</b>
+                    </div>
+                    <div className="fin-stu-hstat">
+                      <small>{L("শিক্ষার্থী ব্যয়", "Student Expense")}</small>
+                      <b className="fin-neg">{fmtMoney(selectedStudentHistory.stuExpense, lang)}</b>
+                    </div>
+                    <div className="fin-stu-hstat">
+                      <small>{L("পরিবহণ আয়", "Transport Income")}</small>
+                      <b className="fin-pos">{fmtMoney(selectedStudentHistory.transIncome, lang)}</b>
+                    </div>
+                  </div>
+
+                  {selectedStudentHistory.entries.length === 0 ? (
+                    <div className="fin-stu-history-empty">
+                      {L(
+                        "এই শিক্ষার্থীর এখনো কোনো আর্থিক লেনদেনের হিস্টোরি নেই।",
+                        "No financial transaction history recorded for this student yet."
+                      )}
+                    </div>
+                  ) : (
+                    <div className="fin-stu-history-list">
+                      {selectedStudentHistory.entries.map((item) => {
+                        const itemCat = CATEGORY_BY_ID[item.categoryType] || FIN_CATEGORIES[0];
+                        const isCurrentEdit = mode === "edit" && f.id && String(item.rawId || item.id) === String(f.id);
+                        return (
+                          <div
+                            key={item.id}
+                            className={`fin-stu-history-row${isCurrentEdit ? " current" : ""}`}
+                          >
+                            <div className="fin-stu-history-date">
+                              <span>{fmtDate(item.displayDate || item.date, lang)}</span>
+                              <span
+                                className="fin-cat-pill"
+                                style={{ "--pill-accent": itemCat.accent }}
+                              >
+                                {lang === "en" ? itemCat.shortEn : itemCat.shortBn}
+                              </span>
+                            </div>
+                            <div className="fin-stu-history-main">
+                              <b>
+                                {item.title}
+                                {isCurrentEdit ? ` (${L("বর্তমান এন্ট্রি", "Current")})` : ""}
+                              </b>
+                              <small>
+                                {item.subCategory}
+                                {item.method ? ` · ${tStatus(item.method, lang)}` : ""}
+                                {item.voucherNo ? ` · #${item.voucherNo}` : ""}
+                              </small>
+                            </div>
+                            <div className={`fin-stu-history-amt ${item.kind === "income" ? "fin-pos" : "fin-neg"}`}>
+                              {item.kind === "income" ? "+" : "−"}
+                              {fmtMoney(item.amount, lang)}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           ) : (
             <div>
