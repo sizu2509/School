@@ -342,12 +342,27 @@ export default function FinancialAccountsModule({
   const tabsWrapRef = useElasticIndicator(`${activeTab}|${curYr}`);
 
   const students = Array.isArray(data?.students) ? data.students : [];
-  const activeStudentCount = useMemo(
+  const activeStudents = useMemo(
     () =>
-      students.filter((st) => st && (!st.year || normalizeYearId(st.year) === curYr)).length,
+      students.filter((st) => st && (!st.year || normalizeYearId(st.year) === curYr)),
     [students, curYr]
   );
+  const activeStudentCount = activeStudents.length;
   const studentCosts = Array.isArray(data?.studentCosts) ? data.studentCosts : [];
+  const studentCostsByStu = useMemo(() => {
+    const map = new Map();
+    studentCosts.forEach((c) => {
+      if (!c || !c.studentId) return;
+      const sid = String(c.studentId);
+      let arr = map.get(sid);
+      if (!arr) {
+        arr = [];
+        map.set(sid, arr);
+      }
+      arr.push(c);
+    });
+    return map;
+  }, [studentCosts]);
   const costTypes =
     Array.isArray(data?.costTypes) && data.costTypes.length
       ? data.costTypes
@@ -700,6 +715,27 @@ export default function FinancialAccountsModule({
       const consumedKeys = new Set();
       const rows = [];
 
+      const calcHeadAllStudentsStat = (ct) => {
+        const unitPrice = Math.max(0, Number(ct?.amount) || 0);
+        const aliases = costAliasesForHead(ct);
+        const ctId = String(ct?.id || "");
+        let count = 0;
+        activeStudents.forEach((st) => {
+          const own = studentCostsByStu.get(String(st.id || ""));
+          if ((!own || own.length === 0) && !st.costsCustomized) {
+            count += 1;
+            return;
+          }
+          const matched = (own || []).find(
+            (c) =>
+              (ctId && String(c.costTypeId || "") === ctId) ||
+              aliases.includes(String(c.name || "").trim().toLowerCase())
+          );
+          if (matched) count += 1;
+        });
+        return { count, total: unitPrice * count };
+      };
+
       if (catId === "student_income") {
         costTypes
           .filter((ct) => ct && !isTransportCostTypeRow(ct))
@@ -707,6 +743,7 @@ export default function FinancialAccountsModule({
             const aliases = costAliasesForHead(ct);
             const displayLabel = tCostHead(ct.name, lang);
             const unitPrice = Math.max(0, Number(ct.amount) || 0);
+            const stuStat = calcHeadAllStudentsStat(ct);
             let amt = 0;
             let cnt = 0;
             for (const [k, stat] of subMap.entries()) {
@@ -720,8 +757,8 @@ export default function FinancialAccountsModule({
               key: `ct-${ct.id || ct.name}`,
               label: displayLabel,
               unitPrice,
-              allStudentsTotal: unitPrice * activeStudentCount,
-              allStudentsCount: activeStudentCount,
+              allStudentsTotal: stuStat.total,
+              allStudentsCount: stuStat.count,
               matchValues: aliases,
               amount: amt,
               count: cnt,
@@ -732,6 +769,9 @@ export default function FinancialAccountsModule({
       } else if (catMeta) {
         const transportCost = costTypes.find((ct) => isTransportCostTypeRow(ct));
         const transportUnitPrice = transportCost ? Math.max(0, Number(transportCost.amount) || 0) : 0;
+        const transportStuStat = transportCost
+          ? calcHeadAllStudentsStat(transportCost)
+          : { count: activeStudentCount, total: 0 };
         const catOptions = resolvedOptionsByCat[catId] || [];
         catOptions.forEach((opt) => {
           const displayLabel = lang === "en" ? opt.en : opt.bn;
@@ -759,8 +799,8 @@ export default function FinancialAccountsModule({
             en: opt.en,
             label: displayLabel,
             unitPrice: resolvedUnitPrice,
-            allStudentsTotal: isTransportSub ? resolvedUnitPrice * activeStudentCount : 0,
-            allStudentsCount: isTransportSub ? activeStudentCount : 0,
+            allStudentsTotal: isTransportSub ? transportStuStat.total : 0,
+            allStudentsCount: isTransportSub ? transportStuStat.count : 0,
             matchValues: matchVals,
             amount: amt,
             count: cnt,
@@ -824,7 +864,7 @@ export default function FinancialAccountsModule({
       monthlySeries,
       maxMonthlyVal,
     };
-  }, [allEntries, students, activeStudentCount, costTypes, resolvedOptionsByCat, hiddenValuesByCat, curYr, lang, L]);
+  }, [allEntries, students, activeStudents, activeStudentCount, studentCostsByStu, costTypes, resolvedOptionsByCat, hiddenValuesByCat, curYr, lang, L]);
 
   const annualCostCatalog = useMemo(() => {
     const incomeEntries = allEntries.filter(
@@ -834,6 +874,21 @@ export default function FinancialAccountsModule({
       const isTrans = isTransportCostTypeRow(ct);
       const aliases = costAliasesForHead(ct);
       const unitPrice = Math.max(0, Number(ct.amount) || 0);
+      const ctId = String(ct.id || "");
+      let stuCount = 0;
+      activeStudents.forEach((st) => {
+        const own = studentCostsByStu.get(String(st.id || ""));
+        if ((!own || own.length === 0) && !st.costsCustomized) {
+          stuCount += 1;
+          return;
+        }
+        const matched = (own || []).find(
+          (c) =>
+            (ctId && String(c.costTypeId || "") === ctId) ||
+            aliases.includes(String(c.name || "").trim().toLowerCase())
+        );
+        if (matched) stuCount += 1;
+      });
       let collected = 0;
       let count = 0;
       incomeEntries.forEach((e) => {
@@ -852,8 +907,8 @@ export default function FinancialAccountsModule({
         label: tCostHead(ct.name, lang),
         targetOptLabel,
         unitPrice,
-        allStudentsCount: activeStudentCount,
-        allStudentsTotal: unitPrice * activeStudentCount,
+        allStudentsCount: stuCount,
+        allStudentsTotal: unitPrice * stuCount,
         isCustom: Boolean(ct.isCustom),
         isTransport: isTrans,
         targetCategory: isTrans ? "transport_income" : "student_income",
@@ -866,8 +921,8 @@ export default function FinancialAccountsModule({
     const transportRows = rows.filter((r) => r.isTransport);
     const perStudentTotal = studentRows.reduce((sum, r) => sum + r.unitPrice, 0);
     const perTransportTotal = transportRows.reduce((sum, r) => sum + r.unitPrice, 0);
-    const allStudentsPackageTotal = perStudentTotal * activeStudentCount;
-    const allTransportPackageTotal = perTransportTotal * activeStudentCount;
+    const allStudentsPackageTotal = studentRows.reduce((sum, r) => sum + r.allStudentsTotal, 0);
+    const allTransportPackageTotal = transportRows.reduce((sum, r) => sum + r.allStudentsTotal, 0);
     return {
       rows,
       studentRows,
@@ -878,7 +933,7 @@ export default function FinancialAccountsModule({
       allTransportPackageTotal,
       activeStudentCount,
     };
-  }, [costTypes, allEntries, activeStudentCount, lang, L]);
+  }, [costTypes, allEntries, activeStudents, activeStudentCount, studentCostsByStu, lang, L]);
 
   const monthOptions = useMemo(() => {
     const keys = new Set(allEntries.map((e) => extractMonthKey(e.date, curYr)));

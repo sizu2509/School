@@ -1233,8 +1233,8 @@ function buildFullInfoEntriesForDataset(dataset, yearId, extraAdmissions = []) {
     if (adm) matchedAdmIds.add(adm.id);
 
     const ownCosts = costMap.get(stu.id);
-    const stuCostTot = ownCosts && ownCosts.length
-      ? costTotalsOf(ownCosts)
+    const stuCostTot = ((ownCosts && ownCosts.length) || stu.costsCustomized)
+      ? costTotalsOf(ownCosts || [])
       : costTotalsOf(types.map(t => ({ amount: +t.amount || 0, paid: 0 })));
     const paidFee = stu.paid !== undefined ? (+stu.paid || 0) : stuCostTot.paid;
     const totalFee = stu.payable !== undefined ? (+stu.payable || 0) : stuCostTot.total;
@@ -1414,8 +1414,8 @@ function yearlyTotals(data) {
   const defaultTotal = types.reduce((a, t) => a + (+t.amount || 0), 0);
   ((data && data.students) || []).forEach(x => {
     const own = costMap.get(x.id);
-    if (own && own.length) {
-      const t = costTotalsOf(own);
+    if ((own && own.length) || x.costsCustomized) {
+      const t = costTotalsOf(own || []);
       acc.total += t.total; acc.paid += t.paid; acc.due += t.due;
     } else {
       acc.total += defaultTotal; acc.due += defaultTotal;
@@ -5195,9 +5195,17 @@ function Console({
     });
     return map;
   }, [data.studentCosts]);
+  const studentByIdCostMap = useMemo(() => {
+    const map = new Map();
+    (data.students || []).forEach(s => {
+      if (s && s.id) map.set(s.id, s);
+    });
+    return map;
+  }, [data.students]);
   const costsOf = sid => {
     const own = studentCostMap.get(sid);
-    if (own && own.length) return own;
+    const stu = studentByIdCostMap.get(sid);
+    if ((own && own.length) || (stu && stu.costsCustomized)) return own || [];
     return costTypes.map(t => ({ id: sid + "-" + t.id, studentId: sid, costTypeId: t.id, name: t.name, amount: +t.amount || 0, paid: 0 }));
   };
   const yearly = useMemo(() => {
@@ -5247,11 +5255,22 @@ function Console({
     setData(prev => ({
       ...prev,
       studentCosts: [...(prev.studentCosts || []).filter(c => c.studentId !== sid), ...list],
-      students: (prev.students || []).map(x => x.id === sid ? { ...x, payable: t.total, paid: t.paid } : x),
+      students: (prev.students || []).map(x => x.id === sid ? { ...x, payable: t.total, paid: t.paid, costsCustomized: true } : x),
       paymentHistory: extraHistoryEntries && extraHistoryEntries.length
         ? [...extraHistoryEntries, ...(prev.paymentHistory || [])]
         : (prev.paymentHistory || [])
     }));
+  };
+  const removeStudentCostItem = (sid, currentList, costItem) => {
+    if (!costItem) return;
+    const nextList = currentList.filter(y => y.id !== costItem.id);
+    updateStudentCosts(sid, nextList);
+    toast(
+      L(
+        `“${tCostHead(costItem.name, lang)}” সরানো হয়েছে — মোট খরচ থেকে ${taka(+costItem.amount || 0)} বাদ হয়েছে`,
+        `Removed “${tCostHead(costItem.name, "en")}” — ${taka(+costItem.amount || 0)} subtracted from total cost`
+      )
+    );
   };
   const saveCostType = f => {
     if (!f.name || !f.name.trim()) return;
@@ -11329,6 +11348,36 @@ function Console({
             <div className="kpi"><b>{fmtNum(costTypes.length, lang)}</b><span>{L("খরচের ধরন", "Cost Heads")}</span></div>
           </div>
 
+          {costStudentId && data.students.find(x => x.id === costStudentId) && (() => { const st = data.students.find(x => x.id === costStudentId); const list = costsOf(st.id); const t = costTotalsOf(list); return (
+            <div className="card" style={{ marginBottom: 16, borderColor: "var(--brand)" }}>
+              <h3 style={{ marginTop: 0 }}>{st.name} — {L("বার্ষিক খরচের বিস্তারিত", "Annual Cost Breakdown")} ({tClass(st.cls, lang)}, {L("রোল", "Roll")} {fmtNum(st.roll, lang)})</h3>
+              <p style={{ color: "var(--ink2)", fontSize: "14.5px" }}>{L("মোট", "Total")} <b>{taka(t.total)}</b> · {L("জমা", "Paid")} <b>{taka(t.paid)}</b> · {L("বকেয়া", "Due")} <b>{taka(t.due)}</b></p>
+              <div className="toolbar">
+                {canEditMod("student-costs") && <button className="btn btn-brand btn-sm" onClick={() => setCostItemAdd(st)}>{L("+ খরচের খাত যোগ", "+ Add Cost Head")}</button>}
+                <button className="btn btn-ghost btn-sm" onClick={() => downloadCostSheet(st)}>{L("খরচের তালিকা ডাউনলোড", "Download Cost Sheet")}</button>
+                <span className="sp"></span>
+                <button className="btn btn-ghost btn-sm" onClick={() => { setCostStudentId(""); setStudentSheetTab("manage"); setMod("students"); }}>← {L("শিক্ষার্থী ব্যবস্থাপনা", "Student Management")}</button>
+                <button className="btn btn-ghost btn-sm" onClick={() => setCostStudentId("")}>{L("বন্ধ করুন", "Close")}</button>
+              </div>
+              {list.length === 0 ? (
+                <div className="empty" style={{ padding: "18px 12px" }}>
+                  <b>{L("এই শিক্ষার্থীর কোনো খরচের খাত নেই", "No Cost Heads Assigned")}</b>
+                  {canEditMod("student-costs") && <button type="button" className="btn btn-brand btn-sm" style={{ marginTop: 8 }} onClick={() => setCostItemAdd(st)}>{L("+ খরচের খাত যোগ", "+ Add Cost Head")}</button>}
+                </div>
+              ) : (
+                <div className="table-wrap"><table><thead><tr><th>{L("খরচের খাত", "Cost Head")}</th><th>{L("পরিমাণ", "Amount")}</th><th>{L("জমা", "Paid")}</th><th>{L("বকেয়া", "Due")}</th><th>{L("অবস্থা", "Status")}</th>{(canEditMod("student-costs") || canDeleteMod("student-costs")) && <th>{L("অ্যাকশন", "Action")}</th>}</tr></thead><tbody>
+                  {list.map(c => { const due = Math.max(0, (+c.amount || 0) - (+c.paid || 0)); return (
+                    <tr key={c.id}><td><b>{tCostHead(c.name, lang)}</b></td><td>{taka(c.amount)}</td><td>{taka(c.paid)}</td><td>{due > 0 ? taka(due) : "—"}</td>
+                    <td>{due <= 0 ? <span className="pill pill-ok">{L("পরিশোধিত", "Paid")}</span> : (+c.paid || 0) > 0 ? <span className="pill pill-info">{L("আংশিক", "Partial")}</span> : <span className="pill pill-warn">{L("বকেয়া", "Due")}</span>}</td>
+                    {(canEditMod("student-costs") || canDeleteMod("student-costs")) && <td><div className="row-actions">
+                      {canEditMod("student-costs") && <button className="mini-btn" onClick={() => { setCostPayFor(c); setCostPayAmt(""); }}>{L("জমা নিন", "Collect")}</button>}
+                      {canEditMod("student-costs") && <button className="mini-btn" onClick={() => setCostItemEdit(c)}>{L("সম্পাদনা", "Edit")}</button>}
+                      {canDeleteMod("student-costs") && <button className="mini-btn red" onClick={() => removeStudentCostItem(st.id, list, c)}>{L("রিমুভ", "Remove")}</button>}
+                    </div></td>}</tr>); })}
+                </tbody></table></div>
+              )}
+            </div>); })()}
+
           <div className="card" style={{ marginBottom: 16 }}>
             <div className="toolbar" style={{ marginBottom: 10 }}>
               <h3 style={{ margin: 0 }}>{L("খরচের ধরন", "Cost Heads")}</h3>
@@ -11359,28 +11408,6 @@ function Console({
                   <td><button className="mini-btn" onClick={() => setCostStudentId(costStudentId === x.id ? "" : x.id)}>{costStudentId === x.id ? L("বন্ধ করুন", "Close") : L("বিস্তারিত খরচ", "View Breakdown")}</button></td></tr>); })}
                 </tbody></table></div>}
           </div>
-
-          {costStudentId && data.students.find(x => x.id === costStudentId) && (() => { const st = data.students.find(x => x.id === costStudentId); const list = costsOf(st.id); const t = costTotalsOf(list); return (
-            <div className="card" style={{ marginBottom: 16 }}>
-              <h3 style={{ marginTop: 0 }}>{st.name} — {L("বার্ষিক খরচের বিস্তারিত", "Annual Cost Breakdown")} ({tClass(st.cls, lang)}, {L("রোল", "Roll")} {fmtNum(st.roll, lang)})</h3>
-              <p style={{ color: "var(--ink2)", fontSize: "14.5px" }}>{L("মোট", "Total")} {taka(t.total)} · {L("জমা", "Paid")} {taka(t.paid)} · {L("বকেয়া", "Due")} {taka(t.due)}</p>
-              <div className="toolbar">
-                {canEditMod("student-costs") && <button className="btn btn-ghost btn-sm" onClick={() => setCostItemAdd(st)}>{L("+ এই শিক্ষার্থীর জন্য আলাদা খরচ যোগ", "+ Add Custom Cost for Student")}</button>}
-                <button className="btn btn-ghost btn-sm" onClick={() => downloadCostSheet(st)}>{L("খরচের তালিকা ডাউনলোড", "Download Cost Sheet")}</button>
-                <span className="sp"></span>
-                <button className="btn btn-ghost btn-sm" onClick={() => setCostStudentId("")}>{L("বন্ধ করুন", "Close")}</button>
-              </div>
-              <div className="table-wrap"><table><thead><tr><th>{L("খরচের খাত", "Cost Head")}</th><th>{L("পরিমাণ", "Amount")}</th><th>{L("জমা", "Paid")}</th><th>{L("বকেয়া", "Due")}</th><th>{L("অবস্থা", "Status")}</th>{(canEditMod("student-costs") || canDeleteMod("student-costs")) && <th>{L("অ্যাকশন", "Action")}</th>}</tr></thead><tbody>
-                {list.map(c => { const due = Math.max(0, (+c.amount || 0) - (+c.paid || 0)); return (
-                  <tr key={c.id}><td><b>{tCostHead(c.name, lang)}</b></td><td>{taka(c.amount)}</td><td>{taka(c.paid)}</td><td>{due > 0 ? taka(due) : "—"}</td>
-                  <td>{due <= 0 ? <span className="pill pill-ok">{L("পরিশোধিত", "Paid")}</span> : (+c.paid || 0) > 0 ? <span className="pill pill-info">{L("আংশিক", "Partial")}</span> : <span className="pill pill-warn">{L("বকেয়া", "Due")}</span>}</td>
-                  {(canEditMod("student-costs") || canDeleteMod("student-costs")) && <td><div className="row-actions">
-                    {canEditMod("student-costs") && <button className="mini-btn" onClick={() => { setCostPayFor(c); setCostPayAmt(""); }}>{L("জমা নিন", "Collect")}</button>}
-                    {canEditMod("student-costs") && <button className="mini-btn" onClick={() => setCostItemEdit(c)}>{L("সম্পাদনা", "Edit")}</button>}
-                    {canDeleteMod("student-costs") && <button className="mini-btn red" onClick={() => updateStudentCosts(st.id, list.filter(y => y.id !== c.id))}>{L("মুছুন", "Delete")}</button>}
-                  </div></td>}</tr>); })}
-              </tbody></table></div>
-            </div>); })()}
 
           <div className="grid2">
             <div className="card">
@@ -12718,12 +12745,49 @@ function Console({
           { k: "paid", l: L("জমা (৳)", "Paid (৳)"), type: "number", def: String(costItemEdit.paid || "") }
         ]}
         save={f => { const amt = +f.amount || 0; const newPaid = Math.min(amt, +f.paid || 0); const oldPaid = +costItemEdit.paid || 0; const list = costsOf(costItemEdit.studentId).map(c => c.id === costItemEdit.id ? { ...c, amount: amt, paid: newPaid } : c); const diff = newPaid - oldPaid; const logEntry = diff > 0 ? [{ id: uid(), studentId: costItemEdit.studentId, date: todayStr(curYr), time: nowTimeBn(), head: costItemEdit.name, amount: diff, note: "খরচ হালনাগাদ জমা" }] : []; updateStudentCosts(costItemEdit.studentId, list, logEntry); setCostItemEdit(null); toast(L("খরচ আপডেট হয়েছে", "Cost item updated")); }} />}
-      {costItemAdd && <SimpleForm title={L("আলাদা খরচ যোগ — ", "Add Extra Cost — ") + costItemAdd.name} close={() => setCostItemAdd(null)}
-        fields={[
-          { k: "name", l: L("খরচের খাত (যেমন: অতিরিক্ত বই, বিশেষ কোচিং)", "Cost Head (e.g. Extra Books, Special Coaching)") },
-          { k: "amount", l: L("পরিমাণ (৳)", "Amount (৳)"), type: "number" }
-        ]}
-        save={f => { if (!f.name.trim()) return; const list = [...costsOf(costItemAdd.id), { id: uid(), studentId: costItemAdd.id, costTypeId: "custom", name: f.name, amount: +f.amount || 0, paid: 0 }]; updateStudentCosts(costItemAdd.id, list); setCostItemAdd(null); toast(L("শিক্ষার্থীর তালিকায় আলাদা খরচ যোগ হয়েছে", "Custom cost added to student")); }} />}
+      {costItemAdd && (
+        <StudentCostAddModal
+          student={costItemAdd}
+          currentCosts={costsOf(costItemAdd.id)}
+          costTypes={costTypes}
+          close={() => setCostItemAdd(null)}
+          onAddExisting={(ct) => {
+            const cur = costsOf(costItemAdd.id);
+            const already = cur.some(
+              c =>
+                (ct.id && c.costTypeId === ct.id) ||
+                String(c.name || "").trim().toLowerCase() === String(ct.name || "").trim().toLowerCase()
+            );
+            if (already) return;
+            const newItem = {
+              id: `${costItemAdd.id}-${ct.id || uid()}`,
+              studentId: costItemAdd.id,
+              costTypeId: ct.id || "custom",
+              name: ct.name,
+              amount: +ct.amount || 0,
+              paid: 0,
+            };
+            updateStudentCosts(costItemAdd.id, [...cur, newItem]);
+            toast(
+              L(
+                `“${tCostHead(ct.name, lang)}” যোগ হয়েছে — মোট খরচে ${taka(+ct.amount || 0)} যুক্ত হয়েছে`,
+                `Added “${tCostHead(ct.name, "en")}” — ${taka(+ct.amount || 0)} added to total cost`
+              )
+            );
+          }}
+          onAddCustom={(f) => {
+            if (!f.name || !f.name.trim()) return;
+            const amt = +f.amount || 0;
+            const list = [
+              ...costsOf(costItemAdd.id),
+              { id: uid(), studentId: costItemAdd.id, costTypeId: "custom", name: f.name.trim(), amount: amt, paid: 0 },
+            ];
+            updateStudentCosts(costItemAdd.id, list);
+            setCostItemAdd(null);
+            toast(L("শিক্ষার্থীর তালিকায় নতুন খরচের খাত যোগ হয়েছে", "Cost head added to student"));
+          }}
+        />
+      )}
       {costPayFor && (
         <div className="modal-bg" onClick={e => { if (e.target === e.currentTarget) setCostPayFor(null); }}>
           <form className="modal" onSubmit={e => { e.preventDefault(); saveCostPay(); }}>
@@ -12759,7 +12823,9 @@ function StudentForm({ initial, classes, close, save, costTypes, showCost, exist
     const nextSecs = sectionsFor(nextCls);
     setF(prev => ({ ...prev, cls: nextCls, section: nextSecs.includes(prev.section) ? prev.section : (nextSecs[0] || "ক") }));
   };
-  const previewList = existingCosts && existingCosts.length ? existingCosts : (costTypes || []).map(t => ({ name: t.name, amount: +t.amount || 0, paid: 0 }));
+  const previewList = ((existingCosts && existingCosts.length) || f.costsCustomized)
+    ? (existingCosts || [])
+    : (costTypes || []).map(t => ({ name: t.name, amount: +t.amount || 0, paid: 0 }));
   const previewTotal = previewList.reduce((a, c) => a + (+c.amount || 0), 0);
   return (
     <ModalForm title={initial ? L("শিক্ষার্থী সম্পাদনা", "Edit Student") : L("নতুন শিক্ষার্থী", "New Student")} close={close} onSubmit={() => { if (f.name.trim()) save({ ...f, roll: +f.roll || 0, payable: showCost ? previewTotal : (+f.payable || 0), paid: +f.paid || 0 }); }}>
@@ -12786,6 +12852,113 @@ function StudentForm({ initial, classes, close, save, costTypes, showCost, exist
         </div>
       </Field>}
     </ModalForm>
+  );
+}
+function StudentCostAddModal({ student, currentCosts, costTypes, close, onAddExisting, onAddCustom }) {
+  const { lang, L } = useLang();
+  const [name, setName] = useState("");
+  const [amount, setAmount] = useState("");
+  const missingCostTypes = useMemo(
+    () =>
+      (costTypes || []).filter(
+        (t) =>
+          t &&
+          !(currentCosts || []).some(
+            (c) =>
+              (t.id && c.costTypeId === t.id) ||
+              String(c.name || "").trim().toLowerCase() === String(t.name || "").trim().toLowerCase()
+          )
+      ),
+    [costTypes, currentCosts]
+  );
+
+  return (
+    <div className="modal-bg" onClick={(e) => { if (e.target === e.currentTarget) close(); }}>
+      <div className="modal">
+        <h2>{L("খরচের খাত যোগ — ", "Add Cost Head — ")}{student.name}</h2>
+        <p className="sub">
+          {tClass(student.cls, lang)} · {L("রোল", "Roll")} {fmtNum(student.roll, lang)}
+        </p>
+
+        {missingCostTypes.length > 0 && (
+          <div style={{ marginBottom: 14, padding: 11, borderRadius: 10, border: "1px solid var(--line)", background: "var(--surface2)" }}>
+            <div style={{ fontSize: 12.5, fontWeight: 700, color: "var(--ink)", marginBottom: 8 }}>
+              {L("বাদ দেওয়া / নির্ধারিত খরচের খাত থেকে যোগ করুন", "Add from Removed / Available Cost Heads")}
+            </div>
+            <div style={{ display: "flex", flexDirection: "column", gap: 6, maxHeight: 210, overflowY: "auto" }}>
+              {missingCostTypes.map((ct) => (
+                <div
+                  key={ct.id || ct.name}
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 10,
+                    padding: "6px 9px",
+                    borderRadius: 8,
+                    border: "1px solid var(--line)",
+                    background: "var(--surface)",
+                  }}
+                >
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontSize: 13.5, fontWeight: 700, color: "var(--ink)" }}>
+                      {tCostHead(ct.name, lang)}
+                    </div>
+                    <div style={{ fontSize: 12, color: "var(--muted)" }}>
+                      {taka(+ct.amount || 0)}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-brand btn-sm"
+                    onClick={() => onAddExisting(ct)}
+                  >
+                    + {L("যোগ করুন", "Add")}
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!name.trim()) return;
+            onAddCustom({ name: name.trim(), amount: +amount || 0 });
+          }}
+        >
+          <div style={{ fontSize: 12.5, fontWeight: 700, color: "var(--ink2)", marginBottom: 6 }}>
+            {L("অথবা নতুন কাস্টম খরচের খাত যোগ করুন", "Or Add Custom Cost Head")}
+          </div>
+          <label>{L("খরচের খাত (যেমন: অতিরিক্ত বই, বিশেষ কোচিং)", "Cost Head (e.g. Extra Books, Special Coaching)")}</label>
+          <input
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder={L("খরচের নাম লিখুন…", "Enter cost head name…")}
+            required={missingCostTypes.length === 0}
+          />
+          <label style={{ marginTop: 10, display: "block" }}>{L("পরিমাণ (৳)", "Amount (৳)")}</label>
+          <input
+            type="number"
+            min="0"
+            step="any"
+            value={amount}
+            onChange={(e) => setAmount(e.target.value)}
+            placeholder="0"
+            required={missingCostTypes.length === 0}
+          />
+          <div style={{ display: "flex", gap: 9, marginTop: 14, flexWrap: "wrap" }}>
+            <button type="submit" className="btn btn-brand" style={{ flex: 1 }}>
+              + {L("খাত যোগ করুন", "Add Cost Head")}
+            </button>
+            <button type="button" className="btn btn-ghost" onClick={close}>
+              {L("বন্ধ করুন", "Close")}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
   );
 }
 function BulkImportModal({ type, classes, allSubjects, defaultClass, defaultSection, defaultSubject, existingCount, activeYear, close, onImport }) {
