@@ -4653,6 +4653,7 @@ function AdmissionEditModal({ admission, classes, availableYears, activeYear, on
    অ্যাডমিন কনসোল — স্কুলের ১৩টি + অফিস ম্যানেজমেন্টের ৯টি মডিউল
 ================================================================ */
 const MODULES = [
+  // 1. Academic Activities
   { id: "dashboard", label: "ড্যাশবোর্ড", labelEn: "Dashboard", icon: "▦" },
   { id: "students", label: "শিক্ষার্থী", labelEn: "Students", icon: "🎓" },
   { id: "teachers", label: "শিক্ষক", labelEn: "Teachers", icon: "👩‍🏫" },
@@ -4661,29 +4662,30 @@ const MODULES = [
   { id: "results", label: "পরীক্ষা ও ফলাফল", labelEn: "Exams & Results", icon: "📊" },
   { id: "exam-seat-plan", label: "পরীক্ষার সীট প্লান", labelEn: "Exam Seat Plan", icon: "🪑" },
   { id: "question-bank", label: "প্রশ্ন ব্যাংক", labelEn: "Question Bank", icon: "📂" },
-  { id: "fees", label: "ফি ও বকেয়া", labelEn: "Fees & Dues", icon: "💰" },
-  { id: "notices", label: "নোটিশ", labelEn: "Notices", icon: "📢" },
-  { id: "circulars", label: "সার্কুলার", labelEn: "Circulars", icon: "📜" },
   { id: "homework", label: "বাড়ির কাজ", labelEn: "Homework", icon: "📖" },
-  { id: "achievements", label: "আমাদের অর্জনসমূহ", labelEn: "Achievements", icon: "🏆" },
   { id: "routine", label: "ক্লাস রুটিন", labelEn: "Class Routine", icon: "🕐" },
   { id: "library", label: "লাইব্রেরি", labelEn: "Library", icon: "📚" },
-  { id: "transport", label: "পরিবহন", labelEn: "Transport", icon: "🚌" },
-  { id: "admissions", label: "ভর্তি আবেদন", labelEn: "Admissions", icon: "📝" },
-  { id: "recruitment", label: "রিকুইটমেন্ট", labelEn: "Recruitment", icon: "🧑‍🏫" },
+  { id: "notices", label: "নোটিশ", labelEn: "Notices", icon: "📢" },
+  { id: "circulars", label: "সার্কুলার", labelEn: "Circulars", icon: "📜" },
+  { id: "achievements", label: "আমাদের অর্জনসমূহ", labelEn: "Achievements", icon: "🏆" },
   { id: "media", label: "ফটো ও ভিডিও", labelEn: "Photos & Videos", icon: "🎬" },
+  // 2. Office Activities
+  { id: "admissions", label: "ভর্তি আবেদন", labelEn: "Admissions", icon: "📝", office: true },
+  { id: "fees", label: "ফি ও বকেয়া", labelEn: "Fees & Dues", icon: "💰", office: true },
+  { id: "student-costs", label: "শিক্ষার্থীর বার্ষিক খরচ", labelEn: "Student Annual Costs", icon: "🧮", office: true },
+  { id: "financial-accounts", label: "আর্থিক হিসাব", labelEn: "Financial Accounts", icon: "💹", office: true },
+  { id: "expenses", label: "অফিস খরচ", labelEn: "Office Expenses", icon: "🧾", office: true },
+  { id: "payroll", label: "বেতন / পেরোল", labelEn: "Payroll", icon: "💵", office: true },
   { id: "employees", label: "অফিস কর্মী", labelEn: "Office Staff", icon: "🧑‍💼", office: true },
   { id: "staff-ids", label: "শিক্ষক ও কর্মচারী আইডি", labelEn: "Teacher & Staff IDs", icon: "🪪", office: true },
+  { id: "recruitment", label: "রিকুইটমেন্ট", labelEn: "Recruitment", icon: "🧑‍🏫", office: true },
   { id: "departments", label: "বিভাগসমূহ", labelEn: "Departments", icon: "🏢", office: true },
   { id: "office-attendance", label: "অফিস হাজিরা", labelEn: "Office Attendance", icon: "🗓", office: true },
   { id: "leaves", label: "ছুটি ব্যবস্থাপনা", labelEn: "Leave Management", icon: "🌴", office: true },
-  { id: "payroll", label: "বেতন / পেরোল", labelEn: "Payroll", icon: "💵", office: true },
   { id: "tasks", label: "অফিসের কাজ", labelEn: "Office Tasks", icon: "✅", office: true },
-  { id: "expenses", label: "অফিস খরচ", labelEn: "Office Expenses", icon: "🧾", office: true },
-  { id: "student-costs", label: "শিক্ষার্থীর বার্ষিক খরচ", labelEn: "Student Annual Costs", icon: "🧮", office: true },
-  { id: "financial-accounts", label: "আর্থিক হিসাব", labelEn: "Financial Accounts", icon: "💹", office: true },
+  { id: "transport", label: "পরিবহন", labelEn: "Transport", icon: "🚌", office: true },
   { id: "office-docs", label: "নথি ও অফিস নোটিশ", labelEn: "Docs & Office Notices", icon: "🗂", office: true },
-  { id: "settings", label: "সেটিংস", labelEn: "Settings", icon: "⚙" },
+  { id: "settings", label: "সেটিংস", labelEn: "Settings", icon: "⚙", office: true },
 ];
 
 function Field({ label, children, full }) {
@@ -4775,14 +4777,8 @@ function Console({
   const canEditMod = modId => isMaster || getModPerm(modId) === "view_edit" || getModPerm(modId) === "view_edit_delete";
   const canDeleteMod = modId => isMaster || getModPerm(modId) === "view_edit_delete";
   const visibleModules = useMemo(() => MODULES.filter(m => allowedSet.has(m.id)), [allowedSet]);
-  const firstSchoolId = useMemo(() => {
-    const m = visibleModules.find(x => !x.office && x.id !== "settings");
-    return m ? m.id : null;
-  }, [visibleModules]);
-  const firstOfficeId = useMemo(() => {
-    const m = visibleModules.find(x => x.office);
-    return m ? m.id : null;
-  }, [visibleModules]);
+  const academicModules = useMemo(() => visibleModules.filter(m => !m.office), [visibleModules]);
+  const officeModules = useMemo(() => visibleModules.filter(m => m.office), [visibleModules]);
 
   const [mod, setMod] = useState(() => {
     if (typeof initialSecKey === "string" && initialSecKey.startsWith("mod:")) {
@@ -4792,6 +4788,16 @@ function Console({
     if (initialSecKey && allowedSet.has("classes")) return "classes";
     return visibleModules.length > 0 ? visibleModules[0].id : "no-access";
   });
+  const [openAdminGroup, setOpenAdminGroup] = useState(() => {
+    const initialModId =
+      typeof initialSecKey === "string" && initialSecKey.startsWith("mod:")
+        ? initialSecKey.slice(4)
+        : initialSecKey && allowedSet.has("classes")
+          ? "classes"
+          : (visibleModules[0]?.id || "dashboard");
+    const m = visibleModules.find(x => x.id === initialModId) || visibleModules[0];
+    return m && m.office ? "office" : "academic";
+  });
   useEffect(() => {
     if (visibleModules.length === 0) {
       if (mod !== "no-access") setMod("no-access");
@@ -4799,11 +4805,17 @@ function Console({
       setMod(visibleModules[0].id);
     }
   }, [allowedSet, visibleModules, mod]);
+  useEffect(() => {
+    const curMod = visibleModules.find(x => x.id === mod);
+    if (curMod) {
+      setOpenAdminGroup(curMod.office ? "office" : "academic");
+    }
+  }, [mod, visibleModules]);
   const [search, setSearch] = useState("");
   const [studentSheetTab, setStudentSheetTab] = useState("manage");
   const [finFocusTab, setFinFocusTab] = useState("all");
   const modOrder = useMemo(() => visibleModules.map(m => m.id), [visibleModules]);
-  const sideNavRef = useElasticIndicator(mod);
+  const sideNavRef = useElasticIndicator(`${mod}|${openAdminGroup}`, { selector: "button.side-sub-btn.on" });
   const stuTabsRef = useElasticIndicator(`${studentSheetTab}|${mod}`);
   const mainStageRef = useClipReveal(mod === "students" ? `${mod}|${studentSheetTab}` : mod, {
     axis: "vertical",
@@ -7253,19 +7265,93 @@ function Console({
           <LangSwitch compact dark />
         </div>
         <nav className="side-nav" ref={sideNavRef}>
-          {visibleModules.map(m => (
-            <React.Fragment key={m.id}>
-              {m.id === firstSchoolId && <div className="side-group">{L("🏫 স্কুল ম্যানেজমেন্ট", "🏫 School Management")}</div>}
-              {m.id === firstOfficeId && <div className="side-group">{L("🏢 অফিস ম্যানেজমেন্ট", "🏢 Office Management")}</div>}
-              <button className={mod === m.id ? "on" : ""} onClick={() => { if (m.id === "financial-accounts") setFinFocusTab("all"); setMod(m.id); setSearch(""); }}>
-                <span className="ic">{m.icon}</span>{L(m.label, m.labelEn || m.label)}
-                {m.id === "students" && (curYrPendingAdm.length + curYrPendingFeePayments.length) > 0 && <span className="pill pill-warn" style={{ marginLeft: "auto" }}>{fmtNum(curYrPendingAdm.length + curYrPendingFeePayments.length, lang)}</span>}
-                {m.id === "admissions" && pendingAdm.length > 0 && <span className="pill pill-warn" style={{ marginLeft: "auto" }}>{fmtNum(pendingAdm.length, lang)}</span>}
-                {m.id === "recruitment" && pendingRecruitment.length > 0 && <span className="pill pill-warn" style={{ marginLeft: "auto" }}>{fmtNum(pendingRecruitment.length, lang)}</span>}
-                {m.id === "leaves" && pendingLeaves.length > 0 && <span className="pill pill-warn" style={{ marginLeft: "auto" }}>{fmtNum(pendingLeaves.length, lang)}</span>}
-              </button>
-            </React.Fragment>
-          ))}
+          {academicModules.length > 0 && (() => {
+            const isOpen = openAdminGroup === "academic";
+            const hasActive = academicModules.some(m => m.id === mod);
+            const academicBadge = curYrPendingAdm.length + curYrPendingFeePayments.length;
+            return (
+              <div className="side-group-wrap">
+                <button
+                  type="button"
+                  aria-expanded={isOpen}
+                  className={`side-main-btn${isOpen ? " is-open" : ""}${hasActive ? " has-active" : ""}`}
+                  onClick={() => setOpenAdminGroup(prev => (prev === "academic" ? null : "academic"))}
+                >
+                  <span className="side-main-left">
+                    <span className="ic">🎓</span>
+                    <span className="side-main-label">{L("একাডেমিক কার্যক্রম", "Academic Activities")}</span>
+                  </span>
+                  <span className="side-main-right">
+                    {academicBadge > 0 && <span className="pill pill-warn">{fmtNum(academicBadge, lang)}</span>}
+                    <span className="side-main-cnt">{fmtNum(academicModules.length, lang)}</span>
+                    <span className="side-main-chev" aria-hidden="true">{isOpen ? "▾" : "▸"}</span>
+                  </span>
+                </button>
+                {isOpen && (
+                  <div className="side-sub-list">
+                    {academicModules.map(m => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        className={`side-sub-btn${mod === m.id ? " on" : ""}`}
+                        onClick={() => { if (m.id === "financial-accounts") setFinFocusTab("all"); setMod(m.id); setSearch(""); }}
+                      >
+                        <span className="ic">{m.icon}</span>{L(m.label, m.labelEn || m.label)}
+                        {m.id === "students" && (curYrPendingAdm.length + curYrPendingFeePayments.length) > 0 && (
+                          <span className="pill pill-warn" style={{ marginLeft: "auto" }}>
+                            {fmtNum(curYrPendingAdm.length + curYrPendingFeePayments.length, lang)}
+                          </span>
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+
+          {officeModules.length > 0 && (() => {
+            const isOpen = openAdminGroup === "office";
+            const hasActive = officeModules.some(m => m.id === mod);
+            const officeBadge = pendingAdm.length + pendingRecruitment.length + pendingLeaves.length;
+            return (
+              <div className="side-group-wrap">
+                <button
+                  type="button"
+                  aria-expanded={isOpen}
+                  className={`side-main-btn${isOpen ? " is-open" : ""}${hasActive ? " has-active" : ""}`}
+                  onClick={() => setOpenAdminGroup(prev => (prev === "office" ? null : "office"))}
+                >
+                  <span className="side-main-left">
+                    <span className="ic">🏢</span>
+                    <span className="side-main-label">{L("অফিস কার্যক্রম", "Office Activities")}</span>
+                  </span>
+                  <span className="side-main-right">
+                    {officeBadge > 0 && <span className="pill pill-warn">{fmtNum(officeBadge, lang)}</span>}
+                    <span className="side-main-cnt">{fmtNum(officeModules.length, lang)}</span>
+                    <span className="side-main-chev" aria-hidden="true">{isOpen ? "▾" : "▸"}</span>
+                  </span>
+                </button>
+                {isOpen && (
+                  <div className="side-sub-list">
+                    {officeModules.map(m => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        className={`side-sub-btn${mod === m.id ? " on" : ""}`}
+                        onClick={() => { if (m.id === "financial-accounts") setFinFocusTab("all"); setMod(m.id); setSearch(""); }}
+                      >
+                        <span className="ic">{m.icon}</span>{L(m.label, m.labelEn || m.label)}
+                        {m.id === "admissions" && pendingAdm.length > 0 && <span className="pill pill-warn" style={{ marginLeft: "auto" }}>{fmtNum(pendingAdm.length, lang)}</span>}
+                        {m.id === "recruitment" && pendingRecruitment.length > 0 && <span className="pill pill-warn" style={{ marginLeft: "auto" }}>{fmtNum(pendingRecruitment.length, lang)}</span>}
+                        {m.id === "leaves" && pendingLeaves.length > 0 && <span className="pill pill-warn" style={{ marginLeft: "auto" }}>{fmtNum(pendingLeaves.length, lang)}</span>}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
         </nav>
         <div style={{ marginTop: 16, display: "flex", flexDirection: "column", gap: 7 }}>
           <button className="btn btn-light btn-sm" onClick={goLanding}>← {L("পাবলিক পেজ দেখুন", "Public Site")}</button>
