@@ -1264,6 +1264,92 @@ code.inline{font-family:var(--mono);background:var(--surface2);padding:1px 6px;b
   .dash-color-val{font-size:22px}
 }
 
+/* ---------- DEVELOPER Control Panel (Visible only to Developer role) ---------- */
+.side-main-btn.dev-panel-btn{
+  background:linear-gradient(135deg,rgba(79,70,229,.28),rgba(13,148,136,.24));
+  border-color:rgba(129,140,248,.48);
+  color:#fff;
+  margin-bottom:8px;
+}
+.side-main-btn.dev-panel-btn:hover{
+  background:linear-gradient(135deg,rgba(79,70,229,.42),rgba(13,148,136,.36));
+}
+.side-main-btn.dev-panel-btn.is-open{
+  background:linear-gradient(135deg,#4f46e5,#0d9488);
+  border-color:rgba(255,255,255,.35);
+  box-shadow:0 8px 20px rgba(79,70,229,.35);
+}
+.dev-hero-head{
+  border-radius:16px;
+  padding:22px 24px;
+  background:linear-gradient(125deg,#1e1b4b 0%,#4338ca 52%,#0f766e 100%);
+  color:#fff;
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:14px;
+  flex-wrap:wrap;
+  box-shadow:0 14px 30px rgba(30,27,75,.22);
+}
+.dev-hero-head h2{margin:0;font-size:clamp(22px,2.5vw,28px);letter-spacing:.04em;color:#fff;line-height:1.15}
+.dev-hero-sub{margin:5px 0 0;font-size:13.5px;font-weight:600;color:rgba(255,255,255,.88)}
+.dev-section-card{
+  background:var(--surface);
+  border:1px solid var(--line);
+  border-radius:15px;
+  padding:18px;
+  box-shadow:0 6px 18px rgba(15,35,25,.05);
+}
+.dev-section-head{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:10px;
+  flex-wrap:wrap;
+  margin-bottom:14px;
+}
+.dev-section-head h3{margin:0;font-size:16.5px;color:var(--ink)}
+.dev-mod-grid{
+  display:grid;
+  grid-template-columns:repeat(auto-fill,minmax(175px,1fr));
+  gap:10px;
+}
+.dev-mod-card{
+  text-align:left;
+  width:100%;
+  border-radius:12px;
+  padding:12px 13px;
+  background:var(--surface2);
+  border:1px solid var(--line);
+  display:flex;
+  align-items:center;
+  gap:10px;
+  transition:transform .16s ease,border-color .16s ease,box-shadow .16s ease,background .16s ease;
+}
+.dev-mod-card:hover{
+  transform:translateY(-2px);
+  border-color:#6366f1;
+  background:var(--surface);
+  box-shadow:0 8px 18px rgba(79,70,229,.1);
+}
+.dev-mod-ic{
+  width:36px;height:36px;border-radius:10px;flex:none;
+  background:linear-gradient(135deg,#eef2ff,#e0e7ff);
+  color:#3730a3;
+  display:inline-flex;align-items:center;justify-content:center;font-size:18px;
+}
+.dev-mod-meta{min-width:0;flex:1;display:flex;flex-direction:column;gap:2px}
+.dev-mod-name{font-size:13.5px;font-weight:700;color:var(--ink);line-height:1.25}
+.dev-mod-count{font-size:11.5px;font-weight:700;color:var(--muted)}
+.dev-tools-grid{
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(200px,1fr));
+  gap:10px;
+}
+@media (prefers-color-scheme: dark){
+  .dev-mod-ic{background:rgba(99,102,241,.22);color:#c7d2fe}
+}
+
 /* ---------- অনলাইন ভর্তি ফরম PDF প্রিভিউ ও প্রিন্ট ---------- */
 .full-info-pdf-sheet .esp-sig-line{border-top-color:#18261a;color:#18261a}
 .adm-pdf-sec-heading{margin:12px 0 6px;color:#123f24;font-size:13.5px;font-weight:800;border-bottom:1px solid #cbd5e1;padding-bottom:3px}

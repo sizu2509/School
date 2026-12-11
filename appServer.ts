@@ -19,6 +19,9 @@ import {
   registerSseClient,
   loadMasterAuthFromSupabase,
   saveMasterAuthToSupabase,
+  deleteMasterAuthFromSupabase,
+  loadDeveloperAuthFromSupabase,
+  saveDeveloperAuthToSupabase,
   loadSessionSecretFromSupabase,
   saveSessionSecretToSupabase,
   loadStudentAuthMapFromSupabase,
@@ -132,6 +135,7 @@ const AUTH_DATA_DIR = process.env.VERCEL
   ? path.join(os.tmpdir(), ".school-management-data")
   : path.resolve(process.cwd(), ".data");
 const AUTH_STORE_FILE = path.join(AUTH_DATA_DIR, "master-auth.json");
+const DEVELOPER_AUTH_FILE = path.join(AUTH_DATA_DIR, "developer-auth.json");
 const STUDENT_AUTH_FILE = path.join(AUTH_DATA_DIR, "student-auth.json");
 const STUDENT_FEE_PAYMENTS_FILE = path.join(AUTH_DATA_DIR, "student-fee-payments.json");
 const RECRUITMENT_FILE = path.join(AUTH_DATA_DIR, "recruitment-applications.json");
@@ -262,7 +266,7 @@ const TOKEN_TTL_MS = 12 * 60 * 60 * 1000;
 
 interface AuthUser {
   id: string;
-  role: "master" | "admin" | "student";
+  role: "master" | "developer" | "admin" | "student";
   year?: string;
   name?: string;
   designation?: string;
@@ -307,6 +311,71 @@ const revokedStaffBefore = new Map<string, number>();
 
 function getEnvMasterPassword(): string {
   return (process.env.MASTER_ADMIN_PASSWORD || "").trim();
+}
+
+function getEnvDeveloperEmail(): string {
+  return (process.env.DEVELOPER_EMAIL || "").trim().toLowerCase();
+}
+
+function getEnvDeveloperPassword(): string {
+  return (process.env.DEVELOPER_PASSWORD || "").trim();
+}
+
+const initialDevStore = readJsonFile<Partial<ClaimedMaster>>(DEVELOPER_AUTH_FILE, {});
+let claimedDeveloper: ClaimedMaster | null =
+  typeof initialDevStore.email === "string" &&
+  initialDevStore.email.trim() &&
+  typeof initialDevStore.salt === "string" &&
+  typeof initialDevStore.hash === "string" &&
+  initialDevStore.salt &&
+  initialDevStore.hash
+    ? {
+        email: initialDevStore.email.trim().toLowerCase(),
+        salt: initialDevStore.salt,
+        hash: initialDevStore.hash,
+      }
+    : null;
+let developerSetupInFlight = false;
+
+async function resolveClaimedDeveloper(): Promise<ClaimedMaster | null> {
+  const envEmail = getEnvDeveloperEmail();
+  if (claimedDeveloper && (!envEmail || claimedDeveloper.email === envEmail)) {
+    return claimedDeveloper;
+  }
+
+  const store = readJsonFile<Partial<ClaimedMaster>>(DEVELOPER_AUTH_FILE, {});
+  if (
+    typeof store.email === "string" &&
+    store.email.trim() &&
+    typeof store.salt === "string" &&
+    typeof store.hash === "string" &&
+    store.salt &&
+    store.hash
+  ) {
+    const cleanEmail = store.email.trim().toLowerCase();
+    if (!envEmail || cleanEmail === envEmail) {
+      claimedDeveloper = {
+        email: cleanEmail,
+        salt: store.salt,
+        hash: store.hash,
+      };
+      return claimedDeveloper;
+    }
+  }
+
+  const fromDb = await loadDeveloperAuthFromSupabase(envEmail);
+  if (fromDb) {
+    claimedDeveloper = fromDb;
+    writeJsonFile(DEVELOPER_AUTH_FILE, {
+      email: fromDb.email,
+      salt: fromDb.salt,
+      hash: fromDb.hash,
+      updatedAt: new Date().toISOString(),
+    });
+    return claimedDeveloper;
+  }
+
+  return null;
 }
 
 async function resolveClaimedMaster(): Promise<ClaimedMaster | null> {
@@ -899,7 +968,11 @@ async function persistRecruitmentApplications(list: RecruitmentApplicationEntry[
 }
 
 function isMasterAdminUser(u: AuthUser | undefined): boolean {
-  return Boolean(u && u.role !== "student" && (u.isMasterAdmin || u.role === "master"));
+  return Boolean(
+    u &&
+      u.role !== "student" &&
+      (u.isMasterAdmin || u.role === "master" || u.role === "developer")
+  );
 }
 
 function getStaffModulePerm(
@@ -1301,6 +1374,7 @@ export function createApiApp(): express.Express {
     const resolvedMaster = envPw ? null : await resolveClaimedMaster();
     const masterConfigured = Boolean(envPw || resolvedMaster);
     const needsMasterSetup = !masterConfigured;
+
     const token = extractBearerToken(req);
     const secret = await resolveSessionSecret();
     const user = token ? verifyToken(token, secret) : null;
@@ -1402,6 +1476,129 @@ export function createApiApp(): express.Express {
     return res.json({ token, user });
   });
 
+  async function verifyMasterCredential(candidateRaw: string): Promise<boolean> {
+    const cand = String(candidateRaw || "");
+    if (!cand) return false;
+    const envPw = getEnvMasterPassword();
+    if (envPw) return verifyConstantTimeString(cand, envPw);
+    const resolvedMaster = await resolveClaimedMaster();
+    if (!resolvedMaster) return false;
+    return verifyScryptPassword(cand, resolvedMaster.salt, resolvedMaster.hash);
+  }
+
+  app.post("/api/auth/setup-developer", async (req: Request, res: Response) => {
+    const ip =
+      String(req.headers["x-forwarded-for"] || req.socket.remoteAddress || "unknown")
+        .split(",")[0]
+        .trim() || "unknown";
+    const now = Date.now();
+    const recent = (recoverAttempts.get(ip) || []).filter((ts) => now - ts < RECOVER_WINDOW_MS);
+    if (recent.length >= RECOVER_MAX_ATTEMPTS) {
+      return res.status(429).json({
+        error: "TOO_MANY_ATTEMPTS",
+        message: "অনেকবার চেষ্টা করা হয়েছে — ১৫ মিনিট পর আবার চেষ্টা করুন।",
+      });
+    }
+    recent.push(now);
+    recoverAttempts.set(ip, recent);
+
+    if (developerSetupInFlight) {
+      return res.status(409).json({
+        error: "SETUP_IN_PROGRESS",
+        message: "অ্যাকাউন্ট সেটআপ চলছে — কিছুক্ষণ পর চেষ্টা করুন।",
+      });
+    }
+    developerSetupInFlight = true;
+    try {
+      const envDevPw = getEnvDeveloperPassword();
+      const existingDev = envDevPw ? null : await resolveClaimedDeveloper();
+      if (envDevPw || existingDev) {
+        return res.status(409).json({
+          error: "ALREADY_CONFIGURED",
+          message: "অ্যাকাউন্টটি ইতিমধ্যেই সেট করা আছে।",
+        });
+      }
+
+      const verificationKey =
+        typeof req.body?.verificationKey === "string" ? req.body.verificationKey : "";
+      const authorized =
+        verifyServerRecoveryKey(verificationKey) ||
+        (await verifyMasterCredential(verificationKey));
+      if (!authorized) {
+        return res.status(403).json({
+          error: "INVALID_RECOVERY_KEY",
+          message: "সঠিক মাস্টার অ্যাডমিন পাসওয়ার্ড অথবা Recovery Key / Supabase Key দিন।",
+        });
+      }
+
+      const envDevEmail = getEnvDeveloperEmail();
+      const email =
+        typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
+      const password = typeof req.body?.password === "string" ? req.body.password : "";
+      const year = typeof req.body?.year === "string" ? req.body.year.trim() : "২০২৬";
+
+      if (!email || !isValidEmailFormat(email) || email === MASTER_ADMIN_EMAIL) {
+        return res.status(400).json({
+          error: "INVALID_DEVELOPER_EMAIL",
+          message: "সঠিক ইমেইল (User ID) দিন।",
+        });
+      }
+      if (envDevEmail && email !== envDevEmail) {
+        return res.status(400).json({
+          error: "INVALID_DEVELOPER_EMAIL",
+          message: "সার্ভারে নির্ধারিত DEVELOPER_EMAIL-এর সাথে ইমেইল মেলেনি।",
+        });
+      }
+      if (password.length < 6 || password.length > 128) {
+        return res.status(400).json({
+          error: "WEAK_PASSWORD",
+          message: "পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।",
+        });
+      }
+
+      const { salt, hash } = await hashPasswordAsync(password);
+      const nextDev: ClaimedMaster = { email, salt, hash };
+      claimedDeveloper = nextDev;
+
+      let savedLocal = false;
+      try {
+        writeJsonFile(DEVELOPER_AUTH_FILE, {
+          email,
+          salt,
+          hash,
+          updatedAt: new Date().toISOString(),
+        });
+        savedLocal = true;
+      } catch {
+        // Ignore read-only filesystem errors on serverless platforms
+      }
+
+      const savedDb = await saveDeveloperAuthToSupabase(nextDev);
+      if (!savedLocal && !savedDb) {
+        claimedDeveloper = null;
+        return res.status(500).json({
+          error: "PERSISTENCE_ERROR",
+          message: "অ্যাকাউন্ট সংরক্ষণ করা যায়নি। Supabase ও Environment Variables যাচাই করুন।",
+        });
+      }
+
+      const user: AuthUser = {
+        id: email,
+        role: "developer",
+        year,
+        isSuper: true,
+        isMasterAdmin: true,
+        allowedModules: ALL_MODULES,
+        via: "developer",
+      };
+      const secret = await resolveSessionSecret();
+      const token = signToken(user, secret);
+      return res.json({ token, user });
+    } finally {
+      developerSetupInFlight = false;
+    }
+  });
+
   app.post("/api/auth/login", async (req: Request, res: Response) => {
     const rawRole = typeof req.body?.role === "string" ? req.body.role.trim() : "";
     const rawId = typeof req.body?.id === "string" ? req.body.id.trim() : "";
@@ -1416,6 +1613,71 @@ export function createApiApp(): express.Express {
     }
 
     const normalizedId = rawId.toLowerCase();
+
+    if (rawRole === "master" || rawRole === "developer") {
+      const envDevEmail = getEnvDeveloperEmail();
+      const envDevPw = getEnvDeveloperPassword();
+      const resolvedDev = envDevPw ? null : await resolveClaimedDeveloper();
+      const expectedDevEmail = envDevEmail || resolvedDev?.email || "";
+
+      if (
+        normalizedId !== MASTER_ADMIN_EMAIL &&
+        !envDevPw &&
+        !resolvedDev &&
+        isValidEmailFormat(normalizedId) &&
+        (!envDevEmail || normalizedId === envDevEmail)
+      ) {
+        return res.status(409).json({
+          error: "DEVELOPER_SETUP_REQUIRED",
+          needsDeveloperSetup: true,
+          message:
+            "এই অ্যাকাউন্টটি প্রথমবার সক্রিয় করতে পাসওয়ার্ড নিশ্চিত করুন এবং মাস্টার অ্যাডমিন পাসওয়ার্ড অথবা Recovery Key দিন।",
+        });
+      }
+
+      if (
+        normalizedId !== MASTER_ADMIN_EMAIL &&
+        expectedDevEmail &&
+        normalizedId === expectedDevEmail
+      ) {
+        if (!envDevPw && !resolvedDev) {
+          return res.status(409).json({
+            error: "DEVELOPER_SETUP_REQUIRED",
+            message:
+              "পাসওয়ার্ড সেট করা নেই — Settings → Secrets-এ DEVELOPER_PASSWORD দিন অথবা 'পাসওয়ার্ড ভুলে গেছেন?' থেকে Recovery Key দিয়ে সেট করুন।",
+          });
+        }
+
+        const isValidDev = envDevPw
+          ? verifyConstantTimeString(password, envDevPw)
+          : verifyScryptPassword(
+              password,
+              resolvedDev!.salt,
+              resolvedDev!.hash
+            );
+
+        if (!isValidDev) {
+          return res.status(401).json({
+            error: "INVALID_CREDENTIALS",
+            message: "মাস্টার অ্যাডমিন আইডি বা পাসওয়ার্ড সঠিক নয়।",
+          });
+        }
+
+        const user: AuthUser = {
+          id: expectedDevEmail,
+          role: "developer",
+          year,
+          isSuper: true,
+          isMasterAdmin: true,
+          allowedModules: ALL_MODULES,
+          via: "developer",
+        };
+        const secret = await resolveSessionSecret();
+        const token = signToken(user, secret);
+        return res.json({ token, user });
+      }
+    }
+
     const isMasterAttempt =
       rawRole === "master" || normalizedId === MASTER_ADMIN_EMAIL;
 
@@ -1703,26 +1965,93 @@ export function createApiApp(): express.Express {
 
     const sessionSecret = await resolveSessionSecret();
 
-    if (role === "master") {
-      if (rawId.toLowerCase() !== MASTER_ADMIN_EMAIL) {
-        return res.status(400).json({
-          ok: false,
-          error: "INVALID_MASTER_ID",
-          message: `মাস্টার অ্যাডমিন আইডি অবশ্যই ${MASTER_ADMIN_EMAIL} হতে হবে।`,
+    if (role === "master" || role === "developer") {
+      const normalizedEmail = rawId.toLowerCase();
+
+      if (role === "master" && normalizedEmail === MASTER_ADMIN_EMAIL) {
+        if (getEnvMasterPassword()) {
+          return res.status(409).json({
+            ok: false,
+            error: "ENV_PASSWORD_MANAGED",
+            message: "সার্ভার Environment (MASTER_ADMIN_PASSWORD) থেকে পাসওয়ার্ড নির্ধারিত আছে; সেখান থেকে পরিবর্তন করুন।",
+          });
+        }
+        if (!verifyServerRecoveryKey(verificationKey)) {
+          return res.status(403).json({
+            ok: false,
+            error: "INVALID_RECOVERY_KEY",
+            message: "রিকভারি কী / Supabase API Key সঠিক নয়।",
+          });
+        }
+        if (newPassword.length < 6 || newPassword.length > 128) {
+          return res.status(400).json({
+            ok: false,
+            error: "WEAK_PASSWORD",
+            message: "নতুন পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।",
+          });
+        }
+        const { salt, hash } = await hashPasswordAsync(newPassword);
+        const nextMaster: ClaimedMaster = { email: MASTER_ADMIN_EMAIL, salt, hash };
+        claimedMaster = nextMaster;
+        let savedLocal = false;
+        try {
+          writeAuthStore({
+            email: MASTER_ADMIN_EMAIL,
+            salt,
+            hash,
+            sessionSecret,
+            updatedAt: new Date().toISOString(),
+          });
+          savedLocal = true;
+        } catch {
+          // Ignore read-only FS on Vercel
+        }
+        const savedDb = await saveMasterAuthToSupabase(nextMaster);
+        if (!savedLocal && !savedDb) {
+          return res.status(500).json({
+            ok: false,
+            error: "PERSISTENCE_ERROR",
+            message: "নতুন পাসওয়ার্ড সংরক্ষণ করা যায়নি।",
+          });
+        }
+        return res.json({
+          ok: true,
+          message: "মাস্টার অ্যাডমিন পাসওয়ার্ড সফলভাবে রিসেট হয়েছে। এখন লগইন করুন।",
         });
       }
-      if (getEnvMasterPassword()) {
-        return res.status(409).json({
-          ok: false,
-          error: "ENV_PASSWORD_MANAGED",
-          message: "সার্ভার Environment (MASTER_ADMIN_PASSWORD) থেকে পাসওয়ার্ড নির্ধারিত আছে; সেখান থেকে পরিবর্তন করুন।",
-        });
-      }
-      if (!verifyServerRecoveryKey(verificationKey)) {
+
+      const authorized =
+        verifyServerRecoveryKey(verificationKey) ||
+        (await verifyMasterCredential(verificationKey));
+      if (!authorized) {
         return res.status(403).json({
           ok: false,
           error: "INVALID_RECOVERY_KEY",
-          message: "রিকভারি কী / Supabase API Key সঠিক নয়।",
+          message: "মাস্টার অ্যাডমিন পাসওয়ার্ড অথবা Recovery Key / Supabase Key সঠিক নয়।",
+        });
+      }
+      if (getEnvDeveloperPassword()) {
+        return res.status(409).json({
+          ok: false,
+          error: "ENV_PASSWORD_MANAGED",
+          message: "সার্ভার Environment (DEVELOPER_PASSWORD) থেকে পাসওয়ার্ড নির্ধারিত আছে; সেখান থেকে পরিবর্তন করুন।",
+        });
+      }
+      const existingDev = await resolveClaimedDeveloper();
+      const envDevEmail = getEnvDeveloperEmail();
+      const expectedEmail = envDevEmail || existingDev?.email || "";
+      if (expectedEmail && normalizedEmail !== expectedEmail) {
+        return res.status(400).json({
+          ok: false,
+          error: "INVALID_MASTER_ID",
+          message: "ইউজার আইডি সঠিক নয়।",
+        });
+      }
+      if (!isValidEmailFormat(normalizedEmail) || normalizedEmail === MASTER_ADMIN_EMAIL) {
+        return res.status(400).json({
+          ok: false,
+          error: "INVALID_MASTER_ID",
+          message: "সঠিক ইমেইল (User ID) দিন।",
         });
       }
       if (newPassword.length < 6 || newPassword.length > 128) {
@@ -1733,22 +2062,21 @@ export function createApiApp(): express.Express {
         });
       }
       const { salt, hash } = await hashPasswordAsync(newPassword);
-      const nextMaster: ClaimedMaster = { email: MASTER_ADMIN_EMAIL, salt, hash };
-      claimedMaster = nextMaster;
+      const nextDev: ClaimedMaster = { email: normalizedEmail, salt, hash };
+      claimedDeveloper = nextDev;
       let savedLocal = false;
       try {
-        writeAuthStore({
-          email: MASTER_ADMIN_EMAIL,
+        writeJsonFile(DEVELOPER_AUTH_FILE, {
+          email: normalizedEmail,
           salt,
           hash,
-          sessionSecret,
           updatedAt: new Date().toISOString(),
         });
         savedLocal = true;
       } catch {
         // Ignore read-only FS on Vercel
       }
-      const savedDb = await saveMasterAuthToSupabase(nextMaster);
+      const savedDb = await saveDeveloperAuthToSupabase(nextDev);
       if (!savedLocal && !savedDb) {
         return res.status(500).json({
           ok: false,
@@ -1758,7 +2086,7 @@ export function createApiApp(): express.Express {
       }
       return res.json({
         ok: true,
-        message: "মাস্টার অ্যাডমিন পাসওয়ার্ড সফলভাবে রিসেট হয়েছে। এখন লগইন করুন।",
+        message: "পাসওয়ার্ড সফলভাবে সেট/রিসেট হয়েছে। এখন Master Admin ট্যাব থেকে লগইন করুন।",
       });
     }
 
@@ -2634,7 +2962,7 @@ export function createApiApp(): express.Express {
       const u = req.authUser!;
       const isStudentUser = u.role === "student";
       const includeOfficeSensitive = Boolean(
-        !isStudentUser && (u.isMasterAdmin || u.role === "master" || u.role === "admin")
+        !isStudentUser && (u.isMasterAdmin || u.role === "master" || u.role === "developer" || u.role === "admin")
       );
       const isMasterUser = isMasterAdminUser(u);
       const snap = await loadFullSnapshot(includeOfficeSensitive);
@@ -2910,6 +3238,92 @@ export function createApiApp(): express.Express {
         ok: true,
         userId: studentUserId,
       });
+    }
+  );
+
+  app.patch(
+    "/api/school/student-credentials/:userId",
+    requireAuth,
+    async (req: AuthedRequest, res: Response) => {
+      const u = req.authUser!;
+      if (u.role === "student" || !canEditAnyModule(u, ["students"])) {
+        return res.status(403).json({
+          ok: false,
+          message: "শিক্ষার্থী তথ্য বা পাসওয়ার্ড সম্পাদনার অনুমতি আপনার নেই।",
+        });
+      }
+
+      const studentUserId = String(req.params.userId || "").trim().toUpperCase();
+      if (!studentUserId || !/^[A-Z0-9_-]{3,40}$/.test(studentUserId)) {
+        return res.status(400).json({ ok: false, message: "সঠিক শিক্ষার্থী ইউজার আইডি দিন।" });
+      }
+
+      const authMap = await resolveStudentAuthMap();
+      const prev = authMap[studentUserId];
+      if (!prev) {
+        return res.status(404).json({ ok: false, message: "শিক্ষার্থী অ্যাকাউন্টটি পাওয়া যায়নি।" });
+      }
+
+      const b = (req.body || {}) as Record<string, unknown>;
+      const newPassword = typeof b.newPassword === "string" ? b.newPassword : "";
+      let salt = prev.salt;
+      let hash = prev.hash;
+      let encPassword = prev.encPassword;
+      if (newPassword) {
+        if (newPassword.length < 4 || newPassword.length > 128) {
+          return res.status(400).json({
+            ok: false,
+            message: "পাসওয়ার্ড কমপক্ষে ৪ অক্ষরের হতে হবে।",
+          });
+        }
+        const cred = await hashPasswordAsync(newPassword);
+        salt = cred.salt;
+        hash = cred.hash;
+        const sessionSecret = await resolveSessionSecret();
+        encPassword = encryptStudentPassword(newPassword, sessionSecret);
+      }
+
+      authMap[studentUserId] = {
+        ...prev,
+        salt,
+        hash,
+        encPassword,
+        name: typeof b.name === "string" && b.name.trim() ? b.name.trim().slice(0, 140) : prev.name,
+        cls: typeof b.cls === "string" && b.cls.trim() ? b.cls.trim().slice(0, 60) : prev.cls,
+        section:
+          typeof b.section === "string" && b.section.trim()
+            ? b.section.trim().slice(0, 40)
+            : prev.section,
+        year: typeof b.year === "string" && b.year.trim() ? b.year.trim().slice(0, 20) : prev.year,
+      };
+      await persistStudentAuthMap(authMap);
+      return res.json({ ok: true, userId: studentUserId });
+    }
+  );
+
+  app.delete(
+    "/api/school/student-credentials/:userId",
+    requireAuth,
+    async (req: AuthedRequest, res: Response) => {
+      const u = req.authUser!;
+      if (u.role === "student" || !isMasterAdminUser(u)) {
+        return res.status(403).json({
+          ok: false,
+          message: "শিক্ষার্থী লগইন অ্যাকাউন্ট মুছে ফেলার অনুমতি নেই।",
+        });
+      }
+
+      const studentUserId = String(req.params.userId || "").trim().toUpperCase();
+      if (!studentUserId) {
+        return res.status(400).json({ ok: false, message: "শিক্ষার্থী ইউজার আইডি দিন।" });
+      }
+      const authMap = await resolveStudentAuthMap();
+      if (!authMap[studentUserId]) {
+        return res.status(404).json({ ok: false, message: "শিক্ষার্থী অ্যাকাউন্টটি পাওয়া যায়নি।" });
+      }
+      delete authMap[studentUserId];
+      await persistStudentAuthMap(authMap);
+      return res.json({ ok: true, userId: studentUserId });
     }
   );
 
@@ -4317,6 +4731,257 @@ export function createApiApp(): express.Express {
       }
       broadcastSchoolUpdate("staff-accounts", ["office_docs"]);
       return res.json({ ok: true });
+    }
+  );
+
+  // ============================================================
+  // DEVELOPER PANEL — ALL ACCOUNTS CONTROL (Developer Only)
+  // ============================================================
+
+  app.get(
+    "/api/developer/accounts",
+    requireAuth,
+    async (req: AuthedRequest, res: Response) => {
+      const u = req.authUser!;
+      if (u.role !== "developer") {
+        return res.status(403).json({
+          ok: false,
+          message: "এই তথ্য শুধুমাত্র ডেভেলপার প্যানেলের জন্য সংরক্ষিত।",
+        });
+      }
+
+      const envMasterPw = getEnvMasterPassword();
+      const resolvedMaster = envMasterPw ? null : await resolveClaimedMaster();
+      const masterStore = readAuthStore();
+
+      const envDevEmail = getEnvDeveloperEmail();
+      const envDevPw = getEnvDeveloperPassword();
+      const resolvedDev = envDevPw ? null : await resolveClaimedDeveloper();
+      const devStore = readJsonFile<Record<string, unknown>>(DEVELOPER_AUTH_FILE, {});
+
+      const staffList = (await resolveStaffAccounts()).map(sanitizeStaffAccount);
+      const studentAuthMap = await resolveStudentAuthMap();
+      const sessionSecret = await resolveSessionSecret();
+      const studentAccounts = Object.values(studentAuthMap)
+        .filter((e) => e && e.userId)
+        .map((e) => ({
+          userId: e.userId,
+          name: e.name || "",
+          cls: e.cls || "",
+          section: e.section || "",
+          year: e.year || "",
+          admissionId: e.admissionId || "",
+          linkedStudentId: e.linkedStudentId || "",
+          passwordPlain: decryptStudentPassword(e.encPassword, sessionSecret),
+          createdAt: e.createdAt || "",
+        }))
+        .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+
+      return res.json({
+        ok: true,
+        masterAccount: {
+          email: MASTER_ADMIN_EMAIL,
+          configured: Boolean(envMasterPw || resolvedMaster),
+          envManaged: Boolean(envMasterPw),
+          updatedAt: typeof masterStore.updatedAt === "string" ? masterStore.updatedAt : "",
+        },
+        developerAccount: {
+          email: envDevEmail || resolvedDev?.email || u.id,
+          configured: Boolean(envDevPw || resolvedDev),
+          envManaged: Boolean(envDevPw),
+          emailEnvPinned: Boolean(envDevEmail),
+          updatedAt: typeof devStore.updatedAt === "string" ? devStore.updatedAt : "",
+        },
+        staffAccounts: staffList,
+        studentAccounts,
+      });
+    }
+  );
+
+  app.patch(
+    "/api/developer/master-account",
+    requireAuth,
+    async (req: AuthedRequest, res: Response) => {
+      const u = req.authUser!;
+      if (u.role !== "developer") {
+        return res.status(403).json({
+          ok: false,
+          message: "এই পরিবর্তনের অনুমতি শুধুমাত্র ডেভেলপারের আছে।",
+        });
+      }
+      if (getEnvMasterPassword()) {
+        return res.status(409).json({
+          ok: false,
+          error: "ENV_PASSWORD_MANAGED",
+          message: "MASTER_ADMIN_PASSWORD এনভায়রনমেন্ট ভেরিয়েবল থেকে নির্ধারিত আছে; সেখান থেকে পরিবর্তন করুন।",
+        });
+      }
+
+      const newPassword = typeof req.body?.newPassword === "string" ? req.body.newPassword : "";
+      if (!newPassword || newPassword.length < 6 || newPassword.length > 128) {
+        return res.status(400).json({
+          ok: false,
+          message: "নতুন পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।",
+        });
+      }
+
+      const sessionSecret = await resolveSessionSecret();
+      const { salt, hash } = await hashPasswordAsync(newPassword);
+      const nextMaster: ClaimedMaster = { email: MASTER_ADMIN_EMAIL, salt, hash };
+      claimedMaster = nextMaster;
+      const updatedAt = new Date().toISOString();
+
+      let savedLocal = false;
+      try {
+        writeAuthStore({
+          email: MASTER_ADMIN_EMAIL,
+          salt,
+          hash,
+          sessionSecret,
+          updatedAt,
+        });
+        savedLocal = true;
+      } catch {
+        // Ignore read-only FS
+      }
+      const savedDb = await saveMasterAuthToSupabase(nextMaster);
+      if (!savedLocal && !savedDb) {
+        return res.status(500).json({
+          ok: false,
+          message: "মাস্টার অ্যাডমিন পাসওয়ার্ড সংরক্ষণ করা যায়নি।",
+        });
+      }
+      return res.json({ ok: true, email: MASTER_ADMIN_EMAIL, updatedAt });
+    }
+  );
+
+  app.delete(
+    "/api/developer/master-account",
+    requireAuth,
+    async (req: AuthedRequest, res: Response) => {
+      const u = req.authUser!;
+      if (u.role !== "developer") {
+        return res.status(403).json({
+          ok: false,
+          message: "এই পরিবর্তনের অনুমতি শুধুমাত্র ডেভেলপারের আছে।",
+        });
+      }
+      if (getEnvMasterPassword()) {
+        return res.status(409).json({
+          ok: false,
+          error: "ENV_PASSWORD_MANAGED",
+          message: "MASTER_ADMIN_PASSWORD এনভায়রনমেন্ট ভেরিয়েবল থেকে নির্ধারিত আছে।",
+        });
+      }
+
+      const sessionSecret = await resolveSessionSecret();
+      claimedMaster = null;
+      try {
+        writeAuthStore({
+          sessionSecret,
+          updatedAt: new Date().toISOString(),
+        });
+      } catch {
+        // Ignore read-only FS
+      }
+      await deleteMasterAuthFromSupabase();
+      return res.json({ ok: true });
+    }
+  );
+
+  app.patch(
+    "/api/developer/developer-account",
+    requireAuth,
+    async (req: AuthedRequest, res: Response) => {
+      const u = req.authUser!;
+      if (u.role !== "developer") {
+        return res.status(403).json({
+          ok: false,
+          message: "এই পরিবর্তনের অনুমতি শুধুমাত্র ডেভেলপারের আছে।",
+        });
+      }
+      if (getEnvDeveloperPassword()) {
+        return res.status(409).json({
+          ok: false,
+          error: "ENV_PASSWORD_MANAGED",
+          message: "DEVELOPER_PASSWORD এনভায়রনমেন্ট ভেরিয়েবল থেকে নির্ধারিত আছে; সেখান থেকে পরিবর্তন করুন।",
+        });
+      }
+
+      const envDevEmail = getEnvDeveloperEmail();
+      const existingDev = await resolveClaimedDeveloper();
+      const rawEmail = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
+      const nextEmail = envDevEmail || rawEmail || existingDev?.email || u.id;
+      const newPassword = typeof req.body?.newPassword === "string" ? req.body.newPassword : "";
+
+      if (!nextEmail || !isValidEmailFormat(nextEmail) || nextEmail === MASTER_ADMIN_EMAIL) {
+        return res.status(400).json({
+          ok: false,
+          message: "সঠিক ডেভেলপার ইমেইল ঠিকানা দিন।",
+        });
+      }
+      if (envDevEmail && rawEmail && rawEmail !== envDevEmail) {
+        return res.status(400).json({
+          ok: false,
+          message: "সার্ভারে DEVELOPER_EMAIL নির্ধারিত আছে — ইমেইল পরিবর্তন করা যাবে না।",
+        });
+      }
+
+      let salt = existingDev?.salt || "";
+      let hash = existingDev?.hash || "";
+      if (newPassword) {
+        if (newPassword.length < 6 || newPassword.length > 128) {
+          return res.status(400).json({
+            ok: false,
+            message: "নতুন পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।",
+          });
+        }
+        const cred = await hashPasswordAsync(newPassword);
+        salt = cred.salt;
+        hash = cred.hash;
+      }
+      if (!salt || !hash) {
+        return res.status(400).json({
+          ok: false,
+          message: "প্রথমবার পাসওয়ার্ড সংরক্ষণ করতে নতুন পাসওয়ার্ড লিখুন।",
+        });
+      }
+
+      const nextDev: ClaimedMaster = { email: nextEmail, salt, hash };
+      claimedDeveloper = nextDev;
+      const updatedAt = new Date().toISOString();
+      let savedLocal = false;
+      try {
+        writeJsonFile(DEVELOPER_AUTH_FILE, {
+          email: nextEmail,
+          salt,
+          hash,
+          updatedAt,
+        });
+        savedLocal = true;
+      } catch {
+        // Ignore read-only FS
+      }
+      const savedDb = await saveDeveloperAuthToSupabase(nextDev);
+      if (!savedLocal && !savedDb) {
+        return res.status(500).json({
+          ok: false,
+          message: "ডেভেলপার তথ্য সংরক্ষণ করা যায়নি।",
+        });
+      }
+
+      const nextUser: AuthUser = {
+        id: nextEmail,
+        role: "developer",
+        year: u.year || "২০২৬",
+        isSuper: true,
+        isMasterAdmin: true,
+        allowedModules: ALL_MODULES,
+        via: "developer",
+      };
+      const secret = await resolveSessionSecret();
+      const token = signToken(nextUser, secret);
+      return res.json({ ok: true, email: nextEmail, updatedAt, user: nextUser, token });
     }
   );
 

@@ -2368,6 +2368,124 @@ export async function saveMasterAuthToSupabase(
   }
 }
 
+export async function deleteMasterAuthFromSupabase(): Promise<boolean> {
+  const client = getSupabaseClient();
+  if (!client) return false;
+  let ok = false;
+  try {
+    const { error } = await client.from("app_auth_store").delete().eq("id", "master");
+    if (!error) ok = true;
+  } catch {
+    // Ignore when table absent
+  }
+  try {
+    const { error } = await client.from("office_docs").delete().eq("id", "__master_auth_v1__");
+    if (!error) ok = true;
+  } catch {
+    // Ignore fallback error
+  }
+  return ok;
+}
+
+export async function loadDeveloperAuthFromSupabase(
+  expectedEmail = ""
+): Promise<StoredMasterCredential | null> {
+  const client = getSupabaseClient();
+  if (!client) return null;
+  const targetEmail = expectedEmail.trim().toLowerCase();
+
+  try {
+    const { data, error } = await client
+      .from("app_auth_store")
+      .select("id, email, salt, hash")
+      .eq("id", "developer")
+      .maybeSingle();
+
+    if (!error && data) {
+      const email = String(data.email || "").trim().toLowerCase();
+      const salt = String(data.salt || "");
+      const hash = String(data.hash || "");
+      if (email && salt && hash && (!targetEmail || email === targetEmail)) {
+        return { email, salt, hash };
+      }
+    }
+
+    if (error && !isSchemaMissingError(error)) {
+      return null;
+    }
+  } catch {
+    // Fall through to legacy office_docs fallback
+  }
+
+  try {
+    const { data, error } = await client
+      .from("office_docs")
+      .select("id, title, category, note")
+      .eq("id", "__developer_auth_v1__")
+      .maybeSingle();
+
+    if (error || !data) return null;
+    if (String(data.category || "") !== "__system_auth__") return null;
+    const parsed = JSON.parse(String(data.note || "{}")) as Partial<StoredMasterCredential>;
+    const email = String(parsed.email || data.title || "").trim().toLowerCase();
+    const salt = String(parsed.salt || "");
+    const hash = String(parsed.hash || "");
+    if (email && salt && hash && (!targetEmail || email === targetEmail)) {
+      return { email, salt, hash };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export async function saveDeveloperAuthToSupabase(
+  cred: StoredMasterCredential
+): Promise<boolean> {
+  const client = getSupabaseClient();
+  if (!client) return false;
+  const now = new Date().toISOString();
+  const cleanEmail = cred.email.trim().toLowerCase();
+
+  try {
+    const { error } = await client.from("app_auth_store").upsert(
+      {
+        id: "developer",
+        email: cleanEmail,
+        salt: cred.salt,
+        hash: cred.hash,
+        updated_at: now,
+      },
+      { onConflict: "id" }
+    );
+    if (!error) return true;
+    if (!isSchemaMissingError(error)) return false;
+  } catch {
+    // Fall through to office_docs fallback when app_auth_store table is not yet created
+  }
+
+  try {
+    const { error } = await client.from("office_docs").upsert(
+      {
+        id: "__developer_auth_v1__",
+        title: cleanEmail,
+        category: "__system_auth__",
+        doc_date: now.slice(0, 10),
+        note: JSON.stringify({
+          email: cleanEmail,
+          salt: cred.salt,
+          hash: cred.hash,
+        }),
+        updated_at: now,
+      },
+      { onConflict: "id" }
+    );
+    return !error;
+  } catch {
+    return false;
+  }
+}
+
 export async function loadSessionSecretFromSupabase(): Promise<string> {
   const client = getSupabaseClient();
   if (!client) return "";

@@ -9,6 +9,7 @@ import HomeworkModule, { HomeworkPublicSection } from "./HomeworkModule.jsx";
 import AchievementsModule, { AchievementsPublicSection } from "./AchievementsModule.jsx";
 import RecruitmentAdminModule, { RecruitmentPublicModal, CertificateViewerModal, safeAssetUrl, isTeacherDesignation } from "./RecruitmentModule.jsx";
 import StaffAccountsModule from "./StaffAccountsModule.jsx";
+import DeveloperAccountsHub from "./DeveloperAccountsHub.jsx";
 import FinancialAccountsModule, {
   isTransportPaymentRow,
   isTransportExpenseRow,
@@ -2546,7 +2547,7 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, open
           </span>
           {user ? (
             <React.Fragment>
-              <span className="head-year-chip">{user.isMasterAdmin || user.isSuper ? L("★ মাস্টার অ্যাডমিন", "★ Master Admin") : user.id}</span>
+              <span className="head-year-chip">{user.role === "developer" ? "⚡ DEVELOPER" : (user.isMasterAdmin || user.isSuper) ? L("★ মাস্টার অ্যাডমিন", "★ Master Admin") : user.id}</span>
               <button className="btn btn-ghost" onClick={goConsole}>{L("কনসোল খুলুন", "Open Console")}</button>
               <button className="btn btn-accent" onClick={logout}>{L("লগআউট", "Logout")}</button>
             </React.Fragment>
@@ -3223,6 +3224,8 @@ function LoginModal({ close, onLogin, activeYear, availableYears, settings = {} 
   const [recKey, setRecKey] = useState("");
   const [recPhone, setRecPhone] = useState("");
   const [recDobOrReg, setRecDobOrReg] = useState("");
+  const [devSetupMode, setDevSetupMode] = useState(false);
+  const [devAuthKey, setDevAuthKey] = useState("");
   const [noticeMsg, setNoticeMsg] = useState("");
   const [year, setYear] = useState(() => normalizeYearId(activeYear || DEFAULT_ACTIVE_YEAR));
   const [error, setError] = useState("");
@@ -3310,6 +3313,8 @@ function LoginModal({ close, onLogin, activeYear, availableYears, settings = {} 
     setRecKey("");
     setRecPhone("");
     setRecDobOrReg("");
+    setDevSetupMode(false);
+    setDevAuthKey("");
     if (nextRole === "master") setId(authStatus.masterAdminEmail || MASTER_ADMIN_ID);
     else setId("");
   };
@@ -3438,6 +3443,49 @@ function LoginModal({ close, onLogin, activeYear, availableYears, settings = {} 
       return;
     }
 
+    if (role === "master" && devSetupMode) {
+      if (pass.length < 6) {
+        setError(L("পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।", "Password must be at least 6 characters long."));
+        return;
+      }
+      if (pass !== confirmPass) {
+        setError(L("দুইটি পাসওয়ার্ড মেলেনি — আবার যাচাই করুন।", "Passwords do not match — please recheck."));
+        return;
+      }
+      if (!devAuthKey.trim()) {
+        setError(L("মাস্টার অ্যাডমিন পাসওয়ার্ড অথবা Recovery Key দিন।", "Please enter Master Admin Password or Recovery Key."));
+        return;
+      }
+      setBusy(true);
+      try {
+        const res = await fetch("/api/auth/setup-developer", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            email: id.trim(),
+            password: pass,
+            verificationKey: devAuthKey,
+            year: normalizeYearId(year),
+          }),
+        });
+        const payload = await res.json();
+        if (!res.ok) {
+          setError(payload.message || L("সক্রিয় করা যায়নি।", "Could not activate account."));
+          if (res.status === 409 && payload.error === "ALREADY_CONFIGURED") {
+            setDevSetupMode(false);
+            setDevAuthKey("");
+          }
+          return;
+        }
+        onLogin(payload, payload?.user?.role === "student" && payload?.user?.year ? normalizeYearId(payload.user.year) : normalizeYearId(year));
+      } catch {
+        setError(L("সার্ভারের সাথে সংযোগ করা যায়নি।", "Unable to reach the server."));
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
+
     setBusy(true);
     try {
       const res = await fetch("/api/auth/login", {
@@ -3447,10 +3495,16 @@ function LoginModal({ close, onLogin, activeYear, availableYears, settings = {} 
       });
       const payload = await res.json();
       if (!res.ok) {
-        setError(payload.message || L("লগইন ব্যর্থ হয়েছে।", "Login failed."));
         if (payload.needsMasterSetup) {
           setAuthStatus(prev => ({ ...prev, needsMasterSetup: true }));
         }
+        if (payload.needsDeveloperSetup && role === "master") {
+          setDevSetupMode(true);
+          setError("");
+          setNoticeMsg(payload.message || L("প্রথমবার সক্রিয় করতে পাসওয়ার্ড নিশ্চিত করুন এবং মাস্টার অ্যাডমিন পাসওয়ার্ড বা Recovery Key দিন।", "Confirm password and enter Master Admin Password or Recovery Key to activate."));
+          return;
+        }
+        setError(payload.message || L("লগইন ব্যর্থ হয়েছে।", "Login failed."));
         return;
       }
       onLogin(payload, payload?.user?.role === "student" && payload?.user?.year ? normalizeYearId(payload.user.year) : normalizeYearId(year));
@@ -3464,6 +3518,7 @@ function LoginModal({ close, onLogin, activeYear, availableYears, settings = {} 
   const isMasterTab = role === "master";
   const isStudentTab = role === "student";
   const showSetup = isMasterTab && authStatus.needsMasterSetup;
+  const showDevSetup = isMasterTab && devSetupMode && !forgotMode;
   const activeMood = LAMP_MOODS[moodIndex % LAMP_MOODS.length] || LAMP_MOODS[0];
   const lampCssVars = {
     "--lamp-accent": lampOn ? activeMood.accent : "#f59e0b",
@@ -3548,7 +3603,15 @@ function LoginModal({ close, onLogin, activeYear, availableYears, settings = {} 
             <input
               type={role === "admin" ? "email" : "text"}
               value={id}
-              onChange={e => setId(e.target.value)}
+              onChange={e => {
+                const nextVal = e.target.value;
+                setId(nextVal);
+                if (devSetupMode && nextVal.trim().toLowerCase() === (authStatus.masterAdminEmail || MASTER_ADMIN_ID).toLowerCase()) {
+                  setDevSetupMode(false);
+                  setDevAuthKey("");
+                  setNoticeMsg("");
+                }
+              }}
               readOnly={showSetup}
               placeholder={isStudentTab ? L("যেমন: 26-06A-4821", "e.g. 26-06A-4821") : isMasterTab ? authStatus.masterAdminEmail : L("যেমন: teacher@school.com", "e.g. teacher@school.com")}
               autoComplete="username"
@@ -3570,12 +3633,14 @@ function LoginModal({ close, onLogin, activeYear, availableYears, settings = {} 
                 </div>
               )}
               <div className="lamp-field">
-                <label>{L("রিকভারি কী / Supabase API Key *", "Recovery Key / Supabase API Key *")}</label>
+                <label>{L("রিকভারি কী / অনুমোদন পাসওয়ার্ড *", "Recovery Key / Authorization *")}</label>
                 <input
                   type="password"
                   value={recKey}
                   onChange={e => setRecKey(e.target.value)}
-                  placeholder={L("MASTER_RECOVERY_KEY বা Supabase Key", "Enter MASTER_RECOVERY_KEY or Supabase Key")}
+                  placeholder={isMasterTab && id.trim().toLowerCase() !== (authStatus.masterAdminEmail || MASTER_ADMIN_ID).toLowerCase()
+                    ? L("মাস্টার অ্যাডমিন পাসওয়ার্ড অথবা Recovery Key", "Master Admin Password or Recovery Key")
+                    : L("MASTER_RECOVERY_KEY বা Supabase Key", "Enter MASTER_RECOVERY_KEY or Supabase Key")}
                   autoComplete="off"
                 />
               </div>
@@ -3629,7 +3694,7 @@ function LoginModal({ close, onLogin, activeYear, availableYears, settings = {} 
             </div>
           </div>
 
-          {(showSetup || forgotMode) && (
+          {(showSetup || showDevSetup || forgotMode) && (
             <div className="lamp-field">
               <label>{L("নতুন পাসওয়ার্ড নিশ্চিত করুন *", "Confirm New Password *")}</label>
               <input
@@ -3638,6 +3703,19 @@ function LoginModal({ close, onLogin, activeYear, availableYears, settings = {} 
                 onChange={e => setConfirmPass(e.target.value)}
                 placeholder={L("পাসওয়ার্ডটি আবার লিখুন", "Re-enter password")}
                 autoComplete="new-password"
+              />
+            </div>
+          )}
+
+          {showDevSetup && (
+            <div className="lamp-field">
+              <label>{L("অনুমোদন (মাস্টার অ্যাডমিন পাসওয়ার্ড / Recovery Key) *", "Authorization (Master Admin Password / Recovery Key) *")}</label>
+              <input
+                type="password"
+                value={devAuthKey}
+                onChange={e => setDevAuthKey(e.target.value)}
+                placeholder={L("মাস্টার অ্যাডমিন পাসওয়ার্ড অথবা Recovery Key", "Master Admin password or Recovery Key")}
+                autoComplete="off"
               />
             </div>
           )}
@@ -3658,7 +3736,7 @@ function LoginModal({ close, onLogin, activeYear, availableYears, settings = {} 
             <button type="submit" className="lamp-submit-btn" disabled={busy || authStatus.loading}>
               {forgotMode
                 ? (busy ? L("আপডেট হচ্ছে...", "Resetting...") : L("পাসওয়ার্ড রিসেট করুন", "Reset Password"))
-                : (busy ? L("যাচাই হচ্ছে...", "Verifying...") : showSetup ? L("পাসওয়ার্ড সেট করে প্রবেশ করুন", "Set Password & Enter") : L("লগইন", "Login"))}
+                : (busy ? L("যাচাই হচ্ছে...", "Verifying...") : (showSetup || showDevSetup) ? L("সক্রিয় করে প্রবেশ করুন", "Activate & Enter") : L("লগইন", "Login"))}
             </button>
             <button type="button" className="lamp-cancel-btn" onClick={forgotMode ? closeForgotMode : close}>
               {forgotMode ? L("← ফিরে যান", "← Back") : L("বন্ধ করুন", "Close")}
@@ -4714,7 +4792,7 @@ function Console({
   onPromoteStudents, onCopyTeachersToYear, onCopySubjectsToYear, onAdminAddStudent,
   studentPasswords = {}, onUpdateStudentPassword,
   onUpdateRecruitmentApplication, onDeleteRecruitmentApplication, onFinalApproveRecruitmentApplication, onRefreshRecruitmentApplications,
-  staffAccounts = [], onStaffAccountsChange
+  staffAccounts = [], onStaffAccountsChange, onUpdateSession
 }) {
   const { lang, L } = useLang();
   const curYr = normalizeYearId(activeYear || data.activeYear || DEFAULT_ACTIVE_YEAR);
@@ -4725,6 +4803,7 @@ function Console({
     const prev = yearList.filter(y => y !== curYr);
     return prev[prev.length - 1] || "";
   });
+  const isDeveloper = Boolean(user && user.role === "developer");
   const isMaster = Boolean(user && (user.isMasterAdmin || user.isSuper));
   const isStudent = Boolean(user && user.role === "student");
   const VALID_STAFF_PERMS = ["view", "view_edit", "view_edit_delete"];
@@ -4783,9 +4862,10 @@ function Console({
   const [mod, setMod] = useState(() => {
     if (typeof initialSecKey === "string" && initialSecKey.startsWith("mod:")) {
       const req = initialSecKey.slice(4);
-      if (req && allowedSet.has(req)) return req;
+      if (req && (allowedSet.has(req) || (isDeveloper && req === "developer"))) return req;
     }
     if (initialSecKey && allowedSet.has("classes")) return "classes";
+    if (isDeveloper) return "developer";
     return visibleModules.length > 0 ? visibleModules[0].id : "no-access";
   });
   const [openAdminGroup, setOpenAdminGroup] = useState(() => {
@@ -4801,10 +4881,15 @@ function Console({
   useEffect(() => {
     if (visibleModules.length === 0) {
       if (mod !== "no-access") setMod("no-access");
-    } else if (!allowedSet.has(mod)) {
-      setMod(visibleModules[0].id);
+    } else if (!allowedSet.has(mod) && !(isDeveloper && mod === "developer")) {
+      setMod(isDeveloper ? "developer" : visibleModules[0].id);
     }
-  }, [allowedSet, visibleModules, mod]);
+  }, [allowedSet, visibleModules, mod, isDeveloper]);
+  useEffect(() => {
+    if (isDeveloper && !initialSecKey) {
+      setMod("developer");
+    }
+  }, [isDeveloper, initialSecKey]);
   useEffect(() => {
     const curMod = visibleModules.find(x => x.id === mod);
     if (curMod) {
@@ -7240,10 +7325,12 @@ function Console({
     <div className="console">
       <aside className="sidebar">
         <div className="s-school">{S.name}</div>
-        <div className="s-role">{isMaster ? L("মাস্টার অ্যাডমিন কনসোল", "Master Admin Console") : isStudent ? L("শিক্ষার্থী পোর্টাল", "Student Portal") : L("শিক্ষক / স্টাফ কনসোল", "Teacher / Staff Console")}</div>
-        {isMaster
-          ? <span className="admin-chip">★ {L("মাস্টার অ্যাডমিন (পূর্ণ অ্যাক্সেস)", "Master Admin (Full Access)")}</span>
-          : <span className="admin-chip" style={{ background: "rgba(255,255,255,.16)", color: "#fff" }}>{isStudent ? L("শিক্ষার্থী (সীমিত)", "Student (Limited)") : L("শিক্ষক / স্টাফ (সীমিত)", "Teacher / Staff (Limited)")}</span>}
+        <div className="s-role">{isDeveloper ? L("ডেভেলপার প্যানেল", "DEVELOPER PANEL") : isMaster ? L("মাস্টার অ্যাডমিন কনসোল", "Master Admin Console") : isStudent ? L("শিক্ষার্থী পোর্টাল", "Student Portal") : L("শিক্ষক / স্টাফ কনসোল", "Teacher / Staff Console")}</div>
+        {isDeveloper
+          ? <span className="admin-chip" style={{ background: "linear-gradient(135deg,#4f46e5,#0d9488)" }}>⚡ {L("DEVELOPER (পূর্ণ কন্ট্রোল)", "DEVELOPER (Full Control)")}</span>
+          : isMaster
+            ? <span className="admin-chip">★ {L("মাস্টার অ্যাডমিন (পূর্ণ অ্যাক্সেস)", "Master Admin (Full Access)")}</span>
+            : <span className="admin-chip" style={{ background: "rgba(255,255,255,.16)", color: "#fff" }}>{isStudent ? L("শিক্ষার্থী (সীমিত)", "Student (Limited)") : L("শিক্ষক / স্টাফ (সীমিত)", "Teacher / Staff (Limited)")}</span>}
         {user && (
           <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 6 }}>
             {safeAssetUrl(user.photoUrl || "") && (
@@ -7265,6 +7352,21 @@ function Console({
           <LangSwitch compact dark />
         </div>
         <nav className="side-nav" ref={sideNavRef}>
+          {isDeveloper && (
+            <button
+              type="button"
+              className={`side-main-btn dev-panel-btn${mod === "developer" ? " is-open has-active" : ""}`}
+              onClick={() => { setMod("developer"); setSearch(""); }}
+            >
+              <span className="side-main-left">
+                <span className="ic">⚡</span>
+                <span className="side-main-label">DEVELOPER</span>
+              </span>
+              <span className="side-main-right">
+                <span className="side-main-cnt">{fmtNum(visibleModules.length, lang)}</span>
+              </span>
+            </button>
+          )}
           {academicModules.length > 0 && (() => {
             const isOpen = openAdminGroup === "academic";
             const hasActive = academicModules.some(m => m.id === mod);
@@ -7447,6 +7549,184 @@ function Console({
           </div>
         </div>
         <div className="main-stage" ref={mainStageRef}>
+        {mod === "developer" && isDeveloper && (() => {
+          const modMetaCount = id => {
+            switch (id) {
+              case "students": return `${fmtNum(data.students.length, lang)} ${L("জন", "total")}`;
+              case "teachers": return `${fmtNum(data.teachers.length, lang)} ${L("জন", "total")}`;
+              case "classes": return `${fmtNum(data.classes.length, lang)} ${L("শ্রেণি", "classes")}`;
+              case "admissions": return pendingAdm.length > 0 ? `${fmtNum(pendingAdm.length, lang)} ${L("অপেক্ষমান", "pending")}` : `${fmtNum((data.admissions || []).length, lang)} ${L("টি", "items")}`;
+              case "fees": return taka(dues);
+              case "financial-accounts": return `${fmtNum((data.financialAccounts || []).length, lang)} ${L("এন্ট্রি", "entries")}`;
+              case "expenses": return taka(officeExpTotal);
+              case "employees": return `${fmtNum(data.employees.length, lang)} ${L("জন", "staff")}`;
+              case "staff-ids": return `${fmtNum((staffAccounts || []).length, lang)} ${L("টি আইডি", "accounts")}`;
+              case "recruitment": return pendingRecruitment.length > 0 ? `${fmtNum(pendingRecruitment.length, lang)} ${L("অপেক্ষমান", "pending")}` : `${fmtNum((data.recruitmentApplications || []).length, lang)} ${L("টি", "items")}`;
+              case "leaves": return pendingLeaves.length > 0 ? `${fmtNum(pendingLeaves.length, lang)} ${L("অপেক্ষমান", "pending")}` : `${fmtNum((data.leaves || []).length, lang)} ${L("টি", "items")}`;
+              case "notices": return `${fmtNum((data.notices || []).length, lang)} ${L("টি", "items")}`;
+              case "library": return `${fmtNum((data.books || []).length, lang)} ${L("বই", "books")}`;
+              case "transport": return `${fmtNum((data.routes || []).length, lang)} ${L("রুট", "routes")}`;
+              default: return L("খুলুন", "Open");
+            }
+          };
+          const devTiles = [
+            { key: "stu", mod: "students", tone: "tone-emerald", icon: "🎓", label: L("মোট শিক্ষার্থী", "Students"), val: fmtNum(data.students.length, lang) },
+            { key: "tch", mod: "teachers", tone: "tone-blue", icon: "👩‍🏫", label: L("শিক্ষক", "Teachers"), val: fmtNum(data.teachers.length, lang) },
+            { key: "col", mod: "fees", tone: "tone-amber", icon: "💰", label: L("ফি আদায়", "Collected"), val: taka(collected) },
+            { key: "due", mod: "fees", tone: "tone-rose", icon: "🧾", label: L("মোট বকেয়া", "Total Dues"), val: taka(dues) },
+            { key: "adm", mod: "admissions", tone: "tone-orange", icon: "📝", label: L("অপেক্ষমান ভর্তি", "Pending Admissions"), val: fmtNum(pendingAdm.length, lang) },
+            { key: "emp", mod: "employees", tone: "tone-teal", icon: "🧑‍💼", label: L("অফিস কর্মী", "Office Staff"), val: fmtNum(data.employees.length, lang) },
+            { key: "sid", mod: "staff-ids", tone: "tone-violet", icon: "🪪", label: L("স্টাফ আইডি", "Staff IDs"), val: fmtNum((staffAccounts || []).length, lang) },
+            { key: "exp", mod: "expenses", tone: "tone-indigo", icon: "💸", label: L("অফিস খরচ", "Office Expenses"), val: taka(officeExpTotal) },
+          ];
+          const syncLabel = syncStatus?.status === "syncing"
+            ? L("সিঙ্ক হচ্ছে...", "Syncing...")
+            : syncStatus?.status === "error"
+              ? L("সিঙ্ক ত্রুটি", "Sync Error")
+              : L("ডাটাবেস সংযুক্ত", "Cloud Connected");
+
+          return (
+            <div className="dash-simple-wrap">
+              <div className="dev-hero-head">
+                <div>
+                  <h2>⚡ DEVELOPER</h2>
+                  <p className="dev-hero-sub">
+                    {S.name} · {fmtYear(curYr, lang)} · {user?.id} · {syncLabel}
+                  </p>
+                </div>
+                <div className="dash-simple-head-actions">
+                  {onForceSync && (
+                    <button type="button" className="dash-head-btn primary" onClick={() => onForceSync()}>
+                      ↻ {L("সিঙ্ক করুন", "Force Sync")}
+                    </button>
+                  )}
+                  {onRefreshFromDb && (
+                    <button type="button" className="dash-head-btn" onClick={() => onRefreshFromDb(true)}>
+                      ⬇ {L("ডেটাবেস রিফ্রেশ", "Refresh DB")}
+                    </button>
+                  )}
+                  <button type="button" className="dash-head-btn" onClick={downloadBackup}>
+                    💾 {L("ব্যাকআপ", "Backup")}
+                  </button>
+                  <button type="button" className="dash-head-btn" onClick={() => setMod("settings")}>
+                    ⚙ {L("সেটিংস", "Settings")}
+                  </button>
+                  <button type="button" className="dash-head-btn" onClick={goLanding}>
+                    🌐 {L("ওয়েবসাইট", "Public Site")}
+                  </button>
+                </div>
+              </div>
+
+              <div className="dash-color-grid">
+                {devTiles.map(tile => (
+                  <button
+                    key={tile.key}
+                    type="button"
+                    className={`dash-color-card ${tile.tone}`}
+                    onClick={() => setMod(tile.mod)}
+                  >
+                    <div className="dash-color-top">
+                      <span className="dash-color-ic" aria-hidden="true">{tile.icon}</span>
+                      <span className="dash-color-lbl">{tile.label}</span>
+                    </div>
+                    <b className="dash-color-val">{tile.val}</b>
+                  </button>
+                ))}
+              </div>
+
+              <DeveloperAccountsHub
+                authToken={authToken}
+                user={user}
+                data={data}
+                setData={setData}
+                staffAccounts={staffAccounts}
+                onStaffAccountsChange={onStaffAccountsChange}
+                onUpdateSession={onUpdateSession}
+                onOpenModule={nextMod => { setMod(nextMod); setSearch(""); }}
+                onEditStudentRecord={stu => {
+                  setEditStudent(stu);
+                  setShowStudentForm(true);
+                  setMod("students");
+                }}
+                toast={toast}
+              />
+
+              <div className="dev-section-card">
+                <div className="dev-section-head">
+                  <h3>🎓 {L("একাডেমিক কার্যক্রম — পূর্ণ কন্ট্রোল", "Academic Activities — Full Control")}</h3>
+                  <span className="pill pill-info">{fmtNum(academicModules.length, lang)} {L("টি মডিউল", "modules")}</span>
+                </div>
+                <div className="dev-mod-grid">
+                  {academicModules.map(m => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      className="dev-mod-card"
+                      onClick={() => { setMod(m.id); setSearch(""); }}
+                    >
+                      <span className="dev-mod-ic" aria-hidden="true">{m.icon}</span>
+                      <span className="dev-mod-meta">
+                        <span className="dev-mod-name">{L(m.label, m.labelEn || m.label)}</span>
+                        <span className="dev-mod-count">{modMetaCount(m.id)}</span>
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="dev-section-card">
+                <div className="dev-section-head">
+                  <h3>🏢 {L("অফিস ও সিস্টেম কার্যক্রম — পূর্ণ কন্ট্রোল", "Office & System Activities — Full Control")}</h3>
+                  <span className="pill pill-ok">{fmtNum(officeModules.length, lang)} {L("টি মডিউল", "modules")}</span>
+                </div>
+                <div className="dev-mod-grid">
+                  {officeModules.map(m => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      className="dev-mod-card"
+                      onClick={() => { if (m.id === "financial-accounts") setFinFocusTab("all"); setMod(m.id); setSearch(""); }}
+                    >
+                      <span className="dev-mod-ic" aria-hidden="true">{m.icon}</span>
+                      <span className="dev-mod-meta">
+                        <span className="dev-mod-name">{L(m.label, m.labelEn || m.label)}</span>
+                        <span className="dev-mod-count">{modMetaCount(m.id)}</span>
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="dev-section-card">
+                <div className="dev-section-head">
+                  <h3>🛠 {L("সিস্টেম, ডেটাবেস ও ব্যাকআপ কন্ট্রোল", "System, Database & Backup Controls")}</h3>
+                  <span className="pill pill-info">{fmtYear(curYr, lang)}</span>
+                </div>
+                <div className="dev-tools-grid">
+                  <button type="button" className="btn btn-brand" onClick={() => setMod("staff-ids")}>
+                    🪪 {L("অ্যাডমিন ও স্টাফ আইডি কন্ট্রোল", "Manage Admin & Staff IDs")}
+                  </button>
+                  <button type="button" className="btn btn-ghost" onClick={() => { setFinFocusTab("all"); setMod("financial-accounts"); }}>
+                    💹 {L("আর্থিক হিসাব ও লেজার", "Financial Accounts Ledger")}
+                  </button>
+                  <button type="button" className="btn btn-ghost" onClick={() => setMod("student-costs")}>
+                    🧮 {L("শিক্ষার্থীর বার্ষিক খরচ", "Student Annual Costs")}
+                  </button>
+                  <button type="button" className="btn btn-ghost" onClick={downloadBackup}>
+                    💾 {L("সম্পূর্ণ ব্যাকআপ ডাউনলোড (JSON)", "Download Backup (JSON)")}
+                  </button>
+                  <label className="btn btn-ghost" style={{ margin: 0, textAlign: "center", cursor: "pointer" }}>
+                    📤 {L("ব্যাকআপ রিস্টোর (JSON)", "Restore Backup (JSON)")}
+                    <input type="file" accept="application/json" style={{ display: "none" }} onChange={importBackup} />
+                  </label>
+                  <button type="button" className="btn btn-ghost" onClick={() => setMod("settings")}>
+                    ⚙ {L("ওয়েবসাইট ও সিস্টেম সেটিংস", "Website & System Settings")}
+                  </button>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
         {mod === "no-access" && (
           <div className="card empty" style={{ marginTop: 24, padding: 28 }}>
             <b>🔒 {L("কোনো মডিউল অ্যাক্সেস দেওয়া হয়নি", "No Module Access Assigned")}</b>
@@ -17874,9 +18154,11 @@ function AppInner() {
     setUser(payload.user);
     setLoginOpen(false);
     setView("console");
-    toast(payload.user.isMasterAdmin || payload.user.isSuper
-      ? L("স্বাগতম, মাস্টার অ্যাডমিন! ওয়েবসাইটের সকল মডিউলের অ্যাক্সেস সক্রিয় হয়েছে।", "Welcome, Master Admin! Full access to all modules is now active.")
-      : L("স্বাগতম! লগইন সফল (সীমিত অ্যাক্সেস)", "Welcome! Login successful (limited access)"));
+    toast(payload.user.role === "developer"
+      ? L("স্বাগতম! DEVELOPER প্যানেল সক্রিয় হয়েছে — এখান থেকে সব কিছু কন্ট্রোল করতে পারবেন।", "Welcome! DEVELOPER panel is now active with full control.")
+      : (payload.user.isMasterAdmin || payload.user.isSuper)
+        ? L("স্বাগতম, মাস্টার অ্যাডমিন! ওয়েবসাইটের সকল মডিউলের অ্যাক্সেস সক্রিয় হয়েছে।", "Welcome, Master Admin! Full access to all modules is now active.")
+        : L("স্বাগতম! লগইন সফল (সীমিত অ্যাক্সেস)", "Welcome! Login successful (limited access)"));
   };
 
   const goConsole = targetSecKey => {
@@ -18385,7 +18667,11 @@ function AppInner() {
             onFinalApproveRecruitmentApplication={finalApproveRecruitmentApplication}
             onRefreshRecruitmentApplications={refreshRecruitmentApplications}
             staffAccounts={staffAccounts}
-            onStaffAccountsChange={setStaffAccounts} />
+            onStaffAccountsChange={setStaffAccounts}
+            onUpdateSession={(nextToken, nextUser) => {
+              if (nextToken) setAuthToken(nextToken);
+              if (nextUser) setUser(nextUser);
+            }} />
         : <Landing data={data} user={user} goConsole={goConsole} openLogin={() => setLoginOpen(true)} logout={logout} openAdmission={() => setAdmissionOpen(true)} openAdmissionPdf={() => setAdmPdfModal({ admission: null, initialBlank: true })} openRecruitment={() => setRecruitmentOpen(true)} toast={toast} publicStats={publicStats}
             activeYear={activeYear}
             availableYears={availableYears}
