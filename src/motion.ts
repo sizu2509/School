@@ -219,7 +219,7 @@ export function useClipReveal(
   const order = options?.order;
   const staggerSelector =
     options?.staggerSelector ||
-    ".kpi, .stat, .why-item, .dash-chart-card, .grid2 > .card, .grid3 > .card, .grid4 > .card, .t-card, .cls-card, .edu-link-card, .gallery figure";
+    ".kpi, .dash-color-card, .dash-quick-bar, .stat, .why-item, .dash-chart-card, .grid2 > .card, .grid3 > .card, .grid4 > .card, .t-card, .cls-card, .edu-link-card, .gallery figure";
 
   useLayoutEffect(() => {
     const el = hostRef.current;

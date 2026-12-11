@@ -1143,6 +1143,127 @@ code.inline{font-family:var(--mono);background:var(--surface2);padding:1px 6px;b
   .dash-gauges-row{grid-template-columns:1fr}
 }
 
+/* ---------- সিম্পল ও কালারফুল অ্যাডমিন ড্যাশবোর্ড ---------- */
+.dash-simple-wrap{display:flex;flex-direction:column;gap:16px}
+.dash-simple-head{
+  border-radius:16px;
+  padding:20px 24px;
+  background:linear-gradient(125deg,#065f46 0%,#0d9488 54%,#1d4ed8 100%);
+  color:#fff;
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:14px;
+  flex-wrap:wrap;
+  box-shadow:0 12px 28px rgba(6,95,70,.18);
+}
+.dash-simple-head h2{margin:0;font-size:clamp(20px,2.4vw,26px);line-height:1.2;color:#fff;text-wrap:balance}
+.dash-simple-meta{margin:5px 0 0;font-size:13.5px;font-weight:600;color:rgba(255,255,255,.88)}
+.dash-simple-head-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.dash-head-btn{
+  min-height:40px;padding:7px 15px;border-radius:10px;
+  border:1px solid rgba(255,255,255,.32);
+  background:rgba(255,255,255,.16);color:#fff;
+  font-size:13.5px;font-weight:700;white-space:nowrap;flex-shrink:0;
+  transition:background .18s ease,transform .18s ease;
+}
+.dash-head-btn:hover{background:rgba(255,255,255,.26);transform:translateY(-1px)}
+.dash-head-btn.primary{background:#fff;color:#065f46;border-color:#fff}
+.dash-head-btn.primary:hover{background:#ecfdf5}
+
+.dash-color-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+.dash-color-card{
+  text-align:left;width:100%;
+  border-radius:14px;padding:16px;
+  background:var(--tile-bg,var(--surface));
+  border:1px solid var(--tile-border,var(--line));
+  border-top:4px solid var(--tile-accent,var(--brand));
+  display:flex;flex-direction:column;gap:12px;
+  box-shadow:0 6px 18px rgba(15,35,25,.05);
+  transition:transform .18s cubic-bezier(.16,1,.3,1),box-shadow .18s ease,border-color .18s ease;
+}
+.dash-color-card:hover{transform:translateY(-2px);box-shadow:0 12px 24px rgba(15,35,25,.1)}
+.dash-color-card:focus-visible{outline:2px solid var(--tile-accent,var(--brand));outline-offset:2px}
+.dash-color-top{display:flex;align-items:center;gap:10px}
+.dash-color-ic{
+  width:36px;height:36px;border-radius:10px;flex:none;
+  background:var(--tile-accent,var(--brand));color:#fff;
+  display:inline-flex;align-items:center;justify-content:center;font-size:17px;
+  box-shadow:0 4px 10px rgba(0,0,0,.12);
+}
+.dash-color-lbl{font-size:13.5px;font-weight:700;color:var(--ink2);line-height:1.25}
+.dash-color-val{
+  font-size:26px;font-weight:700;line-height:1.12;
+  font-family:var(--latin);font-variant-numeric:tabular-nums;
+  color:var(--tile-num,var(--ink));
+}
+
+.dash-color-card.tone-emerald{--tile-bg:#ecfdf5;--tile-border:#a7f3d0;--tile-accent:#059669;--tile-num:#065f46}
+.dash-color-card.tone-blue{--tile-bg:#eff6ff;--tile-border:#bfdbfe;--tile-accent:#2563eb;--tile-num:#1e40af}
+.dash-color-card.tone-amber{--tile-bg:#fffbeb;--tile-border:#fde68a;--tile-accent:#d97706;--tile-num:#92400e}
+.dash-color-card.tone-rose{--tile-bg:#fff1f2;--tile-border:#fecdd3;--tile-accent:#e11d48;--tile-num:#9f1239}
+.dash-color-card.tone-teal{--tile-bg:#f0fdfa;--tile-border:#99f6e4;--tile-accent:#0d9488;--tile-num:#115e59}
+.dash-color-card.tone-violet{--tile-bg:#f5f3ff;--tile-border:#ddd6fe;--tile-accent:#7c3aed;--tile-num:#5b21b6}
+.dash-color-card.tone-orange{--tile-bg:#fff7ed;--tile-border:#fed7aa;--tile-accent:#ea580c;--tile-num:#9a3412}
+.dash-color-card.tone-indigo{--tile-bg:#eef2ff;--tile-border:#c7d2fe;--tile-accent:#4f46e5;--tile-num:#3730a3}
+
+@media (prefers-color-scheme: dark){
+  .dash-color-card.tone-emerald{--tile-bg:#0d2b22;--tile-border:#1b5442;--tile-accent:#10b981;--tile-num:#6ee7b7}
+  .dash-color-card.tone-blue{--tile-bg:#10223d;--tile-border:#1e3a6e;--tile-accent:#3b82f6;--tile-num:#93c5fd}
+  .dash-color-card.tone-amber{--tile-bg:#2b1f0b;--tile-border:#593e12;--tile-accent:#f59e0b;--tile-num:#fcd34d}
+  .dash-color-card.tone-rose{--tile-bg:#33131d;--tile-border:#662238;--tile-accent:#f43f5e;--tile-num:#fda4af}
+  .dash-color-card.tone-teal{--tile-bg:#0d2928;--tile-border:#1a5250;--tile-accent:#14b8a6;--tile-num:#5eead4}
+  .dash-color-card.tone-violet{--tile-bg:#21163b;--tile-border:#402a73;--tile-accent:#8b5cf6;--tile-num:#c4b5fd}
+  .dash-color-card.tone-orange{--tile-bg:#301a0e;--tile-border:#61331a;--tile-accent:#f97316;--tile-num:#fdba74}
+  .dash-color-card.tone-indigo{--tile-bg:#181c42;--tile-border:#2d3478;--tile-accent:#6366f1;--tile-num:#a5b4fc}
+}
+
+.dash-simple-wrap .dash-charts-grid{margin-bottom:0}
+.dash-simple-wrap .dash-chart-card{border-top:4px solid var(--c-emerald)}
+.dash-simple-wrap .dash-chart-card.accent-blue{border-top-color:var(--c-sapphire)}
+.dash-chart-count{font-size:13.5px;font-weight:700;color:var(--c-emerald);font-variant-numeric:tabular-nums;white-space:nowrap}
+.dash-gauge-box.tone-amber{background:var(--c-amber-soft);border-color:rgba(217,119,6,.25)}
+.dash-gauge-box.tone-emerald{background:var(--c-emerald-soft);border-color:rgba(5,150,105,.25)}
+
+.dash-quick-bar{
+  background:var(--surface);border:1px solid var(--line);
+  border-top:4px solid var(--c-violet);
+  border-radius:14px;padding:16px 18px;
+  box-shadow:0 6px 18px rgba(15,35,25,.05);
+}
+.dash-quick-bar h3{margin:0 0 12px;font-size:15.5px;color:var(--ink)}
+.dash-quick-btns{display:flex;gap:9px;flex-wrap:wrap}
+.dash-qbtn{
+  min-height:40px;padding:7px 14px;border-radius:10px;
+  border:1px solid var(--q-border,var(--line));
+  background:var(--q-bg,var(--surface2));color:var(--q-ink,var(--ink));
+  font-size:13.5px;font-weight:700;
+  display:inline-flex;align-items:center;gap:6px;white-space:nowrap;flex-shrink:0;
+  transition:transform .16s ease,filter .16s ease;
+}
+.dash-qbtn:hover{transform:translateY(-1px);filter:brightness(.97)}
+.dash-qbtn.q-emerald{--q-bg:var(--c-emerald-soft);--q-border:rgba(5,150,105,.28);--q-ink:var(--brand-dark)}
+.dash-qbtn.q-blue{--q-bg:var(--c-sapphire-soft);--q-border:rgba(37,99,235,.28);--q-ink:#1e40af}
+.dash-qbtn.q-amber{--q-bg:var(--c-amber-soft);--q-border:rgba(217,119,6,.28);--q-ink:#92400e}
+.dash-qbtn.q-teal{--q-bg:var(--c-teal-soft);--q-border:rgba(13,148,136,.28);--q-ink:#115e59}
+.dash-qbtn.q-violet{--q-bg:var(--c-violet-soft);--q-border:rgba(124,58,237,.28);--q-ink:#5b21b6}
+.dash-qbtn.q-rose{--q-bg:var(--c-rose-soft);--q-border:rgba(225,29,72,.28);--q-ink:#9f1239}
+@media (prefers-color-scheme: dark){
+  .dash-qbtn.q-emerald{--q-ink:#6ee7b7}
+  .dash-qbtn.q-blue{--q-ink:#93c5fd}
+  .dash-qbtn.q-amber{--q-ink:#fcd34d}
+  .dash-qbtn.q-teal{--q-ink:#5eead4}
+  .dash-qbtn.q-violet{--q-ink:#c4b5fd}
+  .dash-qbtn.q-rose{--q-ink:#fda4af}
+}
+@media (max-width:900px){
+  .dash-color-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media (max-width:480px){
+  .dash-simple-head{padding:16px}
+  .dash-color-val{font-size:22px}
+}
+
 /* ---------- অনলাইন ভর্তি ফরম PDF প্রিভিউ ও প্রিন্ট ---------- */
 .full-info-pdf-sheet .esp-sig-line{border-top-color:#18261a;color:#18261a}
 .adm-pdf-sec-heading{margin:12px 0 6px;color:#123f24;font-size:13.5px;font-weight:800;border-bottom:1px solid #cbd5e1;padding-bottom:3px}
