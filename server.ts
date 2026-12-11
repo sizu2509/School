@@ -25,11 +25,18 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(__dirname, "dist");
-    app.use(express.static(distDir));
+    app.use(express.static(distDir, {
+      setHeaders: (res, filePath) => {
+        if (filePath.endsWith(".html")) {
+          res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
+        }
+      },
+    }));
     app.use((req: Request, res: Response, next: NextFunction) => {
       if (req.method !== "GET" || req.path.startsWith("/api/")) return next();
       const indexFile = path.join(distDir, "index.html");
       if (fs.existsSync(indexFile)) {
+        res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
         return res.sendFile(indexFile);
       }
       return res.status(404).send("Not found");
