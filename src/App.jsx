@@ -2114,6 +2114,44 @@ function safeHttpUrl(raw) {
   }
 }
 
+function LiquidGlassBackdrop() {
+  return (
+    <div className="liquid-backdrop" aria-hidden="true">
+      <div className="liquid-orb liquid-orb-1" />
+      <div className="liquid-orb liquid-orb-2" />
+      <div className="liquid-orb liquid-orb-3" />
+      <div className="liquid-droplet d1" />
+      <div className="liquid-droplet d2" />
+      <div className="liquid-droplet d3" />
+      <div className="liquid-droplet d4" />
+      <svg className="liquid-wave-svg" viewBox="0 0 1440 900" preserveAspectRatio="none">
+        <defs>
+          <linearGradient id="lgIceRibbonA" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stopColor="#60a5fa" stopOpacity="0.28" />
+            <stop offset="50%" stopColor="#38bdf8" stopOpacity="0.2" />
+            <stop offset="100%" stopColor="#2563eb" stopOpacity="0.3" />
+          </linearGradient>
+          <linearGradient id="lgIceRibbonB" x1="100%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stopColor="#93c5fd" stopOpacity="0.26" />
+            <stop offset="50%" stopColor="#0ea5e9" stopOpacity="0.16" />
+            <stop offset="100%" stopColor="#3b82f6" stopOpacity="0.24" />
+          </linearGradient>
+        </defs>
+        <path
+          className="liquid-ribbon-a"
+          d="M-80,190 C220,50 470,330 780,180 C1080,35 1290,260 1520,120 L1520,380 C1230,490 990,280 680,410 C380,535 160,340 -80,440 Z"
+          fill="url(#lgIceRibbonA)"
+        />
+        <path
+          className="liquid-ribbon-b"
+          d="M-80,620 C240,510 520,760 840,610 C1120,480 1310,670 1520,560 L1520,940 L-80,940 Z"
+          fill="url(#lgIceRibbonB)"
+        />
+      </svg>
+    </div>
+  );
+}
+
 /* ================================================================
    ল্যান্ডিং পেজ — হেডার, স্লাইডশো বডি, ফুটার
 ================================================================ */
@@ -2521,7 +2559,7 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, open
   );
 
   return (
-    <div>
+    <div className="landing-shell">
       <div className="topbar"><div className="wrap" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
         <span>{s.address || L("আমাদের স্কুলে স্বাগতম", "Welcome to Our School")}</span>
         <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
@@ -3521,11 +3559,11 @@ function LoginModal({ close, onLogin, activeYear, availableYears, settings = {} 
   const showDevSetup = isMasterTab && devSetupMode && !forgotMode;
   const activeMood = LAMP_MOODS[moodIndex % LAMP_MOODS.length] || LAMP_MOODS[0];
   const lampCssVars = {
-    "--lamp-accent": lampOn ? activeMood.accent : "#f59e0b",
-    "--lamp-accent-soft": lampOn ? activeMood.accentSoft : "rgba(245,158,11,0.1)",
-    "--lamp-glow": lampOn ? activeMood.glow : "rgba(245,158,11,0.14)",
-    "--lamp-beam": lampOn ? activeMood.beam : "rgba(245,158,11,0.15)",
-    "--lamp-btn-grad": lampOn ? activeMood.btnGrad : "linear-gradient(135deg, #334155 0%, #1e293b 100%)",
+    "--lamp-accent": lampOn ? activeMood.accent : "#38bdf8",
+    "--lamp-accent-soft": lampOn ? activeMood.accentSoft : "rgba(56,189,248,0.16)",
+    "--lamp-glow": lampOn ? activeMood.glow : "rgba(56,189,248,0.18)",
+    "--lamp-beam": lampOn ? activeMood.beam : "rgba(56,189,248,0.18)",
+    "--lamp-btn-grad": lampOn ? activeMood.btnGrad : "linear-gradient(135deg, #2563eb 0%, #0ea5e9 100%)",
     "--lamp-power": lampOn ? String(Math.max(0.35, Math.min(1, brightness / 100))) : "0.25",
   };
   const schoolLogoUrl = safeAssetUrl(settings?.idLogo || "");
@@ -7462,7 +7500,7 @@ function Console({
       </aside>
 
       <main className="main">
-        <div className="card" style={{ marginBottom: 14, padding: "10px 14px", background: "linear-gradient(90deg, rgba(22,101,52,.06), rgba(202,138,4,.06))", border: "1px solid var(--line)" }}>
+        <div className="card" style={{ marginBottom: 14, padding: "10px 14px", background: "linear-gradient(90deg, rgba(37,99,235,.08), rgba(14,165,233,.08))", border: "1px solid var(--glass-border)" }}>
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
             <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
               <span style={{ fontSize: 13.5, fontWeight: 700, color: "var(--brand-dark)" }}>
@@ -8379,7 +8417,7 @@ function Console({
                             cx="50"
                             cy="50"
                             r={ringRadius}
-                            stroke="#059669"
+                            stroke="#0ea5e9"
                             strokeDasharray={ringCirc}
                             strokeDashoffset={attOffset}
                           />
@@ -18639,6 +18677,7 @@ function AppInner() {
 
   return (
     <div>
+      <LiquidGlassBackdrop />
       {view === "console" && user && authToken
         ? <Console data={data} setData={setData} user={user} authToken={authToken} toast={toast}
             initialSecKey={consoleInitSec}

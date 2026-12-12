@@ -30,7 +30,7 @@ class AppErrorBoundary extends React.Component {
             alignItems: "center",
             justifyContent: "center",
             padding: "24px",
-            background: "#0b1117",
+            background: "linear-gradient(150deg, #061226 0%, #0b2248 100%)",
             color: "#f8fafc",
             fontFamily: "system-ui, sans-serif",
           }}
@@ -40,9 +40,10 @@ class AppErrorBoundary extends React.Component {
               maxWidth: "460px",
               width: "100%",
               padding: "24px",
-              borderRadius: "16px",
-              background: "#131b24",
-              border: "1px solid rgba(255,255,255,0.14)",
+              borderRadius: "18px",
+              background: "rgba(13, 30, 64, 0.78)",
+              backdropFilter: "blur(20px)",
+              border: "1px solid rgba(147,197,253,0.28)",
               textAlign: "center",
             }}
           >
@@ -58,7 +59,7 @@ class AppErrorBoundary extends React.Component {
                   padding: "10px 16px",
                   borderRadius: "10px",
                   border: "none",
-                  background: "#16a34a",
+                  background: "linear-gradient(135deg, #2563eb, #0ea5e9)",
                   color: "#fff",
                   fontWeight: 700,
                   cursor: "pointer",

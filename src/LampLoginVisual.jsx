@@ -3,6 +3,19 @@ import { useLang } from "./i18n.js";
 
 export const LAMP_MOODS = [
   {
+    id: "azure",
+    bn: "স্বচ্ছ নীল",
+    en: "Ice Blue",
+    accent: "#38bdf8",
+    accentSoft: "rgba(56, 189, 248, 0.26)",
+    glow: "rgba(59, 130, 246, 0.44)",
+    beam: "rgba(56, 189, 248, 0.30)",
+    shadeTop: "#e0f2fe",
+    shadeMid: "#7dd3fc",
+    shadeBot: "#2563eb",
+    btnGrad: "linear-gradient(135deg, #2563eb 0%, #0ea5e9 100%)",
+  },
+  {
     id: "amber",
     bn: "সোনালী উষ্ণ",
     en: "Warm Amber",
@@ -137,24 +150,24 @@ export default function LampLoginVisual({
         >
           <defs>
             <linearGradient id="lampShadeGrad" x1="115" y1="36" x2="115" y2="146" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" stopColor={isOn ? mood.shadeTop : "#4a3f2f"} />
-              <stop offset="55%" stopColor={isOn ? mood.shadeMid : "#2f281f"} />
-              <stop offset="100%" stopColor={isOn ? mood.shadeBot : "#1e1a15"} />
+              <stop offset="0%" stopColor={isOn ? mood.shadeTop : "#263f6b"} />
+              <stop offset="55%" stopColor={isOn ? mood.shadeMid : "#172b50"} />
+              <stop offset="100%" stopColor={isOn ? mood.shadeBot : "#0d1b36"} />
             </linearGradient>
             <radialGradient id="lampInnerGlow" cx="0.5" cy="0.72" r="0.72">
-              <stop offset="0%" stopColor={isOn ? "#fffbeb" : "#f59e0b"} stopOpacity={isOn ? 0.96 : 0.28} />
-              <stop offset="52%" stopColor={isOn ? mood.accent : "#b45309"} stopOpacity={isOn ? 0.68 : 0.16} />
-              <stop offset="100%" stopColor="#090a0e" stopOpacity="0" />
+              <stop offset="0%" stopColor={isOn ? "#f0f9ff" : "#38bdf8"} stopOpacity={isOn ? 0.96 : 0.28} />
+              <stop offset="52%" stopColor={isOn ? mood.accent : "#2563eb"} stopOpacity={isOn ? 0.68 : 0.18} />
+              <stop offset="100%" stopColor="#071329" stopOpacity="0" />
             </radialGradient>
             <radialGradient id="lampBulbCore" cx="0.5" cy="0.5" r="0.5">
-              <stop offset="0%" stopColor={isOn ? "#ffffff" : "#fde68a"} stopOpacity={isOn ? 0.98 : 0.45} />
-              <stop offset="55%" stopColor={isOn ? mood.shadeTop : "#f59e0b"} stopOpacity={isOn ? 0.9 : 0.22} />
+              <stop offset="0%" stopColor={isOn ? "#ffffff" : "#bae6fd"} stopOpacity={isOn ? 0.98 : 0.45} />
+              <stop offset="55%" stopColor={isOn ? mood.shadeTop : "#38bdf8"} stopOpacity={isOn ? 0.9 : 0.22} />
               <stop offset="100%" stopColor={mood.accent} stopOpacity="0" />
             </radialGradient>
             <linearGradient id="lampPoleGrad" x1="0" y1="0" x2="1" y2="0">
-              <stop offset="0%" stopColor="#35312c" />
-              <stop offset="50%" stopColor={isOn ? "#927c5c" : "#5e564a"} />
-              <stop offset="100%" stopColor="#211f1c" />
+              <stop offset="0%" stopColor="#263348" />
+              <stop offset="50%" stopColor={isOn ? "#7c94b8" : "#4b5e7c"} />
+              <stop offset="100%" stopColor="#162133" />
             </linearGradient>
           </defs>
 
@@ -266,17 +279,17 @@ export default function LampLoginVisual({
               }}
             >
               {!isOn && (
-                <circle cx="172" cy="218" r="14" fill="rgba(245, 158, 11, 0.22)" />
+                <circle cx="172" cy="218" r="14" fill="rgba(56, 189, 248, 0.24)" />
               )}
-              <circle cx="172" cy="208" r="3.2" fill={isOn ? mood.accent : "#f59e0b"} />
+              <circle cx="172" cy="208" r="3.2" fill={isOn ? mood.accent : "#38bdf8"} />
               <rect
                 x="167"
                 y="211"
                 width="10"
                 height="17"
                 rx="5"
-                fill={isOn ? "#f5d796" : "#fbbf24"}
-                stroke="rgba(255,255,255,0.42)"
+                fill={isOn ? "#bae6fd" : "#7dd3fc"}
+                stroke="rgba(255,255,255,0.48)"
                 strokeWidth="1"
               />
             </g>

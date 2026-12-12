@@ -24,7 +24,7 @@ export const FIN_CATEGORIES = [
     shortEn: "Student Income",
     subBn: "শিক্ষার্থীর বার্ষিক খরচ শীট থেকে স্বয়ংক্রিয়ভাবে আসা ফি ও আদায়",
     subEn: "Auto-synced from Student Annual Costs sheet",
-    accent: "#059669",
+    accent: "#0d9488",
     subHeads: [],
   },
   {
@@ -1832,7 +1832,7 @@ export default function FinancialAccountsModule({
           <div className="fin-panel-head">
             <h3>{L("মাসভিত্তিক আয় ও ব্যয় প্রবাহ", "Monthly Income vs Expense")}</h3>
             <span className="fin-muted-line">
-              <span className="fin-leg-item"><i style={{ background: "#059669" }} /> {L("আয়", "Income")}</span>
+              <span className="fin-leg-item"><i style={{ background: "#0d9488" }} /> {L("আয়", "Income")}</span>
               {" · "}
               <span className="fin-leg-item"><i style={{ background: "#dc2626" }} /> {L("ব্যয়", "Expense")}</span>
             </span>
