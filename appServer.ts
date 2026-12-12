@@ -45,6 +45,11 @@ import {
   sanitizeDeveloperProfile,
   loadDeveloperProfileFromSupabase,
   saveDeveloperProfileToSupabase,
+  LEADERSHIP_PROFILE_KEYS,
+  DEFAULT_LEADERSHIP_PROFILES,
+  sanitizeLeadershipProfiles,
+  loadLeadershipProfilesFromSupabase,
+  saveLeadershipProfilesToSupabase,
   broadcastSchoolUpdate,
   ensure2026TenFullInfoSeedInSupabase,
   type StudentAuthEntry,
@@ -147,6 +152,7 @@ const RECRUITMENT_FILE = path.join(AUTH_DATA_DIR, "recruitment-applications.json
 const STAFF_AUTH_FILE = path.join(AUTH_DATA_DIR, "staff-auth.json");
 const LOCAL_ADMISSIONS_FILE = path.join(AUTH_DATA_DIR, "local-admissions.json");
 const DEVELOPER_PROFILE_FILE = path.join(AUTH_DATA_DIR, "developer-profile.json");
+const LEADERSHIP_PROFILES_FILE = path.join(AUTH_DATA_DIR, "leadership-profiles.json");
 
 interface ClaimedMaster {
   email: string;
@@ -1054,6 +1060,78 @@ function mergeDeveloperProfileIntoSettings(
       ? (settingsObj as Record<string, unknown>)
       : {};
   return { ...base, ...devProfile };
+}
+
+interface StoredLeadershipProfilesFile {
+  configured?: boolean;
+  updatedAt?: string;
+  profiles?: Record<string, string>;
+}
+
+async function resolveLeadershipProfiles(): Promise<Record<string, string> | null> {
+  if (getSupabaseConfig().configured) {
+    const dbProfiles = await loadLeadershipProfilesFromSupabase();
+    if (dbProfiles) {
+      try {
+        writeJsonFile(LEADERSHIP_PROFILES_FILE, {
+          configured: true,
+          updatedAt: new Date().toISOString(),
+          profiles: dbProfiles,
+        });
+      } catch {
+        // Ignore read-only FS
+      }
+      return dbProfiles;
+    }
+  }
+  const localFile = readJsonFile<StoredLeadershipProfilesFile>(LEADERSHIP_PROFILES_FILE, {});
+  if (localFile && localFile.configured && localFile.profiles && typeof localFile.profiles === "object") {
+    return sanitizeLeadershipProfiles(localFile.profiles, DEFAULT_LEADERSHIP_PROFILES);
+  }
+  return null;
+}
+
+async function persistLeadershipProfiles(
+  profilesInput: Record<string, unknown>,
+  fallbackBase?: Record<string, string> | null
+): Promise<Record<string, string>> {
+  const cleanProfiles = sanitizeLeadershipProfiles(profilesInput, fallbackBase || DEFAULT_LEADERSHIP_PROFILES);
+  for (const photoKey of ["founderPhoto", "principalPhoto", "vicePrincipalPhoto"] as const) {
+    if (cleanProfiles[photoKey] && cleanProfiles[photoKey].startsWith("data:image/")) {
+      try {
+        const uploaded = await uploadStaffAccountPhotoToSupabase(cleanProfiles[photoKey]);
+        if (uploaded.url) cleanProfiles[photoKey] = uploaded.url;
+      } catch {
+        // Keep inline base64 fallback if storage upload unavailable
+      }
+    }
+  }
+  const now = new Date().toISOString();
+  try {
+    writeJsonFile(LEADERSHIP_PROFILES_FILE, {
+      configured: true,
+      updatedAt: now,
+      profiles: cleanProfiles,
+    });
+  } catch {
+    // Ignore read-only FS
+  }
+  if (getSupabaseConfig().configured) {
+    await saveLeadershipProfilesToSupabase(cleanProfiles);
+  }
+  return cleanProfiles;
+}
+
+function mergeLeadershipIntoSettings(
+  settingsObj: unknown,
+  leadershipProfiles: Record<string, string> | null
+): Record<string, unknown> | unknown {
+  if (!leadershipProfiles) return settingsObj;
+  const base =
+    settingsObj && typeof settingsObj === "object" && !Array.isArray(settingsObj)
+      ? (settingsObj as Record<string, unknown>)
+      : {};
+  return { ...base, ...leadershipProfiles };
 }
 
 function findUnauthorizedDevKeyChange(
@@ -2385,22 +2463,30 @@ export function createApiApp(): express.Express {
 
   app.get("/api/school/public", async (_req: Request, res: Response) => {
     await ensureServer2026StudentsSeededOnce();
-    const [snap, devProf] = await Promise.all([loadPublicSnapshot(), resolveDeveloperProfile()]);
+    const [snap, devProf, leaderProf] = await Promise.all([
+      loadPublicSnapshot(),
+      resolveDeveloperProfile(),
+      resolveLeadershipProfiles(),
+    ]);
     if (snap.ok && snap.data) {
       const d = snap.data as Record<string, unknown>;
+      const withLeader = mergeLeadershipIntoSettings(d.settings, leaderProf);
       return res.json({
         ...snap,
         ...(devProf ? { developerProfile: devProf } : {}),
+        ...(leaderProf ? { leadershipProfiles: leaderProf } : {}),
         data: {
           ...d,
           ...(devProf ? { developerProfile: devProf } : {}),
-          settings: mergeDeveloperProfileIntoSettings(d.settings, devProf),
+          ...(leaderProf ? { leadershipProfiles: leaderProf } : {}),
+          settings: mergeDeveloperProfileIntoSettings(withLeader, devProf),
         },
       });
     }
     res.json({
       ...snap,
       ...(devProf ? { developerProfile: devProf } : {}),
+      ...(leaderProf ? { leadershipProfiles: leaderProf } : {}),
     });
   });
 
@@ -3161,13 +3247,21 @@ export function createApiApp(): express.Express {
           const dbRecs = Array.isArray(d.recruitmentApplications) ? d.recruitmentApplications : [];
           const resolvedRecs = dbRecs.length > 0 ? dbRecs : await resolveRecruitmentApplications();
           const staffAccounts = (await resolveStaffAccounts()).map(sanitizeStaffAccount);
-          const devProf = await resolveDeveloperProfile();
+          const [devProf, leaderProf] = await Promise.all([
+            resolveDeveloperProfile(),
+            resolveLeadershipProfiles(),
+          ]);
+          const mergedSettings = mergeDeveloperProfileIntoSettings(
+            mergeLeadershipIntoSettings(d.settings, leaderProf),
+            devProf
+          );
           return res.json({
             ...snap,
             data: {
               ...d,
-              settings: mergeDeveloperProfileIntoSettings(d.settings, devProf),
+              settings: mergedSettings,
               ...(devProf ? { developerProfile: devProf } : {}),
+              ...(leaderProf ? { leadershipProfiles: leaderProf } : {}),
               studentPasswords,
               recruitmentApplications: resolvedRecs,
               staffAccounts,
@@ -3209,16 +3303,23 @@ export function createApiApp(): express.Express {
           "recruitment",
           "financial-accounts",
         ]);
-        const devProf = await resolveDeveloperProfile();
+        const [devProf, leaderProf] = await Promise.all([
+          resolveDeveloperProfile(),
+          resolveLeadershipProfiles(),
+        ]);
         return res.json({
           ...snap,
           data: {
             ...safeStaffD,
             settings: mergeDeveloperProfileIntoSettings(
-              scrubSettingsForRestricted(safeStaffD.settings),
+              mergeLeadershipIntoSettings(
+                scrubSettingsForRestricted(safeStaffD.settings),
+                leaderProf
+              ),
               devProf
             ),
             ...(devProf ? { developerProfile: devProf } : {}),
+            ...(leaderProf ? { leadershipProfiles: leaderProf } : {}),
             yearState: filterYearStateForUser(safeStaffD.yearState, u),
             students: allowStudents ? safeStaffD.students : [],
             studentCosts: allowFeesAndCosts ? safeStaffD.studentCosts : [],
@@ -3310,7 +3411,10 @@ export function createApiApp(): express.Express {
       const allowFeesLocal = isMasterUser || canViewAnyModule(u, ["students", "fees", "student-costs", "financial-accounts", "dashboard"]);
       const allowAdmissionsLocal = isMasterUser || canViewAnyModule(u, ["admissions", "students"]);
       const allowFinLocal = isMasterUser || canViewAnyModule(u, ["financial-accounts"]);
-      const devProfLocal = await resolveDeveloperProfile();
+      const [devProfLocal, leaderProfLocal] = await Promise.all([
+        resolveDeveloperProfile(),
+        resolveLeadershipProfiles(),
+      ]);
       return res.json({
         ok: true,
         configured: snap.configured,
@@ -3325,6 +3429,7 @@ export function createApiApp(): express.Express {
             : [],
           studentFeePayments: feePayments,
           ...(devProfLocal ? { developerProfile: devProfLocal } : {}),
+          ...(leaderProfLocal ? { leadershipProfiles: leaderProfLocal } : {}),
           ...(canViewAnyModule(u, ["recruitment"]) ? { recruitmentApplications } : {}),
           ...(adminStudentPasswords ? { studentPasswords: adminStudentPasswords } : {}),
           ...(staffAccounts ? { staffAccounts } : {}),
@@ -3560,6 +3665,16 @@ export function createApiApp(): express.Express {
               }
             }
           }
+        }
+      }
+
+      // Persist Founder, Principal photo, & Vice-Principal profiles when authorized settings editors save settings
+      if ((isMasterUser || allowedEditSlices?.has("settings")) && changes.settings && typeof changes.settings === "object") {
+        const sObj = changes.settings as Record<string, unknown>;
+        if (LEADERSHIP_PROFILE_KEYS.some((k) => k in sObj)) {
+          const existingLeader = await resolveLeadershipProfiles();
+          const savedLeader = await persistLeadershipProfiles(sObj, existingLeader);
+          changes.settings = { ...sObj, ...savedLeader };
         }
       }
 

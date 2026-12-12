@@ -435,7 +435,7 @@ export async function loadPublicSnapshot() {
       extraActsRes.rows
     );
 
-    const [teacherMetaMap, savedRoutine, savedYearState, savedExamSeatPlans, savedCirculars, savedHomework, savedAchievements, savedDevProfile] = await Promise.all([
+    const [teacherMetaMap, savedRoutine, savedYearState, savedExamSeatPlans, savedCirculars, savedHomework, savedAchievements, savedDevProfile, savedLeadershipProfiles] = await Promise.all([
       loadTeacherMetaMapFromSupabase(client),
       loadRoutineFromSupabase(client),
       loadYearStateFromSupabase(client),
@@ -444,17 +444,20 @@ export async function loadPublicSnapshot() {
       loadHomeworkFromSupabase(client),
       loadAchievementsFromSupabase(client),
       loadDeveloperProfileFromSupabase(client),
+      loadLeadershipProfilesFromSupabase(client),
     ]);
 
     const mappedSettings = mapSettingsFromDb(settingsRes.data as Record<string, unknown> | null);
     const mergedSettings = mappedSettings
       ? {
           ...mappedSettings,
+          ...(savedLeadershipProfiles || {}),
           ...(savedDevProfile || {}),
           ...(savedExamSeatPlans ? { examSeatPlans: savedExamSeatPlans } : {}),
         }
-      : savedDevProfile || savedExamSeatPlans
+      : savedDevProfile || savedLeadershipProfiles || savedExamSeatPlans
       ? {
+          ...(savedLeadershipProfiles || {}),
           ...(savedDevProfile || {}),
           ...(savedExamSeatPlans ? { examSeatPlans: savedExamSeatPlans } : {}),
         }
@@ -467,6 +470,7 @@ export async function loadPublicSnapshot() {
       data: {
         settings: mergedSettings,
         ...(savedDevProfile ? { developerProfile: savedDevProfile } : {}),
+        ...(savedLeadershipProfiles ? { leadershipProfiles: savedLeadershipProfiles } : {}),
         classes,
         subjects: subjectsRes.rows.map((r) => ({
           id: String(r.id || ""),
@@ -911,6 +915,10 @@ export async function loadFullSnapshot(includeOfficeSensitive: boolean) {
                 cat !== "__system_years__" &&
                 id !== "__school_financial_accounts_v1__" &&
                 cat !== "__system_financial_accounts__" &&
+                id !== "__developer_profile_v1__" &&
+                cat !== "__system_developer_profile__" &&
+                id !== "__leadership_profiles_v1__" &&
+                cat !== "__system_leadership_profiles__" &&
                 id !== "__seed_2026_full10_v1__" &&
                 cat !== "__system_seed__"
               );
@@ -958,11 +966,18 @@ export async function syncSlicesToSupabase(
     options.isMaster || Boolean(options.allowedDeleteSlices?.has(slice));
 
   try {
-    // ১. স্কুল সেটিংস
+    // ১. স্কুল সেটিংস (এবং নেতৃত্বের ছবি/বাণী)
     if (canEditSlice("settings") && changes.settings && typeof changes.settings === "object") {
+      const incomingSettings = changes.settings as Record<string, unknown>;
       await upsertInChunks(client, "school_settings", [
-        mapSettingsToDb(changes.settings as Record<string, unknown>),
+        mapSettingsToDb(incomingSettings),
       ]);
+      const hasLeadershipKey = LEADERSHIP_PROFILE_KEYS.some((k) => k in incomingSettings);
+      if (hasLeadershipKey) {
+        const existingLeader = (await loadLeadershipProfilesFromSupabase(client)) || DEFAULT_LEADERSHIP_PROFILES;
+        const cleanLeader = sanitizeLeadershipProfiles(incomingSettings, existingLeader);
+        await saveLeadershipProfilesToSupabase(cleanLeader, client);
+      }
       touchedTables.push("school_settings");
     }
 
@@ -4118,6 +4133,9 @@ function sanitizeDevPhotoValue(raw: unknown): string {
   if (/^data:image\/(?:jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=\r\n]+$/i.test(s)) {
     return s.length <= 2_600_000 ? s : "";
   }
+  if (/^\/(?:assets|api\/media)\/[A-Za-z0-9._\-\/]+$/.test(s) && !s.includes("..")) {
+    return s.slice(0, 600);
+  }
   return sanitizeDevHttpUrl(s);
 }
 
@@ -4208,4 +4226,102 @@ export async function saveDeveloperProfileToSupabase(
     return false;
   }
 }
+
+export const LEADERSHIP_PROFILE_KEYS = [
+  "founderName",
+  "founderPhoto",
+  "founderMsg",
+  "principalPhoto",
+  "vicePrincipalName",
+  "vicePrincipalPhoto",
+  "vicePrincipalMsg",
+] as const;
+
+export const DEFAULT_LEADERSHIP_PROFILES: Record<string, string> = {
+  founderName: "",
+  founderPhoto: "",
+  founderMsg: "",
+  principalPhoto: "",
+  vicePrincipalName: "",
+  vicePrincipalPhoto: "",
+  vicePrincipalMsg: "",
+};
+
+export function sanitizeLeadershipProfiles(
+  raw: unknown,
+  fallbackBase?: Record<string, unknown> | null
+): Record<string, string> {
+  const src = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
+  const fb =
+    fallbackBase && typeof fallbackBase === "object" && !Array.isArray(fallbackBase)
+      ? fallbackBase
+      : DEFAULT_LEADERSHIP_PROFILES;
+  const pickText = (k: string, maxLen = 200) => {
+    const val = k in src ? src[k] : fb[k];
+    return typeof val === "string" ? val.trim().slice(0, maxLen) : "";
+  };
+  return {
+    founderName: pickText("founderName", 180),
+    founderPhoto: sanitizeDevPhotoValue("founderPhoto" in src ? src.founderPhoto : fb.founderPhoto),
+    founderMsg: pickText("founderMsg", 2400),
+    principalPhoto: sanitizeDevPhotoValue("principalPhoto" in src ? src.principalPhoto : fb.principalPhoto),
+    vicePrincipalName: pickText("vicePrincipalName", 180),
+    vicePrincipalPhoto: sanitizeDevPhotoValue("vicePrincipalPhoto" in src ? src.vicePrincipalPhoto : fb.vicePrincipalPhoto),
+    vicePrincipalMsg: pickText("vicePrincipalMsg", 2400),
+  };
+}
+
+export async function loadLeadershipProfilesFromSupabase(
+  clientArg?: SupabaseClient | null
+): Promise<Record<string, string> | null> {
+  const client = clientArg || getSupabaseClient();
+  if (!client) return null;
+  try {
+    const { data, error } = await client
+      .from("office_docs")
+      .select("id, category, note")
+      .eq("id", "__leadership_profiles_v1__")
+      .maybeSingle();
+    if (error || !data || String(data.category || "") !== "__system_leadership_profiles__") {
+      return null;
+    }
+    const parsed = JSON.parse(String(data.note || "null"));
+    if (!parsed || typeof parsed !== "object") return null;
+    const rawProfiles =
+      (parsed as Record<string, unknown>).profiles &&
+      typeof (parsed as Record<string, unknown>).profiles === "object"
+        ? ((parsed as Record<string, unknown>).profiles as Record<string, unknown>)
+        : (parsed as Record<string, unknown>);
+    return sanitizeLeadershipProfiles(rawProfiles, DEFAULT_LEADERSHIP_PROFILES);
+  } catch {
+    return null;
+  }
+}
+
+export async function saveLeadershipProfilesToSupabase(
+  profiles: Record<string, string>,
+  clientArg?: SupabaseClient | null
+): Promise<boolean> {
+  const client = clientArg || getSupabaseClient();
+  if (!client) return false;
+  try {
+    const now = new Date().toISOString();
+    const clean = sanitizeLeadershipProfiles(profiles, DEFAULT_LEADERSHIP_PROFILES);
+    const { error } = await client.from("office_docs").upsert(
+      {
+        id: "__leadership_profiles_v1__",
+        title: "Founder, Principal & Vice-Principal Profiles",
+        category: "__system_leadership_profiles__",
+        doc_date: now.slice(0, 10),
+        note: JSON.stringify({ configured: true, updatedAt: now, profiles: clean }),
+        updated_at: now,
+      },
+      { onConflict: "id" }
+    );
+    return !error;
+  } catch {
+    return false;
+  }
+}
+
 

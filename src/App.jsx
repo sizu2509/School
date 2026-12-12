@@ -1533,6 +1533,35 @@ function pickDevInfo(src) {
   return out;
 }
 
+const LEADERSHIP_SETTING_KEYS = [
+  "founderName",
+  "founderPhoto",
+  "founderMsg",
+  "principalPhoto",
+  "vicePrincipalName",
+  "vicePrincipalPhoto",
+  "vicePrincipalMsg",
+];
+
+const DEFAULT_LEADERSHIP_INFO = {
+  founderName: "",
+  founderPhoto: "",
+  founderMsg: "",
+  principalPhoto: "",
+  vicePrincipalName: "",
+  vicePrincipalPhoto: "",
+  vicePrincipalMsg: "",
+};
+
+function pickLeadershipInfo(src) {
+  if (!src || typeof src !== "object") return {};
+  const out = {};
+  for (const k of LEADERSHIP_SETTING_KEYS) {
+    if (typeof src[k] === "string") out[k] = src[k];
+  }
+  return out;
+}
+
 function buildFreshYearSnapshot(targetYear, baseData) {
   const yr = normalizeYearId(targetYear);
   const classes = Array.isArray(baseData?.classes) && baseData.classes.length
@@ -1547,6 +1576,7 @@ function buildFreshYearSnapshot(targetYear, baseData) {
       principalName: "", principalPhone: "", idLogo: "", principalSignature: "",
       principalMsg: "শিক্ষাই জাতির মেরুদণ্ড।", defaultLang: getAppLang(),
       fb: "", yt: "", ig: "",
+      ...DEFAULT_LEADERSHIP_INFO,
       ...DEFAULT_DEV_INFO
     },
     classes,
@@ -1933,6 +1963,7 @@ function emptyData(activeYear = DEFAULT_ACTIVE_YEAR) {
       principalMsg: "শিক্ষাই জাতির মেরুদণ্ড। আমাদের লক্ষ্য প্রতিটি শিক্ষার্থীকে জ্ঞান, চরিত্র ও মানবিক মূল্যবোধে গড়ে তোলা — যাতে তারা আগামীর বাংলাদেশ গড়ার কারিগর হতে পারে।",
       defaultLang: "bn",
       fb: "", yt: "", ig: "",
+      ...DEFAULT_LEADERSHIP_INFO,
       ...DEFAULT_DEV_INFO
     },
     students, teachers, classes, subjects,
@@ -1956,6 +1987,7 @@ function sampleData(activeYear = DEFAULT_ACTIVE_YEAR) {
     principalMsg: "আমাদের বিদ্যালয়ে প্রতিটি শিশুই একেকটি সম্ভাবনা। আমরা শুধু পাঠ্যপুস্তকের জ্ঞান নয়, শৃঙ্খলা, সততা ও মানবিকতাও শেখাই। অভিভাবকদের সহযোগিতায় আমাদের শিক্ষার্থীরা প্রতি বছর বোর্ড পরীক্ষায় চমৎকার ফল করছে।",
     defaultLang: getAppLang(),
     fb: "", yt: "", ig: "",
+    ...DEFAULT_LEADERSHIP_INFO,
     ...DEFAULT_DEV_INFO
   };
   d.classes = defaultClasses();
@@ -2063,7 +2095,8 @@ const IC = {
   mail: "M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z M22 6l-10 7L2 6",
   phone: "M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z",
   pin: "M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z M12 13a3 3 0 1 0 0-6 3 3 0 0 0 0 6z",
-  code: "M16 18l6-6-6-6 M8 6l-6 6 6 6"
+  code: "M16 18l6-6-6-6 M8 6l-6 6 6 6",
+  share: "M18 8a3 3 0 1 0-2.83-4H15a3 3 0 0 0 .17 1L8.91 8.7a3 3 0 1 0 0 6.6l6.26 3.7a3 3 0 1 0 .99-1.7L9.9 13.6a3 3 0 0 0 0-3.2l6.26-3.7A3 3 0 0 0 18 8z"
 };
 
 const OFFICIAL_EDU_PORTALS = [
@@ -2203,6 +2236,19 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, open
   const [page, setPage] = useState("home"); // home | notices | teachers | principal | contact | govt-links
   const [openLandingSec, setOpenLandingSec] = useState(null);
   const [publicTeacherId, setPublicTeacherId] = useState(null);
+  const [devSocOpen, setDevSocOpen] = useState(false);
+  const [leaderModal, setLeaderModal] = useState(null);
+  useEffect(() => {
+    if (!devSocOpen && !leaderModal) return;
+    const onKeyDown = e => {
+      if (e.key === "Escape") {
+        setDevSocOpen(false);
+        setLeaderModal(null);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [devSocOpen, leaderModal]);
   const [eduLinkCat, setEduLinkCat] = useState("all");
   const [officialNotices, setOfficialNotices] = useState([]);
   const [officialSources, setOfficialSources] = useState([]);
@@ -2550,16 +2596,23 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, open
     </div>
   );
 
-  const PrincipalBlock = () => (
-    <div className="card principal">
-      <div className="p-ava">{(s.principalName || L("প্র", "P")).trim().charAt(0)}</div>
-      <div>
-        <blockquote>“{s.principalMsg}”</blockquote>
-        <div className="p-name">{s.principalName || L("প্রধান শিক্ষক", "Head Teacher")}</div>
-        <div className="p-role">{L("প্রধান শিক্ষক", "Principal")}, {s.name}</div>
+  const PrincipalBlock = () => {
+    const pPhoto = safeAssetUrl(s.principalPhoto || "");
+    return (
+      <div className="card principal">
+        {pPhoto ? (
+          <img src={pPhoto} alt={s.principalName || L("প্রধান শিক্ষক", "Principal")} className="p-ava-img" />
+        ) : (
+          <div className="p-ava">{(s.principalName || L("প্র", "P")).trim().charAt(0)}</div>
+        )}
+        <div>
+          <blockquote>“{s.principalMsg}”</blockquote>
+          <div className="p-name">{s.principalName || L("প্রধান শিক্ষক", "Head Teacher")}</div>
+          <div className="p-role">{L("প্রধান শিক্ষক", "Principal")}, {s.name}</div>
+        </div>
       </div>
-    </div>
-  );
+    );
+  };
 
   const ContactBlock = () => (
     <div className="grid2">
@@ -3160,7 +3213,7 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, open
       <footer className="site-foot">
         <div className="foot-prism-bar" aria-hidden="true" />
         <div className="wrap">
-          <div className="cols">
+          <div className="cols cols-two">
             <div>
               <h3>🎓 {s.name}</h3>
               <p>{s.motto}</p>
@@ -3169,24 +3222,8 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, open
                 {s.fb && <a href={safeHttpUrl(s.fb) || s.fb} target="_blank" rel="noopener noreferrer" aria-label="School Facebook"><Icon d={IC.fb} size={18} /></a>}
                 {s.yt && <a href={safeHttpUrl(s.yt) || s.yt} target="_blank" rel="noopener noreferrer" aria-label="School YouTube"><Icon d={IC.yt} size={18} /></a>}
                 {s.ig && <a href={safeHttpUrl(s.ig) || s.ig} target="_blank" rel="noopener noreferrer" aria-label="School Instagram"><Icon d={IC.ig} size={18} /></a>}
-                {!s.fb && !s.yt && !s.ig && <span style={{ fontSize: "13px", color: "#9ac4ad" }}>{L("স্কুলের সোশ্যাল লিংক সেটিংস থেকে যোগ করুন", "Add school social links in Settings")}</span>}
+                {!s.fb && !s.yt && !s.ig && <span style={{ fontSize: "14px", color: "#bfdbfe" }}>{L("স্কুলের সোশ্যাল লিংক সেটিংস থেকে যোগ করুন", "Add school social links in Settings")}</span>}
               </div>
-            </div>
-            <div>
-              <h3>{L("দ্রুত লিংক", "Quick Links")}</h3>
-              <ul className="foot-links">
-                <li><button onClick={() => navTo("home")}>› {L("হোম", "Home")}</button></li>
-                <li><button onClick={() => navTo("notices")}>› {L("নোটিশ বোর্ড", "Notice Board")}</button></li>
-                <li><button onClick={() => navTo("circulars")}>› {L("সার্কুলার", "Circulars")}</button></li>
-                <li><button onClick={() => navTo("homework")}>› {L("বাড়ির কাজ", "Homework")}</button></li>
-                <li><button onClick={() => navTo("achievements")}>› {L("আমাদের অর্জনসমূহ", "Achievements")}</button></li>
-                <li><button onClick={() => navTo("govt-links")}>› {L("সরকারি লিংক", "Govt. Links")}</button></li>
-                <li><button onClick={() => navTo("teachers")}>› {L("শিক্ষকবৃন্দ", "Teachers")}</button></li>
-                <li><button onClick={() => navTo("principal")}>› {L("প্রধানের বার্তা", "Principal's Message")}</button></li>
-                <li><button onClick={openAdmission}>› {L("অনলাইন ভর্তি", "Online Admission")}</button></li>
-                <li><button onClick={openAdmissionPdf}>› {L("ভর্তি ফরম PDF", "Admission Form PDF")}</button></li>
-                <li>{user ? <button onClick={goConsole}>› {L("কনসোল খুলুন", "Open Console")}</button> : <button onClick={openLogin}>› {L("লগইন", "Login")}</button>}</li>
-              </ul>
             </div>
             <div>
               <h3>{L("প্রতিষ্ঠানের ঠিকানা", "School Address")}</h3>
@@ -3196,6 +3233,92 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, open
               {s.established && <p><b>{L("স্থাপিত:", "Established:")}</b> {fmtNum(s.established, lang)}</p>}
             </div>
           </div>
+
+          {(() => {
+            const leadershipItems = [
+              {
+                key: "founder",
+                roleLabel: L("প্রতিষ্ঠাতা (Founder)", "Founder"),
+                badgeShort: L("প্রতিষ্ঠাতা", "Founder"),
+                name: (s.founderName || "").trim(),
+                photo: safeAssetUrl(s.founderPhoto || ""),
+                msg: (s.founderMsg || "").trim(),
+                fallbackInitial: L("প্র", "F"),
+                placeholderMsg: L("প্রতিষ্ঠাতার বাণী সেটিংস থেকে যোগ করুন।", "Add Founder's message in Settings."),
+              },
+              {
+                key: "principal",
+                roleLabel: L("অধ্যক্ষ / প্রধান শিক্ষক (Principal)", "Principal"),
+                badgeShort: L("অধ্যক্ষ / প্রধান", "Principal"),
+                name: (s.principalName || "").trim(),
+                photo: safeAssetUrl(s.principalPhoto || ""),
+                msg: (s.principalMsg || "").trim(),
+                fallbackInitial: L("অ", "P"),
+                placeholderMsg: L("অধ্যক্ষ/প্রধান শিক্ষকের বাণী সেটিংস থেকে যোগ করুন।", "Add Principal's message in Settings."),
+              },
+              {
+                key: "vicePrincipal",
+                roleLabel: L("উপাধ্যক্ষ / সহকারী প্রধান (Vice-Principal)", "Vice-Principal"),
+                badgeShort: L("সহকারী প্রধান", "Vice-Principal"),
+                name: (s.vicePrincipalName || "").trim(),
+                photo: safeAssetUrl(s.vicePrincipalPhoto || ""),
+                msg: (s.vicePrincipalMsg || "").trim(),
+                fallbackInitial: L("স", "VP"),
+                placeholderMsg: L("সহকারী প্রধান/উপাধ্যক্ষের বাণী সেটিংস থেকে যোগ করুন।", "Add Vice-Principal's message in Settings."),
+              },
+            ];
+            return (
+              <div className="foot-leadership-section" aria-label={L("প্রতিষ্ঠাতা, প্রধান ও সহকারী প্রধানের বাণী", "Founder, Principal and Vice-Principal Messages")}>
+                <div className="foot-leadership-head">
+                  <h3>{L("প্রতিষ্ঠানের নেতৃত্ব ও বাণী", "Leadership & Messages")}</h3>
+                </div>
+                <div className="foot-leadership-grid">
+                  {leadershipItems.map(item => {
+                    const displayInitial = (item.name || item.fallbackInitial).charAt(0).toUpperCase();
+                    const hasMsg = Boolean(item.msg);
+                    return (
+                      <article
+                        key={item.key}
+                        className="foot-leader-card"
+                        onClick={() => hasMsg && setLeaderModal(item)}
+                        style={hasMsg ? { cursor: "pointer" } : undefined}
+                      >
+                        <div className="foot-leader-top">
+                          <div className="foot-leader-photo-wrap">
+                            {item.photo ? (
+                              <img src={item.photo} alt={item.name || item.roleLabel} className="foot-leader-photo" />
+                            ) : (
+                              <div className="foot-leader-fallback" aria-hidden="true">{displayInitial}</div>
+                            )}
+                          </div>
+                          <div className="foot-leader-meta">
+                            <span className="foot-leader-role">{item.roleLabel}</span>
+                            <div className="foot-leader-name">{item.name || L("নাম নির্ধারিত নয়", "Name not set")}</div>
+                          </div>
+                        </div>
+                        <p className={`foot-leader-msg${hasMsg ? "" : " is-empty"}`}>
+                          {hasMsg ? `“${item.msg}”` : item.placeholderMsg}
+                        </p>
+                        {hasMsg && item.msg.length > 120 && (
+                          <button
+                            type="button"
+                            className="foot-leader-readmore"
+                            onClick={e => {
+                              e.stopPropagation();
+                              setLeaderModal(item);
+                            }}
+                          >
+                            {L("সম্পূর্ণ বাণী পড়ুন ›", "Read full message ›")}
+                          </button>
+                        )}
+                      </article>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })()}
+
           {(() => {
             const hasKey = k => typeof s[k] === "string";
             const devPhotoUrl = safeAssetUrl(s.devPhoto || "");
@@ -3210,14 +3333,21 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, open
               : (hasKey("devAddress") ? s.devAddress : DEFAULT_DEV_INFO.devAddress);
             const devMob = (hasKey("devMobile") ? s.devMobile : DEFAULT_DEV_INFO.devMobile).trim();
             const devEmail = (hasKey("devEmail") ? s.devEmail : DEFAULT_DEV_INFO.devEmail).trim();
-            const waDigits = devMob.replace(/[^0-9]/g, "");
-            const waFallback = waDigits ? `https://wa.me/${waDigits.startsWith("88") ? waDigits : "88" + waDigits}` : "";
             const devFb = hasKey("devFb") ? safeHttpUrl(s.devFb) : DEFAULT_DEV_INFO.devFb;
-            const devWa = hasKey("devWa") ? safeHttpUrl(s.devWa) : (waFallback || DEFAULT_DEV_INFO.devWa);
+            const devWa = hasKey("devWa") ? safeHttpUrl(s.devWa) : DEFAULT_DEV_INFO.devWa;
             const devYt = hasKey("devYt") ? safeHttpUrl(s.devYt) : DEFAULT_DEV_INFO.devYt;
             const devIg = hasKey("devIg") ? safeHttpUrl(s.devIg) : DEFAULT_DEV_INFO.devIg;
             const devTg = hasKey("devTg") ? safeHttpUrl(s.devTg) : DEFAULT_DEV_INFO.devTg;
             const devWeb = hasKey("devWeb") ? safeHttpUrl(s.devWeb) : DEFAULT_DEV_INFO.devWeb;
+            const devSocialItems = [
+              devFb && { key: "fb", label: "Facebook", cls: "soc-fb", icon: IC.fb, href: devFb, external: true },
+              devWa && { key: "wa", label: "WhatsApp", cls: "soc-wa", icon: IC.wa, href: devWa, external: true },
+              devYt && { key: "yt", label: "YouTube", cls: "soc-yt", icon: IC.yt, href: devYt, external: true },
+              devIg && { key: "ig", label: "Instagram", cls: "soc-ig", icon: IC.ig, href: devIg, external: true },
+              devTg && { key: "tg", label: "Telegram", cls: "soc-tg", icon: IC.tg, href: devTg, external: true },
+              devWeb && { key: "web", label: L("ওয়েবসাইট / GitHub", "Website / GitHub"), cls: "soc-web", icon: IC.web, href: devWeb, external: true },
+              devEmail && { key: "mail", label: L("ইমেইল", "Email"), cls: "soc-mail", icon: IC.mail, href: `mailto:${devEmail}`, external: false },
+            ].filter(Boolean);
             const devInitials = (devName || "DEV")
               .split(/\s+/)
               .filter(Boolean)
@@ -3226,7 +3356,7 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, open
               .join("")
               .toUpperCase() || "DEV";
             const hasAnyDevInfo = Boolean(
-              devPhotoUrl || devName || devTitle || devAddr || devMob || devEmail || devFb || devWa || devYt || devIg || devTg || devWeb
+              devPhotoUrl || devName || devTitle || devAddr || devMob || devEmail || devSocialItems.length > 0
             );
             return (
               <>
@@ -3238,86 +3368,149 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, open
                 </div>
                 {hasAnyDevInfo && (
                   <div className="dev-foot-bottom-wrap">
-                    <div className="dev-card dev-card-bottom">
-                      <div className="dev-photo-box">
+                    <div className="dev-card dev-card-bottom is-compact">
+                      <div className="dev-photo-box is-compact">
                         {devPhotoUrl ? (
                           <img src={devPhotoUrl} alt={devName || L("ডেভেলপার", "Developer")} className="dev-photo-img" />
                         ) : (
                           <div className="dev-photo-fallback" aria-hidden="true">{devInitials}</div>
                         )}
                       </div>
-                      <div className="dev-bottom-body">
-                        <div className="dev-bottom-head">
-                          <div>
-                            <div className="dev-bottom-kicker">
-                              <Icon d={IC.code} size={14} /> {L("ডেভেলপার পরিচিতি ও যোগাযোগ", "Developer Information & Contact")}
-                            </div>
-                            {devName && <div className="dev-name">{devName}</div>}
-                            {devTitle && <div className="dev-role">{devTitle}</div>}
+                      <div className="dev-bottom-body is-compact">
+                        <div className="dev-bottom-head is-compact">
+                          <div className="dev-identity-line">
+                            <span className="dev-bottom-kicker">
+                              <Icon d={IC.code} size={13} /> {L("ডেভেলপার", "Developer")}
+                            </span>
+                            {devName && <span className="dev-name">{devName}</span>}
+                            {devTitle && <span className="dev-role">· {devTitle}</span>}
                           </div>
-                          {(devFb || devWa || devYt || devIg || devTg || devWeb || devEmail) && (
-                            <div className="dev-socials dev-bottom-socials" aria-label={L("ডেভেলপার সোশ্যাল মিডিয়া", "Developer social links")}>
-                              {devFb && (
-                                <a className="dev-soc-btn soc-fb" href={devFb} target="_blank" rel="noopener noreferrer" aria-label="Facebook" title="Facebook">
-                                  <Icon d={IC.fb} size={17} />
-                                </a>
-                              )}
-                              {devWa && (
-                                <a className="dev-soc-btn soc-wa" href={devWa} target="_blank" rel="noopener noreferrer" aria-label="WhatsApp" title="WhatsApp">
-                                  <Icon d={IC.wa} size={17} />
-                                </a>
-                              )}
-                              {devYt && (
-                                <a className="dev-soc-btn soc-yt" href={devYt} target="_blank" rel="noopener noreferrer" aria-label="YouTube" title="YouTube">
-                                  <Icon d={IC.yt} size={17} />
-                                </a>
-                              )}
-                              {devIg && (
-                                <a className="dev-soc-btn soc-ig" href={devIg} target="_blank" rel="noopener noreferrer" aria-label="Instagram" title="Instagram">
-                                  <Icon d={IC.ig} size={17} />
-                                </a>
-                              )}
-                              {devTg && (
-                                <a className="dev-soc-btn soc-tg" href={devTg} target="_blank" rel="noopener noreferrer" aria-label="Telegram" title="Telegram">
-                                  <Icon d={IC.tg} size={17} />
-                                </a>
-                              )}
-                              {devWeb && (
-                                <a className="dev-soc-btn soc-web" href={devWeb} target="_blank" rel="noopener noreferrer" aria-label="Website" title="Website / GitHub">
-                                  <Icon d={IC.web} size={17} />
-                                </a>
-                              )}
-                              {devEmail && (
-                                <a className="dev-soc-btn soc-mail" href={`mailto:${devEmail}`} aria-label="Email" title={`Email: ${devEmail}`}>
-                                  <Icon d={IC.mail} size={17} />
-                                </a>
-                              )}
+                          {devSocialItems.length > 0 && (
+                            <div className="dev-soc-hub-wrap">
+                              <button
+                                type="button"
+                                className="dev-soc-trigger"
+                                onClick={() => setDevSocOpen(v => !v)}
+                                aria-expanded={devSocOpen}
+                                aria-label={L("ডেভেলপারের সোশ্যাল আইকন দেখুন", "Show developer social links")}
+                                title={L("সোশ্যাল লিংক দেখুন", "View Social Links")}
+                              >
+                                <Icon d={IC.share} size={16} />
+                              </button>
                             </div>
                           )}
                         </div>
                         {(devAddr || devMob || devEmail) && (
-                          <div className="dev-info-list dev-bottom-details">
+                          <div className="dev-info-list dev-bottom-details is-compact">
                             {devAddr && (
                               <div className="dev-info-row">
-                                <Icon d={IC.pin} size={15} />
-                                <span><b>{L("ঠিকানা:", "Address:")}</b> {devAddr}</span>
+                                <Icon d={IC.pin} size={14} />
+                                <span>{devAddr}</span>
                               </div>
                             )}
                             {devMob && (
                               <div className="dev-info-row">
-                                <Icon d={IC.phone} size={15} />
-                                <span><b>{L("মোবাইল:", "Mobile:")}</b> <a href={`tel:${devMob}`}>{devMob}</a></span>
+                                <Icon d={IC.phone} size={14} />
+                                <a href={`tel:${devMob}`}>{devMob}</a>
                               </div>
                             )}
                             {devEmail && (
                               <div className="dev-info-row">
-                                <Icon d={IC.mail} size={15} />
-                                <span><b>{L("ইমেইল:", "Email:")}</b> <a href={`mailto:${devEmail}`}>{devEmail}</a></span>
+                                <Icon d={IC.mail} size={14} />
+                                <a href={`mailto:${devEmail}`}>{devEmail}</a>
                               </div>
                             )}
                           </div>
                         )}
                       </div>
+                    </div>
+
+                    {devSocOpen && (
+                      <div
+                        className="modal-bg dev-soc-modal-bg"
+                        role="dialog"
+                        aria-modal="true"
+                        aria-label={L("ডেভেলপারের সোশ্যাল মিডিয়া লিংক", "Developer Social Media Links")}
+                        onClick={e => {
+                          if (e.target === e.currentTarget) setDevSocOpen(false);
+                        }}
+                      >
+                        <div className="modal dev-soc-modal" onClick={e => e.stopPropagation()}>
+                          <div className="dev-soc-modal-head">
+                            <div className="dev-soc-modal-user">
+                              {devPhotoUrl ? (
+                                <img src={devPhotoUrl} alt={devName || L("ডেভেলপার", "Developer")} className="dev-soc-modal-ava" />
+                              ) : (
+                                <div className="dev-soc-modal-ava fallback">{devInitials}</div>
+                              )}
+                              <div>
+                                <h3 style={{ margin: 0, fontSize: 18 }}>{devName || L("ডেভেলপার", "Developer")}</h3>
+                                {devTitle && <p style={{ margin: "2px 0 0", fontSize: 14, color: "var(--muted)" }}>{devTitle}</p>}
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              className="icon-btn"
+                              onClick={() => setDevSocOpen(false)}
+                              aria-label={L("বন্ধ করুন", "Close")}
+                            >
+                              ✕
+                            </button>
+                          </div>
+                          <div className="dev-soc-modal-grid">
+                            {devSocialItems.length === 0 ? (
+                              <p style={{ margin: "8px 0", color: "var(--muted)", fontSize: 15 }}>
+                                {L("ডেভেলপার এখনো কোনো সোশ্যাল লিংক যোগ করেননি।", "No developer social links added yet.")}
+                              </p>
+                            ) : (
+                              devSocialItems.map(item => (
+                                <a
+                                  key={item.key}
+                                  className={`dev-soc-link-tile ${item.cls}`}
+                                  href={item.href}
+                                  target={item.external ? "_blank" : undefined}
+                                  rel={item.external ? "noopener noreferrer" : undefined}
+                                >
+                                  <span className="dev-soc-tile-icon"><Icon d={item.icon} size={20} /></span>
+                                  <span className="dev-soc-tile-label">{item.label}</span>
+                                </a>
+                              ))
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {leaderModal && (
+                  <div
+                    className="modal-bg"
+                    role="dialog"
+                    aria-modal="true"
+                    aria-label={leaderModal.roleLabel}
+                    onClick={e => {
+                      if (e.target === e.currentTarget) setLeaderModal(null);
+                    }}
+                  >
+                    <div className="modal leader-detail-modal" onClick={e => e.stopPropagation()}>
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 14, marginBottom: 14 }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
+                          {leaderModal.photo ? (
+                            <img src={leaderModal.photo} alt={leaderModal.name || leaderModal.roleLabel} className="leader-modal-photo" />
+                          ) : (
+                            <div className="leader-modal-fallback">
+                              {(leaderModal.name || leaderModal.fallbackInitial).charAt(0).toUpperCase()}
+                            </div>
+                          )}
+                          <div>
+                            <div style={{ fontSize: 13.5, fontWeight: 700, color: "var(--brand)" }}>{leaderModal.roleLabel}</div>
+                            <h2 style={{ margin: "2px 0 0" }}>{leaderModal.name || leaderModal.roleLabel}</h2>
+                          </div>
+                        </div>
+                        <button type="button" className="icon-btn" onClick={() => setLeaderModal(null)} aria-label={L("বন্ধ করুন", "Close")}>✕</button>
+                      </div>
+                      <blockquote className="leader-modal-quote">“{leaderModal.msg}”</blockquote>
                     </div>
                   </div>
                 )}
@@ -16469,7 +16662,68 @@ function SettingsForm({ data, setData, activeYear, toast, onPhoto, photoErr, dow
             {f.principalSignature ? <img src={f.principalSignature} alt={L("স্বাক্ষর", "Signature")} style={{ height: 38, maxWidth: 160, objectFit: "contain", marginTop: 6, border: "1px solid var(--line)", borderRadius: 6, padding: 2, background: "#fff" }} /> : (!canEdit && <span style={{ fontSize: 12.5, color: "var(--muted)" }}>—</span>)}
           </Field>
           {photoErr && <div className="full" style={{ color: "var(--danger)", fontSize: "13px" }}>{photoErr}</div>}
-          <Field label={L("প্রধানের বার্তা", "Principal's Message")} full><textarea rows="3" value={f.principalMsg || ""} onChange={set("principalMsg")} disabled={!canEdit} /></Field>
+
+          <div className="full settings-leadership-box">
+            <h4 className="settings-leadership-title">
+              {L("ফুটার নেতৃত্বের ছবি ও বাণী (Founder, Principal ও Vice-Principal)", "Footer Leadership Photos & Messages (Founder, Principal & Vice-Principal)")}
+            </h4>
+            <div className="settings-leadership-grid">
+              <div className="settings-leader-card">
+                <div className="settings-leader-badge">{L("১. প্রতিষ্ঠাতা (Founder)", "1. Founder")}</div>
+                <Field label={L("প্রতিষ্ঠাতার নাম", "Founder Name")}>
+                  <input value={f.founderName || ""} onChange={set("founderName")} placeholder={L("প্রতিষ্ঠাতার নাম লিখুন", "Enter Founder name")} disabled={!canEdit} />
+                </Field>
+                <Field label={L("প্রতিষ্ঠাতার ছবি আপলোড", "Upload Founder Photo")}>
+                  {(canEdit || canDelete) && (
+                    <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+                      {canEdit && <input type="file" accept="image/*" onChange={e => onPhoto && onPhoto(e, url => setF(prev => ({ ...prev, founderPhoto: url })))} />}
+                      {canDelete && f.founderPhoto && <button type="button" className="mini-btn red" onClick={() => setF(prev => ({ ...prev, founderPhoto: "" }))}>{L("মুছুন", "Remove")}</button>}
+                    </div>
+                  )}
+                  {f.founderPhoto && <img src={f.founderPhoto} alt={L("প্রতিষ্ঠাতা", "Founder")} className="settings-leader-preview" />}
+                </Field>
+                <Field label={L("প্রতিষ্ঠাতার বাণী", "Founder's Message")}>
+                  <textarea rows="3" value={f.founderMsg || ""} onChange={set("founderMsg")} placeholder={L("প্রতিষ্ঠাতার বাণী লিখুন...", "Write Founder's message...")} disabled={!canEdit} />
+                </Field>
+              </div>
+
+              <div className="settings-leader-card">
+                <div className="settings-leader-badge">{L("২. অধ্যক্ষ / প্রধান শিক্ষক (Principal)", "2. Principal")}</div>
+                <Field label={L("অধ্যক্ষ / প্রধানের ছবি আপলোড", "Upload Principal Photo")}>
+                  {(canEdit || canDelete) && (
+                    <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+                      {canEdit && <input type="file" accept="image/*" onChange={e => onPhoto && onPhoto(e, url => setF(prev => ({ ...prev, principalPhoto: url })))} />}
+                      {canDelete && f.principalPhoto && <button type="button" className="mini-btn red" onClick={() => setF(prev => ({ ...prev, principalPhoto: "" }))}>{L("মুছুন", "Remove")}</button>}
+                    </div>
+                  )}
+                  {f.principalPhoto && <img src={f.principalPhoto} alt={L("প্রধান শিক্ষক", "Principal")} className="settings-leader-preview" />}
+                </Field>
+                <Field label={L("অধ্যক্ষ / প্রধানের বার্তা", "Principal's Message")}>
+                  <textarea rows="4" value={f.principalMsg || ""} onChange={set("principalMsg")} placeholder={L("প্রধানের বার্তা লিখুন...", "Write Principal's message...")} disabled={!canEdit} />
+                </Field>
+              </div>
+
+              <div className="settings-leader-card">
+                <div className="settings-leader-badge">{L("৩. উপাধ্যক্ষ / সহকারী প্রধান (Vice-Principal)", "3. Vice-Principal")}</div>
+                <Field label={L("সহকারী প্রধান / উপাধ্যক্ষের নাম", "Vice-Principal Name")}>
+                  <input value={f.vicePrincipalName || ""} onChange={set("vicePrincipalName")} placeholder={L("সহকারী প্রধান/উপাধ্যক্ষের নাম লিখুন", "Enter Vice-Principal name")} disabled={!canEdit} />
+                </Field>
+                <Field label={L("সহকারী প্রধান / উপাধ্যক্ষের ছবি আপলোড", "Upload Vice-Principal Photo")}>
+                  {(canEdit || canDelete) && (
+                    <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+                      {canEdit && <input type="file" accept="image/*" onChange={e => onPhoto && onPhoto(e, url => setF(prev => ({ ...prev, vicePrincipalPhoto: url })))} />}
+                      {canDelete && f.vicePrincipalPhoto && <button type="button" className="mini-btn red" onClick={() => setF(prev => ({ ...prev, vicePrincipalPhoto: "" }))}>{L("মুছুন", "Remove")}</button>}
+                    </div>
+                  )}
+                  {f.vicePrincipalPhoto && <img src={f.vicePrincipalPhoto} alt={L("সহকারী প্রধান", "Vice-Principal")} className="settings-leader-preview" />}
+                </Field>
+                <Field label={L("সহকারী প্রধান / উপাধ্যক্ষের বাণী", "Vice-Principal's Message")}>
+                  <textarea rows="3" value={f.vicePrincipalMsg || ""} onChange={set("vicePrincipalMsg")} placeholder={L("সহকারী প্রধান/উপাধ্যক্ষের বাণী লিখুন...", "Write Vice-Principal's message...")} disabled={!canEdit} />
+                </Field>
+              </div>
+            </div>
+          </div>
+
           <Field label={L("Facebook পেজের লিংক", "Facebook Page URL")}><input value={f.fb || ""} onChange={set("fb")} placeholder="https://facebook.com/…" disabled={!canEdit} /></Field>
           <Field label={L("YouTube লিংক", "YouTube URL")}><input value={f.yt || ""} onChange={set("yt")} placeholder="https://youtube.com/…" disabled={!canEdit} /></Field>
           <Field label={L("Instagram লিংক", "Instagram URL")}><input value={f.ig || ""} onChange={set("ig")} placeholder="https://instagram.com/…" disabled={!canEdit} /></Field>
@@ -17161,10 +17415,14 @@ function AppInner() {
       const authDevObj = snapData.developerProfile && typeof snapData.developerProfile === "object"
         ? pickDevInfo(snapData.developerProfile)
         : {};
+      const authLeaderObj = snapData.leadershipProfiles && typeof snapData.leadershipProfiles === "object"
+        ? pickLeadershipInfo(snapData.leadershipProfiles)
+        : {};
       const mergedSettingsObj = {
         ...(prev.settings?.examSeatPlans ? { examSeatPlans: prev.settings.examSeatPlans } : {}),
         ...cleanBaseSettings(baseServerSnap.settings),
         ...cleanBaseSettings(snapData.settings),
+        ...authLeaderObj,
         ...authDevObj,
         ...(mergedExamStore ? { examSeatPlans: mergedExamStore } : {}),
       };
@@ -17330,10 +17588,14 @@ function AppInner() {
       const authDevObj = snapData.developerProfile && typeof snapData.developerProfile === "object"
         ? pickDevInfo(snapData.developerProfile)
         : {};
+      const authLeaderObj = snapData.leadershipProfiles && typeof snapData.leadershipProfiles === "object"
+        ? pickLeadershipInfo(snapData.leadershipProfiles)
+        : {};
       const mergedSettingsObj = isRestrictedStaff
         ? {
             ...cleanBaseSettings(baseServerSnap.settings),
             ...cleanBaseSettings(snapData.settings),
+            ...authLeaderObj,
             ...authDevObj,
             ...(mergedExamStore ? { examSeatPlans: mergedExamStore } : {}),
           }
@@ -17341,6 +17603,7 @@ function AppInner() {
             ...(prev.settings?.examSeatPlans ? { examSeatPlans: prev.settings.examSeatPlans } : {}),
             ...cleanBaseSettings(baseServerSnap.settings),
             ...cleanBaseSettings(snapData.settings),
+            ...authLeaderObj,
             ...authDevObj,
             ...(mergedExamStore ? { examSeatPlans: mergedExamStore } : {}),
           };
@@ -17723,19 +17986,21 @@ function AppInner() {
           lastSyncedAt: nowTimeBn(),
         }));
         if (showToast) toast(L("Supabase থেকে লাইভ ডেটা আপডেট হয়েছে", "Live data refreshed from Supabase"));
-      } else if (pub && pub.developerProfile && typeof pub.developerProfile === "object") {
-        const offlineDev = pickDevInfo(pub.developerProfile);
-        if (Object.keys(offlineDev).length > 0) {
+      } else if (pub && ((pub.developerProfile && typeof pub.developerProfile === "object") || (pub.leadershipProfiles && typeof pub.leadershipProfiles === "object"))) {
+        const offlineDev = pub.developerProfile && typeof pub.developerProfile === "object" ? pickDevInfo(pub.developerProfile) : {};
+        const offlineLeader = pub.leadershipProfiles && typeof pub.leadershipProfiles === "object" ? pickLeadershipInfo(pub.leadershipProfiles) : {};
+        const offlineMerged = { ...offlineLeader, ...offlineDev };
+        if (Object.keys(offlineMerged).length > 0) {
           applyingServerSnapRef.current = true;
           setData(prev => {
             const next = {
               ...prev,
-              settings: { ...(prev.settings || {}), ...offlineDev },
+              settings: { ...(prev.settings || {}), ...offlineMerged },
             };
             if (lastSyncedRef.current) {
               lastSyncedRef.current = {
                 ...lastSyncedRef.current,
-                settings: { ...(lastSyncedRef.current.settings || {}), ...offlineDev },
+                settings: { ...(lastSyncedRef.current.settings || {}), ...offlineMerged },
               };
             }
             return next;
@@ -17873,12 +18138,13 @@ function AppInner() {
     };
     const existingTarget = nextSnaps[targetYr];
     const curDev = pickDevInfo(curSnap.settings);
+    const curLeadership = pickLeadershipInfo(curSnap.settings);
     const builtRaw = existingTarget
       ? buildYearData(targetYr, existingTarget, curSnap.settings, nextAvail, nextSnaps)
       : buildYearData(targetYr, buildFreshYearSnapshot(targetYr, dataRef.current), curSnap.settings, nextAvail, nextSnaps);
     const builtTarget = {
       ...builtRaw,
-      settings: { ...(builtRaw.settings || {}), ...curDev },
+      settings: { ...(builtRaw.settings || {}), ...curLeadership, ...curDev },
     };
     const targetData = {
       ...builtTarget,
