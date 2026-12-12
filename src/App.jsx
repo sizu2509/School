@@ -1488,7 +1488,26 @@ function sortYearList(list) {
   return Array.from(set).filter(Boolean).sort((a, b) => Number(a) - Number(b));
 }
 
+const DEV_SETTING_KEYS = [
+  "devPhoto",
+  "devName",
+  "devNameEn",
+  "devTitleBn",
+  "devTitleEn",
+  "devAddress",
+  "devAddressEn",
+  "devMobile",
+  "devEmail",
+  "devFb",
+  "devWa",
+  "devYt",
+  "devIg",
+  "devTg",
+  "devWeb",
+];
+
 const DEFAULT_DEV_INFO = {
+  devPhoto: "",
   devName: "মোঃ সিজু আহমেদ",
   devNameEn: "Md. Sizu Ahmed",
   devTitleBn: "ফুল-স্ট্যাক ওয়েব ডেভেলপার",
@@ -1504,6 +1523,15 @@ const DEFAULT_DEV_INFO = {
   devTg: "https://t.me/",
   devWeb: "https://github.com/"
 };
+
+function pickDevInfo(src) {
+  if (!src || typeof src !== "object") return {};
+  const out = {};
+  for (const k of DEV_SETTING_KEYS) {
+    if (typeof src[k] === "string") out[k] = src[k];
+  }
+  return out;
+}
 
 function buildFreshYearSnapshot(targetYear, baseData) {
   const yr = normalizeYearId(targetYear);
@@ -3167,78 +3195,135 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, open
               <p><b>{L("ইমেইল:", "Email:")}</b> {s.email ? <a href={`mailto:${s.email}`}>{s.email}</a> : "—"}</p>
               {s.established && <p><b>{L("স্থাপিত:", "Established:")}</b> {fmtNum(s.established, lang)}</p>}
             </div>
-            <div>
-              {(() => {
-                const devName = lang === "en"
-                  ? (s.devNameEn || s.devName || DEFAULT_DEV_INFO.devNameEn)
-                  : (s.devName || DEFAULT_DEV_INFO.devName);
-                const devTitle = lang === "en"
-                  ? (s.devTitleEn || DEFAULT_DEV_INFO.devTitleEn)
-                  : (s.devTitleBn || DEFAULT_DEV_INFO.devTitleBn);
-                const devAddr = lang === "en"
-                  ? (s.devAddressEn || s.devAddress || DEFAULT_DEV_INFO.devAddressEn)
-                  : (s.devAddress || DEFAULT_DEV_INFO.devAddress);
-                const devMob = (s.devMobile || DEFAULT_DEV_INFO.devMobile).trim();
-                const devEmail = (s.devEmail || DEFAULT_DEV_INFO.devEmail).trim();
-                const waDigits = devMob.replace(/[^0-9]/g, "");
-                const waFallback = waDigits ? `https://wa.me/${waDigits.startsWith("88") ? waDigits : "88" + waDigits}` : DEFAULT_DEV_INFO.devWa;
-                const devFb = safeHttpUrl(s.devFb) || DEFAULT_DEV_INFO.devFb;
-                const devWa = safeHttpUrl(s.devWa) || waFallback;
-                const devYt = safeHttpUrl(s.devYt) || DEFAULT_DEV_INFO.devYt;
-                const devIg = safeHttpUrl(s.devIg) || DEFAULT_DEV_INFO.devIg;
-                const devTg = safeHttpUrl(s.devTg) || DEFAULT_DEV_INFO.devTg;
-                const devWeb = safeHttpUrl(s.devWeb) || DEFAULT_DEV_INFO.devWeb;
-                return (
-                  <div className="dev-card">
-                    <h3><Icon d={IC.code} size={18} /> {L("ডেভেলপার ঠিকানা", "Developer Address")}</h3>
-                    <div className="dev-name">{devName}</div>
-                    <div className="dev-role">{devTitle}</div>
-                    <div className="dev-info-list">
-                      <div className="dev-info-row">
-                        <Icon d={IC.pin} size={15} />
-                        <span><b>{L("ঠিকানা:", "Address:")}</b> {devAddr}</span>
+          </div>
+          {(() => {
+            const hasKey = k => typeof s[k] === "string";
+            const devPhotoUrl = safeAssetUrl(s.devPhoto || "");
+            const devName = lang === "en"
+              ? (hasKey("devNameEn") ? s.devNameEn : (hasKey("devName") ? s.devName : DEFAULT_DEV_INFO.devNameEn))
+              : (hasKey("devName") ? s.devName : DEFAULT_DEV_INFO.devName);
+            const devTitle = lang === "en"
+              ? (hasKey("devTitleEn") ? s.devTitleEn : DEFAULT_DEV_INFO.devTitleEn)
+              : (hasKey("devTitleBn") ? s.devTitleBn : DEFAULT_DEV_INFO.devTitleBn);
+            const devAddr = lang === "en"
+              ? (hasKey("devAddressEn") ? s.devAddressEn : (hasKey("devAddress") ? s.devAddress : DEFAULT_DEV_INFO.devAddressEn))
+              : (hasKey("devAddress") ? s.devAddress : DEFAULT_DEV_INFO.devAddress);
+            const devMob = (hasKey("devMobile") ? s.devMobile : DEFAULT_DEV_INFO.devMobile).trim();
+            const devEmail = (hasKey("devEmail") ? s.devEmail : DEFAULT_DEV_INFO.devEmail).trim();
+            const waDigits = devMob.replace(/[^0-9]/g, "");
+            const waFallback = waDigits ? `https://wa.me/${waDigits.startsWith("88") ? waDigits : "88" + waDigits}` : "";
+            const devFb = hasKey("devFb") ? safeHttpUrl(s.devFb) : DEFAULT_DEV_INFO.devFb;
+            const devWa = hasKey("devWa") ? safeHttpUrl(s.devWa) : (waFallback || DEFAULT_DEV_INFO.devWa);
+            const devYt = hasKey("devYt") ? safeHttpUrl(s.devYt) : DEFAULT_DEV_INFO.devYt;
+            const devIg = hasKey("devIg") ? safeHttpUrl(s.devIg) : DEFAULT_DEV_INFO.devIg;
+            const devTg = hasKey("devTg") ? safeHttpUrl(s.devTg) : DEFAULT_DEV_INFO.devTg;
+            const devWeb = hasKey("devWeb") ? safeHttpUrl(s.devWeb) : DEFAULT_DEV_INFO.devWeb;
+            const devInitials = (devName || "DEV")
+              .split(/\s+/)
+              .filter(Boolean)
+              .slice(0, 2)
+              .map(w => w[0])
+              .join("")
+              .toUpperCase() || "DEV";
+            const hasAnyDevInfo = Boolean(
+              devPhotoUrl || devName || devTitle || devAddr || devMob || devEmail || devFb || devWa || devYt || devIg || devTg || devWeb
+            );
+            return (
+              <>
+                <div className="foot-bottom">
+                  <span>© {fmtYear(curYr, lang)} {s.name} — {L("সর্বস্বত্ব সংরক্ষিত", "All Rights Reserved")}</span>
+                  {devName && (
+                    <span>{L("ডিজাইন ও ডেভেলপমেন্ট:", "Designed & Developed by")} <b>{devName}</b></span>
+                  )}
+                </div>
+                {hasAnyDevInfo && (
+                  <div className="dev-foot-bottom-wrap">
+                    <div className="dev-card dev-card-bottom">
+                      <div className="dev-photo-box">
+                        {devPhotoUrl ? (
+                          <img src={devPhotoUrl} alt={devName || L("ডেভেলপার", "Developer")} className="dev-photo-img" />
+                        ) : (
+                          <div className="dev-photo-fallback" aria-hidden="true">{devInitials}</div>
+                        )}
                       </div>
-                      <div className="dev-info-row">
-                        <Icon d={IC.phone} size={15} />
-                        <span><b>{L("মোবাইল:", "Mobile:")}</b> <a href={`tel:${devMob}`}>{devMob}</a></span>
+                      <div className="dev-bottom-body">
+                        <div className="dev-bottom-head">
+                          <div>
+                            <div className="dev-bottom-kicker">
+                              <Icon d={IC.code} size={14} /> {L("ডেভেলপার পরিচিতি ও যোগাযোগ", "Developer Information & Contact")}
+                            </div>
+                            {devName && <div className="dev-name">{devName}</div>}
+                            {devTitle && <div className="dev-role">{devTitle}</div>}
+                          </div>
+                          {(devFb || devWa || devYt || devIg || devTg || devWeb || devEmail) && (
+                            <div className="dev-socials dev-bottom-socials" aria-label={L("ডেভেলপার সোশ্যাল মিডিয়া", "Developer social links")}>
+                              {devFb && (
+                                <a className="dev-soc-btn soc-fb" href={devFb} target="_blank" rel="noopener noreferrer" aria-label="Facebook" title="Facebook">
+                                  <Icon d={IC.fb} size={17} />
+                                </a>
+                              )}
+                              {devWa && (
+                                <a className="dev-soc-btn soc-wa" href={devWa} target="_blank" rel="noopener noreferrer" aria-label="WhatsApp" title="WhatsApp">
+                                  <Icon d={IC.wa} size={17} />
+                                </a>
+                              )}
+                              {devYt && (
+                                <a className="dev-soc-btn soc-yt" href={devYt} target="_blank" rel="noopener noreferrer" aria-label="YouTube" title="YouTube">
+                                  <Icon d={IC.yt} size={17} />
+                                </a>
+                              )}
+                              {devIg && (
+                                <a className="dev-soc-btn soc-ig" href={devIg} target="_blank" rel="noopener noreferrer" aria-label="Instagram" title="Instagram">
+                                  <Icon d={IC.ig} size={17} />
+                                </a>
+                              )}
+                              {devTg && (
+                                <a className="dev-soc-btn soc-tg" href={devTg} target="_blank" rel="noopener noreferrer" aria-label="Telegram" title="Telegram">
+                                  <Icon d={IC.tg} size={17} />
+                                </a>
+                              )}
+                              {devWeb && (
+                                <a className="dev-soc-btn soc-web" href={devWeb} target="_blank" rel="noopener noreferrer" aria-label="Website" title="Website / GitHub">
+                                  <Icon d={IC.web} size={17} />
+                                </a>
+                              )}
+                              {devEmail && (
+                                <a className="dev-soc-btn soc-mail" href={`mailto:${devEmail}`} aria-label="Email" title={`Email: ${devEmail}`}>
+                                  <Icon d={IC.mail} size={17} />
+                                </a>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                        {(devAddr || devMob || devEmail) && (
+                          <div className="dev-info-list dev-bottom-details">
+                            {devAddr && (
+                              <div className="dev-info-row">
+                                <Icon d={IC.pin} size={15} />
+                                <span><b>{L("ঠিকানা:", "Address:")}</b> {devAddr}</span>
+                              </div>
+                            )}
+                            {devMob && (
+                              <div className="dev-info-row">
+                                <Icon d={IC.phone} size={15} />
+                                <span><b>{L("মোবাইল:", "Mobile:")}</b> <a href={`tel:${devMob}`}>{devMob}</a></span>
+                              </div>
+                            )}
+                            {devEmail && (
+                              <div className="dev-info-row">
+                                <Icon d={IC.mail} size={15} />
+                                <span><b>{L("ইমেইল:", "Email:")}</b> <a href={`mailto:${devEmail}`}>{devEmail}</a></span>
+                              </div>
+                            )}
+                          </div>
+                        )}
                       </div>
-                      <div className="dev-info-row">
-                        <Icon d={IC.mail} size={15} />
-                        <span><b>{L("ইমেইল:", "Email:")}</b> <a href={`mailto:${devEmail}`}>{devEmail}</a></span>
-                      </div>
-                    </div>
-                    <div className="dev-socials" aria-label={L("ডেভেলপার সোশ্যাল মিডিয়া", "Developer social links")}>
-                      <a className="dev-soc-btn soc-fb" href={devFb} target="_blank" rel="noopener noreferrer" aria-label="Facebook" title="Facebook">
-                        <Icon d={IC.fb} size={17} />
-                      </a>
-                      <a className="dev-soc-btn soc-wa" href={devWa} target="_blank" rel="noopener noreferrer" aria-label="WhatsApp" title="WhatsApp">
-                        <Icon d={IC.wa} size={17} />
-                      </a>
-                      <a className="dev-soc-btn soc-yt" href={devYt} target="_blank" rel="noopener noreferrer" aria-label="YouTube" title="YouTube">
-                        <Icon d={IC.yt} size={17} />
-                      </a>
-                      <a className="dev-soc-btn soc-ig" href={devIg} target="_blank" rel="noopener noreferrer" aria-label="Instagram" title="Instagram">
-                        <Icon d={IC.ig} size={17} />
-                      </a>
-                      <a className="dev-soc-btn soc-tg" href={devTg} target="_blank" rel="noopener noreferrer" aria-label="Telegram" title="Telegram">
-                        <Icon d={IC.tg} size={17} />
-                      </a>
-                      <a className="dev-soc-btn soc-web" href={devWeb} target="_blank" rel="noopener noreferrer" aria-label="Website" title="Website / GitHub">
-                        <Icon d={IC.web} size={17} />
-                      </a>
-                      <a className="dev-soc-btn soc-mail" href={`mailto:${devEmail}`} aria-label="Email" title={`Email: ${devEmail}`}>
-                        <Icon d={IC.mail} size={17} />
-                      </a>
                     </div>
                   </div>
-                );
-              })()}
-            </div>
-          </div>
-          <div className="foot-bottom">
-            <span>© {fmtYear(curYr, lang)} {s.name} — {L("সর্বস্বত্ব সংরক্ষিত", "All Rights Reserved")}</span>
-            <span>{L("ডিজাইন ও ডেভেলপমেন্ট:", "Designed & Developed by")} <b>{lang === "en" ? (s.devNameEn || s.devName || DEFAULT_DEV_INFO.devNameEn) : (s.devName || DEFAULT_DEV_INFO.devName)}</b></span>
-          </div>
+                )}
+              </>
+            );
+          })()}
         </div>
       </footer>
     </div>
@@ -7686,6 +7771,8 @@ function Console({
                   setShowStudentForm(true);
                   setMod("students");
                 }}
+                onPhoto={onPhoto}
+                photoErr={photoErr}
                 toast={toast}
               />
 
@@ -16386,26 +16473,14 @@ function SettingsForm({ data, setData, activeYear, toast, onPhoto, photoErr, dow
           <Field label={L("Facebook পেজের লিংক", "Facebook Page URL")}><input value={f.fb || ""} onChange={set("fb")} placeholder="https://facebook.com/…" disabled={!canEdit} /></Field>
           <Field label={L("YouTube লিংক", "YouTube URL")}><input value={f.yt || ""} onChange={set("yt")} placeholder="https://youtube.com/…" disabled={!canEdit} /></Field>
           <Field label={L("Instagram লিংক", "Instagram URL")}><input value={f.ig || ""} onChange={set("ig")} placeholder="https://instagram.com/…" disabled={!canEdit} /></Field>
-          <div className="adm-sec-title">{L("ফুটার ডেভেলপার ঠিকানা ও সোশ্যাল লিংক", "Footer Developer Address & Social Links")}</div>
-          <Field label={L("ডেভেলপারের নাম (বাংলা)", "Developer Name (Bn)")}><input value={f.devName ?? DEFAULT_DEV_INFO.devName} onChange={set("devName")} disabled={!canEdit} /></Field>
-          <Field label={L("ডেভেলপারের নাম (ইংরেজি)", "Developer Name (En)")}><input value={f.devNameEn ?? DEFAULT_DEV_INFO.devNameEn} onChange={set("devNameEn")} disabled={!canEdit} /></Field>
-          <Field label={L("ডেভেলপারের মোবাইল", "Developer Mobile")}><input value={f.devMobile ?? DEFAULT_DEV_INFO.devMobile} onChange={set("devMobile")} disabled={!canEdit} /></Field>
-          <Field label={L("ডেভেলপারের ইমেইল", "Developer Email")}><input value={f.devEmail ?? DEFAULT_DEV_INFO.devEmail} onChange={set("devEmail")} disabled={!canEdit} /></Field>
-          <Field label={L("ডেভেলপারের ঠিকানা (বাংলা)", "Developer Address (Bn)")}><input value={f.devAddress ?? DEFAULT_DEV_INFO.devAddress} onChange={set("devAddress")} disabled={!canEdit} /></Field>
-          <Field label={L("ডেভেলপারের ঠিকানা (ইংরেজি)", "Developer Address (En)")}><input value={f.devAddressEn ?? DEFAULT_DEV_INFO.devAddressEn} onChange={set("devAddressEn")} disabled={!canEdit} /></Field>
-          <Field label={L("ডেভেলপার Facebook লিংক", "Developer Facebook URL")}><input value={f.devFb ?? DEFAULT_DEV_INFO.devFb} onChange={set("devFb")} placeholder="https://facebook.com/…" disabled={!canEdit} /></Field>
-          <Field label={L("ডেভেলপার WhatsApp লিংক", "Developer WhatsApp URL")}><input value={f.devWa ?? DEFAULT_DEV_INFO.devWa} onChange={set("devWa")} placeholder="https://wa.me/8801..." disabled={!canEdit} /></Field>
-          <Field label={L("ডেভেলপার YouTube লিংক", "Developer YouTube URL")}><input value={f.devYt ?? DEFAULT_DEV_INFO.devYt} onChange={set("devYt")} placeholder="https://youtube.com/…" disabled={!canEdit} /></Field>
-          <Field label={L("ডেভেলপার Instagram লিংক", "Developer Instagram URL")}><input value={f.devIg ?? DEFAULT_DEV_INFO.devIg} onChange={set("devIg")} placeholder="https://instagram.com/…" disabled={!canEdit} /></Field>
-          <Field label={L("ডেভেলপার Telegram লিংক", "Developer Telegram URL")}><input value={f.devTg ?? DEFAULT_DEV_INFO.devTg} onChange={set("devTg")} placeholder="https://t.me/…" disabled={!canEdit} /></Field>
-          <Field label={L("ডেভেলপার ওয়েবসাইট / GitHub", "Developer Website / GitHub")}><input value={f.devWeb ?? DEFAULT_DEV_INFO.devWeb} onChange={set("devWeb")} placeholder="https://…" disabled={!canEdit} /></Field>
         </div>
         {canEdit && (
           <button
             className="btn btn-brand"
             style={{ marginTop: 14 }}
             onClick={() => {
-              const nextSettings = { ...data.settings, ...f, defaultLang: lang };
+              const preservedDev = pickDevInfo(data.settings);
+              const nextSettings = { ...data.settings, ...f, ...preservedDev, defaultLang: lang };
               if (f.defaultLang && (f.defaultLang === "bn" || f.defaultLang === "en")) setLang(f.defaultLang);
               setData({ ...data, settings: nextSettings });
               toast(L("সেটিংস সংরক্ষিত — ল্যান্ডিং পেজ ও আইডি কার্ডে আপডেট হয়েছে", "Settings saved — landing page and ID cards updated"));
@@ -17083,10 +17158,14 @@ function AppInner() {
         (snapData.settings?.examSeatPlans && typeof snapData.settings.examSeatPlans === "object" ? snapData.settings.examSeatPlans : null) ||
         (baseServerSnap.settings?.examSeatPlans && typeof baseServerSnap.settings.examSeatPlans === "object" ? baseServerSnap.settings.examSeatPlans : null);
       const { store: mergedExamStore } = resolveMergedExamSeatPlans(prev.settings?.examSeatPlans, serverExamRaw);
+      const authDevObj = snapData.developerProfile && typeof snapData.developerProfile === "object"
+        ? pickDevInfo(snapData.developerProfile)
+        : {};
       const mergedSettingsObj = {
         ...(prev.settings?.examSeatPlans ? { examSeatPlans: prev.settings.examSeatPlans } : {}),
         ...cleanBaseSettings(baseServerSnap.settings),
         ...cleanBaseSettings(snapData.settings),
+        ...authDevObj,
         ...(mergedExamStore ? { examSeatPlans: mergedExamStore } : {}),
       };
 
@@ -17248,16 +17327,21 @@ function AppInner() {
       const { store: mergedExamStore, keepLocal: keepLocalExam } = isRestrictedStaff
         ? { store: serverExamRaw, keepLocal: false }
         : resolveMergedExamSeatPlans(prev.settings?.examSeatPlans, serverExamRaw);
+      const authDevObj = snapData.developerProfile && typeof snapData.developerProfile === "object"
+        ? pickDevInfo(snapData.developerProfile)
+        : {};
       const mergedSettingsObj = isRestrictedStaff
         ? {
             ...cleanBaseSettings(baseServerSnap.settings),
             ...cleanBaseSettings(snapData.settings),
+            ...authDevObj,
             ...(mergedExamStore ? { examSeatPlans: mergedExamStore } : {}),
           }
         : {
             ...(prev.settings?.examSeatPlans ? { examSeatPlans: prev.settings.examSeatPlans } : {}),
             ...cleanBaseSettings(baseServerSnap.settings),
             ...cleanBaseSettings(snapData.settings),
+            ...authDevObj,
             ...(mergedExamStore ? { examSeatPlans: mergedExamStore } : {}),
           };
 
@@ -17639,6 +17723,24 @@ function AppInner() {
           lastSyncedAt: nowTimeBn(),
         }));
         if (showToast) toast(L("Supabase থেকে লাইভ ডেটা আপডেট হয়েছে", "Live data refreshed from Supabase"));
+      } else if (pub && pub.developerProfile && typeof pub.developerProfile === "object") {
+        const offlineDev = pickDevInfo(pub.developerProfile);
+        if (Object.keys(offlineDev).length > 0) {
+          applyingServerSnapRef.current = true;
+          setData(prev => {
+            const next = {
+              ...prev,
+              settings: { ...(prev.settings || {}), ...offlineDev },
+            };
+            if (lastSyncedRef.current) {
+              lastSyncedRef.current = {
+                ...lastSyncedRef.current,
+                settings: { ...(lastSyncedRef.current.settings || {}), ...offlineDev },
+              };
+            }
+            return next;
+          });
+        }
       }
     } catch {
       if (showToast) toast(L("Supabase থেকে ডেটা লোড করা যায়নি", "Failed to load data from Supabase"), true);
@@ -17770,9 +17872,14 @@ function AppInner() {
       [curYr]: curSnap,
     };
     const existingTarget = nextSnaps[targetYr];
-    const builtTarget = existingTarget
+    const curDev = pickDevInfo(curSnap.settings);
+    const builtRaw = existingTarget
       ? buildYearData(targetYr, existingTarget, curSnap.settings, nextAvail, nextSnaps)
       : buildYearData(targetYr, buildFreshYearSnapshot(targetYr, dataRef.current), curSnap.settings, nextAvail, nextSnaps);
+    const builtTarget = {
+      ...builtRaw,
+      settings: { ...(builtRaw.settings || {}), ...curDev },
+    };
     const targetData = {
       ...builtTarget,
       admissions: (() => {

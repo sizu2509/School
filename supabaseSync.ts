@@ -435,7 +435,7 @@ export async function loadPublicSnapshot() {
       extraActsRes.rows
     );
 
-    const [teacherMetaMap, savedRoutine, savedYearState, savedExamSeatPlans, savedCirculars, savedHomework, savedAchievements] = await Promise.all([
+    const [teacherMetaMap, savedRoutine, savedYearState, savedExamSeatPlans, savedCirculars, savedHomework, savedAchievements, savedDevProfile] = await Promise.all([
       loadTeacherMetaMapFromSupabase(client),
       loadRoutineFromSupabase(client),
       loadYearStateFromSupabase(client),
@@ -443,16 +443,21 @@ export async function loadPublicSnapshot() {
       loadCircularsFromSupabase(client),
       loadHomeworkFromSupabase(client),
       loadAchievementsFromSupabase(client),
+      loadDeveloperProfileFromSupabase(client),
     ]);
 
     const mappedSettings = mapSettingsFromDb(settingsRes.data as Record<string, unknown> | null);
     const mergedSettings = mappedSettings
       ? {
           ...mappedSettings,
+          ...(savedDevProfile || {}),
           ...(savedExamSeatPlans ? { examSeatPlans: savedExamSeatPlans } : {}),
         }
-      : savedExamSeatPlans
-      ? { examSeatPlans: savedExamSeatPlans }
+      : savedDevProfile || savedExamSeatPlans
+      ? {
+          ...(savedDevProfile || {}),
+          ...(savedExamSeatPlans ? { examSeatPlans: savedExamSeatPlans } : {}),
+        }
       : null;
 
     return {
@@ -461,6 +466,7 @@ export async function loadPublicSnapshot() {
       schemaReady: true,
       data: {
         settings: mergedSettings,
+        ...(savedDevProfile ? { developerProfile: savedDevProfile } : {}),
         classes,
         subjects: subjectsRes.rows.map((r) => ({
           id: String(r.id || ""),
@@ -4053,3 +4059,153 @@ export async function deleteStaffAccountPhotoFromSupabase(storagePath?: string):
   if (!client || !p) return;
   await client.storage.from(STORAGE_BUCKET).remove([p]).catch(() => {});
 }
+
+export const DEV_SETTING_KEYS = [
+  "devPhoto",
+  "devName",
+  "devNameEn",
+  "devTitleBn",
+  "devTitleEn",
+  "devAddress",
+  "devAddressEn",
+  "devMobile",
+  "devEmail",
+  "devFb",
+  "devWa",
+  "devYt",
+  "devIg",
+  "devTg",
+  "devWeb",
+] as const;
+
+export const DEFAULT_DEV_PROFILE: Record<string, string> = {
+  devPhoto: "",
+  devName: "মোঃ সিজু আহমেদ",
+  devNameEn: "Md. Sizu Ahmed",
+  devTitleBn: "ফুল-স্ট্যাক ওয়েব ডেভেলপার",
+  devTitleEn: "Full-Stack Web Developer",
+  devAddress: "মিরপুর-১০, ঢাকা-১২১৬, বাংলাদেশ",
+  devAddressEn: "Mirpur-10, Dhaka-1216, Bangladesh",
+  devMobile: "01711-000100",
+  devEmail: "sizu111@gmail.com",
+  devFb: "https://www.facebook.com/",
+  devWa: "https://wa.me/8801711000100",
+  devYt: "https://www.youtube.com/",
+  devIg: "https://www.instagram.com/",
+  devTg: "https://t.me/",
+  devWeb: "https://github.com/",
+};
+
+function sanitizeDevHttpUrl(raw: unknown): string {
+  if (typeof raw !== "string") return "";
+  const s = raw.trim().slice(0, 500);
+  if (!s) return "";
+  try {
+    const parsed = new URL(s);
+    if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+      return parsed.toString();
+    }
+  } catch {
+    return "";
+  }
+  return "";
+}
+
+function sanitizeDevPhotoValue(raw: unknown): string {
+  if (typeof raw !== "string") return "";
+  const s = raw.trim();
+  if (!s) return "";
+  if (/^data:image\/(?:jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=\r\n]+$/i.test(s)) {
+    return s.length <= 2_600_000 ? s : "";
+  }
+  return sanitizeDevHttpUrl(s);
+}
+
+export function sanitizeDeveloperProfile(
+  raw: unknown,
+  fallbackBase?: Record<string, unknown> | null
+): Record<string, string> {
+  const src = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
+  const fb =
+    fallbackBase && typeof fallbackBase === "object" && !Array.isArray(fallbackBase)
+      ? fallbackBase
+      : DEFAULT_DEV_PROFILE;
+  const pickText = (k: string, maxLen = 240) => {
+    const val = k in src ? src[k] : fb[k];
+    return typeof val === "string" ? val.trim().slice(0, maxLen) : "";
+  };
+  const pickUrl = (k: string) => {
+    const val = k in src ? src[k] : fb[k];
+    return sanitizeDevHttpUrl(val);
+  };
+  return {
+    devPhoto: sanitizeDevPhotoValue("devPhoto" in src ? src.devPhoto : fb.devPhoto),
+    devName: pickText("devName", 160),
+    devNameEn: pickText("devNameEn", 160),
+    devTitleBn: pickText("devTitleBn", 160),
+    devTitleEn: pickText("devTitleEn", 160),
+    devAddress: pickText("devAddress", 300),
+    devAddressEn: pickText("devAddressEn", 300),
+    devMobile: pickText("devMobile", 60),
+    devEmail: pickText("devEmail", 160),
+    devFb: pickUrl("devFb"),
+    devWa: pickUrl("devWa"),
+    devYt: pickUrl("devYt"),
+    devIg: pickUrl("devIg"),
+    devTg: pickUrl("devTg"),
+    devWeb: pickUrl("devWeb"),
+  };
+}
+
+export async function loadDeveloperProfileFromSupabase(
+  clientArg?: SupabaseClient | null
+): Promise<Record<string, string> | null> {
+  const client = clientArg || getSupabaseClient();
+  if (!client) return null;
+  try {
+    const { data, error } = await client
+      .from("office_docs")
+      .select("id, category, note")
+      .eq("id", "__developer_profile_v1__")
+      .maybeSingle();
+    if (error || !data || String(data.category || "") !== "__system_developer_profile__") {
+      return null;
+    }
+    const parsed = JSON.parse(String(data.note || "null"));
+    if (!parsed || typeof parsed !== "object") return null;
+    const rawProfile =
+      (parsed as Record<string, unknown>).profile &&
+      typeof (parsed as Record<string, unknown>).profile === "object"
+        ? ((parsed as Record<string, unknown>).profile as Record<string, unknown>)
+        : (parsed as Record<string, unknown>);
+    return sanitizeDeveloperProfile(rawProfile, DEFAULT_DEV_PROFILE);
+  } catch {
+    return null;
+  }
+}
+
+export async function saveDeveloperProfileToSupabase(
+  profile: Record<string, string>
+): Promise<boolean> {
+  const client = getSupabaseClient();
+  if (!client) return false;
+  try {
+    const now = new Date().toISOString();
+    const cleanProfile = sanitizeDeveloperProfile(profile, DEFAULT_DEV_PROFILE);
+    const { error } = await client.from("office_docs").upsert(
+      {
+        id: "__developer_profile_v1__",
+        title: "Footer Developer Profile & Photo",
+        category: "__system_developer_profile__",
+        doc_date: now.slice(0, 10),
+        note: JSON.stringify({ configured: true, updatedAt: now, profile: cleanProfile }),
+        updated_at: now,
+      },
+      { onConflict: "id" }
+    );
+    return !error;
+  } catch {
+    return false;
+  }
+}
+

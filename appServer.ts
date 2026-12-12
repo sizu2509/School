@@ -40,6 +40,11 @@ import {
   saveStaffAccountsToSupabase,
   uploadStaffAccountPhotoToSupabase,
   deleteStaffAccountPhotoFromSupabase,
+  DEV_SETTING_KEYS,
+  DEFAULT_DEV_PROFILE,
+  sanitizeDeveloperProfile,
+  loadDeveloperProfileFromSupabase,
+  saveDeveloperProfileToSupabase,
   broadcastSchoolUpdate,
   ensure2026TenFullInfoSeedInSupabase,
   type StudentAuthEntry,
@@ -141,6 +146,7 @@ const STUDENT_FEE_PAYMENTS_FILE = path.join(AUTH_DATA_DIR, "student-fee-payments
 const RECRUITMENT_FILE = path.join(AUTH_DATA_DIR, "recruitment-applications.json");
 const STAFF_AUTH_FILE = path.join(AUTH_DATA_DIR, "staff-auth.json");
 const LOCAL_ADMISSIONS_FILE = path.join(AUTH_DATA_DIR, "local-admissions.json");
+const DEVELOPER_PROFILE_FILE = path.join(AUTH_DATA_DIR, "developer-profile.json");
 
 interface ClaimedMaster {
   email: string;
@@ -967,6 +973,132 @@ async function persistRecruitmentApplications(list: RecruitmentApplicationEntry[
   }
 }
 
+interface StoredDeveloperProfileFile {
+  configured?: boolean;
+  updatedAt?: string;
+  profile?: Record<string, string>;
+}
+
+async function resolveDeveloperProfile(): Promise<Record<string, string> | null> {
+  if (getSupabaseConfig().configured) {
+    const dbProfile = await loadDeveloperProfileFromSupabase();
+    if (dbProfile) {
+      try {
+        writeJsonFile(DEVELOPER_PROFILE_FILE, {
+          configured: true,
+          updatedAt: new Date().toISOString(),
+          profile: dbProfile,
+        });
+      } catch {
+        // Ignore read-only FS
+      }
+      return dbProfile;
+    }
+  }
+  const localFile = readJsonFile<StoredDeveloperProfileFile>(DEVELOPER_PROFILE_FILE, {});
+  if (localFile && localFile.configured && localFile.profile && typeof localFile.profile === "object") {
+    return sanitizeDeveloperProfile(localFile.profile, DEFAULT_DEV_PROFILE);
+  }
+  return null;
+}
+
+async function persistDeveloperProfile(profileInput: Record<string, string>): Promise<Record<string, string>> {
+  const cleanProfile = sanitizeDeveloperProfile(profileInput, DEFAULT_DEV_PROFILE);
+  const now = new Date().toISOString();
+  try {
+    writeJsonFile(DEVELOPER_PROFILE_FILE, {
+      configured: true,
+      updatedAt: now,
+      profile: cleanProfile,
+    });
+  } catch {
+    // Ignore read-only FS
+  }
+  try {
+    const localStore = readLocalSchoolStore();
+    if (localStore.yearState && typeof localStore.yearState === "object") {
+      const ys = { ...localStore.yearState };
+      if (ys.yearSnapshots && typeof ys.yearSnapshots === "object" && !Array.isArray(ys.yearSnapshots)) {
+        const nextSnaps: Record<string, unknown> = { ...(ys.yearSnapshots as Record<string, unknown>) };
+        for (const [yr, snap] of Object.entries(nextSnaps)) {
+          if (snap && typeof snap === "object" && !Array.isArray(snap)) {
+            const sr = snap as Record<string, unknown>;
+            const prevSet = sr.settings && typeof sr.settings === "object" && !Array.isArray(sr.settings)
+              ? (sr.settings as Record<string, unknown>)
+              : {};
+            nextSnaps[yr] = { ...sr, settings: { ...prevSet, ...cleanProfile } };
+          }
+        }
+        ys.yearSnapshots = nextSnaps;
+        localStore.yearState = ys;
+        writeLocalSchoolStore(localStore);
+      }
+    }
+  } catch {
+    // Non-fatal
+  }
+  if (getSupabaseConfig().configured) {
+    await saveDeveloperProfileToSupabase(cleanProfile);
+  }
+  broadcastSchoolUpdate("developer-profile", ["settings"]);
+  return cleanProfile;
+}
+
+function mergeDeveloperProfileIntoSettings(
+  settingsObj: unknown,
+  devProfile: Record<string, string> | null
+): Record<string, unknown> | unknown {
+  if (!devProfile) return settingsObj;
+  const base =
+    settingsObj && typeof settingsObj === "object" && !Array.isArray(settingsObj)
+      ? (settingsObj as Record<string, unknown>)
+      : {};
+  return { ...base, ...devProfile };
+}
+
+function findUnauthorizedDevKeyChange(
+  settingsCandidate: unknown,
+  baselineDev: Record<string, string>
+): string | null {
+  if (!settingsCandidate || typeof settingsCandidate !== "object" || Array.isArray(settingsCandidate)) {
+    return null;
+  }
+  const s = settingsCandidate as Record<string, unknown>;
+  for (const k of DEV_SETTING_KEYS) {
+    if (!(k in s)) continue;
+    const incomingVal = typeof s[k] === "string" ? s[k].trim() : String(s[k] ?? "").trim();
+    const expectedVal = String(baselineDev[k] ?? "").trim();
+    if (incomingVal !== expectedVal) {
+      return k;
+    }
+  }
+  return null;
+}
+
+function enforceDevProfileOnYearState(
+  ysRaw: unknown,
+  devProfile: Record<string, string> | null
+): Record<string, unknown> | unknown {
+  if (!devProfile || !ysRaw || typeof ysRaw !== "object" || Array.isArray(ysRaw)) return ysRaw;
+  const ys = { ...(ysRaw as Record<string, unknown>) };
+  if (ys.yearSnapshots && typeof ys.yearSnapshots === "object" && !Array.isArray(ys.yearSnapshots)) {
+    const nextSnaps: Record<string, unknown> = { ...(ys.yearSnapshots as Record<string, unknown>) };
+    for (const [yr, snap] of Object.entries(nextSnaps)) {
+      if (snap && typeof snap === "object" && !Array.isArray(snap)) {
+        const sr = snap as Record<string, unknown>;
+        if (sr.settings && typeof sr.settings === "object") {
+          nextSnaps[yr] = {
+            ...sr,
+            settings: mergeDeveloperProfileIntoSettings(sr.settings, devProfile),
+          };
+        }
+      }
+    }
+    ys.yearSnapshots = nextSnaps;
+  }
+  return ys;
+}
+
 function isMasterAdminUser(u: AuthUser | undefined): boolean {
   return Boolean(
     u &&
@@ -1362,6 +1494,7 @@ export function createApiApp(): express.Express {
       req.path === "/api/school/admissions" ||
       req.path === "/api/student/payments" ||
       req.path === "/api/school/admin-payments" ||
+      req.path === "/api/developer/profile" ||
       req.path.startsWith("/api/school/staff-accounts")
     ) {
       return next();
@@ -2252,8 +2385,23 @@ export function createApiApp(): express.Express {
 
   app.get("/api/school/public", async (_req: Request, res: Response) => {
     await ensureServer2026StudentsSeededOnce();
-    const snap = await loadPublicSnapshot();
-    res.json(snap);
+    const [snap, devProf] = await Promise.all([loadPublicSnapshot(), resolveDeveloperProfile()]);
+    if (snap.ok && snap.data) {
+      const d = snap.data as Record<string, unknown>;
+      return res.json({
+        ...snap,
+        ...(devProf ? { developerProfile: devProf } : {}),
+        data: {
+          ...d,
+          ...(devProf ? { developerProfile: devProf } : {}),
+          settings: mergeDeveloperProfileIntoSettings(d.settings, devProf),
+        },
+      });
+    }
+    res.json({
+      ...snap,
+      ...(devProf ? { developerProfile: devProf } : {}),
+    });
   });
 
   // ============================================================
@@ -3013,10 +3161,13 @@ export function createApiApp(): express.Express {
           const dbRecs = Array.isArray(d.recruitmentApplications) ? d.recruitmentApplications : [];
           const resolvedRecs = dbRecs.length > 0 ? dbRecs : await resolveRecruitmentApplications();
           const staffAccounts = (await resolveStaffAccounts()).map(sanitizeStaffAccount);
+          const devProf = await resolveDeveloperProfile();
           return res.json({
             ...snap,
             data: {
               ...d,
+              settings: mergeDeveloperProfileIntoSettings(d.settings, devProf),
+              ...(devProf ? { developerProfile: devProf } : {}),
               studentPasswords,
               recruitmentApplications: resolvedRecs,
               staffAccounts,
@@ -3058,11 +3209,16 @@ export function createApiApp(): express.Express {
           "recruitment",
           "financial-accounts",
         ]);
+        const devProf = await resolveDeveloperProfile();
         return res.json({
           ...snap,
           data: {
             ...safeStaffD,
-            settings: scrubSettingsForRestricted(safeStaffD.settings),
+            settings: mergeDeveloperProfileIntoSettings(
+              scrubSettingsForRestricted(safeStaffD.settings),
+              devProf
+            ),
+            ...(devProf ? { developerProfile: devProf } : {}),
             yearState: filterYearStateForUser(safeStaffD.yearState, u),
             students: allowStudents ? safeStaffD.students : [],
             studentCosts: allowFeesAndCosts ? safeStaffD.studentCosts : [],
@@ -3154,6 +3310,7 @@ export function createApiApp(): express.Express {
       const allowFeesLocal = isMasterUser || canViewAnyModule(u, ["students", "fees", "student-costs", "financial-accounts", "dashboard"]);
       const allowAdmissionsLocal = isMasterUser || canViewAnyModule(u, ["admissions", "students"]);
       const allowFinLocal = isMasterUser || canViewAnyModule(u, ["financial-accounts"]);
+      const devProfLocal = await resolveDeveloperProfile();
       return res.json({
         ok: true,
         configured: snap.configured,
@@ -3167,6 +3324,7 @@ export function createApiApp(): express.Express {
             ? (Array.isArray(localStore.financialAccounts) ? localStore.financialAccounts : [])
             : [],
           studentFeePayments: feePayments,
+          ...(devProfLocal ? { developerProfile: devProfLocal } : {}),
           ...(canViewAnyModule(u, ["recruitment"]) ? { recruitmentApplications } : {}),
           ...(adminStudentPasswords ? { studentPasswords: adminStudentPasswords } : {}),
           ...(staffAccounts ? { staffAccounts } : {}),
@@ -3349,6 +3507,8 @@ export function createApiApp(): express.Express {
           : {};
 
       const isMasterUser = isMasterAdminUser(u);
+      const authoritativeDev = await resolveDeveloperProfile();
+      const baselineDev = authoritativeDev || DEFAULT_DEV_PROFILE;
       let allowedEditSlices: Set<string> | undefined;
       let allowedDeleteSlices: Set<string> | undefined;
       if (!isMasterUser) {
@@ -3375,6 +3535,41 @@ export function createApiApp(): express.Express {
               message: "এই অংশের তথ্য মুছে ফেলার অনুমতি আপনার নেই।",
             });
           }
+        }
+
+        // Strict lock: restricted staff cannot alter or delete developer profile/photo fields
+        if (findUnauthorizedDevKeyChange(changes.settings, baselineDev)) {
+          return res.status(403).json({
+            ok: false,
+            message: "ডেভেলপারের তথ্য ও ছবি শুধুমাত্র ডেভেলপার প্যানেল থেকে মাস্টার অ্যাডমিন বা ডেভেলপার পরিবর্তন/মুছতে পারবেন।",
+          });
+        }
+        const ysObj =
+          changes.yearState && typeof changes.yearState === "object"
+            ? (changes.yearState as Record<string, unknown>)
+            : null;
+        if (ysObj?.yearSnapshots && typeof ysObj.yearSnapshots === "object" && !Array.isArray(ysObj.yearSnapshots)) {
+          for (const snapVal of Object.values(ysObj.yearSnapshots as Record<string, unknown>)) {
+            if (snapVal && typeof snapVal === "object" && !Array.isArray(snapVal)) {
+              const badKey = findUnauthorizedDevKeyChange((snapVal as Record<string, unknown>).settings, baselineDev);
+              if (badKey) {
+                return res.status(403).json({
+                  ok: false,
+                  message: "ডেভেলপারের তথ্য ও ছবি শুধুমাত্র ডেভেলপার প্যানেল থেকে মাস্টার অ্যাডমিন বা ডেভেলপার পরিবর্তন/মুছতে পারবেন।",
+                });
+              }
+            }
+          }
+        }
+      }
+
+      // Preserve authoritative developer profile on general settings/yearState sync
+      if (authoritativeDev) {
+        if (changes.settings && typeof changes.settings === "object") {
+          changes.settings = mergeDeveloperProfileIntoSettings(changes.settings, authoritativeDev);
+        }
+        if (changes.yearState && typeof changes.yearState === "object") {
+          changes.yearState = enforceDevProfileOnYearState(changes.yearState, authoritativeDev);
         }
       }
 
@@ -4982,6 +5177,92 @@ export function createApiApp(): express.Express {
       const secret = await resolveSessionSecret();
       const token = signToken(nextUser, secret);
       return res.json({ ok: true, email: nextEmail, updatedAt, user: nextUser, token });
+    }
+  );
+
+  // ============================================================
+  // DEVELOPER FOOTER PROFILE & PHOTO SETTINGS (Developer / Master Admin Only)
+  // ============================================================
+
+  app.get(
+    "/api/developer/profile",
+    requireAuth,
+    async (req: AuthedRequest, res: Response) => {
+      const u = req.authUser!;
+      if (u.role === "student" || !isMasterAdminUser(u)) {
+        return res.status(403).json({
+          ok: false,
+          message: "ডেভেলপার তথ্য শুধুমাত্র ডেভেলপার বা মাস্টার অ্যাডমিন দেখতে ও পরিবর্তন করতে পারবেন।",
+        });
+      }
+      const profile = (await resolveDeveloperProfile()) || { ...DEFAULT_DEV_PROFILE };
+      return res.json({ ok: true, profile });
+    }
+  );
+
+  app.put(
+    "/api/developer/profile",
+    requireAuth,
+    express.json({ limit: "6mb" }),
+    async (req: AuthedRequest, res: Response) => {
+      const u = req.authUser!;
+      if (u.role === "student" || !isMasterAdminUser(u)) {
+        return res.status(403).json({
+          ok: false,
+          message: "ডেভেলপার তথ্য ও ছবি শুধুমাত্র মাস্টার অ্যাডমিন অথবা ডেভেলপার পরিবর্তন করতে পারবেন।",
+        });
+      }
+      const rawBody =
+        req.body?.profile && typeof req.body.profile === "object"
+          ? (req.body.profile as Record<string, unknown>)
+          : (req.body as Record<string, unknown>);
+      const existing = (await resolveDeveloperProfile()) || DEFAULT_DEV_PROFILE;
+      const sanitized = sanitizeDeveloperProfile(rawBody, existing);
+
+      // If photo is an inline data URL and Supabase storage is configured, upload cleanly without adding to public gallery
+      if (sanitized.devPhoto && sanitized.devPhoto.startsWith("data:image/")) {
+        try {
+          const uploaded = await uploadStaffAccountPhotoToSupabase(sanitized.devPhoto);
+          if (uploaded.url) sanitized.devPhoto = uploaded.url;
+        } catch {
+          // Keep sanitized inline data URL fallback
+        }
+      }
+
+      const saved = await persistDeveloperProfile(sanitized);
+      return res.json({ ok: true, profile: saved });
+    }
+  );
+
+  app.delete(
+    "/api/developer/profile",
+    requireAuth,
+    express.json({ limit: "256kb" }),
+    async (req: AuthedRequest, res: Response) => {
+      const u = req.authUser!;
+      if (u.role === "student" || !isMasterAdminUser(u)) {
+        return res.status(403).json({
+          ok: false,
+          message: "ডেভেলপার তথ্য ও ছবি শুধুমাত্র মাস্টার অ্যাডমিন অথবা ডেভেলপার মুছতে পারবেন।",
+        });
+      }
+      const mode = String(req.body?.mode || req.query?.mode || "clear").trim().toLowerCase();
+      const existing = (await resolveDeveloperProfile()) || DEFAULT_DEV_PROFILE;
+
+      let nextProfile: Record<string, string>;
+      if (mode === "photo") {
+        nextProfile = { ...existing, devPhoto: "" };
+      } else if (mode === "reset") {
+        nextProfile = { ...DEFAULT_DEV_PROFILE };
+      } else {
+        nextProfile = {};
+        for (const k of DEV_SETTING_KEYS) {
+          nextProfile[k] = "";
+        }
+      }
+
+      const saved = await persistDeveloperProfile(nextProfile);
+      return res.json({ ok: true, mode, profile: saved });
     }
   );
 

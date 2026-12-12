@@ -17,6 +17,33 @@ function safePhoto(raw) {
   return "";
 }
 
+const DEV_PROFILE_DEFAULTS = {
+  devPhoto: "",
+  devName: "মোঃ সিজু আহমেদ",
+  devNameEn: "Md. Sizu Ahmed",
+  devTitleBn: "ফুল-স্ট্যাক ওয়েব ডেভেলপার",
+  devTitleEn: "Full-Stack Web Developer",
+  devAddress: "মিরপুর-১০, ঢাকা-১২১৬, বাংলাদেশ",
+  devAddressEn: "Mirpur-10, Dhaka-1216, Bangladesh",
+  devMobile: "01711-000100",
+  devEmail: "sizu111@gmail.com",
+  devFb: "https://www.facebook.com/",
+  devWa: "https://wa.me/8801711000100",
+  devYt: "https://www.youtube.com/",
+  devIg: "https://www.instagram.com/",
+  devTg: "https://t.me/",
+  devWeb: "https://github.com/",
+};
+
+function pickDevProfileForm(src) {
+  const s = src && typeof src === "object" ? src : {};
+  const out = {};
+  for (const k of Object.keys(DEV_PROFILE_DEFAULTS)) {
+    out[k] = typeof s[k] === "string" ? s[k] : DEV_PROFILE_DEFAULTS[k];
+  }
+  return out;
+}
+
 export default function DeveloperAccountsHub({
   authToken,
   user,
@@ -27,14 +54,24 @@ export default function DeveloperAccountsHub({
   onUpdateSession,
   onOpenModule,
   onEditStudentRecord,
+  onPhoto,
+  photoErr,
   toast,
 }) {
   const { lang, L } = useLang();
+  const canManageDevProfile = Boolean(
+    user && (user.role === "developer" || user.isMasterAdmin || user.role === "master")
+  );
   const [tab, setTab] = useState("system");
   const [loading, setLoading] = useState(false);
   const [masterInfo, setMasterInfo] = useState({ email: "sizu111@gmail.com", configured: false, envManaged: false, updatedAt: "" });
   const [devInfo, setDevInfo] = useState({ email: user?.id || "", configured: true, envManaged: false, emailEnvPinned: false, updatedAt: "" });
   const [studentAccounts, setStudentAccounts] = useState([]);
+
+  // Footer Developer Profile & Photo edit/delete state (Developer / Master Admin only)
+  const [devProfileForm, setDevProfileForm] = useState(() => pickDevProfileForm(data?.settings));
+  const [devProfileBusy, setDevProfileBusy] = useState(false);
+  const [confirmClearDevProfile, setConfirmClearDevProfile] = useState(false);
 
   // Master Admin edit/delete state
   const [masterNewPass, setMasterNewPass] = useState("");
@@ -97,9 +134,131 @@ export default function DeveloperAccountsHub({
     }
   };
 
+  const loadDevProfile = async () => {
+    if (!authToken || !canManageDevProfile) return;
+    try {
+      const res = await fetch("/api/developer/profile", {
+        headers: { Authorization: "Bearer " + authToken },
+        cache: "no-store",
+      });
+      const json = await res.json().catch(() => ({}));
+      if (res.ok && json.ok && json.profile) {
+        const clean = pickDevProfileForm(json.profile);
+        setDevProfileForm(clean);
+        if (setData) {
+          setData(prev => ({ ...prev, settings: { ...(prev.settings || {}), ...clean } }));
+        }
+      }
+    } catch {
+      // Fallback to data.settings
+    }
+  };
+
   useEffect(() => {
     loadAllAccounts(false);
+    loadDevProfile();
   }, [authToken]);
+
+  const applySavedDevProfile = profileObj => {
+    const clean = pickDevProfileForm(profileObj);
+    setDevProfileForm(clean);
+    if (setData) {
+      setData(prev => ({
+        ...prev,
+        settings: {
+          ...(prev.settings || {}),
+          ...clean,
+        },
+      }));
+    }
+  };
+
+  const saveDevFooterProfile = async e => {
+    if (e && e.preventDefault) e.preventDefault();
+    if (!canManageDevProfile) {
+      toast && toast(L("শুধুমাত্র ডেভেলপার বা মাস্টার অ্যাডমিন এই তথ্য পরিবর্তন করতে পারবেন।", "Only Master Admin or Developer can edit this info."), true);
+      return;
+    }
+    setDevProfileBusy(true);
+    try {
+      const res = await fetch("/api/developer/profile", {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer " + authToken,
+        },
+        body: JSON.stringify({ profile: devProfileForm }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.ok) {
+        toast && toast(json.message || L("ডেভেলপার তথ্য সংরক্ষণ করা যায়নি", "Could not save developer profile"), true);
+        return;
+      }
+      applySavedDevProfile(json.profile);
+      toast && toast(L("ডেভেলপারের তথ্য ও ছবি ফুটারে আপডেট হয়েছে", "Developer profile & photo updated in footer"));
+    } catch {
+      toast && toast(L("সার্ভারের সাথে সংযোগ করা যায়নি", "Server connection failed"), true);
+    } finally {
+      setDevProfileBusy(false);
+    }
+  };
+
+  const deleteDevFooterProfile = async mode => {
+    if (!canManageDevProfile) {
+      toast && toast(L("শুধুমাত্র ডেভেলপার বা মাস্টার অ্যাডমিন মুছতে পারবেন।", "Only Master Admin or Developer can delete this info."), true);
+      return;
+    }
+    setDevProfileBusy(true);
+    try {
+      const res = await fetch("/api/developer/profile", {
+        method: "DELETE",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer " + authToken,
+        },
+        body: JSON.stringify({ mode }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.ok) {
+        toast && toast(json.message || L("মুছে ফেলা যায়নি", "Failed to update"), true);
+        return;
+      }
+      applySavedDevProfile(json.profile);
+      setConfirmClearDevProfile(false);
+      if (mode === "photo") {
+        toast && toast(L("ডেভেলপারের ছবি মুছে ফেলা হয়েছে", "Developer photo deleted"));
+      } else if (mode === "reset") {
+        toast && toast(L("ডেভেলপারের ডিফল্ট তথ্য রিস্টোর হয়েছে", "Developer defaults restored"));
+      } else {
+        toast && toast(L("ডেভেলপারের সব তথ্য মুছে ফেলা হয়েছে", "All developer info cleared"));
+      }
+    } catch {
+      toast && toast(L("সার্ভার ত্রুটি", "Server error"), true);
+    } finally {
+      setDevProfileBusy(false);
+    }
+  };
+
+  const handleDevPhotoPick = e => {
+    if (!canManageDevProfile) return;
+    if (onPhoto) {
+      onPhoto(e, url => {
+        setDevProfileForm(prev => ({ ...prev, devPhoto: url }));
+        toast && toast(L("ছবি নির্বাচন হয়েছে — সংরক্ষণ করতে 'তথ্য সংরক্ষণ করুন' চাপুন", "Photo selected — click Save to update footer"));
+      });
+      return;
+    }
+    const file = e.target.files && e.target.files[0];
+    e.target.value = "";
+    if (!file || file.size > 5 * 1024 * 1024) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") {
+        setDevProfileForm(prev => ({ ...prev, devPhoto: reader.result }));
+      }
+    };
+    reader.readAsDataURL(file);
+  };
 
   const studentByUserId = useMemo(() => {
     const map = new Map();
@@ -414,9 +573,12 @@ export default function DeveloperAccountsHub({
         </button>
       </div>
 
-      <div className="role-tabs three" style={{ marginBottom: 14 }}>
+      <div className="role-tabs four" style={{ marginBottom: 14 }}>
         <button type="button" className={tab === "system" ? "on" : ""} onClick={() => setTab("system")}>
           👑 {L("মাস্টার অ্যাডমিন ও সিস্টেম", "Master Admin & System")}
+        </button>
+        <button type="button" className={tab === "devprofile" ? "on" : ""} onClick={() => setTab("devprofile")}>
+          💻 {L("ডেভেলপার তথ্য ও ছবি", "Developer Profile & Photo")}
         </button>
         <button type="button" className={tab === "staff" ? "on" : ""} onClick={() => setTab("staff")}>
           🪪 {L(`শিক্ষক ও স্টাফ (${fmtNum(staffAccounts.length, lang)})`, `Teacher & Staff (${staffAccounts.length})`)}
@@ -425,6 +587,165 @@ export default function DeveloperAccountsHub({
           🎓 {L(`শিক্ষার্থী অ্যাকাউন্ট (${fmtNum(studentAccounts.length, lang)})`, `Student Accounts (${studentAccounts.length})`)}
         </button>
       </div>
+
+      {tab === "devprofile" && canManageDevProfile && (() => {
+        const previewPhoto = safePhoto(devProfileForm.devPhoto);
+        const setField = k => e => setDevProfileForm(prev => ({ ...prev, [k]: e.target.value }));
+        const initials = (devProfileForm.devNameEn || devProfileForm.devName || "DEV")
+          .split(/\s+/)
+          .filter(Boolean)
+          .slice(0, 2)
+          .map(w => w[0])
+          .join("")
+          .toUpperCase() || "DEV";
+        return (
+          <form onSubmit={saveDevFooterProfile} className="card" style={{ borderTop: "4px solid #2563eb" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 12 }}>
+              <div>
+                <h4 style={{ margin: 0 }}>💻 {L("ফুটার ডেভেলপার প্রোফাইল ও ছবি সেটিংস", "Footer Developer Profile & Photo Settings")}</h4>
+                <p style={{ margin: "4px 0 0", fontSize: 13, color: "var(--muted)" }}>
+                  {L("এই তথ্য ও ছবি ওয়েবসাইটের ফুটারের একদম নিচে প্রদর্শিত হবে। শুধুমাত্র ডেভেলপার ও মাস্টার অ্যাডমিন এটি পরিবর্তন বা মুছতে পারবেন।", "Displayed at the very bottom of the website footer. Only Developer or Master Admin can edit or delete this.")}
+                </p>
+              </div>
+              <span className="pill pill-ok">🔒 {L("ডেভেলপার প্যানেল সংরক্ষিত", "Developer Panel Exclusive")}</span>
+            </div>
+
+            <div className="dev-photo-editor-box">
+              <div className="dev-photo-editor-preview">
+                {previewPhoto ? (
+                  <img src={previewPhoto} alt={devProfileForm.devName || "Developer"} className="dev-photo-editor-img" />
+                ) : (
+                  <div className="dev-photo-editor-placeholder">{initials}</div>
+                )}
+              </div>
+              <div style={{ flex: 1, minWidth: 220, display: "grid", gap: 8 }}>
+                <div style={{ fontWeight: 700, fontSize: 14, color: "var(--ink)" }}>
+                  📷 {L("ডেভেলপারের ছবি আপলোড (JPG / PNG / WebP)", "Upload Developer Photo (JPG / PNG / WebP)")}
+                </div>
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp,image/*"
+                    onChange={handleDevPhotoPick}
+                    style={{ maxWidth: 280 }}
+                  />
+                  {previewPhoto && (
+                    <button
+                      type="button"
+                      className="mini-btn red"
+                      disabled={devProfileBusy}
+                      onClick={() => deleteDevFooterProfile("photo")}
+                    >
+                      🗑 {L("ছবি মুছুন", "Remove Photo")}
+                    </button>
+                  )}
+                </div>
+                {photoErr && <div style={{ color: "var(--danger)", fontSize: 12.5 }}>{photoErr}</div>}
+              </div>
+            </div>
+
+            <div className="form-grid" style={{ marginTop: 14 }}>
+              <div>
+                <label>{L("ডেভেলপারের নাম (বাংলা)", "Developer Name (Bn)")}</label>
+                <input value={devProfileForm.devName} onChange={setField("devName")} placeholder="মোঃ সিজু আহমেদ" />
+              </div>
+              <div>
+                <label>{L("ডেভেলপারের নাম (ইংরেজি)", "Developer Name (En)")}</label>
+                <input value={devProfileForm.devNameEn} onChange={setField("devNameEn")} placeholder="Md. Sizu Ahmed" />
+              </div>
+              <div>
+                <label>{L("পদবী / টাইটেল (বাংলা)", "Title / Role (Bn)")}</label>
+                <input value={devProfileForm.devTitleBn} onChange={setField("devTitleBn")} placeholder="ফুল-স্ট্যাক ওয়েব ডেভেলপার" />
+              </div>
+              <div>
+                <label>{L("পদবী / টাইটেল (ইংরেজি)", "Title / Role (En)")}</label>
+                <input value={devProfileForm.devTitleEn} onChange={setField("devTitleEn")} placeholder="Full-Stack Web Developer" />
+              </div>
+              <div>
+                <label>{L("ডেভেলপারের মোবাইল", "Developer Mobile")}</label>
+                <input value={devProfileForm.devMobile} onChange={setField("devMobile")} placeholder="01711-000100" />
+              </div>
+              <div>
+                <label>{L("ডেভেলপারের ইমেইল", "Developer Email")}</label>
+                <input type="email" value={devProfileForm.devEmail} onChange={setField("devEmail")} placeholder="example@gmail.com" />
+              </div>
+              <div>
+                <label>{L("ডেভেলপারের ঠিকানা (বাংলা)", "Developer Address (Bn)")}</label>
+                <input value={devProfileForm.devAddress} onChange={setField("devAddress")} />
+              </div>
+              <div>
+                <label>{L("ডেভেলপারের ঠিকানা (ইংরেজি)", "Developer Address (En)")}</label>
+                <input value={devProfileForm.devAddressEn} onChange={setField("devAddressEn")} />
+              </div>
+              <div>
+                <label>{L("Facebook লিংক", "Facebook URL")}</label>
+                <input value={devProfileForm.devFb} onChange={setField("devFb")} placeholder="https://facebook.com/..." />
+              </div>
+              <div>
+                <label>{L("WhatsApp লিংক", "WhatsApp URL")}</label>
+                <input value={devProfileForm.devWa} onChange={setField("devWa")} placeholder="https://wa.me/8801..." />
+              </div>
+              <div>
+                <label>{L("YouTube লিংক", "YouTube URL")}</label>
+                <input value={devProfileForm.devYt} onChange={setField("devYt")} placeholder="https://youtube.com/..." />
+              </div>
+              <div>
+                <label>{L("Instagram লিংক", "Instagram URL")}</label>
+                <input value={devProfileForm.devIg} onChange={setField("devIg")} placeholder="https://instagram.com/..." />
+              </div>
+              <div>
+                <label>{L("Telegram লিংক", "Telegram URL")}</label>
+                <input value={devProfileForm.devTg} onChange={setField("devTg")} placeholder="https://t.me/..." />
+              </div>
+              <div>
+                <label>{L("ওয়েবসাইট / GitHub লিংক", "Website / GitHub URL")}</label>
+                <input value={devProfileForm.devWeb} onChange={setField("devWeb")} placeholder="https://..." />
+              </div>
+            </div>
+
+            <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center", marginTop: 16 }}>
+              <button type="submit" className="btn btn-brand" disabled={devProfileBusy}>
+                {devProfileBusy ? L("সংরক্ষণ হচ্ছে…", "Saving…") : `💾 ${L("ডেভেলপার তথ্য ও ছবি সংরক্ষণ করুন", "Save Developer Info & Photo")}`}
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                disabled={devProfileBusy}
+                onClick={() => deleteDevFooterProfile("reset")}
+              >
+                ↺ {L("ডিফল্ট তথ্য রিস্টোর", "Restore Defaults")}
+              </button>
+              {confirmClearDevProfile ? (
+                <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                  <span style={{ fontSize: 12.5, color: "var(--danger)", fontWeight: 700 }}>
+                    {L("সব ডেভেলপার তথ্য ও ছবি মুছে ফেলবেন?", "Delete all developer info & photo?")}
+                  </span>
+                  <button
+                    type="button"
+                    className="mini-btn red"
+                    disabled={devProfileBusy}
+                    onClick={() => deleteDevFooterProfile("clear")}
+                  >
+                    {L("হ্যাঁ, মুছুন", "Yes, Delete All")}
+                  </button>
+                  <button type="button" className="mini-btn" onClick={() => setConfirmClearDevProfile(false)}>
+                    {L("বাতিল", "Cancel")}
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  className="mini-btn red"
+                  disabled={devProfileBusy}
+                  onClick={() => setConfirmClearDevProfile(true)}
+                >
+                  🗑 {L("সব তথ্য মুছুন", "Delete All Info")}
+                </button>
+              )}
+            </div>
+          </form>
+        );
+      })()}
 
       {tab === "system" && (
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(290px, 1fr))", gap: 14 }}>
