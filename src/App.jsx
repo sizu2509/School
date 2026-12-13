@@ -2774,17 +2774,6 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, open
             <TeachersBlock />
           </section>
 
-          <section className="section">
-            <div className="cls-sec-head">
-              <div className="sec-head">
-                <h2>{L(`নোটিশ বোর্ড (${fmtYear(curYr, lang)})`, `Notice Board (${fmtYear(curYr, lang)})`)}</h2>
-                <p>{L("স্কুল ও সরকারি বোর্ড/অধিদপ্তরের সর্বশেষ আপডেট নোটিশ", "Latest updates from school, Rajshahi Board, DME & DSHE")}</p>
-              </div>
-              <button className="btn btn-ghost btn-sm" onClick={() => navTo("notices")}>{L("সব নোটিশ দেখুন →", "View All Notices →")}</button>
-            </div>
-            <NoticesBlock full={false} />
-          </section>
-
           <section
             className="section"
             onMouseEnter={() => setClsHover(true)}
