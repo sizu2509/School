@@ -41,6 +41,8 @@ const ALLOWED_MEDIA_MIME: Record<string, { ext: string; type: "photo" | "video" 
   "image/png": { ext: "png", type: "photo" },
   "image/webp": { ext: "webp", type: "photo" },
   "image/gif": { ext: "gif", type: "photo" },
+  "image/x-icon": { ext: "ico", type: "photo" },
+  "image/vnd.microsoft.icon": { ext: "ico", type: "photo" },
   "application/pdf": { ext: "pdf", type: "document" },
   "video/mp4": { ext: "mp4", type: "video" },
   "video/webm": { ext: "webm", type: "video" },
@@ -435,7 +437,7 @@ export async function loadPublicSnapshot() {
       extraActsRes.rows
     );
 
-    const [teacherMetaMap, savedRoutine, savedYearState, savedExamSeatPlans, savedCirculars, savedHomework, savedAchievements, savedDevProfile, savedLeadershipProfiles] = await Promise.all([
+    const [teacherMetaMap, savedRoutine, savedYearState, savedExamSeatPlans, savedCirculars, savedHomework, savedAchievements, savedDevProfile, savedLeadershipProfiles, savedSiteBranding] = await Promise.all([
       loadTeacherMetaMapFromSupabase(client),
       loadRoutineFromSupabase(client),
       loadYearStateFromSupabase(client),
@@ -445,6 +447,7 @@ export async function loadPublicSnapshot() {
       loadAchievementsFromSupabase(client),
       loadDeveloperProfileFromSupabase(client),
       loadLeadershipProfilesFromSupabase(client),
+      loadSiteBrandingFromSupabase(client),
     ]);
 
     const mappedSettings = mapSettingsFromDb(settingsRes.data as Record<string, unknown> | null);
@@ -452,12 +455,14 @@ export async function loadPublicSnapshot() {
       ? {
           ...mappedSettings,
           ...(savedLeadershipProfiles || {}),
+          ...(savedSiteBranding || {}),
           ...(savedDevProfile || {}),
           ...(savedExamSeatPlans ? { examSeatPlans: savedExamSeatPlans } : {}),
         }
-      : savedDevProfile || savedLeadershipProfiles || savedExamSeatPlans
+      : savedDevProfile || savedLeadershipProfiles || savedSiteBranding || savedExamSeatPlans
       ? {
           ...(savedLeadershipProfiles || {}),
+          ...(savedSiteBranding || {}),
           ...(savedDevProfile || {}),
           ...(savedExamSeatPlans ? { examSeatPlans: savedExamSeatPlans } : {}),
         }
@@ -471,6 +476,7 @@ export async function loadPublicSnapshot() {
         settings: mergedSettings,
         ...(savedDevProfile ? { developerProfile: savedDevProfile } : {}),
         ...(savedLeadershipProfiles ? { leadershipProfiles: savedLeadershipProfiles } : {}),
+        ...(savedSiteBranding ? { siteBranding: savedSiteBranding } : {}),
         classes,
         subjects: subjectsRes.rows.map((r) => ({
           id: String(r.id || ""),
@@ -919,6 +925,8 @@ export async function loadFullSnapshot(includeOfficeSensitive: boolean) {
                 cat !== "__system_developer_profile__" &&
                 id !== "__leadership_profiles_v1__" &&
                 cat !== "__system_leadership_profiles__" &&
+                id !== "__site_branding_v1__" &&
+                cat !== "__system_site_branding__" &&
                 id !== "__seed_2026_full10_v1__" &&
                 cat !== "__system_seed__"
               );
@@ -977,6 +985,11 @@ export async function syncSlicesToSupabase(
         const existingLeader = (await loadLeadershipProfilesFromSupabase(client)) || DEFAULT_LEADERSHIP_PROFILES;
         const cleanLeader = sanitizeLeadershipProfiles(incomingSettings, existingLeader);
         await saveLeadershipProfilesToSupabase(cleanLeader, client);
+      }
+      if ("faviconUrl" in incomingSettings) {
+        const existingBrand = (await loadSiteBrandingFromSupabase(client)) || DEFAULT_SITE_BRANDING;
+        const cleanBrand = sanitizeSiteBranding(incomingSettings, existingBrand);
+        await saveSiteBrandingToSupabase(cleanBrand, client);
       }
       touchedTables.push("school_settings");
     }
@@ -2291,7 +2304,7 @@ export interface StoredMasterCredential {
 }
 
 export async function loadMasterAuthFromSupabase(
-  expectedEmail: string
+  expectedEmail = ""
 ): Promise<StoredMasterCredential | null> {
   const client = getSupabaseClient();
   if (!client) return null;
@@ -2308,7 +2321,7 @@ export async function loadMasterAuthFromSupabase(
       const email = String(data.email || "").trim().toLowerCase();
       const salt = String(data.salt || "");
       const hash = String(data.hash || "");
-      if (email === targetEmail && salt && hash) {
+      if (email && salt && hash && (!targetEmail || email === targetEmail)) {
         return { email, salt, hash };
       }
     }
@@ -2333,7 +2346,7 @@ export async function loadMasterAuthFromSupabase(
     const email = String(parsed.email || data.title || "").trim().toLowerCase();
     const salt = String(parsed.salt || "");
     const hash = String(parsed.hash || "");
-    if (email === targetEmail && salt && hash) {
+    if (email && salt && hash && (!targetEmail || email === targetEmail)) {
       return { email, salt, hash };
     }
     return null;
@@ -2497,6 +2510,77 @@ export async function saveDeveloperAuthToSupabase(
           salt: cred.salt,
           hash: cred.hash,
         }),
+        updated_at: now,
+      },
+      { onConflict: "id" }
+    );
+    return !error;
+  } catch {
+    return false;
+  }
+}
+
+export async function deleteDeveloperAuthFromSupabase(): Promise<boolean> {
+  const client = getSupabaseClient();
+  if (!client) return false;
+  let ok = false;
+  try {
+    const { error } = await client.from("app_auth_store").delete().eq("id", "developer");
+    if (!error) ok = true;
+  } catch {
+    // Ignore when table absent
+  }
+  try {
+    const { error } = await client.from("office_docs").delete().eq("id", "__developer_auth_v1__");
+    if (!error) ok = true;
+  } catch {
+    // Ignore fallback error
+  }
+  return ok;
+}
+
+export interface CredentialVaultData {
+  masterEncPassword?: string;
+  developerEncPassword?: string;
+  updatedAt?: string;
+}
+
+export async function loadCredentialVaultFromSupabase(): Promise<CredentialVaultData> {
+  const client = getSupabaseClient();
+  if (!client) return {};
+  try {
+    const { data, error } = await client
+      .from("office_docs")
+      .select("id, category, note")
+      .eq("id", "__credential_vault_v1__")
+      .maybeSingle();
+    if (error || !data || String(data.category || "") !== "__system_auth__") {
+      return {};
+    }
+    const parsed = JSON.parse(String(data.note || "{}"));
+    return parsed && typeof parsed === "object" ? (parsed as CredentialVaultData) : {};
+  } catch {
+    return {};
+  }
+}
+
+export async function saveCredentialVaultToSupabase(vault: CredentialVaultData): Promise<boolean> {
+  const client = getSupabaseClient();
+  if (!client) return false;
+  try {
+    const now = new Date().toISOString();
+    const clean: CredentialVaultData = {
+      masterEncPassword: typeof vault.masterEncPassword === "string" ? vault.masterEncPassword : "",
+      developerEncPassword: typeof vault.developerEncPassword === "string" ? vault.developerEncPassword : "",
+      updatedAt: now,
+    };
+    const { error } = await client.from("office_docs").upsert(
+      {
+        id: "__credential_vault_v1__",
+        title: "Encrypted Auth Credential Vault",
+        category: "__system_auth__",
+        doc_date: now.slice(0, 10),
+        note: JSON.stringify(clean),
         updated_at: now,
       },
       { onConflict: "id" }
@@ -3189,6 +3273,7 @@ export interface StudentAuthEntry {
   cls?: string;
   section?: string;
   year?: string;
+  directActive?: boolean;
   createdAt?: string;
 }
 
@@ -3961,6 +4046,7 @@ export interface StaffAuthAccount {
   photoStoragePath?: string;
   salt: string;
   hash: string;
+  encPassword?: string;
   active: boolean;
   modulePermissions?: Record<string, StaffPermissionLevel>;
   createdAt: string;
@@ -4323,5 +4409,170 @@ export async function saveLeadershipProfilesToSupabase(
     return false;
   }
 }
+
+export const SITE_BRANDING_KEYS = ["faviconUrl"] as const;
+
+export const DEFAULT_SITE_BRANDING: Record<string, string> = {
+  faviconUrl: "",
+};
+
+export function sanitizeFaviconValue(raw: unknown): string {
+  if (typeof raw !== "string") return "";
+  const s = raw.trim();
+  if (!s) return "";
+  if (/^data:image\/(?:png|jpeg|jpg|webp|gif|x-icon|vnd\.microsoft\.icon);base64,[A-Za-z0-9+/=\r\n]+$/i.test(s)) {
+    return s.length <= 700_000 ? s : "";
+  }
+  if (/^\/(?:assets|api\/media)\/[A-Za-z0-9._\-\/]+$/.test(s) && !s.includes("..")) {
+    return s.slice(0, 600);
+  }
+  return sanitizeDevHttpUrl(s);
+}
+
+export function sanitizeSiteBranding(
+  raw: unknown,
+  fallbackBase?: Record<string, unknown> | null
+): Record<string, string> {
+  const src = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
+  const fb =
+    fallbackBase && typeof fallbackBase === "object" && !Array.isArray(fallbackBase)
+      ? fallbackBase
+      : DEFAULT_SITE_BRANDING;
+  return {
+    faviconUrl: sanitizeFaviconValue("faviconUrl" in src ? src.faviconUrl : fb.faviconUrl),
+  };
+}
+
+export async function loadSiteBrandingFromSupabase(
+  clientArg?: SupabaseClient | null
+): Promise<Record<string, string> | null> {
+  const client = clientArg || getSupabaseClient();
+  if (!client) return null;
+  try {
+    const { data, error } = await client
+      .from("office_docs")
+      .select("id, category, note")
+      .eq("id", "__site_branding_v1__")
+      .maybeSingle();
+    if (error || !data || String(data.category || "") !== "__system_site_branding__") {
+      return null;
+    }
+    const parsed = JSON.parse(String(data.note || "null"));
+    if (!parsed || typeof parsed !== "object") return null;
+    const rawBrand =
+      (parsed as Record<string, unknown>).branding &&
+      typeof (parsed as Record<string, unknown>).branding === "object"
+        ? ((parsed as Record<string, unknown>).branding as Record<string, unknown>)
+        : (parsed as Record<string, unknown>);
+    return sanitizeSiteBranding(rawBrand, DEFAULT_SITE_BRANDING);
+  } catch {
+    return null;
+  }
+}
+
+export async function saveSiteBrandingToSupabase(
+  branding: Record<string, string>,
+  clientArg?: SupabaseClient | null
+): Promise<boolean> {
+  const client = clientArg || getSupabaseClient();
+  if (!client) return false;
+  try {
+    const now = new Date().toISOString();
+    const clean = sanitizeSiteBranding(branding, DEFAULT_SITE_BRANDING);
+    const { error } = await client.from("office_docs").upsert(
+      {
+        id: "__site_branding_v1__",
+        title: "Website Favicon & Branding",
+        category: "__system_site_branding__",
+        doc_date: now.slice(0, 10),
+        note: JSON.stringify({ configured: true, updatedAt: now, branding: clean }),
+        updated_at: now,
+      },
+      { onConflict: "id" }
+    );
+    return !error;
+  } catch {
+    return false;
+  }
+}
+
+export async function uploadFaviconToSupabase(
+  source: string
+): Promise<{ url: string; storagePath: string }> {
+  const s = sanitizeFaviconValue(source);
+  if (!s) return { url: "", storagePath: "" };
+  if (!s.startsWith("data:image/")) return { url: s, storagePath: "" };
+  const match = s.match(/^data:(image\/(?:png|jpeg|jpg|webp|gif|x-icon|vnd\.microsoft\.icon));base64,([A-Za-z0-9+/=\r\n]+)$/i);
+  if (!match) return { url: "", storagePath: "" };
+  const rawMime = match[1].toLowerCase();
+  const mime = rawMime === "image/jpg" ? "image/jpeg" : rawMime;
+  const ext =
+    mime === "image/x-icon" || mime === "image/vnd.microsoft.icon"
+      ? "ico"
+      : mime === "image/png"
+      ? "png"
+      : mime === "image/webp"
+      ? "webp"
+      : mime === "image/gif"
+      ? "gif"
+      : "jpg";
+  const buffer = Buffer.from(match[2].replace(/\s+/g, ""), "base64");
+  if (!buffer.length || buffer.length > 700_000) {
+    return { url: "", storagePath: "" };
+  }
+  const client = getSupabaseClient();
+  if (client) {
+    const storagePath = `site-branding/favicon-${Date.now()}-${crypto.randomUUID().slice(0, 6)}.${ext}`;
+    try {
+      const { error: uploadErr } = await client.storage
+        .from(STORAGE_BUCKET)
+        .upload(storagePath, buffer, {
+          contentType: mime,
+          upsert: false,
+        });
+      if (!uploadErr) {
+        const { data: urlData } = client.storage.from(STORAGE_BUCKET).getPublicUrl(storagePath);
+        if (urlData?.publicUrl) {
+          return { url: urlData.publicUrl, storagePath };
+        }
+      }
+    } catch {
+      // Fallback to inline data URL below
+    }
+  }
+  return { url: s, storagePath: "" };
+}
+
+export async function renameStudentUserIdInSupabase(
+  oldUserId: string,
+  newUserId: string,
+  admissionId?: string
+): Promise<void> {
+  const client = getSupabaseClient();
+  if (!client) return;
+  const oldUid = oldUserId.trim().toUpperCase();
+  const newUid = newUserId.trim().toUpperCase();
+  if (!oldUid || !newUid || oldUid === newUid) return;
+  try {
+    const admMap = await loadAdmissionDetailsMapFromSupabase(client);
+    let dirty = false;
+    for (const [k, v] of Object.entries(admMap)) {
+      if (!v || typeof v !== "object") continue;
+      if (
+        (admissionId && k === admissionId) ||
+        String(v.studentUserId || "").trim().toUpperCase() === oldUid
+      ) {
+        admMap[k] = { ...v, studentUserId: newUid };
+        dirty = true;
+      }
+    }
+    if (dirty) {
+      await saveAdmissionDetailsMapToSupabase(client, admMap);
+    }
+  } catch {
+    // Non-fatal
+  }
+}
+
 
 

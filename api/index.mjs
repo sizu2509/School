@@ -572,6 +572,8 @@ var ALLOWED_MEDIA_MIME = {
   "image/png": { ext: "png", type: "photo" },
   "image/webp": { ext: "webp", type: "photo" },
   "image/gif": { ext: "gif", type: "photo" },
+  "image/x-icon": { ext: "ico", type: "photo" },
+  "image/vnd.microsoft.icon": { ext: "ico", type: "photo" },
   "application/pdf": { ext: "pdf", type: "document" },
   "video/mp4": { ext: "mp4", type: "video" },
   "video/webm": { ext: "webm", type: "video" },
@@ -876,26 +878,40 @@ async function loadPublicSnapshot() {
       boardBooksRes.rows,
       extraActsRes.rows
     );
-    const [teacherMetaMap, savedRoutine, savedYearState, savedExamSeatPlans, savedCirculars, savedHomework, savedAchievements] = await Promise.all([
+    const [teacherMetaMap, savedRoutine, savedYearState, savedExamSeatPlans, savedCirculars, savedHomework, savedAchievements, savedDevProfile, savedLeadershipProfiles, savedSiteBranding] = await Promise.all([
       loadTeacherMetaMapFromSupabase(client),
       loadRoutineFromSupabase(client),
       loadYearStateFromSupabase(client),
       loadExamSeatPlansFromSupabase(client),
       loadCircularsFromSupabase(client),
       loadHomeworkFromSupabase(client),
-      loadAchievementsFromSupabase(client)
+      loadAchievementsFromSupabase(client),
+      loadDeveloperProfileFromSupabase(client),
+      loadLeadershipProfilesFromSupabase(client),
+      loadSiteBrandingFromSupabase(client)
     ]);
     const mappedSettings = mapSettingsFromDb(settingsRes.data);
     const mergedSettings = mappedSettings ? {
       ...mappedSettings,
+      ...savedLeadershipProfiles || {},
+      ...savedSiteBranding || {},
+      ...savedDevProfile || {},
       ...savedExamSeatPlans ? { examSeatPlans: savedExamSeatPlans } : {}
-    } : savedExamSeatPlans ? { examSeatPlans: savedExamSeatPlans } : null;
+    } : savedDevProfile || savedLeadershipProfiles || savedSiteBranding || savedExamSeatPlans ? {
+      ...savedLeadershipProfiles || {},
+      ...savedSiteBranding || {},
+      ...savedDevProfile || {},
+      ...savedExamSeatPlans ? { examSeatPlans: savedExamSeatPlans } : {}
+    } : null;
     return {
       ok: true,
       configured: true,
       schemaReady: true,
       data: {
         settings: mergedSettings,
+        ...savedDevProfile ? { developerProfile: savedDevProfile } : {},
+        ...savedLeadershipProfiles ? { leadershipProfiles: savedLeadershipProfiles } : {},
+        ...savedSiteBranding ? { siteBranding: savedSiteBranding } : {},
         classes,
         subjects: subjectsRes.rows.map((r) => ({
           id: String(r.id || ""),
@@ -1255,7 +1271,7 @@ async function loadFullSnapshot(includeOfficeSensitive) {
           (r) => {
             const id = String(r.id || "");
             const cat = String(r.category || "");
-            return id !== "__master_auth_v1__" && cat !== "__system_auth__" && id !== "__teacher_profiles_v1__" && cat !== "__system_teacher_meta__" && id !== "__class_routine_v1__" && cat !== "__system_routine__" && id !== "__exam_seat_plans_v1__" && cat !== "__system_exam_seat_plans__" && id !== "__question_bank_v1__" && cat !== "__system_question_bank__" && id !== "__school_circulars_v1__" && cat !== "__system_circulars__" && id !== "__school_homework_v1__" && cat !== "__system_homework__" && id !== "__school_achievements_v1__" && cat !== "__system_achievements__" && id !== "__admission_details_v1__" && cat !== "__system_admission_details__" && id !== "__student_auth_v1__" && cat !== "__system_student_auth__" && id !== "__student_fee_payments_v1__" && cat !== "__system_student_fee_payments__" && id !== "__school_recruitment_v1__" && cat !== "__system_recruitment__" && id !== "__staff_auth_v1__" && cat !== "__system_staff_auth__" && id !== "__school_years_v1__" && cat !== "__system_years__" && id !== "__school_financial_accounts_v1__" && cat !== "__system_financial_accounts__" && id !== "__seed_2026_full10_v1__" && cat !== "__system_seed__";
+            return id !== "__master_auth_v1__" && cat !== "__system_auth__" && id !== "__teacher_profiles_v1__" && cat !== "__system_teacher_meta__" && id !== "__class_routine_v1__" && cat !== "__system_routine__" && id !== "__exam_seat_plans_v1__" && cat !== "__system_exam_seat_plans__" && id !== "__question_bank_v1__" && cat !== "__system_question_bank__" && id !== "__school_circulars_v1__" && cat !== "__system_circulars__" && id !== "__school_homework_v1__" && cat !== "__system_homework__" && id !== "__school_achievements_v1__" && cat !== "__system_achievements__" && id !== "__admission_details_v1__" && cat !== "__system_admission_details__" && id !== "__student_auth_v1__" && cat !== "__system_student_auth__" && id !== "__student_fee_payments_v1__" && cat !== "__system_student_fee_payments__" && id !== "__school_recruitment_v1__" && cat !== "__system_recruitment__" && id !== "__staff_auth_v1__" && cat !== "__system_staff_auth__" && id !== "__school_years_v1__" && cat !== "__system_years__" && id !== "__school_financial_accounts_v1__" && cat !== "__system_financial_accounts__" && id !== "__developer_profile_v1__" && cat !== "__system_developer_profile__" && id !== "__leadership_profiles_v1__" && cat !== "__system_leadership_profiles__" && id !== "__site_branding_v1__" && cat !== "__system_site_branding__" && id !== "__seed_2026_full10_v1__" && cat !== "__system_seed__";
           }
         ).map((r) => ({
           id: String(r.id || ""),
@@ -1287,9 +1303,21 @@ async function syncSlicesToSupabase(changes, removals, options) {
   const canDeleteSlice = (slice) => options.isMaster || Boolean(options.allowedDeleteSlices?.has(slice));
   try {
     if (canEditSlice("settings") && changes.settings && typeof changes.settings === "object") {
+      const incomingSettings = changes.settings;
       await upsertInChunks(client, "school_settings", [
-        mapSettingsToDb(changes.settings)
+        mapSettingsToDb(incomingSettings)
       ]);
+      const hasLeadershipKey = LEADERSHIP_PROFILE_KEYS.some((k) => k in incomingSettings);
+      if (hasLeadershipKey) {
+        const existingLeader = await loadLeadershipProfilesFromSupabase(client) || DEFAULT_LEADERSHIP_PROFILES;
+        const cleanLeader = sanitizeLeadershipProfiles(incomingSettings, existingLeader);
+        await saveLeadershipProfilesToSupabase(cleanLeader, client);
+      }
+      if ("faviconUrl" in incomingSettings) {
+        const existingBrand = await loadSiteBrandingFromSupabase(client) || DEFAULT_SITE_BRANDING;
+        const cleanBrand = sanitizeSiteBranding(incomingSettings, existingBrand);
+        await saveSiteBrandingToSupabase(cleanBrand, client);
+      }
       touchedTables.push("school_settings");
     }
     if (Array.isArray(removals.classes) && removals.classes.length) {
@@ -2378,7 +2406,7 @@ data: ${JSON.stringify({ realtimeConnected, ts: Date.now() })}
     sseClients.delete(res);
   });
 }
-async function loadMasterAuthFromSupabase(expectedEmail) {
+async function loadMasterAuthFromSupabase(expectedEmail = "") {
   const client = getSupabaseClient();
   if (!client) return null;
   const targetEmail = expectedEmail.trim().toLowerCase();
@@ -2388,7 +2416,7 @@ async function loadMasterAuthFromSupabase(expectedEmail) {
       const email = String(data.email || "").trim().toLowerCase();
       const salt = String(data.salt || "");
       const hash = String(data.hash || "");
-      if (email === targetEmail && salt && hash) {
+      if (email && salt && hash && (!targetEmail || email === targetEmail)) {
         return { email, salt, hash };
       }
     }
@@ -2405,7 +2433,7 @@ async function loadMasterAuthFromSupabase(expectedEmail) {
     const email = String(parsed.email || data.title || "").trim().toLowerCase();
     const salt = String(parsed.salt || "");
     const hash = String(parsed.hash || "");
-    if (email === targetEmail && salt && hash) {
+    if (email && salt && hash && (!targetEmail || email === targetEmail)) {
       return { email, salt, hash };
     }
     return null;
@@ -2537,6 +2565,62 @@ async function saveDeveloperAuthToSupabase(cred) {
           salt: cred.salt,
           hash: cred.hash
         }),
+        updated_at: now
+      },
+      { onConflict: "id" }
+    );
+    return !error;
+  } catch {
+    return false;
+  }
+}
+async function deleteDeveloperAuthFromSupabase() {
+  const client = getSupabaseClient();
+  if (!client) return false;
+  let ok = false;
+  try {
+    const { error } = await client.from("app_auth_store").delete().eq("id", "developer");
+    if (!error) ok = true;
+  } catch {
+  }
+  try {
+    const { error } = await client.from("office_docs").delete().eq("id", "__developer_auth_v1__");
+    if (!error) ok = true;
+  } catch {
+  }
+  return ok;
+}
+async function loadCredentialVaultFromSupabase() {
+  const client = getSupabaseClient();
+  if (!client) return {};
+  try {
+    const { data, error } = await client.from("office_docs").select("id, category, note").eq("id", "__credential_vault_v1__").maybeSingle();
+    if (error || !data || String(data.category || "") !== "__system_auth__") {
+      return {};
+    }
+    const parsed = JSON.parse(String(data.note || "{}"));
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+async function saveCredentialVaultToSupabase(vault) {
+  const client = getSupabaseClient();
+  if (!client) return false;
+  try {
+    const now = (/* @__PURE__ */ new Date()).toISOString();
+    const clean = {
+      masterEncPassword: typeof vault.masterEncPassword === "string" ? vault.masterEncPassword : "",
+      developerEncPassword: typeof vault.developerEncPassword === "string" ? vault.developerEncPassword : "",
+      updatedAt: now
+    };
+    const { error } = await client.from("office_docs").upsert(
+      {
+        id: "__credential_vault_v1__",
+        title: "Encrypted Auth Credential Vault",
+        category: "__system_auth__",
+        doc_date: now.slice(0, 10),
+        note: JSON.stringify(clean),
         updated_at: now
       },
       { onConflict: "id" }
@@ -3611,6 +3695,320 @@ async function deleteStaffAccountPhotoFromSupabase(storagePath) {
   await client.storage.from(STORAGE_BUCKET).remove([p]).catch(() => {
   });
 }
+var DEV_SETTING_KEYS = [
+  "devPhoto",
+  "devName",
+  "devNameEn",
+  "devTitleBn",
+  "devTitleEn",
+  "devAddress",
+  "devAddressEn",
+  "devMobile",
+  "devEmail",
+  "devFb",
+  "devWa",
+  "devYt",
+  "devIg",
+  "devTg",
+  "devWeb"
+];
+var DEFAULT_DEV_PROFILE = {
+  devPhoto: "",
+  devName: "\u09AE\u09CB\u0983 \u09B8\u09BF\u099C\u09C1 \u0986\u09B9\u09AE\u09C7\u09A6",
+  devNameEn: "Md. Sizu Ahmed",
+  devTitleBn: "\u09AB\u09C1\u09B2-\u09B8\u09CD\u099F\u09CD\u09AF\u09BE\u0995 \u0993\u09DF\u09C7\u09AC \u09A1\u09C7\u09AD\u09C7\u09B2\u09AA\u09BE\u09B0",
+  devTitleEn: "Full-Stack Web Developer",
+  devAddress: "\u09AE\u09BF\u09B0\u09AA\u09C1\u09B0-\u09E7\u09E6, \u09A2\u09BE\u0995\u09BE-\u09E7\u09E8\u09E7\u09EC, \u09AC\u09BE\u0982\u09B2\u09BE\u09A6\u09C7\u09B6",
+  devAddressEn: "Mirpur-10, Dhaka-1216, Bangladesh",
+  devMobile: "01711-000100",
+  devEmail: "sizu111@gmail.com",
+  devFb: "https://www.facebook.com/",
+  devWa: "https://wa.me/8801711000100",
+  devYt: "https://www.youtube.com/",
+  devIg: "https://www.instagram.com/",
+  devTg: "https://t.me/",
+  devWeb: "https://github.com/"
+};
+function sanitizeDevHttpUrl(raw) {
+  if (typeof raw !== "string") return "";
+  const s = raw.trim().slice(0, 500);
+  if (!s) return "";
+  try {
+    const parsed = new URL(s);
+    if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+      return parsed.toString();
+    }
+  } catch {
+    return "";
+  }
+  return "";
+}
+function sanitizeDevPhotoValue(raw) {
+  if (typeof raw !== "string") return "";
+  const s = raw.trim();
+  if (!s) return "";
+  if (/^data:image\/(?:jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=\r\n]+$/i.test(s)) {
+    return s.length <= 26e5 ? s : "";
+  }
+  if (/^\/(?:assets|api\/media)\/[A-Za-z0-9._\-\/]+$/.test(s) && !s.includes("..")) {
+    return s.slice(0, 600);
+  }
+  return sanitizeDevHttpUrl(s);
+}
+function sanitizeDeveloperProfile(raw, fallbackBase) {
+  const src = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
+  const fb = fallbackBase && typeof fallbackBase === "object" && !Array.isArray(fallbackBase) ? fallbackBase : DEFAULT_DEV_PROFILE;
+  const pickText = (k, maxLen = 240) => {
+    const val = k in src ? src[k] : fb[k];
+    return typeof val === "string" ? val.trim().slice(0, maxLen) : "";
+  };
+  const pickUrl = (k) => {
+    const val = k in src ? src[k] : fb[k];
+    return sanitizeDevHttpUrl(val);
+  };
+  return {
+    devPhoto: sanitizeDevPhotoValue("devPhoto" in src ? src.devPhoto : fb.devPhoto),
+    devName: pickText("devName", 160),
+    devNameEn: pickText("devNameEn", 160),
+    devTitleBn: pickText("devTitleBn", 160),
+    devTitleEn: pickText("devTitleEn", 160),
+    devAddress: pickText("devAddress", 300),
+    devAddressEn: pickText("devAddressEn", 300),
+    devMobile: pickText("devMobile", 60),
+    devEmail: pickText("devEmail", 160),
+    devFb: pickUrl("devFb"),
+    devWa: pickUrl("devWa"),
+    devYt: pickUrl("devYt"),
+    devIg: pickUrl("devIg"),
+    devTg: pickUrl("devTg"),
+    devWeb: pickUrl("devWeb")
+  };
+}
+async function loadDeveloperProfileFromSupabase(clientArg) {
+  const client = clientArg || getSupabaseClient();
+  if (!client) return null;
+  try {
+    const { data, error } = await client.from("office_docs").select("id, category, note").eq("id", "__developer_profile_v1__").maybeSingle();
+    if (error || !data || String(data.category || "") !== "__system_developer_profile__") {
+      return null;
+    }
+    const parsed = JSON.parse(String(data.note || "null"));
+    if (!parsed || typeof parsed !== "object") return null;
+    const rawProfile = parsed.profile && typeof parsed.profile === "object" ? parsed.profile : parsed;
+    return sanitizeDeveloperProfile(rawProfile, DEFAULT_DEV_PROFILE);
+  } catch {
+    return null;
+  }
+}
+async function saveDeveloperProfileToSupabase(profile) {
+  const client = getSupabaseClient();
+  if (!client) return false;
+  try {
+    const now = (/* @__PURE__ */ new Date()).toISOString();
+    const cleanProfile = sanitizeDeveloperProfile(profile, DEFAULT_DEV_PROFILE);
+    const { error } = await client.from("office_docs").upsert(
+      {
+        id: "__developer_profile_v1__",
+        title: "Footer Developer Profile & Photo",
+        category: "__system_developer_profile__",
+        doc_date: now.slice(0, 10),
+        note: JSON.stringify({ configured: true, updatedAt: now, profile: cleanProfile }),
+        updated_at: now
+      },
+      { onConflict: "id" }
+    );
+    return !error;
+  } catch {
+    return false;
+  }
+}
+var LEADERSHIP_PROFILE_KEYS = [
+  "founderName",
+  "founderPhoto",
+  "founderMsg",
+  "principalPhoto",
+  "vicePrincipalName",
+  "vicePrincipalPhoto",
+  "vicePrincipalMsg"
+];
+var DEFAULT_LEADERSHIP_PROFILES = {
+  founderName: "",
+  founderPhoto: "",
+  founderMsg: "",
+  principalPhoto: "",
+  vicePrincipalName: "",
+  vicePrincipalPhoto: "",
+  vicePrincipalMsg: ""
+};
+function sanitizeLeadershipProfiles(raw, fallbackBase) {
+  const src = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
+  const fb = fallbackBase && typeof fallbackBase === "object" && !Array.isArray(fallbackBase) ? fallbackBase : DEFAULT_LEADERSHIP_PROFILES;
+  const pickText = (k, maxLen = 200) => {
+    const val = k in src ? src[k] : fb[k];
+    return typeof val === "string" ? val.trim().slice(0, maxLen) : "";
+  };
+  return {
+    founderName: pickText("founderName", 180),
+    founderPhoto: sanitizeDevPhotoValue("founderPhoto" in src ? src.founderPhoto : fb.founderPhoto),
+    founderMsg: pickText("founderMsg", 2400),
+    principalPhoto: sanitizeDevPhotoValue("principalPhoto" in src ? src.principalPhoto : fb.principalPhoto),
+    vicePrincipalName: pickText("vicePrincipalName", 180),
+    vicePrincipalPhoto: sanitizeDevPhotoValue("vicePrincipalPhoto" in src ? src.vicePrincipalPhoto : fb.vicePrincipalPhoto),
+    vicePrincipalMsg: pickText("vicePrincipalMsg", 2400)
+  };
+}
+async function loadLeadershipProfilesFromSupabase(clientArg) {
+  const client = clientArg || getSupabaseClient();
+  if (!client) return null;
+  try {
+    const { data, error } = await client.from("office_docs").select("id, category, note").eq("id", "__leadership_profiles_v1__").maybeSingle();
+    if (error || !data || String(data.category || "") !== "__system_leadership_profiles__") {
+      return null;
+    }
+    const parsed = JSON.parse(String(data.note || "null"));
+    if (!parsed || typeof parsed !== "object") return null;
+    const rawProfiles = parsed.profiles && typeof parsed.profiles === "object" ? parsed.profiles : parsed;
+    return sanitizeLeadershipProfiles(rawProfiles, DEFAULT_LEADERSHIP_PROFILES);
+  } catch {
+    return null;
+  }
+}
+async function saveLeadershipProfilesToSupabase(profiles, clientArg) {
+  const client = clientArg || getSupabaseClient();
+  if (!client) return false;
+  try {
+    const now = (/* @__PURE__ */ new Date()).toISOString();
+    const clean = sanitizeLeadershipProfiles(profiles, DEFAULT_LEADERSHIP_PROFILES);
+    const { error } = await client.from("office_docs").upsert(
+      {
+        id: "__leadership_profiles_v1__",
+        title: "Founder, Principal & Vice-Principal Profiles",
+        category: "__system_leadership_profiles__",
+        doc_date: now.slice(0, 10),
+        note: JSON.stringify({ configured: true, updatedAt: now, profiles: clean }),
+        updated_at: now
+      },
+      { onConflict: "id" }
+    );
+    return !error;
+  } catch {
+    return false;
+  }
+}
+var DEFAULT_SITE_BRANDING = {
+  faviconUrl: ""
+};
+function sanitizeFaviconValue(raw) {
+  if (typeof raw !== "string") return "";
+  const s = raw.trim();
+  if (!s) return "";
+  if (/^data:image\/(?:png|jpeg|jpg|webp|gif|x-icon|vnd\.microsoft\.icon);base64,[A-Za-z0-9+/=\r\n]+$/i.test(s)) {
+    return s.length <= 7e5 ? s : "";
+  }
+  if (/^\/(?:assets|api\/media)\/[A-Za-z0-9._\-\/]+$/.test(s) && !s.includes("..")) {
+    return s.slice(0, 600);
+  }
+  return sanitizeDevHttpUrl(s);
+}
+function sanitizeSiteBranding(raw, fallbackBase) {
+  const src = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
+  const fb = fallbackBase && typeof fallbackBase === "object" && !Array.isArray(fallbackBase) ? fallbackBase : DEFAULT_SITE_BRANDING;
+  return {
+    faviconUrl: sanitizeFaviconValue("faviconUrl" in src ? src.faviconUrl : fb.faviconUrl)
+  };
+}
+async function loadSiteBrandingFromSupabase(clientArg) {
+  const client = clientArg || getSupabaseClient();
+  if (!client) return null;
+  try {
+    const { data, error } = await client.from("office_docs").select("id, category, note").eq("id", "__site_branding_v1__").maybeSingle();
+    if (error || !data || String(data.category || "") !== "__system_site_branding__") {
+      return null;
+    }
+    const parsed = JSON.parse(String(data.note || "null"));
+    if (!parsed || typeof parsed !== "object") return null;
+    const rawBrand = parsed.branding && typeof parsed.branding === "object" ? parsed.branding : parsed;
+    return sanitizeSiteBranding(rawBrand, DEFAULT_SITE_BRANDING);
+  } catch {
+    return null;
+  }
+}
+async function saveSiteBrandingToSupabase(branding, clientArg) {
+  const client = clientArg || getSupabaseClient();
+  if (!client) return false;
+  try {
+    const now = (/* @__PURE__ */ new Date()).toISOString();
+    const clean = sanitizeSiteBranding(branding, DEFAULT_SITE_BRANDING);
+    const { error } = await client.from("office_docs").upsert(
+      {
+        id: "__site_branding_v1__",
+        title: "Website Favicon & Branding",
+        category: "__system_site_branding__",
+        doc_date: now.slice(0, 10),
+        note: JSON.stringify({ configured: true, updatedAt: now, branding: clean }),
+        updated_at: now
+      },
+      { onConflict: "id" }
+    );
+    return !error;
+  } catch {
+    return false;
+  }
+}
+async function uploadFaviconToSupabase(source) {
+  const s = sanitizeFaviconValue(source);
+  if (!s) return { url: "", storagePath: "" };
+  if (!s.startsWith("data:image/")) return { url: s, storagePath: "" };
+  const match = s.match(/^data:(image\/(?:png|jpeg|jpg|webp|gif|x-icon|vnd\.microsoft\.icon));base64,([A-Za-z0-9+/=\r\n]+)$/i);
+  if (!match) return { url: "", storagePath: "" };
+  const rawMime = match[1].toLowerCase();
+  const mime = rawMime === "image/jpg" ? "image/jpeg" : rawMime;
+  const ext = mime === "image/x-icon" || mime === "image/vnd.microsoft.icon" ? "ico" : mime === "image/png" ? "png" : mime === "image/webp" ? "webp" : mime === "image/gif" ? "gif" : "jpg";
+  const buffer = Buffer.from(match[2].replace(/\s+/g, ""), "base64");
+  if (!buffer.length || buffer.length > 7e5) {
+    return { url: "", storagePath: "" };
+  }
+  const client = getSupabaseClient();
+  if (client) {
+    const storagePath = `site-branding/favicon-${Date.now()}-${crypto.randomUUID().slice(0, 6)}.${ext}`;
+    try {
+      const { error: uploadErr } = await client.storage.from(STORAGE_BUCKET).upload(storagePath, buffer, {
+        contentType: mime,
+        upsert: false
+      });
+      if (!uploadErr) {
+        const { data: urlData } = client.storage.from(STORAGE_BUCKET).getPublicUrl(storagePath);
+        if (urlData?.publicUrl) {
+          return { url: urlData.publicUrl, storagePath };
+        }
+      }
+    } catch {
+    }
+  }
+  return { url: s, storagePath: "" };
+}
+async function renameStudentUserIdInSupabase(oldUserId, newUserId, admissionId) {
+  const client = getSupabaseClient();
+  if (!client) return;
+  const oldUid = oldUserId.trim().toUpperCase();
+  const newUid = newUserId.trim().toUpperCase();
+  if (!oldUid || !newUid || oldUid === newUid) return;
+  try {
+    const admMap = await loadAdmissionDetailsMapFromSupabase(client);
+    let dirty = false;
+    for (const [k, v] of Object.entries(admMap)) {
+      if (!v || typeof v !== "object") continue;
+      if (admissionId && k === admissionId || String(v.studentUserId || "").trim().toUpperCase() === oldUid) {
+        admMap[k] = { ...v, studentUserId: newUid };
+        dirty = true;
+      }
+    }
+    if (dirty) {
+      await saveAdmissionDetailsMapToSupabase(client, admMap);
+    }
+  } catch {
+  }
+}
 
 // appServer.ts
 loadDotEnvFile(path.resolve(process.cwd(), ".env"));
@@ -3687,6 +4085,10 @@ var STUDENT_FEE_PAYMENTS_FILE = path.join(AUTH_DATA_DIR, "student-fee-payments.j
 var RECRUITMENT_FILE = path.join(AUTH_DATA_DIR, "recruitment-applications.json");
 var STAFF_AUTH_FILE = path.join(AUTH_DATA_DIR, "staff-auth.json");
 var LOCAL_ADMISSIONS_FILE = path.join(AUTH_DATA_DIR, "local-admissions.json");
+var DEVELOPER_PROFILE_FILE = path.join(AUTH_DATA_DIR, "developer-profile.json");
+var LEADERSHIP_PROFILES_FILE = path.join(AUTH_DATA_DIR, "leadership-profiles.json");
+var SITE_BRANDING_FILE = path.join(AUTH_DATA_DIR, "site-branding.json");
+var CREDENTIAL_VAULT_FILE = path.join(AUTH_DATA_DIR, "credential-vault.json");
 function readAuthStore() {
   try {
     if (!fs2.existsSync(AUTH_STORE_FILE)) return {};
@@ -3775,13 +4177,15 @@ async function resolveSessionSecret() {
   return sessionSecretPromise;
 }
 var TOKEN_TTL_MS = 12 * 60 * 60 * 1e3;
-var claimedMaster = typeof initialStore.email === "string" && initialStore.email.trim().toLowerCase() === MASTER_ADMIN_EMAIL && typeof initialStore.salt === "string" && typeof initialStore.hash === "string" && initialStore.salt && initialStore.hash ? {
-  email: MASTER_ADMIN_EMAIL,
+var claimedMaster = typeof initialStore.email === "string" && initialStore.email.trim().includes("@") && typeof initialStore.salt === "string" && typeof initialStore.hash === "string" && initialStore.salt && initialStore.hash ? {
+  email: initialStore.email.trim().toLowerCase(),
   salt: initialStore.salt,
   hash: initialStore.hash
 } : null;
 var revokedTokens = /* @__PURE__ */ new Set();
 var revokedStaffBefore = /* @__PURE__ */ new Map();
+var revokedMasterBefore = 0;
+var revokedDeveloperBefore = 0;
 function getEnvMasterPassword() {
   return (process.env.MASTER_ADMIN_PASSWORD || "").trim();
 }
@@ -3831,15 +4235,15 @@ async function resolveClaimedDeveloper() {
 async function resolveClaimedMaster() {
   if (claimedMaster) return claimedMaster;
   const store = readAuthStore();
-  if (typeof store.email === "string" && store.email.trim().toLowerCase() === MASTER_ADMIN_EMAIL && typeof store.salt === "string" && typeof store.hash === "string" && store.salt && store.hash) {
+  if (typeof store.email === "string" && store.email.trim().includes("@") && typeof store.salt === "string" && typeof store.hash === "string" && store.salt && store.hash) {
     claimedMaster = {
-      email: MASTER_ADMIN_EMAIL,
+      email: store.email.trim().toLowerCase(),
       salt: store.salt,
       hash: store.hash
     };
     return claimedMaster;
   }
-  const fromDb = await loadMasterAuthFromSupabase(MASTER_ADMIN_EMAIL);
+  const fromDb = await loadMasterAuthFromSupabase("");
   if (fromDb) {
     claimedMaster = fromDb;
     const secret = await resolveSessionSecret();
@@ -3856,6 +4260,38 @@ async function resolveClaimedMaster() {
     return claimedMaster;
   }
   return null;
+}
+async function resolveActiveMasterEmail() {
+  const m = await resolveClaimedMaster();
+  return m?.email || MASTER_ADMIN_EMAIL;
+}
+async function resolveCredentialVault() {
+  const localVault = readJsonFile(CREDENTIAL_VAULT_FILE, {});
+  if (getSupabaseConfig().configured) {
+    const dbVault = await loadCredentialVaultFromSupabase();
+    if (dbVault && (dbVault.masterEncPassword || dbVault.developerEncPassword)) {
+      const merged = {
+        masterEncPassword: dbVault.masterEncPassword || localVault.masterEncPassword || "",
+        developerEncPassword: dbVault.developerEncPassword || localVault.developerEncPassword || "",
+        updatedAt: dbVault.updatedAt || localVault.updatedAt || ""
+      };
+      writeJsonFile(CREDENTIAL_VAULT_FILE, merged);
+      return merged;
+    }
+  }
+  return localVault || {};
+}
+async function updateCredentialVault(patch) {
+  const current = await resolveCredentialVault();
+  const next = {
+    masterEncPassword: patch.masterEncPassword !== void 0 ? patch.masterEncPassword : current.masterEncPassword || "",
+    developerEncPassword: patch.developerEncPassword !== void 0 ? patch.developerEncPassword : current.developerEncPassword || "",
+    updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+  };
+  writeJsonFile(CREDENTIAL_VAULT_FILE, next);
+  if (getSupabaseConfig().configured) {
+    await saveCredentialVaultToSupabase(next);
+  }
 }
 function hashPassword(password) {
   const salt = crypto2.randomBytes(16).toString("hex");
@@ -4140,7 +4576,6 @@ async function ensureServer2026StudentsSeededOnce() {
           }
         }
         server2026SeedDone = true;
-        await ensureSeededStudentAuthEntriesOnce();
         return;
       }
       const localStore = readLocalSchoolStore();
@@ -4213,7 +4648,6 @@ async function ensureServer2026StudentsSeededOnce() {
         }
       }
       server2026SeedDone = true;
-      await ensureSeededStudentAuthEntriesOnce();
     } catch {
     } finally {
       server2026SeedPromise = null;
@@ -4248,6 +4682,205 @@ async function persistRecruitmentApplications(list) {
   if (getSupabaseConfig().configured) {
     await saveRecruitmentApplicationsToSupabase(list);
   }
+}
+async function resolveDeveloperProfile() {
+  if (getSupabaseConfig().configured) {
+    const dbProfile = await loadDeveloperProfileFromSupabase();
+    if (dbProfile) {
+      try {
+        writeJsonFile(DEVELOPER_PROFILE_FILE, {
+          configured: true,
+          updatedAt: (/* @__PURE__ */ new Date()).toISOString(),
+          profile: dbProfile
+        });
+      } catch {
+      }
+      return dbProfile;
+    }
+  }
+  const localFile = readJsonFile(DEVELOPER_PROFILE_FILE, {});
+  if (localFile && localFile.configured && localFile.profile && typeof localFile.profile === "object") {
+    return sanitizeDeveloperProfile(localFile.profile, DEFAULT_DEV_PROFILE);
+  }
+  return null;
+}
+async function persistDeveloperProfile(profileInput) {
+  const cleanProfile = sanitizeDeveloperProfile(profileInput, DEFAULT_DEV_PROFILE);
+  const now = (/* @__PURE__ */ new Date()).toISOString();
+  try {
+    writeJsonFile(DEVELOPER_PROFILE_FILE, {
+      configured: true,
+      updatedAt: now,
+      profile: cleanProfile
+    });
+  } catch {
+  }
+  try {
+    const localStore = readLocalSchoolStore();
+    if (localStore.yearState && typeof localStore.yearState === "object") {
+      const ys = { ...localStore.yearState };
+      if (ys.yearSnapshots && typeof ys.yearSnapshots === "object" && !Array.isArray(ys.yearSnapshots)) {
+        const nextSnaps = { ...ys.yearSnapshots };
+        for (const [yr, snap] of Object.entries(nextSnaps)) {
+          if (snap && typeof snap === "object" && !Array.isArray(snap)) {
+            const sr = snap;
+            const prevSet = sr.settings && typeof sr.settings === "object" && !Array.isArray(sr.settings) ? sr.settings : {};
+            nextSnaps[yr] = { ...sr, settings: { ...prevSet, ...cleanProfile } };
+          }
+        }
+        ys.yearSnapshots = nextSnaps;
+        localStore.yearState = ys;
+        writeLocalSchoolStore(localStore);
+      }
+    }
+  } catch {
+  }
+  if (getSupabaseConfig().configured) {
+    await saveDeveloperProfileToSupabase(cleanProfile);
+  }
+  broadcastSchoolUpdate("developer-profile", ["settings"]);
+  return cleanProfile;
+}
+function mergeDeveloperProfileIntoSettings(settingsObj, devProfile) {
+  if (!devProfile) return settingsObj;
+  const base = settingsObj && typeof settingsObj === "object" && !Array.isArray(settingsObj) ? settingsObj : {};
+  return { ...base, ...devProfile };
+}
+async function resolveLeadershipProfiles() {
+  if (getSupabaseConfig().configured) {
+    const dbProfiles = await loadLeadershipProfilesFromSupabase();
+    if (dbProfiles) {
+      try {
+        writeJsonFile(LEADERSHIP_PROFILES_FILE, {
+          configured: true,
+          updatedAt: (/* @__PURE__ */ new Date()).toISOString(),
+          profiles: dbProfiles
+        });
+      } catch {
+      }
+      return dbProfiles;
+    }
+  }
+  const localFile = readJsonFile(LEADERSHIP_PROFILES_FILE, {});
+  if (localFile && localFile.configured && localFile.profiles && typeof localFile.profiles === "object") {
+    return sanitizeLeadershipProfiles(localFile.profiles, DEFAULT_LEADERSHIP_PROFILES);
+  }
+  return null;
+}
+async function persistLeadershipProfiles(profilesInput, fallbackBase) {
+  const cleanProfiles = sanitizeLeadershipProfiles(profilesInput, fallbackBase || DEFAULT_LEADERSHIP_PROFILES);
+  for (const photoKey of ["founderPhoto", "principalPhoto", "vicePrincipalPhoto"]) {
+    if (cleanProfiles[photoKey] && cleanProfiles[photoKey].startsWith("data:image/")) {
+      try {
+        const uploaded = await uploadStaffAccountPhotoToSupabase(cleanProfiles[photoKey]);
+        if (uploaded.url) cleanProfiles[photoKey] = uploaded.url;
+      } catch {
+      }
+    }
+  }
+  const now = (/* @__PURE__ */ new Date()).toISOString();
+  try {
+    writeJsonFile(LEADERSHIP_PROFILES_FILE, {
+      configured: true,
+      updatedAt: now,
+      profiles: cleanProfiles
+    });
+  } catch {
+  }
+  if (getSupabaseConfig().configured) {
+    await saveLeadershipProfilesToSupabase(cleanProfiles);
+  }
+  return cleanProfiles;
+}
+function mergeLeadershipIntoSettings(settingsObj, leadershipProfiles) {
+  if (!leadershipProfiles) return settingsObj;
+  const base = settingsObj && typeof settingsObj === "object" && !Array.isArray(settingsObj) ? settingsObj : {};
+  return { ...base, ...leadershipProfiles };
+}
+async function resolveSiteBranding() {
+  if (getSupabaseConfig().configured) {
+    const dbBrand = await loadSiteBrandingFromSupabase();
+    if (dbBrand) {
+      try {
+        writeJsonFile(SITE_BRANDING_FILE, {
+          configured: true,
+          updatedAt: (/* @__PURE__ */ new Date()).toISOString(),
+          branding: dbBrand
+        });
+      } catch {
+      }
+      return dbBrand;
+    }
+  }
+  const localFile = readJsonFile(SITE_BRANDING_FILE, {});
+  if (localFile && localFile.configured && localFile.branding && typeof localFile.branding === "object") {
+    return sanitizeSiteBranding(localFile.branding, DEFAULT_SITE_BRANDING);
+  }
+  return null;
+}
+async function persistSiteBranding(brandingInput, fallbackBase) {
+  const clean = sanitizeSiteBranding(brandingInput, fallbackBase || DEFAULT_SITE_BRANDING);
+  if (clean.faviconUrl && clean.faviconUrl.startsWith("data:image/")) {
+    try {
+      const uploaded = await uploadFaviconToSupabase(clean.faviconUrl);
+      if (uploaded.url) clean.faviconUrl = uploaded.url;
+    } catch {
+    }
+  }
+  const now = (/* @__PURE__ */ new Date()).toISOString();
+  try {
+    writeJsonFile(SITE_BRANDING_FILE, {
+      configured: true,
+      updatedAt: now,
+      branding: clean
+    });
+  } catch {
+  }
+  if (getSupabaseConfig().configured) {
+    await saveSiteBrandingToSupabase(clean);
+  }
+  broadcastSchoolUpdate("site-branding", ["settings"]);
+  return clean;
+}
+function mergeSiteBrandingIntoSettings(settingsObj, branding) {
+  if (!branding) return settingsObj;
+  const base = settingsObj && typeof settingsObj === "object" && !Array.isArray(settingsObj) ? settingsObj : {};
+  return { ...base, ...branding };
+}
+function findUnauthorizedDevKeyChange(settingsCandidate, baselineDev) {
+  if (!settingsCandidate || typeof settingsCandidate !== "object" || Array.isArray(settingsCandidate)) {
+    return null;
+  }
+  const s = settingsCandidate;
+  for (const k of DEV_SETTING_KEYS) {
+    if (!(k in s)) continue;
+    const incomingVal = typeof s[k] === "string" ? s[k].trim() : String(s[k] ?? "").trim();
+    const expectedVal = String(baselineDev[k] ?? "").trim();
+    if (incomingVal !== expectedVal) {
+      return k;
+    }
+  }
+  return null;
+}
+function enforceDevProfileOnYearState(ysRaw, devProfile) {
+  if (!devProfile || !ysRaw || typeof ysRaw !== "object" || Array.isArray(ysRaw)) return ysRaw;
+  const ys = { ...ysRaw };
+  if (ys.yearSnapshots && typeof ys.yearSnapshots === "object" && !Array.isArray(ys.yearSnapshots)) {
+    const nextSnaps = { ...ys.yearSnapshots };
+    for (const [yr, snap] of Object.entries(nextSnaps)) {
+      if (snap && typeof snap === "object" && !Array.isArray(snap)) {
+        const sr = snap;
+        if (sr.settings && typeof sr.settings === "object") {
+          nextSnaps[yr] = {
+            ...sr,
+            settings: mergeDeveloperProfileIntoSettings(sr.settings, devProfile)
+          };
+        }
+      }
+    }
+    ys.yearSnapshots = nextSnaps;
+  }
+  return ys;
 }
 function isMasterAdminUser(u) {
   return Boolean(
@@ -4548,6 +5181,12 @@ function verifyToken(token, secret) {
         return null;
       }
     }
+    if (parsed.role === "master" && revokedMasterBefore && Number(parsed.iat || 0) <= revokedMasterBefore) {
+      return null;
+    }
+    if (parsed.role === "developer" && revokedDeveloperBefore && Number(parsed.iat || 0) <= revokedDeveloperBefore) {
+      return null;
+    }
     return parsed;
   } catch {
     return null;
@@ -4579,21 +5218,25 @@ function createApiApp() {
     if (req.body && typeof req.body === "object" && Object.keys(req.body).length > 0) {
       reqWithFlag._body = true;
     }
-    if (req.path === "/api/school/sync" || req.path === "/api/media/upload" || req.path === "/api/school/scan-birth-certificate" || req.path === "/api/school/admissions" || req.path === "/api/student/payments" || req.path === "/api/school/admin-payments" || req.path.startsWith("/api/school/staff-accounts")) {
+    if (req.path === "/api/school/sync" || req.path === "/api/media/upload" || req.path === "/api/school/scan-birth-certificate" || req.path === "/api/school/admissions" || req.path === "/api/student/payments" || req.path === "/api/school/admin-payments" || req.path === "/api/developer/profile" || req.path === "/api/school/favicon" || req.path.startsWith("/api/school/staff-accounts")) {
       return next();
     }
     return smallJsonParser(req, res, next);
   });
+  app2.get("/api/health", (_req, res) => {
+    res.json({ ok: true, ts: Date.now() });
+  });
   app2.get("/api/auth/status", async (req, res) => {
     const envPw = getEnvMasterPassword();
-    const resolvedMaster = envPw ? null : await resolveClaimedMaster();
+    const resolvedMaster = await resolveClaimedMaster();
+    const activeMasterEmail = resolvedMaster?.email || MASTER_ADMIN_EMAIL;
     const masterConfigured = Boolean(envPw || resolvedMaster);
     const needsMasterSetup = !masterConfigured;
     const token = extractBearerToken(req);
     const secret = await resolveSessionSecret();
     const user = token ? verifyToken(token, secret) : null;
     res.json({
-      masterAdminEmail: MASTER_ADMIN_EMAIL,
+      masterAdminEmail: activeMasterEmail,
       masterConfigured,
       needsMasterSetup,
       authenticated: Boolean(user),
@@ -4628,6 +5271,12 @@ function createApiApp() {
     }
     const email = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
     const password = typeof req.body?.password === "string" ? req.body.password : "";
+    if (!email || !isValidEmailFormat(email)) {
+      return res.status(400).json({
+        error: "INVALID_MASTER_ID",
+        message: `\u09B8\u09A0\u09BF\u0995 \u09AE\u09BE\u09B8\u09CD\u099F\u09BE\u09B0 \u0985\u09CD\u09AF\u09BE\u09A1\u09AE\u09BF\u09A8 \u0987\u09AE\u09C7\u0987\u09B2 \u09A6\u09BF\u09A8 (\u09A1\u09BF\u09AB\u09B2\u09CD\u099F: ${MASTER_ADMIN_EMAIL})\u0964`
+      });
+    }
     if (email !== MASTER_ADMIN_EMAIL) {
       return res.status(400).json({
         error: "INVALID_MASTER_ID",
@@ -4664,6 +5313,7 @@ function createApiApp() {
         message: "\u09AA\u09BE\u09B8\u0993\u09AF\u09BC\u09BE\u09B0\u09CD\u09A1 \u09B8\u0982\u09B0\u0995\u09CD\u09B7\u09A3 \u0995\u09B0\u09BE \u09AF\u09BE\u09AF\u09BC\u09A8\u09BF\u0964 Supabase \u0993 Environment Variables \u09AF\u09BE\u099A\u09BE\u0987 \u0995\u09B0\u09C1\u09A8\u0964"
       });
     }
+    await updateCredentialVault({ masterEncPassword: encryptStudentPassword(password, secret) });
     const user = {
       id: MASTER_ADMIN_EMAIL,
       role: "master",
@@ -4724,7 +5374,8 @@ function createApiApp() {
       const email = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
       const password = typeof req.body?.password === "string" ? req.body.password : "";
       const year = typeof req.body?.year === "string" ? req.body.year.trim() : "\u09E8\u09E6\u09E8\u09EC";
-      if (!email || !isValidEmailFormat(email) || email === MASTER_ADMIN_EMAIL) {
+      const activeMasterEmail = await resolveActiveMasterEmail();
+      if (!email || !isValidEmailFormat(email) || email === activeMasterEmail) {
         return res.status(400).json({
           error: "INVALID_DEVELOPER_EMAIL",
           message: "\u09B8\u09A0\u09BF\u0995 \u0987\u09AE\u09C7\u0987\u09B2 (User ID) \u09A6\u09BF\u09A8\u0964"
@@ -4764,6 +5415,8 @@ function createApiApp() {
           message: "\u0985\u09CD\u09AF\u09BE\u0995\u09BE\u0989\u09A8\u09CD\u099F \u09B8\u0982\u09B0\u0995\u09CD\u09B7\u09A3 \u0995\u09B0\u09BE \u09AF\u09BE\u09AF\u09BC\u09A8\u09BF\u0964 Supabase \u0993 Environment Variables \u09AF\u09BE\u099A\u09BE\u0987 \u0995\u09B0\u09C1\u09A8\u0964"
         });
       }
+      const secret = await resolveSessionSecret();
+      await updateCredentialVault({ developerEncPassword: encryptStudentPassword(password, secret) });
       const user = {
         id: email,
         role: "developer",
@@ -4773,7 +5426,6 @@ function createApiApp() {
         allowedModules: ALL_MODULES,
         via: "developer"
       };
-      const secret = await resolveSessionSecret();
       const token = signToken(user, secret);
       return res.json({ token, user });
     } finally {
@@ -4792,19 +5444,21 @@ function createApiApp() {
       });
     }
     const normalizedId = rawId.toLowerCase();
+    const resolvedMasterForLogin = await resolveClaimedMaster();
+    const activeMasterEmail = resolvedMasterForLogin?.email || MASTER_ADMIN_EMAIL;
     if (rawRole === "master" || rawRole === "developer") {
       const envDevEmail = getEnvDeveloperEmail();
       const envDevPw = getEnvDeveloperPassword();
       const resolvedDev = envDevPw ? null : await resolveClaimedDeveloper();
       const expectedDevEmail = envDevEmail || resolvedDev?.email || "";
-      if (normalizedId !== MASTER_ADMIN_EMAIL && !envDevPw && !resolvedDev && isValidEmailFormat(normalizedId) && (!envDevEmail || normalizedId === envDevEmail)) {
+      if (normalizedId !== activeMasterEmail && !envDevPw && !resolvedDev && isValidEmailFormat(normalizedId) && (!envDevEmail || normalizedId === envDevEmail)) {
         return res.status(409).json({
           error: "DEVELOPER_SETUP_REQUIRED",
           needsDeveloperSetup: true,
           message: "\u098F\u0987 \u0985\u09CD\u09AF\u09BE\u0995\u09BE\u0989\u09A8\u09CD\u099F\u099F\u09BF \u09AA\u09CD\u09B0\u09A5\u09AE\u09AC\u09BE\u09B0 \u09B8\u0995\u09CD\u09B0\u09BF\u09DF \u0995\u09B0\u09A4\u09C7 \u09AA\u09BE\u09B8\u0993\u09AF\u09BC\u09BE\u09B0\u09CD\u09A1 \u09A8\u09BF\u09B6\u09CD\u099A\u09BF\u09A4 \u0995\u09B0\u09C1\u09A8 \u098F\u09AC\u0982 \u09AE\u09BE\u09B8\u09CD\u099F\u09BE\u09B0 \u0985\u09CD\u09AF\u09BE\u09A1\u09AE\u09BF\u09A8 \u09AA\u09BE\u09B8\u0993\u09AF\u09BC\u09BE\u09B0\u09CD\u09A1 \u0985\u09A5\u09AC\u09BE Recovery Key \u09A6\u09BF\u09A8\u0964"
         });
       }
-      if (normalizedId !== MASTER_ADMIN_EMAIL && expectedDevEmail && normalizedId === expectedDevEmail) {
+      if (normalizedId !== activeMasterEmail && expectedDevEmail && normalizedId === expectedDevEmail) {
         if (!envDevPw && !resolvedDev) {
           return res.status(409).json({
             error: "DEVELOPER_SETUP_REQUIRED",
@@ -4836,16 +5490,16 @@ function createApiApp() {
         return res.json({ token, user });
       }
     }
-    const isMasterAttempt = rawRole === "master" || normalizedId === MASTER_ADMIN_EMAIL;
+    const isMasterAttempt = rawRole === "master" || normalizedId === activeMasterEmail;
     if (isMasterAttempt) {
-      if (normalizedId !== MASTER_ADMIN_EMAIL) {
+      if (normalizedId !== activeMasterEmail) {
         return res.status(401).json({
           error: "INVALID_CREDENTIALS",
           message: "\u09AE\u09BE\u09B8\u09CD\u099F\u09BE\u09B0 \u0985\u09CD\u09AF\u09BE\u09A1\u09AE\u09BF\u09A8 \u0986\u0987\u09A1\u09BF \u09AC\u09BE \u09AA\u09BE\u09B8\u0993\u09AF\u09BC\u09BE\u09B0\u09CD\u09A1 \u09B8\u09A0\u09BF\u0995 \u09A8\u09AF\u09BC\u0964"
         });
       }
       const envPw = getEnvMasterPassword();
-      const resolvedMaster = envPw ? null : await resolveClaimedMaster();
+      const resolvedMaster = resolvedMasterForLogin;
       if (!envPw && !resolvedMaster) {
         return res.status(409).json({
           error: "MASTER_SETUP_REQUIRED",
@@ -4865,7 +5519,7 @@ function createApiApp() {
         });
       }
       const user = {
-        id: MASTER_ADMIN_EMAIL,
+        id: activeMasterEmail,
         role: "master",
         year,
         isSuper: true,
@@ -4950,6 +5604,25 @@ function createApiApp() {
         ) || null;
       }
       if (!admRecord) {
+        if (cred.directActive) {
+          const user2 = {
+            id: cred.userId,
+            role: "student",
+            year: String(cred.year || year || "2026"),
+            name: cred.name || cred.userId,
+            admissionId: String(cred.admissionId || ""),
+            linkedStudentId: String(cred.linkedStudentId || ""),
+            cls: String(cred.cls || ""),
+            section: String(cred.section || "\u0995"),
+            isSuper: false,
+            isMasterAdmin: false,
+            allowedModules: STUDENT_MODULES,
+            via: "student"
+          };
+          const secret2 = await resolveSessionSecret();
+          const token2 = signToken(user2, secret2);
+          return res.json({ token: token2, user: user2 });
+        }
         return res.status(403).json({
           error: "ADMISSION_NOT_FOUND",
           message: "\u098F\u0987 \u09B6\u09BF\u0995\u09CD\u09B7\u09BE\u09B0\u09CD\u09A5\u09C0 \u0986\u0987\u09A1\u09BF\u09B0 \u0995\u09CB\u09A8\u09CB \u09AD\u09B0\u09CD\u09A4\u09BF \u0986\u09AC\u09C7\u09A6\u09A8 \u0996\u09C1\u0981\u099C\u09C7 \u09AA\u09BE\u0993\u09AF\u09BC\u09BE \u09AF\u09BE\u09AF\u09BC\u09A8\u09BF \u09AC\u09BE \u09A4\u09BE \u098F\u0996\u09A8\u09CB \u09B8\u09BF\u0999\u09CD\u0995 \u09B9\u09AF\u09BC\u09A8\u09BF\u0964"
@@ -5094,7 +5767,8 @@ function createApiApp() {
     const sessionSecret = await resolveSessionSecret();
     if (role === "master" || role === "developer") {
       const normalizedEmail = rawId.toLowerCase();
-      if (role === "master" && normalizedEmail === MASTER_ADMIN_EMAIL) {
+      const activeMasterEmail = await resolveActiveMasterEmail();
+      if (role === "master" && normalizedEmail === activeMasterEmail) {
         if (getEnvMasterPassword()) {
           return res.status(409).json({
             ok: false,
@@ -5117,12 +5791,12 @@ function createApiApp() {
           });
         }
         const { salt: salt2, hash: hash2 } = await hashPasswordAsync(newPassword);
-        const nextMaster = { email: MASTER_ADMIN_EMAIL, salt: salt2, hash: hash2 };
+        const nextMaster = { email: activeMasterEmail, salt: salt2, hash: hash2 };
         claimedMaster = nextMaster;
         let savedLocal2 = false;
         try {
           writeAuthStore({
-            email: MASTER_ADMIN_EMAIL,
+            email: activeMasterEmail,
             salt: salt2,
             hash: hash2,
             sessionSecret,
@@ -5139,6 +5813,7 @@ function createApiApp() {
             message: "\u09A8\u09A4\u09C1\u09A8 \u09AA\u09BE\u09B8\u0993\u09AF\u09BC\u09BE\u09B0\u09CD\u09A1 \u09B8\u0982\u09B0\u0995\u09CD\u09B7\u09A3 \u0995\u09B0\u09BE \u09AF\u09BE\u09AF\u09BC\u09A8\u09BF\u0964"
           });
         }
+        await updateCredentialVault({ masterEncPassword: encryptStudentPassword(newPassword, sessionSecret) });
         return res.json({
           ok: true,
           message: "\u09AE\u09BE\u09B8\u09CD\u099F\u09BE\u09B0 \u0985\u09CD\u09AF\u09BE\u09A1\u09AE\u09BF\u09A8 \u09AA\u09BE\u09B8\u0993\u09AF\u09BC\u09BE\u09B0\u09CD\u09A1 \u09B8\u09AB\u09B2\u09AD\u09BE\u09AC\u09C7 \u09B0\u09BF\u09B8\u09C7\u099F \u09B9\u09DF\u09C7\u099B\u09C7\u0964 \u098F\u0996\u09A8 \u09B2\u0997\u0987\u09A8 \u0995\u09B0\u09C1\u09A8\u0964"
@@ -5169,7 +5844,7 @@ function createApiApp() {
           message: "\u0987\u0989\u099C\u09BE\u09B0 \u0986\u0987\u09A1\u09BF \u09B8\u09A0\u09BF\u0995 \u09A8\u09AF\u09BC\u0964"
         });
       }
-      if (!isValidEmailFormat(normalizedEmail) || normalizedEmail === MASTER_ADMIN_EMAIL) {
+      if (!isValidEmailFormat(normalizedEmail) || normalizedEmail === activeMasterEmail) {
         return res.status(400).json({
           ok: false,
           error: "INVALID_MASTER_ID",
@@ -5205,6 +5880,7 @@ function createApiApp() {
           message: "\u09A8\u09A4\u09C1\u09A8 \u09AA\u09BE\u09B8\u0993\u09AF\u09BC\u09BE\u09B0\u09CD\u09A1 \u09B8\u0982\u09B0\u0995\u09CD\u09B7\u09A3 \u0995\u09B0\u09BE \u09AF\u09BE\u09AF\u09BC\u09A8\u09BF\u0964"
         });
       }
+      await updateCredentialVault({ developerEncPassword: encryptStudentPassword(newPassword, sessionSecret) });
       return res.json({
         ok: true,
         message: "\u09AA\u09BE\u09B8\u0993\u09AF\u09BC\u09BE\u09B0\u09CD\u09A1 \u09B8\u09AB\u09B2\u09AD\u09BE\u09AC\u09C7 \u09B8\u09C7\u099F/\u09B0\u09BF\u09B8\u09C7\u099F \u09B9\u09AF\u09BC\u09C7\u099B\u09C7\u0964 \u098F\u0996\u09A8 Master Admin \u099F\u09CD\u09AF\u09BE\u09AC \u09A5\u09C7\u0995\u09C7 \u09B2\u0997\u0987\u09A8 \u0995\u09B0\u09C1\u09A8\u0964"
@@ -5250,6 +5926,7 @@ function createApiApp() {
         ...target,
         salt,
         hash,
+        encPassword: encryptStudentPassword(newPassword, sessionSecret),
         updatedAt: (/* @__PURE__ */ new Date()).toISOString()
       };
       await persistStaffAccounts(staffList);
@@ -5346,14 +6023,72 @@ function createApiApp() {
     });
   });
   app2.get("/api/school/status", async (_req, res) => {
-    await ensureServer2026StudentsSeededOnce();
-    const status = await getSupabaseStatus();
-    res.json(status);
+    try {
+      const status = await Promise.race([
+        getSupabaseStatus(),
+        new Promise(
+          (resolve) => setTimeout(
+            () => resolve({
+              configured: getSupabaseConfig().configured,
+              schemaReady: false,
+              storageReady: false,
+              message: "Connecting to database\u2026"
+            }),
+            4500
+          )
+        )
+      ]);
+      res.json(status);
+    } catch {
+      res.json({
+        configured: getSupabaseConfig().configured,
+        schemaReady: false,
+        storageReady: false,
+        message: "Status unavailable"
+      });
+    }
   });
   app2.get("/api/school/public", async (_req, res) => {
-    await ensureServer2026StudentsSeededOnce();
-    const snap = await loadPublicSnapshot();
-    res.json(snap);
+    try {
+      await Promise.race([
+        ensureServer2026StudentsSeededOnce(),
+        new Promise((resolve) => setTimeout(resolve, 1800))
+      ]);
+      const [snap, devProf, leaderProf, siteBrand] = await Promise.all([
+        loadPublicSnapshot(),
+        resolveDeveloperProfile(),
+        resolveLeadershipProfiles(),
+        resolveSiteBranding()
+      ]);
+      if (snap.ok && snap.data) {
+        const d = snap.data;
+        const withBrand = mergeSiteBrandingIntoSettings(
+          mergeLeadershipIntoSettings(d.settings, leaderProf),
+          siteBrand
+        );
+        return res.json({
+          ...snap,
+          ...devProf ? { developerProfile: devProf } : {},
+          ...leaderProf ? { leadershipProfiles: leaderProf } : {},
+          ...siteBrand ? { siteBranding: siteBrand } : {},
+          data: {
+            ...d,
+            ...devProf ? { developerProfile: devProf } : {},
+            ...leaderProf ? { leadershipProfiles: leaderProf } : {},
+            ...siteBrand ? { siteBranding: siteBrand } : {},
+            settings: mergeDeveloperProfileIntoSettings(withBrand, devProf)
+          }
+        });
+      }
+      res.json({
+        ...snap,
+        ...devProf ? { developerProfile: devProf } : {},
+        ...leaderProf ? { leadershipProfiles: leaderProf } : {},
+        ...siteBrand ? { siteBranding: siteBrand } : {}
+      });
+    } catch {
+      res.status(500).json({ ok: false, configured: getSupabaseConfig().configured, schemaReady: false, data: null });
+    }
   });
   const OFFICIAL_NOTICE_SOURCES = [
     {
@@ -5949,10 +6684,23 @@ function createApiApp() {
           const dbRecs2 = Array.isArray(d.recruitmentApplications) ? d.recruitmentApplications : [];
           const resolvedRecs2 = dbRecs2.length > 0 ? dbRecs2 : await resolveRecruitmentApplications();
           const staffAccounts2 = (await resolveStaffAccounts()).map(sanitizeStaffAccount);
+          const [devProf2, leaderProf2, siteBrand2] = await Promise.all([
+            resolveDeveloperProfile(),
+            resolveLeadershipProfiles(),
+            resolveSiteBranding()
+          ]);
+          const mergedSettings = mergeDeveloperProfileIntoSettings(
+            mergeSiteBrandingIntoSettings(mergeLeadershipIntoSettings(d.settings, leaderProf2), siteBrand2),
+            devProf2
+          );
           return res.json({
             ...snap,
             data: {
               ...d,
+              settings: mergedSettings,
+              ...devProf2 ? { developerProfile: devProf2 } : {},
+              ...leaderProf2 ? { leadershipProfiles: leaderProf2 } : {},
+              ...siteBrand2 ? { siteBranding: siteBrand2 } : {},
               studentPasswords,
               recruitmentApplications: resolvedRecs2,
               staffAccounts: staffAccounts2
@@ -5990,11 +6738,28 @@ function createApiApp() {
           "recruitment",
           "financial-accounts"
         ]);
+        const [devProf, leaderProf, siteBrand] = await Promise.all([
+          resolveDeveloperProfile(),
+          resolveLeadershipProfiles(),
+          resolveSiteBranding()
+        ]);
         return res.json({
           ...snap,
           data: {
             ...safeStaffD,
-            settings: scrubSettingsForRestricted(safeStaffD.settings),
+            settings: mergeDeveloperProfileIntoSettings(
+              mergeSiteBrandingIntoSettings(
+                mergeLeadershipIntoSettings(
+                  scrubSettingsForRestricted(safeStaffD.settings),
+                  leaderProf
+                ),
+                siteBrand
+              ),
+              devProf
+            ),
+            ...devProf ? { developerProfile: devProf } : {},
+            ...leaderProf ? { leadershipProfiles: leaderProf } : {},
+            ...siteBrand ? { siteBranding: siteBrand } : {},
             yearState: filterYearStateForUser(safeStaffD.yearState, u),
             students: allowStudents ? safeStaffD.students : [],
             studentCosts: allowFeesAndCosts ? safeStaffD.studentCosts : [],
@@ -6079,6 +6844,11 @@ function createApiApp() {
       const allowFeesLocal = isMasterUser || canViewAnyModule(u, ["students", "fees", "student-costs", "financial-accounts", "dashboard"]);
       const allowAdmissionsLocal = isMasterUser || canViewAnyModule(u, ["admissions", "students"]);
       const allowFinLocal = isMasterUser || canViewAnyModule(u, ["financial-accounts"]);
+      const [devProfLocal, leaderProfLocal, siteBrandLocal] = await Promise.all([
+        resolveDeveloperProfile(),
+        resolveLeadershipProfiles(),
+        resolveSiteBranding()
+      ]);
       return res.json({
         ok: true,
         configured: snap.configured,
@@ -6090,6 +6860,9 @@ function createApiApp() {
           paymentHistory: allowFeesLocal ? enrichedLocalHistory : [],
           financialAccounts: allowFinLocal ? Array.isArray(localStore.financialAccounts) ? localStore.financialAccounts : [] : [],
           studentFeePayments: feePayments,
+          ...devProfLocal ? { developerProfile: devProfLocal } : {},
+          ...leaderProfLocal ? { leadershipProfiles: leaderProfLocal } : {},
+          ...siteBrandLocal ? { siteBranding: siteBrandLocal } : {},
           ...canViewAnyModule(u, ["recruitment"]) ? { recruitmentApplications } : {},
           ...adminStudentPasswords ? { studentPasswords: adminStudentPasswords } : {},
           ...staffAccounts ? { staffAccounts } : {},
@@ -6103,7 +6876,7 @@ function createApiApp() {
     requireAuth,
     async (req, res) => {
       const u = req.authUser;
-      if (u.role === "student" || !canEditAnyModule(u, ["students"])) {
+      if (u.role === "student" || !isMasterAdminUser(u) && !canEditAnyModule(u, ["students"])) {
         return res.status(403).json({
           ok: false,
           message: "\u09B6\u09BF\u0995\u09CD\u09B7\u09BE\u09B0\u09CD\u09A5\u09C0 \u09AA\u09BE\u09B8\u0993\u09AF\u09BC\u09BE\u09B0\u09CD\u09A1 \u09AA\u09B0\u09BF\u09AC\u09B0\u09CD\u09A4\u09A8\u09C7\u09B0 \u098F\u09A1\u09BF\u099F \u0985\u09A8\u09C1\u09AE\u09A4\u09BF \u0986\u09AA\u09A8\u09BE\u09B0 \u09A8\u09C7\u0987\u0964"
@@ -6128,17 +6901,20 @@ function createApiApp() {
       const prev = authMap[studentUserId];
       const { salt, hash } = await hashPasswordAsync(newPassword);
       const sessionSecret = await resolveSessionSecret();
+      const admissionId = typeof b.admissionId === "string" && b.admissionId.trim() ? b.admissionId.trim() : prev?.admissionId || "";
+      const linkedStudentId = typeof b.linkedStudentId === "string" && b.linkedStudentId.trim() ? b.linkedStudentId.trim() : prev?.linkedStudentId || "";
       authMap[studentUserId] = {
         userId: studentUserId,
         salt,
         hash,
         encPassword: encryptStudentPassword(newPassword, sessionSecret),
-        admissionId: typeof b.admissionId === "string" && b.admissionId.trim() ? b.admissionId.trim() : prev?.admissionId || "",
-        linkedStudentId: typeof b.linkedStudentId === "string" && b.linkedStudentId.trim() ? b.linkedStudentId.trim() : prev?.linkedStudentId || "",
-        name: typeof b.name === "string" && b.name.trim() ? b.name.trim() : prev?.name || "",
-        cls: typeof b.cls === "string" && b.cls.trim() ? b.cls.trim() : prev?.cls || "",
-        section: typeof b.section === "string" && b.section.trim() ? b.section.trim() : prev?.section || "\u0995",
-        year: typeof b.year === "string" && b.year.trim() ? b.year.trim() : prev?.year || "2026",
+        admissionId,
+        linkedStudentId,
+        name: typeof b.name === "string" && b.name.trim() ? b.name.trim().slice(0, 140) : prev?.name || "",
+        cls: typeof b.cls === "string" && b.cls.trim() ? b.cls.trim().slice(0, 60) : prev?.cls || "",
+        section: typeof b.section === "string" && b.section.trim() ? b.section.trim().slice(0, 40) : prev?.section || "\u0995",
+        year: typeof b.year === "string" && b.year.trim() ? b.year.trim().slice(0, 20) : prev?.year || "2026",
+        directActive: !admissionId ? b.directActive !== false : Boolean(prev?.directActive),
         createdAt: prev?.createdAt || (/* @__PURE__ */ new Date()).toISOString()
       };
       await persistStudentAuthMap(authMap);
@@ -6153,7 +6929,7 @@ function createApiApp() {
     requireAuth,
     async (req, res) => {
       const u = req.authUser;
-      if (u.role === "student" || !canEditAnyModule(u, ["students"])) {
+      if (u.role === "student" || !isMasterAdminUser(u) && !canEditAnyModule(u, ["students"])) {
         return res.status(403).json({
           ok: false,
           message: "\u09B6\u09BF\u0995\u09CD\u09B7\u09BE\u09B0\u09CD\u09A5\u09C0 \u09A4\u09A5\u09CD\u09AF \u09AC\u09BE \u09AA\u09BE\u09B8\u0993\u09AF\u09BC\u09BE\u09B0\u09CD\u09A1 \u09B8\u09AE\u09CD\u09AA\u09BE\u09A6\u09A8\u09BE\u09B0 \u0985\u09A8\u09C1\u09AE\u09A4\u09BF \u0986\u09AA\u09A8\u09BE\u09B0 \u09A8\u09C7\u0987\u0964"
@@ -6169,6 +6945,16 @@ function createApiApp() {
         return res.status(404).json({ ok: false, message: "\u09B6\u09BF\u0995\u09CD\u09B7\u09BE\u09B0\u09CD\u09A5\u09C0 \u0985\u09CD\u09AF\u09BE\u0995\u09BE\u0989\u09A8\u09CD\u099F\u099F\u09BF \u09AA\u09BE\u0993\u09DF\u09BE \u09AF\u09BE\u09DF\u09A8\u09BF\u0964" });
       }
       const b = req.body || {};
+      const rawNewUserId = typeof b.newUserId === "string" ? b.newUserId.trim().toUpperCase() : studentUserId;
+      if (!rawNewUserId || !/^[A-Z0-9_-]{3,40}$/.test(rawNewUserId)) {
+        return res.status(400).json({ ok: false, message: "\u09A8\u09A4\u09C1\u09A8 \u09B6\u09BF\u0995\u09CD\u09B7\u09BE\u09B0\u09CD\u09A5\u09C0 \u0987\u0989\u099C\u09BE\u09B0 \u0986\u0987\u09A1\u09BF\u099F\u09BF \u09B8\u09A0\u09BF\u0995 \u09A8\u09DF (\u09E9-\u09EA\u09E6 \u0985\u0995\u09CD\u09B7\u09B0, A-Z/0-9/_/-)\u0964" });
+      }
+      if (rawNewUserId !== studentUserId && authMap[rawNewUserId]) {
+        return res.status(409).json({
+          ok: false,
+          message: `${rawNewUserId} \u0987\u0989\u099C\u09BE\u09B0 \u0986\u0987\u09A1\u09BF \u09A6\u09BF\u09DF\u09C7 \u0987\u09A4\u09BF\u09AE\u09A7\u09CD\u09AF\u09C7\u0987 \u0985\u09A8\u09CD\u09AF \u0985\u09CD\u09AF\u09BE\u0995\u09BE\u0989\u09A8\u09CD\u099F \u09B0\u09DF\u09C7\u099B\u09C7\u0964`
+        });
+      }
       const newPassword = typeof b.newPassword === "string" ? b.newPassword : "";
       let salt = prev.salt;
       let hash = prev.hash;
@@ -6186,8 +6972,9 @@ function createApiApp() {
         const sessionSecret = await resolveSessionSecret();
         encPassword = encryptStudentPassword(newPassword, sessionSecret);
       }
-      authMap[studentUserId] = {
+      const updatedEntry = {
         ...prev,
+        userId: rawNewUserId,
         salt,
         hash,
         encPassword,
@@ -6196,8 +6983,33 @@ function createApiApp() {
         section: typeof b.section === "string" && b.section.trim() ? b.section.trim().slice(0, 40) : prev.section,
         year: typeof b.year === "string" && b.year.trim() ? b.year.trim().slice(0, 20) : prev.year
       };
+      if (rawNewUserId !== studentUserId) {
+        delete authMap[studentUserId];
+      }
+      authMap[rawNewUserId] = updatedEntry;
       await persistStudentAuthMap(authMap);
-      return res.json({ ok: true, userId: studentUserId });
+      if (rawNewUserId !== studentUserId) {
+        try {
+          const localStore = readLocalSchoolStore();
+          let localDirty = false;
+          for (const adm of localStore.admissions) {
+            if (prev.admissionId && String(adm.id || "") === prev.admissionId || String(adm.studentUserId || "").trim().toUpperCase() === studentUserId) {
+              adm.studentUserId = rawNewUserId;
+              localDirty = true;
+            }
+          }
+          for (const stu of localStore.students) {
+            if (prev.linkedStudentId && String(stu.id || "") === prev.linkedStudentId || String(stu.studentUserId || "").trim().toUpperCase() === studentUserId) {
+              stu.studentUserId = rawNewUserId;
+              localDirty = true;
+            }
+          }
+          if (localDirty) writeLocalSchoolStore(localStore);
+        } catch {
+        }
+        await renameStudentUserIdInSupabase(studentUserId, rawNewUserId, prev.admissionId);
+      }
+      return res.json({ ok: true, userId: rawNewUserId, oldUserId: studentUserId });
     }
   );
   app2.delete(
@@ -6239,6 +7051,8 @@ function createApiApp() {
       const changes = req.body?.changes && typeof req.body.changes === "object" ? req.body.changes : {};
       const removals = req.body?.removals && typeof req.body.removals === "object" ? req.body.removals : {};
       const isMasterUser = isMasterAdminUser(u);
+      const authoritativeDev = await resolveDeveloperProfile();
+      const baselineDev = authoritativeDev || DEFAULT_DEV_PROFILE;
       let allowedEditSlices;
       let allowedDeleteSlices;
       if (!isMasterUser) {
@@ -6265,6 +7079,48 @@ function createApiApp() {
               message: "\u098F\u0987 \u0985\u0982\u09B6\u09C7\u09B0 \u09A4\u09A5\u09CD\u09AF \u09AE\u09C1\u099B\u09C7 \u09AB\u09C7\u09B2\u09BE\u09B0 \u0985\u09A8\u09C1\u09AE\u09A4\u09BF \u0986\u09AA\u09A8\u09BE\u09B0 \u09A8\u09C7\u0987\u0964"
             });
           }
+        }
+        if (findUnauthorizedDevKeyChange(changes.settings, baselineDev)) {
+          return res.status(403).json({
+            ok: false,
+            message: "\u09A1\u09C7\u09AD\u09C7\u09B2\u09AA\u09BE\u09B0\u09C7\u09B0 \u09A4\u09A5\u09CD\u09AF \u0993 \u099B\u09AC\u09BF \u09B6\u09C1\u09A7\u09C1\u09AE\u09BE\u09A4\u09CD\u09B0 \u09A1\u09C7\u09AD\u09C7\u09B2\u09AA\u09BE\u09B0 \u09AA\u09CD\u09AF\u09BE\u09A8\u09C7\u09B2 \u09A5\u09C7\u0995\u09C7 \u09AE\u09BE\u09B8\u09CD\u099F\u09BE\u09B0 \u0985\u09CD\u09AF\u09BE\u09A1\u09AE\u09BF\u09A8 \u09AC\u09BE \u09A1\u09C7\u09AD\u09C7\u09B2\u09AA\u09BE\u09B0 \u09AA\u09B0\u09BF\u09AC\u09B0\u09CD\u09A4\u09A8/\u09AE\u09C1\u099B\u09A4\u09C7 \u09AA\u09BE\u09B0\u09AC\u09C7\u09A8\u0964"
+          });
+        }
+        const ysObj = changes.yearState && typeof changes.yearState === "object" ? changes.yearState : null;
+        if (ysObj?.yearSnapshots && typeof ysObj.yearSnapshots === "object" && !Array.isArray(ysObj.yearSnapshots)) {
+          for (const snapVal of Object.values(ysObj.yearSnapshots)) {
+            if (snapVal && typeof snapVal === "object" && !Array.isArray(snapVal)) {
+              const badKey = findUnauthorizedDevKeyChange(snapVal.settings, baselineDev);
+              if (badKey) {
+                return res.status(403).json({
+                  ok: false,
+                  message: "\u09A1\u09C7\u09AD\u09C7\u09B2\u09AA\u09BE\u09B0\u09C7\u09B0 \u09A4\u09A5\u09CD\u09AF \u0993 \u099B\u09AC\u09BF \u09B6\u09C1\u09A7\u09C1\u09AE\u09BE\u09A4\u09CD\u09B0 \u09A1\u09C7\u09AD\u09C7\u09B2\u09AA\u09BE\u09B0 \u09AA\u09CD\u09AF\u09BE\u09A8\u09C7\u09B2 \u09A5\u09C7\u0995\u09C7 \u09AE\u09BE\u09B8\u09CD\u099F\u09BE\u09B0 \u0985\u09CD\u09AF\u09BE\u09A1\u09AE\u09BF\u09A8 \u09AC\u09BE \u09A1\u09C7\u09AD\u09C7\u09B2\u09AA\u09BE\u09B0 \u09AA\u09B0\u09BF\u09AC\u09B0\u09CD\u09A4\u09A8/\u09AE\u09C1\u099B\u09A4\u09C7 \u09AA\u09BE\u09B0\u09AC\u09C7\u09A8\u0964"
+                });
+              }
+            }
+          }
+        }
+      }
+      if ((isMasterUser || allowedEditSlices?.has("settings")) && changes.settings && typeof changes.settings === "object") {
+        let sObj = changes.settings;
+        if (LEADERSHIP_PROFILE_KEYS.some((k) => k in sObj)) {
+          const existingLeader = await resolveLeadershipProfiles();
+          const savedLeader = await persistLeadershipProfiles(sObj, existingLeader);
+          sObj = { ...sObj, ...savedLeader };
+        }
+        if ("faviconUrl" in sObj) {
+          const existingBrand = await resolveSiteBranding();
+          const savedBrand = await persistSiteBranding(sObj, existingBrand);
+          sObj = { ...sObj, ...savedBrand };
+        }
+        changes.settings = sObj;
+      }
+      if (authoritativeDev) {
+        if (changes.settings && typeof changes.settings === "object") {
+          changes.settings = mergeDeveloperProfileIntoSettings(changes.settings, authoritativeDev);
+        }
+        if (changes.yearState && typeof changes.yearState === "object") {
+          changes.yearState = enforceDevProfileOnYearState(changes.yearState, authoritativeDev);
         }
       }
       const localStore = readLocalSchoolStore();
@@ -6418,7 +7274,7 @@ function createApiApp() {
       const cred = authMap[u.id.trim().toUpperCase()];
       const admissionId = u.admissionId || cred?.admissionId || "";
       const linkedStudentId = u.linkedStudentId || cred?.linkedStudentId || "";
-      if (getSupabaseConfig().configured) {
+      if (getSupabaseConfig().configured && admissionId) {
         const bundle = await loadStudentScopedBundleFromSupabase({
           admissionId,
           linkedStudentId,
@@ -6439,7 +7295,15 @@ function createApiApp() {
       const matchingAdms = localStore.admissions.filter(
         (a) => String(a.status || "") === "approved" && (admissionId && String(a.id || "") === admissionId || String(a.studentUserId || "").trim().toUpperCase() === u.id.trim().toUpperCase())
       );
-      const adm = matchingAdms.find((a) => activeIds.has(String(a.linkedStudentId || ""))) || matchingAdms.slice().sort((a, b) => Number(b.year || 0) - Number(a.year || 0))[0] || null;
+      const adm = matchingAdms.find((a) => activeIds.has(String(a.linkedStudentId || ""))) || matchingAdms.slice().sort((a, b) => Number(b.year || 0) - Number(a.year || 0))[0] || (cred?.directActive ? {
+        id: cred.admissionId || "",
+        studentUserId: cred.userId,
+        name: cred.name || cred.userId,
+        cls: cred.cls || "",
+        section: cred.section || "\u0995",
+        year: cred.year || "2026",
+        status: "approved"
+      } : null);
       if (!adm || String(adm.status || "") !== "approved") {
         return res.status(403).json({
           ok: false,
@@ -7178,10 +8042,13 @@ function createApiApp() {
           message: "\u09B8\u09A0\u09BF\u0995 \u0987\u09AE\u09C7\u0987\u09B2 \u09A0\u09BF\u0995\u09BE\u09A8\u09BE \u09B2\u09BF\u0996\u09C1\u09A8\u0964"
         });
       }
-      if (email === MASTER_ADMIN_EMAIL) {
+      const activeMasterEmail = await resolveActiveMasterEmail();
+      const activeDev = await resolveClaimedDeveloper();
+      const activeDevEmail = getEnvDeveloperEmail() || activeDev?.email || "";
+      if (email === activeMasterEmail || activeDevEmail && email === activeDevEmail) {
         return res.status(409).json({
           ok: false,
-          message: "\u098F\u0987 \u0987\u09AE\u09C7\u0987\u09B2\u099F\u09BF \u09AE\u09BE\u09B8\u09CD\u099F\u09BE\u09B0 \u0985\u09CD\u09AF\u09BE\u09A1\u09AE\u09BF\u09A8\u09C7\u09B0 \u099C\u09A8\u09CD\u09AF \u09B8\u0982\u09B0\u0995\u09CD\u09B7\u09BF\u09A4 \u2014 \u0985\u09A8\u09CD\u09AF \u0987\u09AE\u09C7\u0987\u09B2 \u09A6\u09BF\u09A8\u0964"
+          message: "\u098F\u0987 \u0987\u09AE\u09C7\u0987\u09B2\u099F\u09BF \u09AE\u09BE\u09B8\u09CD\u099F\u09BE\u09B0 \u0985\u09CD\u09AF\u09BE\u09A1\u09AE\u09BF\u09A8 \u09AC\u09BE \u09A1\u09C7\u09AD\u09C7\u09B2\u09AA\u09BE\u09B0\u09C7\u09B0 \u099C\u09A8\u09CD\u09AF \u09B8\u0982\u09B0\u0995\u09CD\u09B7\u09BF\u09A4 \u2014 \u0985\u09A8\u09CD\u09AF \u0987\u09AE\u09C7\u0987\u09B2 \u09A6\u09BF\u09A8\u0964"
         });
       }
       if (password.length < 6 || password.length > 128) {
@@ -7205,7 +8072,10 @@ function createApiApp() {
         photoUrl = uploaded.url;
         photoStoragePath = uploaded.storagePath;
       }
-      const { salt, hash } = await hashPasswordAsync(password);
+      const [{ salt, hash }, sessionSecret] = await Promise.all([
+        hashPasswordAsync(password),
+        resolveSessionSecret()
+      ]);
       const modulePermissions = sanitizeModulePermissions(b.modulePermissions);
       const nowIso = (/* @__PURE__ */ new Date()).toISOString();
       const entry = {
@@ -7218,6 +8088,7 @@ function createApiApp() {
         photoStoragePath,
         salt,
         hash,
+        encPassword: encryptStudentPassword(password, sessionSecret),
         active: b.active !== false,
         modulePermissions,
         createdAt: nowIso,
@@ -7273,10 +8144,13 @@ function createApiApp() {
         message: "\u09B8\u09A0\u09BF\u0995 \u0987\u09AE\u09C7\u0987\u09B2 \u09A0\u09BF\u0995\u09BE\u09A8\u09BE \u09B2\u09BF\u0996\u09C1\u09A8\u0964"
       });
     }
-    if (nextEmail === MASTER_ADMIN_EMAIL) {
+    const activeMasterEmail = await resolveActiveMasterEmail();
+    const activeDev = await resolveClaimedDeveloper();
+    const activeDevEmail = getEnvDeveloperEmail() || activeDev?.email || "";
+    if (nextEmail === activeMasterEmail || activeDevEmail && nextEmail === activeDevEmail) {
       return res.status(409).json({
         ok: false,
-        message: "\u098F\u0987 \u0987\u09AE\u09C7\u0987\u09B2\u099F\u09BF \u09AE\u09BE\u09B8\u09CD\u099F\u09BE\u09B0 \u0985\u09CD\u09AF\u09BE\u09A1\u09AE\u09BF\u09A8\u09C7\u09B0 \u099C\u09A8\u09CD\u09AF \u09B8\u0982\u09B0\u0995\u09CD\u09B7\u09BF\u09A4 \u2014 \u0985\u09A8\u09CD\u09AF \u0987\u09AE\u09C7\u0987\u09B2 \u09A6\u09BF\u09A8\u0964"
+        message: "\u098F\u0987 \u0987\u09AE\u09C7\u0987\u09B2\u099F\u09BF \u09AE\u09BE\u09B8\u09CD\u099F\u09BE\u09B0 \u0985\u09CD\u09AF\u09BE\u09A1\u09AE\u09BF\u09A8 \u09AC\u09BE \u09A1\u09C7\u09AD\u09C7\u09B2\u09AA\u09BE\u09B0\u09C7\u09B0 \u099C\u09A8\u09CD\u09AF \u09B8\u0982\u09B0\u0995\u09CD\u09B7\u09BF\u09A4 \u2014 \u0985\u09A8\u09CD\u09AF \u0987\u09AE\u09C7\u0987\u09B2 \u09A6\u09BF\u09A8\u0964"
       });
     }
     if (curList.some((x) => x.id !== id && x.email.trim().toLowerCase() === nextEmail)) {
@@ -7287,6 +8161,7 @@ function createApiApp() {
     }
     let salt = existing.salt;
     let hash = existing.hash;
+    let encPassword = existing.encPassword || "";
     const newPassword = typeof b.newPassword === "string" ? b.newPassword : typeof b.password === "string" ? b.password : "";
     if (newPassword) {
       if (newPassword.length < 6 || newPassword.length > 128) {
@@ -7295,9 +8170,13 @@ function createApiApp() {
           message: "\u09A8\u09A4\u09C1\u09A8 \u09AA\u09BE\u09B8\u0993\u09AF\u09BC\u09BE\u09B0\u09CD\u09A1 \u0995\u09AE\u09AA\u0995\u09CD\u09B7\u09C7 \u09EC \u0985\u0995\u09CD\u09B7\u09B0\u09C7\u09B0 \u09B9\u09A4\u09C7 \u09B9\u09AC\u09C7\u0964"
         });
       }
-      const nextCred = await hashPasswordAsync(newPassword);
+      const [nextCred, sessionSecret] = await Promise.all([
+        hashPasswordAsync(newPassword),
+        resolveSessionSecret()
+      ]);
       salt = nextCred.salt;
       hash = nextCred.hash;
+      encPassword = encryptStudentPassword(newPassword, sessionSecret);
     }
     let photoUrl = existing.photoUrl || "";
     let photoStoragePath = existing.photoStoragePath || "";
@@ -7339,6 +8218,7 @@ function createApiApp() {
       photoStoragePath,
       salt,
       hash,
+      encPassword,
       active,
       modulePermissions,
       updatedAt: (/* @__PURE__ */ new Date()).toISOString()
@@ -7415,15 +8295,23 @@ function createApiApp() {
         });
       }
       const envMasterPw = getEnvMasterPassword();
-      const resolvedMaster = envMasterPw ? null : await resolveClaimedMaster();
+      const resolvedMaster = await resolveClaimedMaster();
       const masterStore = readAuthStore();
+      const activeMasterEmail = resolvedMaster?.email || MASTER_ADMIN_EMAIL;
       const envDevEmail = getEnvDeveloperEmail();
       const envDevPw = getEnvDeveloperPassword();
-      const resolvedDev = envDevPw ? null : await resolveClaimedDeveloper();
+      const resolvedDev = await resolveClaimedDeveloper();
       const devStore = readJsonFile(DEVELOPER_AUTH_FILE, {});
-      const staffList = (await resolveStaffAccounts()).map(sanitizeStaffAccount);
-      const studentAuthMap = await resolveStudentAuthMap();
-      const sessionSecret = await resolveSessionSecret();
+      const [rawStaffList, studentAuthMap, sessionSecret, vault] = await Promise.all([
+        resolveStaffAccounts(),
+        resolveStudentAuthMap(),
+        resolveSessionSecret(),
+        resolveCredentialVault()
+      ]);
+      const staffList = rawStaffList.map((acc) => ({
+        ...sanitizeStaffAccount(acc),
+        passwordPlain: decryptStudentPassword(acc.encPassword, sessionSecret)
+      }));
       const studentAccounts = Object.values(studentAuthMap).filter((e) => e && e.userId).map((e) => ({
         userId: e.userId,
         name: e.name || "",
@@ -7432,19 +8320,24 @@ function createApiApp() {
         year: e.year || "",
         admissionId: e.admissionId || "",
         linkedStudentId: e.linkedStudentId || "",
+        directActive: Boolean(e.directActive),
         passwordPlain: decryptStudentPassword(e.encPassword, sessionSecret),
         createdAt: e.createdAt || ""
       })).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+      const masterPasswordPlain = envMasterPw || decryptStudentPassword(vault.masterEncPassword, sessionSecret);
+      const developerPasswordPlain = envDevPw || decryptStudentPassword(vault.developerEncPassword, sessionSecret);
       return res.json({
         ok: true,
         masterAccount: {
-          email: MASTER_ADMIN_EMAIL,
+          email: activeMasterEmail,
+          passwordPlain: masterPasswordPlain,
           configured: Boolean(envMasterPw || resolvedMaster),
           envManaged: Boolean(envMasterPw),
           updatedAt: typeof masterStore.updatedAt === "string" ? masterStore.updatedAt : ""
         },
         developerAccount: {
           email: envDevEmail || resolvedDev?.email || u.id,
+          passwordPlain: developerPasswordPlain,
           configured: Boolean(envDevPw || resolvedDev),
           envManaged: Boolean(envDevPw),
           emailEnvPinned: Boolean(envDevEmail),
@@ -7455,58 +8348,102 @@ function createApiApp() {
       });
     }
   );
-  app2.patch(
-    "/api/developer/master-account",
-    requireAuth,
-    async (req, res) => {
-      const u = req.authUser;
-      if (u.role !== "developer") {
-        return res.status(403).json({
-          ok: false,
-          message: "\u098F\u0987 \u09AA\u09B0\u09BF\u09AC\u09B0\u09CD\u09A4\u09A8\u09C7\u09B0 \u0985\u09A8\u09C1\u09AE\u09A4\u09BF \u09B6\u09C1\u09A7\u09C1\u09AE\u09BE\u09A4\u09CD\u09B0 \u09A1\u09C7\u09AD\u09C7\u09B2\u09AA\u09BE\u09B0\u09C7\u09B0 \u0986\u099B\u09C7\u0964"
-        });
-      }
-      if (getEnvMasterPassword()) {
-        return res.status(409).json({
-          ok: false,
-          error: "ENV_PASSWORD_MANAGED",
-          message: "MASTER_ADMIN_PASSWORD \u098F\u09A8\u09AD\u09BE\u09AF\u09BC\u09B0\u09A8\u09AE\u09C7\u09A8\u09CD\u099F \u09AD\u09C7\u09B0\u09BF\u09AF\u09BC\u09C7\u09AC\u09B2 \u09A5\u09C7\u0995\u09C7 \u09A8\u09BF\u09B0\u09CD\u09A7\u09BE\u09B0\u09BF\u09A4 \u0986\u099B\u09C7; \u09B8\u09C7\u0996\u09BE\u09A8 \u09A5\u09C7\u0995\u09C7 \u09AA\u09B0\u09BF\u09AC\u09B0\u09CD\u09A4\u09A8 \u0995\u09B0\u09C1\u09A8\u0964"
-        });
-      }
-      const newPassword = typeof req.body?.newPassword === "string" ? req.body.newPassword : "";
-      if (!newPassword || newPassword.length < 6 || newPassword.length > 128) {
+  const handleSaveMasterAccount = async (req, res) => {
+    const u = req.authUser;
+    if (u.role !== "developer") {
+      return res.status(403).json({
+        ok: false,
+        message: "\u098F\u0987 \u09AA\u09B0\u09BF\u09AC\u09B0\u09CD\u09A4\u09A8\u09C7\u09B0 \u0985\u09A8\u09C1\u09AE\u09A4\u09BF \u09B6\u09C1\u09A7\u09C1\u09AE\u09BE\u09A4\u09CD\u09B0 \u09A1\u09C7\u09AD\u09C7\u09B2\u09AA\u09BE\u09B0\u09C7\u09B0 \u0986\u099B\u09C7\u0964"
+      });
+    }
+    if (getEnvMasterPassword()) {
+      return res.status(409).json({
+        ok: false,
+        error: "ENV_PASSWORD_MANAGED",
+        message: "MASTER_ADMIN_PASSWORD \u098F\u09A8\u09AD\u09BE\u09AF\u09BC\u09B0\u09A8\u09AE\u09C7\u09A8\u09CD\u099F \u09AD\u09C7\u09B0\u09BF\u09AF\u09BC\u09C7\u09AC\u09B2 \u09A5\u09C7\u0995\u09C7 \u09A8\u09BF\u09B0\u09CD\u09A7\u09BE\u09B0\u09BF\u09A4 \u0986\u099B\u09C7; \u09B8\u09C7\u0996\u09BE\u09A8 \u09A5\u09C7\u0995\u09C7 \u09AA\u09B0\u09BF\u09AC\u09B0\u09CD\u09A4\u09A8 \u0995\u09B0\u09C1\u09A8\u0964"
+      });
+    }
+    const existingMaster = await resolveClaimedMaster();
+    const rawEmail = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
+    const nextEmail = rawEmail || existingMaster?.email || MASTER_ADMIN_EMAIL;
+    const newPassword = typeof req.body?.newPassword === "string" ? req.body.newPassword : typeof req.body?.password === "string" ? req.body.password : "";
+    if (!nextEmail || !isValidEmailFormat(nextEmail)) {
+      return res.status(400).json({
+        ok: false,
+        message: "\u09B8\u09A0\u09BF\u0995 \u09AE\u09BE\u09B8\u09CD\u099F\u09BE\u09B0 \u0985\u09CD\u09AF\u09BE\u09A1\u09AE\u09BF\u09A8 \u0987\u09AE\u09C7\u0987\u09B2 (User ID) \u09A6\u09BF\u09A8\u0964"
+      });
+    }
+    const activeDev = await resolveClaimedDeveloper();
+    const activeDevEmail = getEnvDeveloperEmail() || activeDev?.email || u.id;
+    if (activeDevEmail && nextEmail === activeDevEmail.toLowerCase()) {
+      return res.status(409).json({
+        ok: false,
+        message: "\u09AE\u09BE\u09B8\u09CD\u099F\u09BE\u09B0 \u0985\u09CD\u09AF\u09BE\u09A1\u09AE\u09BF\u09A8 \u0993 \u09A1\u09C7\u09AD\u09C7\u09B2\u09AA\u09BE\u09B0\u09C7\u09B0 User ID \u098F\u0995 \u09B9\u09A4\u09C7 \u09AA\u09BE\u09B0\u09AC\u09C7 \u09A8\u09BE\u0964"
+      });
+    }
+    const staffList = await resolveStaffAccounts();
+    if (staffList.some((acc) => acc && acc.email && acc.email.trim().toLowerCase() === nextEmail)) {
+      return res.status(409).json({
+        ok: false,
+        message: "\u098F\u0987 \u0987\u09AE\u09C7\u0987\u09B2\u099F\u09BF \u0987\u09A4\u09BF\u09AE\u09A7\u09CD\u09AF\u09C7\u0987 \u098F\u0995\u099F\u09BF \u09B8\u09CD\u099F\u09BE\u09AB \u0985\u09CD\u09AF\u09BE\u0995\u09BE\u0989\u09A8\u09CD\u099F\u09C7 \u09AC\u09CD\u09AF\u09AC\u09B9\u09C3\u09A4 \u09B9\u099A\u09CD\u099B\u09C7\u0964"
+      });
+    }
+    let salt = existingMaster?.salt || "";
+    let hash = existingMaster?.hash || "";
+    if (newPassword) {
+      if (newPassword.length < 6 || newPassword.length > 128) {
         return res.status(400).json({
           ok: false,
           message: "\u09A8\u09A4\u09C1\u09A8 \u09AA\u09BE\u09B8\u0993\u09AF\u09BC\u09BE\u09B0\u09CD\u09A1 \u0995\u09AE\u09AA\u0995\u09CD\u09B7\u09C7 \u09EC \u0985\u0995\u09CD\u09B7\u09B0\u09C7\u09B0 \u09B9\u09A4\u09C7 \u09B9\u09AC\u09C7\u0964"
         });
       }
-      const sessionSecret = await resolveSessionSecret();
-      const { salt, hash } = await hashPasswordAsync(newPassword);
-      const nextMaster = { email: MASTER_ADMIN_EMAIL, salt, hash };
-      claimedMaster = nextMaster;
-      const updatedAt = (/* @__PURE__ */ new Date()).toISOString();
-      let savedLocal = false;
-      try {
-        writeAuthStore({
-          email: MASTER_ADMIN_EMAIL,
-          salt,
-          hash,
-          sessionSecret,
-          updatedAt
-        });
-        savedLocal = true;
-      } catch {
-      }
-      const savedDb = await saveMasterAuthToSupabase(nextMaster);
-      if (!savedLocal && !savedDb) {
-        return res.status(500).json({
-          ok: false,
-          message: "\u09AE\u09BE\u09B8\u09CD\u099F\u09BE\u09B0 \u0985\u09CD\u09AF\u09BE\u09A1\u09AE\u09BF\u09A8 \u09AA\u09BE\u09B8\u0993\u09AF\u09BC\u09BE\u09B0\u09CD\u09A1 \u09B8\u0982\u09B0\u0995\u09CD\u09B7\u09A3 \u0995\u09B0\u09BE \u09AF\u09BE\u09DF\u09A8\u09BF\u0964"
-        });
-      }
-      return res.json({ ok: true, email: MASTER_ADMIN_EMAIL, updatedAt });
+      const cred = await hashPasswordAsync(newPassword);
+      salt = cred.salt;
+      hash = cred.hash;
     }
-  );
+    if (!salt || !hash) {
+      return res.status(400).json({
+        ok: false,
+        message: "\u09AE\u09BE\u09B8\u09CD\u099F\u09BE\u09B0 \u0985\u09CD\u09AF\u09BE\u09A1\u09AE\u09BF\u09A8 \u09A4\u09C8\u09B0\u09BF \u0995\u09B0\u09A4\u09C7 \u0995\u09AE\u09AA\u0995\u09CD\u09B7\u09C7 \u09EC \u0985\u0995\u09CD\u09B7\u09B0\u09C7\u09B0 \u09AA\u09BE\u09B8\u0993\u09AF\u09BC\u09BE\u09B0\u09CD\u09A1 \u09A6\u09BF\u09A8\u0964"
+      });
+    }
+    const sessionSecret = await resolveSessionSecret();
+    const nextMaster = { email: nextEmail, salt, hash };
+    claimedMaster = nextMaster;
+    const updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+    let savedLocal = false;
+    try {
+      writeAuthStore({
+        email: nextEmail,
+        salt,
+        hash,
+        sessionSecret,
+        updatedAt
+      });
+      savedLocal = true;
+    } catch {
+    }
+    const savedDb = await saveMasterAuthToSupabase(nextMaster);
+    if (!savedLocal && !savedDb) {
+      return res.status(500).json({
+        ok: false,
+        message: "\u09AE\u09BE\u09B8\u09CD\u099F\u09BE\u09B0 \u0985\u09CD\u09AF\u09BE\u09A1\u09AE\u09BF\u09A8 \u09A4\u09A5\u09CD\u09AF \u09B8\u0982\u09B0\u0995\u09CD\u09B7\u09A3 \u0995\u09B0\u09BE \u09AF\u09BE\u09DF\u09A8\u09BF\u0964"
+      });
+    }
+    if (newPassword) {
+      await updateCredentialVault({ masterEncPassword: encryptStudentPassword(newPassword, sessionSecret) });
+    }
+    revokedMasterBefore = Date.now();
+    const vault = await resolveCredentialVault();
+    return res.json({
+      ok: true,
+      email: nextEmail,
+      passwordPlain: decryptStudentPassword(vault.masterEncPassword, sessionSecret),
+      updatedAt
+    });
+  };
+  app2.post("/api/developer/master-account", requireAuth, handleSaveMasterAccount);
+  app2.patch("/api/developer/master-account", requireAuth, handleSaveMasterAccount);
   app2.delete(
     "/api/developer/master-account",
     requireAuth,
@@ -7527,6 +8464,7 @@ function createApiApp() {
       }
       const sessionSecret = await resolveSessionSecret();
       claimedMaster = null;
+      revokedMasterBefore = Date.now();
       try {
         writeAuthStore({
           sessionSecret,
@@ -7534,11 +8472,113 @@ function createApiApp() {
         });
       } catch {
       }
-      await deleteMasterAuthFromSupabase();
+      await Promise.all([
+        deleteMasterAuthFromSupabase(),
+        updateCredentialVault({ masterEncPassword: "" })
+      ]);
       return res.json({ ok: true });
     }
   );
-  app2.patch(
+  const handleSaveDeveloperAccount = async (req, res) => {
+    const u = req.authUser;
+    if (u.role !== "developer") {
+      return res.status(403).json({
+        ok: false,
+        message: "\u098F\u0987 \u09AA\u09B0\u09BF\u09AC\u09B0\u09CD\u09A4\u09A8\u09C7\u09B0 \u0985\u09A8\u09C1\u09AE\u09A4\u09BF \u09B6\u09C1\u09A7\u09C1\u09AE\u09BE\u09A4\u09CD\u09B0 \u09A1\u09C7\u09AD\u09C7\u09B2\u09AA\u09BE\u09B0\u09C7\u09B0 \u0986\u099B\u09C7\u0964"
+      });
+    }
+    if (getEnvDeveloperPassword()) {
+      return res.status(409).json({
+        ok: false,
+        error: "ENV_PASSWORD_MANAGED",
+        message: "DEVELOPER_PASSWORD \u098F\u09A8\u09AD\u09BE\u09AF\u09BC\u09B0\u09A8\u09AE\u09C7\u09A8\u09CD\u099F \u09AD\u09C7\u09B0\u09BF\u09AF\u09BC\u09C7\u09AC\u09B2 \u09A5\u09C7\u0995\u09C7 \u09A8\u09BF\u09B0\u09CD\u09A7\u09BE\u09B0\u09BF\u09A4 \u0986\u099B\u09C7; \u09B8\u09C7\u0996\u09BE\u09A8 \u09A5\u09C7\u0995\u09C7 \u09AA\u09B0\u09BF\u09AC\u09B0\u09CD\u09A4\u09A8 \u0995\u09B0\u09C1\u09A8\u0964"
+      });
+    }
+    const envDevEmail = getEnvDeveloperEmail();
+    const existingDev = await resolveClaimedDeveloper();
+    const activeMasterEmail = await resolveActiveMasterEmail();
+    const rawEmail = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
+    const nextEmail = envDevEmail || rawEmail || existingDev?.email || u.id;
+    const newPassword = typeof req.body?.newPassword === "string" ? req.body.newPassword : typeof req.body?.password === "string" ? req.body.password : "";
+    if (!nextEmail || !isValidEmailFormat(nextEmail) || nextEmail === activeMasterEmail) {
+      return res.status(400).json({
+        ok: false,
+        message: "\u09B8\u09A0\u09BF\u0995 \u09A1\u09C7\u09AD\u09C7\u09B2\u09AA\u09BE\u09B0 \u0987\u09AE\u09C7\u0987\u09B2 \u09A0\u09BF\u0995\u09BE\u09A8\u09BE \u09A6\u09BF\u09A8 (\u09AE\u09BE\u09B8\u09CD\u099F\u09BE\u09B0 \u0985\u09CD\u09AF\u09BE\u09A1\u09AE\u09BF\u09A8 \u0987\u09AE\u09C7\u0987\u09B2\u09C7\u09B0 \u099A\u09C7\u09DF\u09C7 \u0986\u09B2\u09BE\u09A6\u09BE \u09B9\u09A4\u09C7 \u09B9\u09AC\u09C7)\u0964"
+      });
+    }
+    if (envDevEmail && rawEmail && rawEmail !== envDevEmail) {
+      return res.status(400).json({
+        ok: false,
+        message: "\u09B8\u09BE\u09B0\u09CD\u09AD\u09BE\u09B0\u09C7 DEVELOPER_EMAIL \u09A8\u09BF\u09B0\u09CD\u09A7\u09BE\u09B0\u09BF\u09A4 \u0986\u099B\u09C7 \u2014 \u0987\u09AE\u09C7\u0987\u09B2 \u09AA\u09B0\u09BF\u09AC\u09B0\u09CD\u09A4\u09A8 \u0995\u09B0\u09BE \u09AF\u09BE\u09AC\u09C7 \u09A8\u09BE\u0964"
+      });
+    }
+    let salt = existingDev?.salt || "";
+    let hash = existingDev?.hash || "";
+    if (newPassword) {
+      if (newPassword.length < 6 || newPassword.length > 128) {
+        return res.status(400).json({
+          ok: false,
+          message: "\u09A8\u09A4\u09C1\u09A8 \u09AA\u09BE\u09B8\u0993\u09AF\u09BC\u09BE\u09B0\u09CD\u09A1 \u0995\u09AE\u09AA\u0995\u09CD\u09B7\u09C7 \u09EC \u0985\u0995\u09CD\u09B7\u09B0\u09C7\u09B0 \u09B9\u09A4\u09C7 \u09B9\u09AC\u09C7\u0964"
+        });
+      }
+      const cred = await hashPasswordAsync(newPassword);
+      salt = cred.salt;
+      hash = cred.hash;
+    }
+    if (!salt || !hash) {
+      return res.status(400).json({
+        ok: false,
+        message: "\u09AA\u09CD\u09B0\u09A5\u09AE\u09AC\u09BE\u09B0 \u09AA\u09BE\u09B8\u0993\u09AF\u09BC\u09BE\u09B0\u09CD\u09A1 \u09B8\u0982\u09B0\u0995\u09CD\u09B7\u09A3 \u0995\u09B0\u09A4\u09C7 \u09A8\u09A4\u09C1\u09A8 \u09AA\u09BE\u09B8\u0993\u09AF\u09BC\u09BE\u09B0\u09CD\u09A1 \u09B2\u09BF\u0996\u09C1\u09A8\u0964"
+      });
+    }
+    const nextDev = { email: nextEmail, salt, hash };
+    claimedDeveloper = nextDev;
+    const updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+    let savedLocal = false;
+    try {
+      writeJsonFile(DEVELOPER_AUTH_FILE, {
+        email: nextEmail,
+        salt,
+        hash,
+        updatedAt
+      });
+      savedLocal = true;
+    } catch {
+    }
+    const savedDb = await saveDeveloperAuthToSupabase(nextDev);
+    if (!savedLocal && !savedDb) {
+      return res.status(500).json({
+        ok: false,
+        message: "\u09A1\u09C7\u09AD\u09C7\u09B2\u09AA\u09BE\u09B0 \u09A4\u09A5\u09CD\u09AF \u09B8\u0982\u09B0\u0995\u09CD\u09B7\u09A3 \u0995\u09B0\u09BE \u09AF\u09BE\u09DF\u09A8\u09BF\u0964"
+      });
+    }
+    const secret = await resolveSessionSecret();
+    if (newPassword) {
+      await updateCredentialVault({ developerEncPassword: encryptStudentPassword(newPassword, secret) });
+    }
+    const nextUser = {
+      id: nextEmail,
+      role: "developer",
+      year: u.year || "\u09E8\u09E6\u09E8\u09EC",
+      isSuper: true,
+      isMasterAdmin: true,
+      allowedModules: ALL_MODULES,
+      via: "developer"
+    };
+    const token = signToken(nextUser, secret);
+    const vault = await resolveCredentialVault();
+    return res.json({
+      ok: true,
+      email: nextEmail,
+      passwordPlain: decryptStudentPassword(vault.developerEncPassword, secret),
+      updatedAt,
+      user: nextUser,
+      token
+    });
+  };
+  app2.post("/api/developer/developer-account", requireAuth, handleSaveDeveloperAccount);
+  app2.patch("/api/developer/developer-account", requireAuth, handleSaveDeveloperAccount);
+  app2.delete(
     "/api/developer/developer-account",
     requireAuth,
     async (req, res) => {
@@ -7553,78 +8593,123 @@ function createApiApp() {
         return res.status(409).json({
           ok: false,
           error: "ENV_PASSWORD_MANAGED",
-          message: "DEVELOPER_PASSWORD \u098F\u09A8\u09AD\u09BE\u09AF\u09BC\u09B0\u09A8\u09AE\u09C7\u09A8\u09CD\u099F \u09AD\u09C7\u09B0\u09BF\u09AF\u09BC\u09C7\u09AC\u09B2 \u09A5\u09C7\u0995\u09C7 \u09A8\u09BF\u09B0\u09CD\u09A7\u09BE\u09B0\u09BF\u09A4 \u0986\u099B\u09C7; \u09B8\u09C7\u0996\u09BE\u09A8 \u09A5\u09C7\u0995\u09C7 \u09AA\u09B0\u09BF\u09AC\u09B0\u09CD\u09A4\u09A8 \u0995\u09B0\u09C1\u09A8\u0964"
+          message: "DEVELOPER_PASSWORD \u098F\u09A8\u09AD\u09BE\u09AF\u09BC\u09B0\u09A8\u09AE\u09C7\u09A8\u09CD\u099F \u09AD\u09C7\u09B0\u09BF\u09AF\u09BC\u09C7\u09AC\u09B2 \u09A5\u09C7\u0995\u09C7 \u09A8\u09BF\u09B0\u09CD\u09A7\u09BE\u09B0\u09BF\u09A4 \u0986\u099B\u09C7\u0964"
         });
       }
-      const envDevEmail = getEnvDeveloperEmail();
-      const existingDev = await resolveClaimedDeveloper();
-      const rawEmail = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
-      const nextEmail = envDevEmail || rawEmail || existingDev?.email || u.id;
-      const newPassword = typeof req.body?.newPassword === "string" ? req.body.newPassword : "";
-      if (!nextEmail || !isValidEmailFormat(nextEmail) || nextEmail === MASTER_ADMIN_EMAIL) {
-        return res.status(400).json({
+      claimedDeveloper = null;
+      revokedDeveloperBefore = Date.now();
+      writeJsonFile(DEVELOPER_AUTH_FILE, { updatedAt: (/* @__PURE__ */ new Date()).toISOString() });
+      await Promise.all([
+        deleteDeveloperAuthFromSupabase(),
+        updateCredentialVault({ developerEncPassword: "" })
+      ]);
+      return res.json({ ok: true });
+    }
+  );
+  app2.get("/api/school/favicon", async (_req, res) => {
+    const brand = await resolveSiteBranding() || { ...DEFAULT_SITE_BRANDING };
+    return res.json({ ok: true, faviconUrl: brand.faviconUrl || "" });
+  });
+  app2.put(
+    "/api/school/favicon",
+    requireAuth,
+    express.json({ limit: "3mb" }),
+    async (req, res) => {
+      const u = req.authUser;
+      if (u.role === "student" || !isMasterAdminUser(u) && !canEditAnyModule(u, ["settings"])) {
+        return res.status(403).json({
           ok: false,
-          message: "\u09B8\u09A0\u09BF\u0995 \u09A1\u09C7\u09AD\u09C7\u09B2\u09AA\u09BE\u09B0 \u0987\u09AE\u09C7\u0987\u09B2 \u09A0\u09BF\u0995\u09BE\u09A8\u09BE \u09A6\u09BF\u09A8\u0964"
+          message: "\u0993\u09AF\u09BC\u09C7\u09AC\u09B8\u09BE\u0987\u099F \u09AB\u09CD\u09AF\u09BE\u09AD\u09BF\u0995\u09A8 \u09AA\u09B0\u09BF\u09AC\u09B0\u09CD\u09A4\u09A8\u09C7\u09B0 \u0985\u09A8\u09C1\u09AE\u09A4\u09BF \u09B6\u09C1\u09A7\u09C1\u09AE\u09BE\u09A4\u09CD\u09B0 \u0985\u09CD\u09AF\u09BE\u09A1\u09AE\u09BF\u09A8 \u09AC\u09BE \u09A1\u09C7\u09AD\u09C7\u09B2\u09AA\u09BE\u09B0\u09C7\u09B0 \u0986\u099B\u09C7\u0964"
         });
       }
-      if (envDevEmail && rawEmail && rawEmail !== envDevEmail) {
-        return res.status(400).json({
+      const existing = await resolveSiteBranding() || DEFAULT_SITE_BRANDING;
+      const saved = await persistSiteBranding({ faviconUrl: req.body?.faviconUrl || "" }, existing);
+      return res.json({ ok: true, faviconUrl: saved.faviconUrl || "" });
+    }
+  );
+  app2.delete(
+    "/api/school/favicon",
+    requireAuth,
+    async (req, res) => {
+      const u = req.authUser;
+      if (u.role === "student" || !isMasterAdminUser(u) && !canEditAnyModule(u, ["settings"])) {
+        return res.status(403).json({
           ok: false,
-          message: "\u09B8\u09BE\u09B0\u09CD\u09AD\u09BE\u09B0\u09C7 DEVELOPER_EMAIL \u09A8\u09BF\u09B0\u09CD\u09A7\u09BE\u09B0\u09BF\u09A4 \u0986\u099B\u09C7 \u2014 \u0987\u09AE\u09C7\u0987\u09B2 \u09AA\u09B0\u09BF\u09AC\u09B0\u09CD\u09A4\u09A8 \u0995\u09B0\u09BE \u09AF\u09BE\u09AC\u09C7 \u09A8\u09BE\u0964"
+          message: "\u0993\u09AF\u09BC\u09C7\u09AC\u09B8\u09BE\u0987\u099F \u09AB\u09CD\u09AF\u09BE\u09AD\u09BF\u0995\u09A8 \u09AE\u09C1\u099B\u09C7 \u09AB\u09C7\u09B2\u09BE\u09B0 \u0985\u09A8\u09C1\u09AE\u09A4\u09BF \u09B6\u09C1\u09A7\u09C1\u09AE\u09BE\u09A4\u09CD\u09B0 \u0985\u09CD\u09AF\u09BE\u09A1\u09AE\u09BF\u09A8 \u09AC\u09BE \u09A1\u09C7\u09AD\u09C7\u09B2\u09AA\u09BE\u09B0\u09C7\u09B0 \u0986\u099B\u09C7\u0964"
         });
       }
-      let salt = existingDev?.salt || "";
-      let hash = existingDev?.hash || "";
-      if (newPassword) {
-        if (newPassword.length < 6 || newPassword.length > 128) {
-          return res.status(400).json({
-            ok: false,
-            message: "\u09A8\u09A4\u09C1\u09A8 \u09AA\u09BE\u09B8\u0993\u09AF\u09BC\u09BE\u09B0\u09CD\u09A1 \u0995\u09AE\u09AA\u0995\u09CD\u09B7\u09C7 \u09EC \u0985\u0995\u09CD\u09B7\u09B0\u09C7\u09B0 \u09B9\u09A4\u09C7 \u09B9\u09AC\u09C7\u0964"
-          });
+      const saved = await persistSiteBranding({ faviconUrl: "" }, DEFAULT_SITE_BRANDING);
+      return res.json({ ok: true, faviconUrl: saved.faviconUrl || "" });
+    }
+  );
+  app2.get(
+    "/api/developer/profile",
+    requireAuth,
+    async (req, res) => {
+      const u = req.authUser;
+      if (u.role === "student" || !isMasterAdminUser(u)) {
+        return res.status(403).json({
+          ok: false,
+          message: "\u09A1\u09C7\u09AD\u09C7\u09B2\u09AA\u09BE\u09B0 \u09A4\u09A5\u09CD\u09AF \u09B6\u09C1\u09A7\u09C1\u09AE\u09BE\u09A4\u09CD\u09B0 \u09A1\u09C7\u09AD\u09C7\u09B2\u09AA\u09BE\u09B0 \u09AC\u09BE \u09AE\u09BE\u09B8\u09CD\u099F\u09BE\u09B0 \u0985\u09CD\u09AF\u09BE\u09A1\u09AE\u09BF\u09A8 \u09A6\u09C7\u0996\u09A4\u09C7 \u0993 \u09AA\u09B0\u09BF\u09AC\u09B0\u09CD\u09A4\u09A8 \u0995\u09B0\u09A4\u09C7 \u09AA\u09BE\u09B0\u09AC\u09C7\u09A8\u0964"
+        });
+      }
+      const profile = await resolveDeveloperProfile() || { ...DEFAULT_DEV_PROFILE };
+      return res.json({ ok: true, profile });
+    }
+  );
+  app2.put(
+    "/api/developer/profile",
+    requireAuth,
+    express.json({ limit: "6mb" }),
+    async (req, res) => {
+      const u = req.authUser;
+      if (u.role === "student" || !isMasterAdminUser(u)) {
+        return res.status(403).json({
+          ok: false,
+          message: "\u09A1\u09C7\u09AD\u09C7\u09B2\u09AA\u09BE\u09B0 \u09A4\u09A5\u09CD\u09AF \u0993 \u099B\u09AC\u09BF \u09B6\u09C1\u09A7\u09C1\u09AE\u09BE\u09A4\u09CD\u09B0 \u09AE\u09BE\u09B8\u09CD\u099F\u09BE\u09B0 \u0985\u09CD\u09AF\u09BE\u09A1\u09AE\u09BF\u09A8 \u0985\u09A5\u09AC\u09BE \u09A1\u09C7\u09AD\u09C7\u09B2\u09AA\u09BE\u09B0 \u09AA\u09B0\u09BF\u09AC\u09B0\u09CD\u09A4\u09A8 \u0995\u09B0\u09A4\u09C7 \u09AA\u09BE\u09B0\u09AC\u09C7\u09A8\u0964"
+        });
+      }
+      const rawBody = req.body?.profile && typeof req.body.profile === "object" ? req.body.profile : req.body;
+      const existing = await resolveDeveloperProfile() || DEFAULT_DEV_PROFILE;
+      const sanitized = sanitizeDeveloperProfile(rawBody, existing);
+      if (sanitized.devPhoto && sanitized.devPhoto.startsWith("data:image/")) {
+        try {
+          const uploaded = await uploadStaffAccountPhotoToSupabase(sanitized.devPhoto);
+          if (uploaded.url) sanitized.devPhoto = uploaded.url;
+        } catch {
         }
-        const cred = await hashPasswordAsync(newPassword);
-        salt = cred.salt;
-        hash = cred.hash;
       }
-      if (!salt || !hash) {
-        return res.status(400).json({
+      const saved = await persistDeveloperProfile(sanitized);
+      return res.json({ ok: true, profile: saved });
+    }
+  );
+  app2.delete(
+    "/api/developer/profile",
+    requireAuth,
+    express.json({ limit: "256kb" }),
+    async (req, res) => {
+      const u = req.authUser;
+      if (u.role === "student" || !isMasterAdminUser(u)) {
+        return res.status(403).json({
           ok: false,
-          message: "\u09AA\u09CD\u09B0\u09A5\u09AE\u09AC\u09BE\u09B0 \u09AA\u09BE\u09B8\u0993\u09AF\u09BC\u09BE\u09B0\u09CD\u09A1 \u09B8\u0982\u09B0\u0995\u09CD\u09B7\u09A3 \u0995\u09B0\u09A4\u09C7 \u09A8\u09A4\u09C1\u09A8 \u09AA\u09BE\u09B8\u0993\u09AF\u09BC\u09BE\u09B0\u09CD\u09A1 \u09B2\u09BF\u0996\u09C1\u09A8\u0964"
+          message: "\u09A1\u09C7\u09AD\u09C7\u09B2\u09AA\u09BE\u09B0 \u09A4\u09A5\u09CD\u09AF \u0993 \u099B\u09AC\u09BF \u09B6\u09C1\u09A7\u09C1\u09AE\u09BE\u09A4\u09CD\u09B0 \u09AE\u09BE\u09B8\u09CD\u099F\u09BE\u09B0 \u0985\u09CD\u09AF\u09BE\u09A1\u09AE\u09BF\u09A8 \u0985\u09A5\u09AC\u09BE \u09A1\u09C7\u09AD\u09C7\u09B2\u09AA\u09BE\u09B0 \u09AE\u09C1\u099B\u09A4\u09C7 \u09AA\u09BE\u09B0\u09AC\u09C7\u09A8\u0964"
         });
       }
-      const nextDev = { email: nextEmail, salt, hash };
-      claimedDeveloper = nextDev;
-      const updatedAt = (/* @__PURE__ */ new Date()).toISOString();
-      let savedLocal = false;
-      try {
-        writeJsonFile(DEVELOPER_AUTH_FILE, {
-          email: nextEmail,
-          salt,
-          hash,
-          updatedAt
-        });
-        savedLocal = true;
-      } catch {
+      const mode = String(req.body?.mode || req.query?.mode || "clear").trim().toLowerCase();
+      const existing = await resolveDeveloperProfile() || DEFAULT_DEV_PROFILE;
+      let nextProfile;
+      if (mode === "photo") {
+        nextProfile = { ...existing, devPhoto: "" };
+      } else if (mode === "reset") {
+        nextProfile = { ...DEFAULT_DEV_PROFILE };
+      } else {
+        nextProfile = {};
+        for (const k of DEV_SETTING_KEYS) {
+          nextProfile[k] = "";
+        }
       }
-      const savedDb = await saveDeveloperAuthToSupabase(nextDev);
-      if (!savedLocal && !savedDb) {
-        return res.status(500).json({
-          ok: false,
-          message: "\u09A1\u09C7\u09AD\u09C7\u09B2\u09AA\u09BE\u09B0 \u09A4\u09A5\u09CD\u09AF \u09B8\u0982\u09B0\u0995\u09CD\u09B7\u09A3 \u0995\u09B0\u09BE \u09AF\u09BE\u09DF\u09A8\u09BF\u0964"
-        });
-      }
-      const nextUser = {
-        id: nextEmail,
-        role: "developer",
-        year: u.year || "\u09E8\u09E6\u09E8\u09EC",
-        isSuper: true,
-        isMasterAdmin: true,
-        allowedModules: ALL_MODULES,
-        via: "developer"
-      };
-      const secret = await resolveSessionSecret();
-      const token = signToken(nextUser, secret);
-      return res.json({ ok: true, email: nextEmail, updatedAt, user: nextUser, token });
+      const saved = await persistDeveloperProfile(nextProfile);
+      return res.json({ ok: true, mode, profile: saved });
     }
   );
   app2.get("/api/school/events", (_req, res) => {

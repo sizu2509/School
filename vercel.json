@@ -33,7 +33,7 @@
       "destination": "/api/index.mjs"
     },
     {
-      "source": "/((?!api/|assets/).*)",
+      "source": "/((?!api/|assets/|favicon).*)",
       "destination": "/index.html"
     }
   ]

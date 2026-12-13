@@ -1,11 +1,15 @@
 import React, { useState, useEffect, useMemo } from "react";
 import { useLang, fmtNum, fmtDate, fmtYear, tClass, tSection, tDesignation } from "./i18n.js";
 
+const DEFAULT_FAVICON_SVG_URL =
+  "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%230b5ed7'/%3E%3Cstop offset='1' stop-color='%230ea5e9'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23g)'/%3E%3Cpath d='M32 14L10 25l22 11 22-11-22-11zm-14 16v12c0 4 6.3 8 14 8s14-4 14-8V30l-14 7-14-7z' fill='%23fff'/%3E%3C/svg%3E";
+
 function safePhoto(raw) {
   if (typeof raw !== "string") return "";
   const s = raw.trim();
   if (!s) return "";
   if (/^data:image\/(?:jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=\r\n]+$/i.test(s)) return s;
+  if (s.startsWith("/api/media/") || s.startsWith("/assets/")) return s;
   if (/^https?:\/\//i.test(s)) {
     try {
       const u = new URL(s);
@@ -16,6 +20,61 @@ function safePhoto(raw) {
   }
   return "";
 }
+
+function safeFaviconHref(raw) {
+  if (typeof raw !== "string") return "";
+  const v = raw.trim();
+  if (!v || v.length > 650000) return "";
+  if (
+    /^https?:\/\/[^\s<>"'`]+$/i.test(v) ||
+    v.startsWith("/assets/") ||
+    v.startsWith("/api/media/") ||
+    /^data:image\/(png|jpeg|jpg|webp|gif|x-icon|vnd\.microsoft\.icon);base64,[A-Za-z0-9+/=]+$/i.test(v)
+  ) {
+    return v;
+  }
+  return "";
+}
+
+const ASSIGNABLE_MODULES = [
+  { id: "dashboard", icon: "▦", bn: "ড্যাশবোর্ড", en: "Dashboard" },
+  { id: "students", icon: "🎓", bn: "শিক্ষার্থী", en: "Students" },
+  { id: "teachers", icon: "👩‍🏫", bn: "শিক্ষক", en: "Teachers" },
+  { id: "classes", icon: "🏫", bn: "শ্রেণি ও বিষয়", en: "Classes & Subjects" },
+  { id: "attendance", icon: "✓", bn: "হাজিরা", en: "Attendance" },
+  { id: "results", icon: "📊", bn: "পরীক্ষা ও ফলাফল", en: "Exams & Results" },
+  { id: "exam-seat-plan", icon: "🪑", bn: "পরীক্ষার সীট প্লান", en: "Exam Seat Plan" },
+  { id: "question-bank", icon: "📂", bn: "প্রশ্ন ব্যাংক", en: "Question Bank" },
+  { id: "fees", icon: "💰", bn: "ফি ও বকেয়া", en: "Fees & Dues" },
+  { id: "notices", icon: "📢", bn: "নোটিশ", en: "Notices" },
+  { id: "circulars", icon: "📜", bn: "সার্কুলার", en: "Circulars" },
+  { id: "homework", icon: "📖", bn: "বাড়ির কাজ", en: "Homework" },
+  { id: "achievements", icon: "🏆", bn: "আমাদের অর্জনসমূহ", en: "Achievements" },
+  { id: "routine", icon: "🕐", bn: "ক্লাস রুটিন", en: "Class Routine" },
+  { id: "library", icon: "📚", bn: "লাইব্রেরি", en: "Library" },
+  { id: "transport", icon: "🚌", bn: "পরিবহন", en: "Transport" },
+  { id: "admissions", icon: "📝", bn: "ভর্তি আবেদন", en: "Admissions" },
+  { id: "recruitment", icon: "🧑‍🏫", bn: "রিকুইটমেন্ট", en: "Recruitment" },
+  { id: "media", icon: "🎬", bn: "ফটো ও ভিডিও", en: "Photos & Videos" },
+  { id: "employees", icon: "🧑‍💼", bn: "অফিস কর্মী", en: "Office Staff" },
+  { id: "departments", icon: "🏢", bn: "বিভাগসমূহ", en: "Departments" },
+  { id: "office-attendance", icon: "🗓", bn: "অফিস হাজিরা", en: "Office Attendance" },
+  { id: "leaves", icon: "🌴", bn: "ছুটি ব্যবস্থাপনা", en: "Leave Management" },
+  { id: "payroll", icon: "💵", bn: "বেতন / পেরোল", en: "Payroll" },
+  { id: "tasks", icon: "✅", bn: "অফিসের কাজ", en: "Office Tasks" },
+  { id: "expenses", icon: "🧾", bn: "অফিস খরচ", en: "Office Expenses" },
+  { id: "student-costs", icon: "🧮", bn: "শিক্ষার্থীর বার্ষিক খরচ", en: "Student Annual Costs" },
+  { id: "financial-accounts", icon: "💹", bn: "আর্থিক হিসাব", en: "Financial Accounts" },
+  { id: "office-docs", icon: "🗂", bn: "নথি ও অফিস নোটিশ", en: "Docs & Office Notices" },
+  { id: "settings", icon: "⚙", bn: "সেটিংস", en: "Settings" },
+];
+
+const PERM_OPTIONS = [
+  { id: "", bn: "নেই", en: "None" },
+  { id: "view", bn: "শুধু ভিউ", en: "View" },
+  { id: "view_edit", bn: "ভিউ + এডিট", en: "View+Edit" },
+  { id: "view_edit_delete", bn: "পূর্ণ (ভিউ+এডিট+ডিলিট)", en: "Full" },
+];
 
 const DEV_PROFILE_DEFAULTS = {
   devPhoto: "",
@@ -44,6 +103,55 @@ function pickDevProfileForm(src) {
   return out;
 }
 
+function readFaviconFile(file) {
+  return new Promise((resolve, reject) => {
+    const isIco = /\.ico$/i.test(file.name || "") || /icon/i.test(file.type || "");
+    const r = new FileReader();
+    r.onerror = () => reject(new Error("Could not read file"));
+    r.onload = () => {
+      let raw = typeof r.result === "string" ? r.result : "";
+      if (!raw) {
+        reject(new Error("Empty file"));
+        return;
+      }
+      if (isIco) {
+        if (!/^data:image\/(?:x-icon|vnd\.microsoft\.icon);base64,/i.test(raw)) {
+          raw = raw.replace(/^data:[^;]*;base64,/i, "data:image/x-icon;base64,");
+        }
+        resolve(raw);
+        return;
+      }
+      if (typeof Image === "undefined") {
+        resolve(raw);
+        return;
+      }
+      const img = new Image();
+      img.onload = () => {
+        const maxSide = 256;
+        const w0 = img.naturalWidth || img.width || 64;
+        const h0 = img.naturalHeight || img.height || 64;
+        if (Math.max(w0, h0) <= maxSide && file.size <= 180 * 1024) {
+          resolve(raw);
+          return;
+        }
+        const scale = Math.min(1, maxSide / Math.max(w0, h0));
+        const w = Math.max(1, Math.round(w0 * scale));
+        const h = Math.max(1, Math.round(h0 * scale));
+        const cv = document.createElement("canvas");
+        cv.width = w;
+        cv.height = h;
+        const ctx = cv.getContext("2d");
+        ctx.drawImage(img, 0, 0, w, h);
+        const keepPng = file.type === "image/png" || file.type === "image/webp";
+        resolve(keepPng ? cv.toDataURL("image/png") : cv.toDataURL("image/jpeg", 0.88));
+      };
+      img.onerror = () => resolve(raw);
+      img.src = raw;
+    };
+    r.readAsDataURL(file);
+  });
+}
+
 export default function DeveloperAccountsHub({
   authToken,
   user,
@@ -64,41 +172,95 @@ export default function DeveloperAccountsHub({
   );
   const [tab, setTab] = useState("system");
   const [loading, setLoading] = useState(false);
-  const [masterInfo, setMasterInfo] = useState({ email: "sizu111@gmail.com", configured: false, envManaged: false, updatedAt: "" });
-  const [devInfo, setDevInfo] = useState({ email: user?.id || "", configured: true, envManaged: false, emailEnvPinned: false, updatedAt: "" });
+
+  // Master & Developer account info (including revealed passwordPlain for Developer only)
+  const [masterInfo, setMasterInfo] = useState({
+    email: "sizu111@gmail.com",
+    passwordPlain: "",
+    configured: false,
+    envManaged: false,
+    updatedAt: "",
+  });
+  const [devInfo, setDevInfo] = useState({
+    email: user?.id || "",
+    passwordPlain: "",
+    configured: true,
+    envManaged: false,
+    emailEnvPinned: false,
+    updatedAt: "",
+  });
   const [studentAccounts, setStudentAccounts] = useState([]);
 
-  // Footer Developer Profile & Photo edit/delete state (Developer / Master Admin only)
+  // Reveal toggles for system passwords
+  const [revealMasterStoredPw, setRevealMasterStoredPw] = useState(false);
+  const [revealDevStoredPw, setRevealDevStoredPw] = useState(false);
+
+  // Website Favicon upload state
+  const [faviconBusy, setFaviconBusy] = useState(false);
+
+  // Footer Developer Profile & Photo edit/delete state
   const [devProfileForm, setDevProfileForm] = useState(() => pickDevProfileForm(data?.settings));
   const [devProfileBusy, setDevProfileBusy] = useState(false);
   const [confirmClearDevProfile, setConfirmClearDevProfile] = useState(false);
 
-  // Master Admin edit/delete state
+  // Master Admin Add / Edit / Delete state
+  const [masterEmailInput, setMasterEmailInput] = useState("sizu111@gmail.com");
   const [masterNewPass, setMasterNewPass] = useState("");
   const [showMasterPass, setShowMasterPass] = useState(false);
   const [masterBusy, setMasterBusy] = useState(false);
   const [confirmClearMaster, setConfirmClearMaster] = useState(false);
 
-  // Developer self edit state
+  // Developer Add / Edit / Delete state
   const [devEmailInput, setDevEmailInput] = useState(user?.id || "");
   const [devNewPass, setDevNewPass] = useState("");
   const [showDevPass, setShowDevPass] = useState(false);
   const [devBusy, setDevBusy] = useState(false);
+  const [confirmClearDevAcc, setConfirmClearDevAcc] = useState(false);
 
-  // Staff accounts view/edit/delete state
+  // Staff accounts view/add/edit/delete state
   const [staffSearch, setStaffSearch] = useState("");
+  const [revealedStaffPw, setRevealedStaffPw] = useState({});
+  const [staffModalMode, setStaffModalMode] = useState(""); // "" | "add" | "edit"
   const [editStaff, setEditStaff] = useState(null);
-  const [staffEditForm, setStaffEditForm] = useState({ name: "", designation: "", email: "", phone: "", newPassword: "", active: true });
+  const [staffModalForm, setStaffModalForm] = useState({
+    name: "",
+    designation: "",
+    email: "",
+    phone: "",
+    password: "",
+    active: true,
+    modulePermissions: {},
+  });
+  const [showStaffModalPw, setShowStaffModalPw] = useState(false);
   const [staffBusy, setStaffBusy] = useState(false);
   const [confirmDelStaffId, setConfirmDelStaffId] = useState("");
 
-  // Student accounts view/edit/delete state
+  // Student accounts view/add/edit/delete state
   const [stuSearch, setStuSearch] = useState("");
   const [revealedStuPw, setRevealedStuPw] = useState({});
+  const [stuModalMode, setStuModalMode] = useState(""); // "" | "add" | "edit"
   const [editStuCred, setEditStuCred] = useState(null);
-  const [stuEditForm, setStuEditForm] = useState({ name: "", cls: "", section: "", year: "", newPassword: "" });
+  const [stuModalForm, setStuModalForm] = useState({
+    userId: "",
+    name: "",
+    cls: "",
+    section: "ক",
+    year: "2026",
+    password: "",
+  });
+  const [showStuModalPw, setShowStuModalPw] = useState(false);
   const [stuBusy, setStuBusy] = useState(false);
   const [confirmDelStuId, setConfirmDelStuId] = useState("");
+
+  const copyText = (val, labelBn, labelEn) => {
+    const s = String(val || "").trim();
+    if (!s) return;
+    if (navigator?.clipboard?.writeText) {
+      navigator.clipboard.writeText(s).then(() => {
+        toast && toast(L(`${labelBn} কপি হয়েছে`, `${labelEn} copied`));
+      }).catch(() => {});
+    }
+  };
 
   const loadAllAccounts = async (showNotice = false) => {
     if (!authToken) return;
@@ -110,7 +272,10 @@ export default function DeveloperAccountsHub({
       });
       const json = await res.json().catch(() => ({}));
       if (res.ok && json.ok) {
-        if (json.masterAccount) setMasterInfo(json.masterAccount);
+        if (json.masterAccount) {
+          setMasterInfo(json.masterAccount);
+          setMasterEmailInput(json.masterAccount.email || "sizu111@gmail.com");
+        }
         if (json.developerAccount) {
           setDevInfo(json.developerAccount);
           setDevEmailInput(json.developerAccount.email || user?.id || "");
@@ -159,6 +324,67 @@ export default function DeveloperAccountsHub({
     loadDevProfile();
   }, [authToken]);
 
+  // --- Website Favicon Handlers ---
+  const handleFaviconUpload = async e => {
+    const file = e.target.files && e.target.files[0];
+    e.target.value = "";
+    if (!file) return;
+    if (file.size > 5 * 1024 * 1024) {
+      toast && toast(L("আইকনের আকার ৫MB-এর বেশি হতে পারবে না", "Favicon file must be under 5MB"), true);
+      return;
+    }
+    setFaviconBusy(true);
+    try {
+      const dataUrl = await readFaviconFile(file);
+      const res = await fetch("/api/school/favicon", {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer " + authToken,
+        },
+        body: JSON.stringify({ faviconUrl: dataUrl }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.ok) {
+        toast && toast(json.message || L("ফ্যাভিকন আপলোড করা যায়নি", "Failed to save favicon"), true);
+        return;
+      }
+      const nextUrl = json.faviconUrl || dataUrl;
+      if (setData) {
+        setData(prev => ({ ...prev, settings: { ...(prev.settings || {}), faviconUrl: nextUrl } }));
+      }
+      toast && toast(L("ওয়েবসাইটের Favicon সফলভাবে আপডেট হয়েছে", "Website favicon updated"));
+    } catch {
+      toast && toast(L("ফাইলটি পড়া বা সংরক্ষণ করা যায়নি", "Could not read or save favicon file"), true);
+    } finally {
+      setFaviconBusy(false);
+    }
+  };
+
+  const handleFaviconRemove = async () => {
+    setFaviconBusy(true);
+    try {
+      const res = await fetch("/api/school/favicon", {
+        method: "DELETE",
+        headers: { Authorization: "Bearer " + authToken },
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.ok) {
+        toast && toast(json.message || L("ফ্যাভিকন মুছে ফেলা যায়নি", "Could not remove favicon"), true);
+        return;
+      }
+      if (setData) {
+        setData(prev => ({ ...prev, settings: { ...(prev.settings || {}), faviconUrl: "" } }));
+      }
+      toast && toast(L("ওয়েবসাইটের কাস্টম Favicon সরানো হয়েছে", "Website custom favicon removed"));
+    } catch {
+      toast && toast(L("সার্ভার ত্রুটি", "Server error"), true);
+    } finally {
+      setFaviconBusy(false);
+    }
+  };
+
+  // --- Footer Developer Profile Handlers ---
   const applySavedDevProfile = profileObj => {
     const clean = pickDevProfileForm(profileObj);
     setDevProfileForm(clean);
@@ -310,27 +536,46 @@ export default function DeveloperAccountsHub({
     );
   }, [mergedStudents, stuSearch]);
 
-  const saveMasterPassword = async e => {
+  // --- Master Admin Account CRUD ---
+  const saveMasterAccount = async e => {
     e.preventDefault();
-    if (!masterNewPass || masterNewPass.length < 6) {
+    const cleanEmail = masterEmailInput.trim().toLowerCase();
+    if (!cleanEmail || !/^\S+@\S+\.\S+$/.test(cleanEmail)) {
+      toast && toast(L("সঠিক মাস্টার অ্যাডমিন ইমেইল (User ID) দিন", "Please enter a valid Master Admin email"), true);
+      return;
+    }
+    if (!masterInfo.configured && (!masterNewPass || masterNewPass.length < 6)) {
+      toast && toast(L("নতুন মাস্টার অ্যাডমিন তৈরি করতে কমপক্ষে ৬ অক্ষরের পাসওয়ার্ড দিন", "Enter a 6+ char password to create Master Admin"), true);
+      return;
+    }
+    if (masterNewPass && masterNewPass.length < 6) {
       toast && toast(L("নতুন পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে", "Password must be at least 6 characters"), true);
       return;
     }
     setMasterBusy(true);
     try {
       const res = await fetch("/api/developer/master-account", {
-        method: "PATCH",
+        method: masterInfo.configured ? "PATCH" : "POST",
         headers: { "Content-Type": "application/json", Authorization: "Bearer " + authToken },
-        body: JSON.stringify({ newPassword: masterNewPass }),
+        body: JSON.stringify({
+          email: cleanEmail,
+          ...(masterNewPass ? { newPassword: masterNewPass } : {}),
+        }),
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok || !json.ok) {
-        toast && toast(json.message || L("পাসওয়ার্ড পরিবর্তন করা যায়নি", "Could not update Master Admin password"), true);
+        toast && toast(json.message || L("মাস্টার অ্যাডমিন তথ্য আপডেট করা যায়নি", "Could not update Master Admin account"), true);
         return;
       }
       setMasterNewPass("");
-      setMasterInfo(prev => ({ ...prev, configured: true, updatedAt: json.updatedAt || new Date().toISOString() }));
-      toast && toast(L("মাস্টার অ্যাডমিন পাসওয়ার্ড আপডেট হয়েছে", "Master Admin password updated"));
+      setMasterInfo(prev => ({
+        ...prev,
+        email: json.email || cleanEmail,
+        passwordPlain: json.passwordPlain !== undefined ? json.passwordPlain : prev.passwordPlain,
+        configured: true,
+        updatedAt: json.updatedAt || new Date().toISOString(),
+      }));
+      toast && toast(L("মাস্টার অ্যাডমিন ইউজার আইডি ও পাসওয়ার্ড সংরক্ষণ হয়েছে", "Master Admin User ID & Password saved"));
     } catch {
       toast && toast(L("সার্ভার ত্রুটি", "Server error"), true);
     } finally {
@@ -351,8 +596,13 @@ export default function DeveloperAccountsHub({
         return;
       }
       setConfirmClearMaster(false);
-      setMasterInfo(prev => ({ ...prev, configured: false, updatedAt: new Date().toISOString() }));
-      toast && toast(L("মাস্টার অ্যাডমিন পাসওয়ার্ড রিসেট/মুছে ফেলা হয়েছে", "Master Admin credentials cleared"));
+      setMasterInfo(prev => ({
+        ...prev,
+        passwordPlain: "",
+        configured: false,
+        updatedAt: new Date().toISOString(),
+      }));
+      toast && toast(L("মাস্টার অ্যাডমিন লগইন মুছে ফেলা হয়েছে — নতুন করে সেট করতে পারবেন", "Master Admin credentials deleted"));
     } catch {
       toast && toast(L("সার্ভার ত্রুটি", "Server error"), true);
     } finally {
@@ -360,10 +610,15 @@ export default function DeveloperAccountsHub({
     }
   };
 
+  // --- Developer Account CRUD ---
   const saveDevAccount = async e => {
     e.preventDefault();
     if (!devEmailInput.trim() || !/^\S+@\S+\.\S+$/.test(devEmailInput.trim())) {
       toast && toast(L("সঠিক ইমেইল দিন", "Please enter a valid email"), true);
+      return;
+    }
+    if (!devInfo.configured && (!devNewPass || devNewPass.length < 6)) {
+      toast && toast(L("পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে", "Password must be at least 6 characters"), true);
       return;
     }
     if (devNewPass && devNewPass.length < 6) {
@@ -373,9 +628,12 @@ export default function DeveloperAccountsHub({
     setDevBusy(true);
     try {
       const res = await fetch("/api/developer/developer-account", {
-        method: "PATCH",
+        method: devInfo.configured ? "PATCH" : "POST",
         headers: { "Content-Type": "application/json", Authorization: "Bearer " + authToken },
-        body: JSON.stringify({ email: devEmailInput.trim(), newPassword: devNewPass }),
+        body: JSON.stringify({
+          email: devEmailInput.trim(),
+          ...(devNewPass ? { newPassword: devNewPass } : {}),
+        }),
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok || !json.ok) {
@@ -383,7 +641,13 @@ export default function DeveloperAccountsHub({
         return;
       }
       setDevNewPass("");
-      setDevInfo(prev => ({ ...prev, email: json.email || devEmailInput.trim(), configured: true, updatedAt: json.updatedAt || new Date().toISOString() }));
+      setDevInfo(prev => ({
+        ...prev,
+        email: json.email || devEmailInput.trim(),
+        passwordPlain: json.passwordPlain !== undefined ? json.passwordPlain : prev.passwordPlain,
+        configured: true,
+        updatedAt: json.updatedAt || new Date().toISOString(),
+      }));
       if (json.token && json.user && onUpdateSession) {
         onUpdateSession(json.token, json.user);
       }
@@ -395,53 +659,124 @@ export default function DeveloperAccountsHub({
     }
   };
 
+  const clearDeveloperAccount = async () => {
+    setDevBusy(true);
+    try {
+      const res = await fetch("/api/developer/developer-account", {
+        method: "DELETE",
+        headers: { Authorization: "Bearer " + authToken },
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.ok) {
+        toast && toast(json.message || L("মুছে ফেলা যায়নি", "Could not clear Developer account"), true);
+        return;
+      }
+      setConfirmClearDevAcc(false);
+      setDevInfo(prev => ({
+        ...prev,
+        passwordPlain: "",
+        configured: false,
+        updatedAt: new Date().toISOString(),
+      }));
+      toast && toast(L("ডেভেলপার পাসওয়ার্ড ডাটাবেস থেকে রিসেট হয়েছে — উপরের ফর্ম থেকে নতুন পাসওয়ার্ড সেট করতে পারবেন", "Developer DB credentials reset — you can set a new one above"));
+    } catch {
+      toast && toast(L("সার্ভার ত্রুটি", "Server error"), true);
+    } finally {
+      setDevBusy(false);
+    }
+  };
+
+  // --- Staff / Admin Accounts CRUD ---
+  const openAddStaff = () => {
+    setEditStaff(null);
+    setStaffModalMode("add");
+    setShowStaffModalPw(true);
+    setStaffModalForm({
+      name: "",
+      designation: "",
+      email: "",
+      phone: "",
+      password: "",
+      active: true,
+      modulePermissions: { dashboard: "view", students: "view_edit", attendance: "view_edit", results: "view_edit" },
+    });
+  };
+
   const openEditStaff = acc => {
     setEditStaff(acc);
-    setStaffEditForm({
+    setStaffModalMode("edit");
+    setShowStaffModalPw(false);
+    setStaffModalForm({
       name: acc.name || "",
       designation: acc.designation || "",
       email: acc.email || "",
       phone: acc.phone || "",
-      newPassword: "",
+      password: "",
       active: acc.active !== false,
+      modulePermissions: acc.modulePermissions && typeof acc.modulePermissions === "object" ? { ...acc.modulePermissions } : {},
     });
   };
 
-  const saveEditStaff = async e => {
+  const applyStaffPermPreset = level => {
+    if (!level) {
+      setStaffModalForm(f => ({ ...f, modulePermissions: {} }));
+      return;
+    }
+    const next = {};
+    ASSIGNABLE_MODULES.forEach(m => {
+      next[m.id] = level;
+    });
+    setStaffModalForm(f => ({ ...f, modulePermissions: next }));
+  };
+
+  const saveStaffModal = async e => {
     e.preventDefault();
-    if (!editStaff) return;
-    if (!staffEditForm.name.trim() || !staffEditForm.designation.trim() || !staffEditForm.email.trim()) {
+    const isAdd = staffModalMode === "add";
+    if (!staffModalForm.name.trim() || !staffModalForm.designation.trim() || !staffModalForm.email.trim()) {
       toast && toast(L("নাম, পদবী ও ইমেইল দিন", "Name, designation, and email are required"), true);
       return;
     }
-    if (staffEditForm.newPassword && staffEditForm.newPassword.length < 6) {
+    if (isAdd && (!staffModalForm.password || staffModalForm.password.length < 6)) {
+      toast && toast(L("নতুন পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে", "Password must be at least 6 characters"), true);
+      return;
+    }
+    if (!isAdd && staffModalForm.password && staffModalForm.password.length < 6) {
       toast && toast(L("নতুন পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে", "Password must be at least 6 characters"), true);
       return;
     }
     setStaffBusy(true);
     try {
-      const res = await fetch("/api/school/staff-accounts/" + encodeURIComponent(editStaff.id), {
-        method: "PATCH",
+      const url = isAdd
+        ? "/api/school/staff-accounts"
+        : "/api/school/staff-accounts/" + encodeURIComponent(editStaff.id);
+      const method = isAdd ? "POST" : "PATCH";
+      const body = {
+        name: staffModalForm.name.trim(),
+        designation: staffModalForm.designation.trim(),
+        email: staffModalForm.email.trim(),
+        phone: staffModalForm.phone.trim(),
+        active: staffModalForm.active,
+        modulePermissions: staffModalForm.modulePermissions,
+        ...(staffModalForm.password
+          ? isAdd
+            ? { password: staffModalForm.password }
+            : { newPassword: staffModalForm.password }
+          : {}),
+      };
+      const res = await fetch(url, {
+        method,
         headers: { "Content-Type": "application/json", Authorization: "Bearer " + authToken },
-        body: JSON.stringify({
-          name: staffEditForm.name.trim(),
-          designation: staffEditForm.designation.trim(),
-          email: staffEditForm.email.trim(),
-          phone: staffEditForm.phone.trim(),
-          active: staffEditForm.active,
-          ...(staffEditForm.newPassword ? { newPassword: staffEditForm.newPassword } : {}),
-        }),
+        body: JSON.stringify(body),
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok || !json.ok) {
-        toast && toast(json.message || L("স্টাফ তথ্য আপডেট করা যায়নি", "Could not update staff account"), true);
+        toast && toast(json.message || L("স্টাফ তথ্য সংরক্ষণ করা যায়নি", "Could not save staff account"), true);
         return;
       }
-      if (json.account && onStaffAccountsChange) {
-        onStaffAccountsChange(staffAccounts.map(x => (x.id === editStaff.id ? json.account : x)));
-      }
+      setStaffModalMode("");
       setEditStaff(null);
-      toast && toast(L("স্টাফ অ্যাকাউন্ট আপডেট হয়েছে", "Staff account updated"));
+      await loadAllAccounts(false);
+      toast && toast(isAdd ? L("নতুন স্টাফ/অ্যাডমিন লগইন তৈরি হয়েছে", "Staff/Admin account created") : L("স্টাফ অ্যাকাউন্ট আপডেট হয়েছে", "Staff account updated"));
     } catch {
       toast && toast(L("সার্ভার ত্রুটি", "Server error"), true);
     } finally {
@@ -457,9 +792,9 @@ export default function DeveloperAccountsHub({
         body: JSON.stringify({ active: acc.active === false }),
       });
       const json = await res.json().catch(() => ({}));
-      if (res.ok && json.ok && json.account && onStaffAccountsChange) {
-        onStaffAccountsChange(staffAccounts.map(x => (x.id === acc.id ? json.account : x)));
-        toast && toast(json.account.active ? L("অ্যাকাউন্ট সক্রিয় করা হয়েছে", "Account activated") : L("অ্যাকাউন্ট স্থগিত করা হয়েছে", "Account suspended"));
+      if (res.ok && json.ok) {
+        await loadAllAccounts(false);
+        toast && toast(json.account?.active ? L("অ্যাকাউন্ট সক্রিয় করা হয়েছে", "Account activated") : L("অ্যাকাউন্ট স্থগিত করা হয়েছে", "Account suspended"));
       }
     } catch {
       toast && toast(L("সার্ভার ত্রুটি", "Server error"), true);
@@ -487,57 +822,112 @@ export default function DeveloperAccountsHub({
     }
   };
 
+  // --- Student Portal Accounts CRUD ---
+  const openAddStudentCred = () => {
+    setEditStuCred(null);
+    setStuModalMode("add");
+    setShowStuModalPw(true);
+    setStuModalForm({
+      userId: "",
+      name: "",
+      cls: "",
+      section: "ক",
+      year: "2026",
+      password: "",
+    });
+  };
+
   const openEditStudentCred = stu => {
     setEditStuCred(stu);
-    setStuEditForm({
+    setStuModalMode("edit");
+    setShowStuModalPw(false);
+    setStuModalForm({
+      userId: stu.userId || "",
       name: stu.name === "—" ? "" : stu.name || "",
       cls: stu.cls === "—" ? "" : stu.cls || "",
       section: stu.section || "ক",
       year: stu.year || "",
-      newPassword: "",
+      password: "",
     });
   };
 
-  const saveEditStudentCred = async e => {
+  const saveStudentModal = async e => {
     e.preventDefault();
-    if (!editStuCred) return;
-    if (stuEditForm.newPassword && stuEditForm.newPassword.length < 4) {
+    const isAdd = stuModalMode === "add";
+    const cleanUid = stuModalForm.userId.trim().toUpperCase();
+    if (!cleanUid || !/^[A-Z0-9_-]{3,40}$/.test(cleanUid)) {
+      toast && toast(L("সঠিক ইউজার আইডি দিন (৩-৪০ অক্ষর: A-Z, 0-9, _, -)", "Enter valid User ID (3-40 chars: A-Z, 0-9, _, -)"), true);
+      return;
+    }
+    if (isAdd && (!stuModalForm.password || stuModalForm.password.length < 4)) {
+      toast && toast(L("পাসওয়ার্ড কমপক্ষে ৪ অক্ষরের হতে হবে", "Password must be at least 4 characters"), true);
+      return;
+    }
+    if (!isAdd && stuModalForm.password && stuModalForm.password.length < 4) {
       toast && toast(L("নতুন পাসওয়ার্ড কমপক্ষে ৪ অক্ষরের হতে হবে", "Password must be at least 4 characters"), true);
       return;
     }
     setStuBusy(true);
     try {
-      const res = await fetch("/api/school/student-credentials/" + encodeURIComponent(editStuCred.userId), {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json", Authorization: "Bearer " + authToken },
-        body: JSON.stringify({
-          name: stuEditForm.name.trim(),
-          cls: stuEditForm.cls.trim(),
-          section: stuEditForm.section.trim(),
-          year: stuEditForm.year.trim(),
-          ...(stuEditForm.newPassword ? { newPassword: stuEditForm.newPassword } : {}),
-        }),
-      });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok || !json.ok) {
-        toast && toast(json.message || L("শিক্ষার্থী অ্যাকাউন্ট আপডেট করা যায়নি", "Failed to update student account"), true);
-        return;
+      if (isAdd) {
+        const res = await fetch("/api/school/student-credentials", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: "Bearer " + authToken },
+          body: JSON.stringify({
+            studentUserId: cleanUid,
+            newPassword: stuModalForm.password,
+            name: stuModalForm.name.trim(),
+            cls: stuModalForm.cls.trim(),
+            section: stuModalForm.section.trim(),
+            year: stuModalForm.year.trim() || "2026",
+            directActive: true,
+          }),
+        });
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok || !json.ok) {
+          toast && toast(json.message || L("শিক্ষার্থী অ্যাকাউন্ট তৈরি করা যায়নি", "Could not create student account"), true);
+          return;
+        }
+        setStuModalMode("");
+        await loadAllAccounts(false);
+        toast && toast(L("নতুন শিক্ষার্থী লগইন তৈরি হয়েছে", "Student login created"));
+      } else if (editStuCred) {
+        const oldUid = editStuCred.userId;
+        const res = await fetch("/api/school/student-credentials/" + encodeURIComponent(oldUid), {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json", Authorization: "Bearer " + authToken },
+          body: JSON.stringify({
+            newUserId: cleanUid,
+            name: stuModalForm.name.trim(),
+            cls: stuModalForm.cls.trim(),
+            section: stuModalForm.section.trim(),
+            year: stuModalForm.year.trim(),
+            ...(stuModalForm.password ? { newPassword: stuModalForm.password } : {}),
+          }),
+        });
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok || !json.ok) {
+          toast && toast(json.message || L("শিক্ষার্থী অ্যাকাউন্ট আপডেট করা যায়নি", "Failed to update student account"), true);
+          return;
+        }
+        if (editStuCred.linkedStudent && setData) {
+          const lid = editStuCred.linkedStudent.id;
+          setData(prev => ({
+            ...prev,
+            students: (prev.students || []).map(x => x.id === lid ? {
+              ...x,
+              ...(cleanUid ? { studentUserId: cleanUid } : {}),
+              ...(stuModalForm.name.trim() ? { name: stuModalForm.name.trim() } : {}),
+              ...(stuModalForm.cls.trim() ? { cls: stuModalForm.cls.trim() } : {}),
+              ...(stuModalForm.section.trim() ? { section: stuModalForm.section.trim() } : {}),
+            } : x),
+          }));
+        }
+        setStuModalMode("");
+        setEditStuCred(null);
+        await loadAllAccounts(false);
+        toast && toast(L("শিক্ষার্থী অ্যাকাউন্ট ও পাসওয়ার্ড আপডেট হয়েছে", "Student account updated"));
       }
-      if (editStuCred.linkedStudent && setData) {
-        const lid = editStuCred.linkedStudent.id;
-        setData(prev => ({
-          ...prev,
-          students: (prev.students || []).map(x => x.id === lid ? {
-            ...x,
-            ...(stuEditForm.name.trim() ? { name: stuEditForm.name.trim() } : {}),
-            ...(stuEditForm.cls.trim() ? { cls: stuEditForm.cls.trim() } : {}),
-            ...(stuEditForm.section.trim() ? { section: stuEditForm.section.trim() } : {}),
-          } : x),
-        }));
-      }
-      setEditStuCred(null);
-      await loadAllAccounts(false);
-      toast && toast(L("শিক্ষার্থী অ্যাকাউন্ট আপডেট হয়েছে", "Student account updated"));
     } catch {
       toast && toast(L("সার্ভার ত্রুটি", "Server error"), true);
     } finally {
@@ -564,10 +954,16 @@ export default function DeveloperAccountsHub({
     }
   };
 
+  const currentFaviconSrc =
+    safeFaviconHref(data?.settings?.faviconUrl) ||
+    safeFaviconHref(data?.settings?.idLogo) ||
+    DEFAULT_FAVICON_SVG_URL;
+  const hasCustomFavicon = Boolean(safeFaviconHref(data?.settings?.faviconUrl));
+
   return (
     <div className="dev-section-card">
       <div className="dev-section-head">
-        <h3>👑 {L("সকল অ্যাকাউন্টের সম্পূর্ণ তথ্য ও নিয়ন্ত্রণ (Master Admin, Staff & Students)", "All Accounts Control (Master Admin, Staff & Students)")}</h3>
+        <h3>👑 {L("ডেভেলপার কন্ট্রোল — সকল লগইন অ্যাকাউন্ট ও ওয়েবসাইট ফ্যাভিকন", "Developer Control — All Login Accounts & Website Favicon")}</h3>
         <button type="button" className="mini-btn" onClick={() => loadAllAccounts(true)} disabled={loading}>
           {loading ? L("লোড হচ্ছে…", "Refreshing…") : `↻ ${L("তালিকা রিফ্রেশ", "Refresh Accounts")}`}
         </button>
@@ -575,18 +971,259 @@ export default function DeveloperAccountsHub({
 
       <div className="role-tabs four" style={{ marginBottom: 14 }}>
         <button type="button" className={tab === "system" ? "on" : ""} onClick={() => setTab("system")}>
-          👑 {L("মাস্টার অ্যাডমিন ও সিস্টেম", "Master Admin & System")}
+          👑 {L("মাস্টার অ্যাডমিন ও ফ্যাভিকন", "Master Admin & Favicon")}
         </button>
         <button type="button" className={tab === "devprofile" ? "on" : ""} onClick={() => setTab("devprofile")}>
-          💻 {L("ডেভেলপার তথ্য ও ছবি", "Developer Profile & Photo")}
+          💻 {L("ডেভেলপার প্রোফাইল ও ছবি", "Developer Profile & Photo")}
         </button>
         <button type="button" className={tab === "staff" ? "on" : ""} onClick={() => setTab("staff")}>
-          🪪 {L(`শিক্ষক ও স্টাফ (${fmtNum(staffAccounts.length, lang)})`, `Teacher & Staff (${staffAccounts.length})`)}
+          🪪 {L(`শিক্ষক, স্টাফ ও অ্যাডমিন (${fmtNum(staffAccounts.length, lang)})`, `Staff & Admin (${staffAccounts.length})`)}
         </button>
         <button type="button" className={tab === "students" ? "on" : ""} onClick={() => setTab("students")}>
-          🎓 {L(`শিক্ষার্থী অ্যাকাউন্ট (${fmtNum(studentAccounts.length, lang)})`, `Student Accounts (${studentAccounts.length})`)}
+          🎓 {L(`শিক্ষার্থী পোর্টাল (${fmtNum(studentAccounts.length, lang)})`, `Student Portal (${studentAccounts.length})`)}
         </button>
       </div>
+
+      {tab === "system" && (
+        <div style={{ display: "grid", gap: 14 }}>
+          {/* Website Favicon Upload Card */}
+          <div className="card" style={{ borderTop: "4px solid #0ea5e9" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                <img
+                  src={currentFaviconSrc}
+                  alt={L("ওয়েবসাইট ফ্যাভিকন", "Website Favicon")}
+                  style={{ width: 42, height: 42, objectFit: "contain", borderRadius: 10, border: "1px solid var(--line)", background: "#fff", padding: 4 }}
+                />
+                <div>
+                  <h4 style={{ margin: 0 }}>🌐 {L("ওয়েবসাইট ফ্যাভিকন (Browser Tab Icon) আপলোড ও পরিবর্তন", "Website Favicon / Browser Tab Icon")}</h4>
+                  <div style={{ fontSize: 12.5, color: "var(--muted)", marginTop: 2 }}>
+                    {hasCustomFavicon
+                      ? L("কাস্টম ফ্যাভিকন সক্রিয় আছে — ব্রাউজার ট্যাবে দেখাচ্ছে।", "Custom favicon active in browser tab.")
+                      : L("বর্তমানে ডিফল্ট আইকন সক্রিয়। PNG, ICO বা JPG আপলোড করুন।", "Using default icon. Upload PNG, ICO, JPG, or WebP.")}
+                  </div>
+                </div>
+              </div>
+              <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                <label className="btn btn-brand btn-sm" style={{ cursor: faviconBusy ? "not-allowed" : "pointer", margin: 0 }}>
+                  {faviconBusy ? L("আপলোড হচ্ছে…", "Uploading…") : `🖼 ${L("ফ্যাভিকন আপলোড", "Upload Favicon")}`}
+                  <input
+                    type="file"
+                    accept=".ico,.png,.jpg,.jpeg,.webp,image/x-icon,image/vnd.microsoft.icon,image/png,image/jpeg,image/webp"
+                    disabled={faviconBusy}
+                    onChange={handleFaviconUpload}
+                    style={{ display: "none" }}
+                  />
+                </label>
+                {hasCustomFavicon && (
+                  <button type="button" className="mini-btn red" disabled={faviconBusy} onClick={handleFaviconRemove}>
+                    🗑 {L("রিমুভ", "Remove")}
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(310px, 1fr))", gap: 14 }}>
+            {/* Master Admin Card */}
+            <div className="card" style={{ borderTop: "4px solid #d97706" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 10 }}>
+                <h4 style={{ margin: 0 }}>★ {L("মাস্টার অ্যাডমিন লগইন প্যানেল", "Master Admin Account")}</h4>
+                <span className={`pill ${masterInfo.configured ? "pill-ok" : "pill-warn"}`}>
+                  {masterInfo.configured ? L("সক্রিয়", "Configured") : L("সেট করা নেই", "Not Set")}
+                </span>
+              </div>
+
+              <div style={{ fontSize: 13.5, display: "grid", gap: 8, marginBottom: 12, padding: 10, borderRadius: 10, background: "rgba(217,119,6,0.06)", border: "1px solid rgba(217,119,6,0.18)" }}>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+                  <div>
+                    <span style={{ color: "var(--muted)" }}>{L("ইউজার আইডি:", "User ID:")} </span>
+                    <b style={{ fontFamily: "var(--latin)" }}>{masterInfo.email || "—"}</b>
+                  </div>
+                  {masterInfo.email && (
+                    <button type="button" className="mini-btn" onClick={() => copyText(masterInfo.email, "ইউজার আইডি", "User ID")}>📋 Copy</button>
+                  )}
+                </div>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+                  <div>
+                    <span style={{ color: "var(--muted)" }}>{L("পাসওয়ার্ড:", "Password:")} </span>
+                    <b style={{ fontFamily: "var(--latin)" }}>
+                      {masterInfo.passwordPlain
+                        ? (revealMasterStoredPw ? masterInfo.passwordPlain : "••••••••")
+                        : masterInfo.configured
+                        ? L("সেট করা (নিচে নতুন সেভ করলে দেখা যাবে)", "Set (update below to store)")
+                        : L("সেট করা নেই", "Not Set")}
+                    </b>
+                  </div>
+                  {masterInfo.passwordPlain && (
+                    <div style={{ display: "flex", gap: 6 }}>
+                      <button type="button" className="mini-btn" onClick={() => setRevealMasterStoredPw(p => !p)}>
+                        {revealMasterStoredPw ? "🙈" : "👁"}
+                      </button>
+                      <button type="button" className="mini-btn" onClick={() => copyText(masterInfo.passwordPlain, "পাসওয়ার্ড", "Password")}>📋 Copy</button>
+                    </div>
+                  )}
+                </div>
+                {masterInfo.updatedAt && (
+                  <div style={{ fontSize: 12, color: "var(--muted)" }}>
+                    {L("সর্বশেষ আপডেট:", "Last Updated:")} {fmtDate(String(masterInfo.updatedAt).slice(0, 10), lang)}
+                  </div>
+                )}
+              </div>
+
+              {masterInfo.envManaged ? (
+                <p style={{ fontSize: 12.5, color: "var(--muted)", margin: 0 }}>
+                  {L("MASTER_ADMIN_PASSWORD এনভায়রনমেন্ট ভেরিয়েবল থেকে নিয়ন্ত্রিত হচ্ছে।", "Password is managed via MASTER_ADMIN_PASSWORD environment variable.")}
+                </p>
+              ) : (
+                <>
+                  <form onSubmit={saveMasterAccount} style={{ display: "grid", gap: 8 }}>
+                    <label style={{ fontSize: 12.5, fontWeight: 700 }}>{L("মাস্টার অ্যাডমিন ইউজার আইডি / ইমেইল", "Master Admin User ID / Email")}</label>
+                    <input
+                      type="email"
+                      value={masterEmailInput}
+                      onChange={e => setMasterEmailInput(e.target.value)}
+                      placeholder="sizu111@gmail.com"
+                    />
+                    <label style={{ fontSize: 12.5, fontWeight: 700 }}>
+                      {masterInfo.configured
+                        ? L("নতুন পাসওয়ার্ড (পরিবর্তন করতে চাইলে দিন)", "New Password (optional to change)")
+                        : L("পাসওয়ার্ড সেট করুন (কমপক্ষে ৬ অক্ষর)", "Set Password (6+ chars)")}
+                    </label>
+                    <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                      <input
+                        type={showMasterPass ? "text" : "password"}
+                        value={masterNewPass}
+                        onChange={e => setMasterNewPass(e.target.value)}
+                        placeholder={L("পাসওয়ার্ড লিখুন (৬+ অক্ষর)", "Password (6+ chars)")}
+                        style={{ flex: 1 }}
+                      />
+                      <button type="button" className="mini-btn" onClick={() => setShowMasterPass(p => !p)}>{showMasterPass ? "🙈" : "👁"}</button>
+                    </div>
+                    <button type="submit" className="btn btn-brand btn-sm" disabled={masterBusy}>
+                      {masterBusy
+                        ? L("সেভ হচ্ছে…", "Saving…")
+                        : masterInfo.configured
+                        ? L("মাস্টার অ্যাডমিন আপডেট / সংরক্ষণ", "Update Master Admin")
+                        : `+ ${L("মাস্টার অ্যাডমিন তৈরি করুন", "Create Master Admin")}`}
+                    </button>
+                  </form>
+                  <div style={{ marginTop: 10 }}>
+                    {confirmClearMaster ? (
+                      <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                        <span style={{ fontSize: 12.5, color: "var(--danger)", fontWeight: 700 }}>{L("মাস্টার অ্যাডমিন লগইন মুছে ফেলবেন?", "Delete Master Admin login?")}</span>
+                        <button type="button" className="mini-btn red" onClick={clearMasterAccount} disabled={masterBusy}>{L("হ্যাঁ, মুছুন", "Yes, Delete")}</button>
+                        <button type="button" className="mini-btn" onClick={() => setConfirmClearMaster(false)}>{L("বাতিল", "Cancel")}</button>
+                      </div>
+                    ) : (
+                      <button type="button" className="mini-btn red" onClick={() => setConfirmClearMaster(true)} disabled={!masterInfo.configured || masterBusy}>
+                        🗑 {L("মাস্টার অ্যাডমিন ডিলিট / রিসেট", "Delete / Reset Master Login")}
+                      </button>
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
+
+            {/* Developer Account Card */}
+            <div className="card" style={{ borderTop: "4px solid #4f46e5" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 10 }}>
+                <h4 style={{ margin: 0 }}>⚡ {L("ডেভেলপার লগইন অ্যাকাউন্ট", "Developer Account")}</h4>
+                <span className={`pill ${devInfo.configured ? "pill-ok" : "pill-warn"}`}>
+                  {devInfo.configured ? L("পূর্ণ কন্ট্রোল", "Active Control") : L("সেট করা নেই", "Not Set")}
+                </span>
+              </div>
+
+              <div style={{ fontSize: 13.5, display: "grid", gap: 8, marginBottom: 12, padding: 10, borderRadius: 10, background: "rgba(79,70,229,0.06)", border: "1px solid rgba(79,70,229,0.18)" }}>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+                  <div>
+                    <span style={{ color: "var(--muted)" }}>{L("ইউজার আইডি:", "User ID:")} </span>
+                    <b style={{ fontFamily: "var(--latin)" }}>{devInfo.email || "—"}</b>
+                  </div>
+                  {devInfo.email && (
+                    <button type="button" className="mini-btn" onClick={() => copyText(devInfo.email, "ডেভেলপার আইডি", "Developer ID")}>📋 Copy</button>
+                  )}
+                </div>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+                  <div>
+                    <span style={{ color: "var(--muted)" }}>{L("পাসওয়ার্ড:", "Password:")} </span>
+                    <b style={{ fontFamily: "var(--latin)" }}>
+                      {devInfo.passwordPlain
+                        ? (revealDevStoredPw ? devInfo.passwordPlain : "••••••••")
+                        : devInfo.configured
+                        ? L("সেট করা (নিচে আপডেট করলে দেখা যাবে)", "Set (update below to store)")
+                        : L("সেট করা নেই", "Not Set")}
+                    </b>
+                  </div>
+                  {devInfo.passwordPlain && (
+                    <div style={{ display: "flex", gap: 6 }}>
+                      <button type="button" className="mini-btn" onClick={() => setRevealDevStoredPw(p => !p)}>
+                        {revealDevStoredPw ? "🙈" : "👁"}
+                      </button>
+                      <button type="button" className="mini-btn" onClick={() => copyText(devInfo.passwordPlain, "পাসওয়ার্ড", "Password")}>📋 Copy</button>
+                    </div>
+                  )}
+                </div>
+                {devInfo.updatedAt && (
+                  <div style={{ fontSize: 12, color: "var(--muted)" }}>
+                    {L("সর্বশেষ আপডেট:", "Last Updated:")} {fmtDate(String(devInfo.updatedAt).slice(0, 10), lang)}
+                  </div>
+                )}
+              </div>
+
+              {devInfo.envManaged ? (
+                <p style={{ fontSize: 12.5, color: "var(--muted)", margin: 0 }}>
+                  {L("DEVELOPER_PASSWORD এনভায়রনমেন্ট ভেরিয়েবল থেকে নিয়ন্ত্রিত হচ্ছে।", "Managed via DEVELOPER_PASSWORD environment variable.")}
+                </p>
+              ) : (
+                <>
+                  <form onSubmit={saveDevAccount} style={{ display: "grid", gap: 8 }}>
+                    <label style={{ fontSize: 12.5, fontWeight: 700 }}>{L("ডেভেলপার ইমেইল (ইউজার আইডি)", "Developer Email (User ID)")}</label>
+                    <input
+                      type="email"
+                      value={devEmailInput}
+                      disabled={devInfo.emailEnvPinned}
+                      onChange={e => setDevEmailInput(e.target.value)}
+                      placeholder={L("ডেভেলপার ইমেইল", "Developer email")}
+                    />
+                    <label style={{ fontSize: 12.5, fontWeight: 700 }}>
+                      {devInfo.configured
+                        ? L("নতুন পাসওয়ার্ড (ঐচ্ছিক, ৬+ অক্ষর)", "New Password (optional, 6+ chars)")
+                        : L("পাসওয়ার্ড সেট করুন (কমপক্ষে ৬ অক্ষর)", "Set Password (6+ chars)")}
+                    </label>
+                    <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                      <input
+                        type={showDevPass ? "text" : "password"}
+                        value={devNewPass}
+                        onChange={e => setDevNewPass(e.target.value)}
+                        placeholder={L("পাসওয়ার্ড (৬+ অক্ষর)", "Password (6+ chars)")}
+                        style={{ flex: 1 }}
+                      />
+                      <button type="button" className="mini-btn" onClick={() => setShowDevPass(p => !p)}>{showDevPass ? "🙈" : "👁"}</button>
+                    </div>
+                    <button type="submit" className="btn btn-brand btn-sm" disabled={devBusy}>
+                      {devBusy ? L("আপডেট হচ্ছে…", "Updating…") : L("ডেভেলপার তথ্য সংরক্ষণ", "Save Developer Account")}
+                    </button>
+                  </form>
+                  <div style={{ marginTop: 10 }}>
+                    {confirmClearDevAcc ? (
+                      <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                        <span style={{ fontSize: 12.5, color: "var(--danger)", fontWeight: 700 }}>{L("ডেভেলপার পাসওয়ার্ড ডাটাবেস থেকে মুছবেন?", "Reset Developer DB credentials?")}</span>
+                        <button type="button" className="mini-btn red" onClick={clearDeveloperAccount} disabled={devBusy}>{L("হ্যাঁ, রিসেট", "Yes, Reset")}</button>
+                        <button type="button" className="mini-btn" onClick={() => setConfirmClearDevAcc(false)}>{L("বাতিল", "Cancel")}</button>
+                      </div>
+                    ) : (
+                      <button type="button" className="mini-btn red" onClick={() => setConfirmClearDevAcc(true)} disabled={!devInfo.configured || devBusy}>
+                        🗑 {L("ডেভেলপার লগইন ডিলিট / রিসেট", "Delete / Reset Developer Login")}
+                      </button>
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {tab === "devprofile" && canManageDevProfile && (() => {
         const previewPhoto = safePhoto(devProfileForm.devPhoto);
@@ -747,101 +1384,6 @@ export default function DeveloperAccountsHub({
         );
       })()}
 
-      {tab === "system" && (
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(290px, 1fr))", gap: 14 }}>
-          <div className="card" style={{ borderTop: "4px solid #d97706" }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 10 }}>
-              <h4 style={{ margin: 0 }}>★ {L("মাস্টার অ্যাডমিন অ্যাকাউন্ট", "Master Admin Account")}</h4>
-              <span className={`pill ${masterInfo.configured ? "pill-ok" : "pill-warn"}`}>
-                {masterInfo.configured ? L("সক্রিয়", "Configured") : L("সেট করা নেই", "Not Set")}
-              </span>
-            </div>
-            <div style={{ fontSize: 13.5, display: "grid", gap: 4, marginBottom: 12 }}>
-              <div><span style={{ color: "var(--muted)" }}>{L("ইউজার আইডি / ইমেইল:", "User ID / Email:")}</span> <b>{masterInfo.email}</b></div>
-              {masterInfo.updatedAt && (
-                <div><span style={{ color: "var(--muted)" }}>{L("সর্বশেষ আপডেট:", "Last Updated:")}</span> {fmtDate(String(masterInfo.updatedAt).slice(0, 10), lang)}</div>
-              )}
-              <div><span style={{ color: "var(--muted)" }}>{L("অ্যাক্সেস:", "Access:")}</span> {L("সকল মডিউল (পূর্ণ অ্যাক্সেস)", "All Modules (Full Access)")}</div>
-            </div>
-            {masterInfo.envManaged ? (
-              <p style={{ fontSize: 12.5, color: "var(--muted)", margin: 0 }}>
-                {L("MASTER_ADMIN_PASSWORD এনভায়রনমেন্ট ভেরিয়েবল থেকে নিয়ন্ত্রিত হচ্ছে।", "Password is managed via MASTER_ADMIN_PASSWORD environment variable.")}
-              </p>
-            ) : (
-              <>
-                <form onSubmit={saveMasterPassword} style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-                  <input
-                    type={showMasterPass ? "text" : "password"}
-                    value={masterNewPass}
-                    onChange={e => setMasterNewPass(e.target.value)}
-                    placeholder={L("নতুন পাসওয়ার্ড (৬+ অক্ষর)", "New password (6+ chars)")}
-                    style={{ flex: 1, minWidth: 160 }}
-                  />
-                  <button type="button" className="mini-btn" onClick={() => setShowMasterPass(p => !p)}>{showMasterPass ? "🙈" : "👁"}</button>
-                  <button type="submit" className="btn btn-brand btn-sm" disabled={masterBusy}>
-                    {masterBusy ? L("সেভ হচ্ছে…", "Saving…") : L("পাসওয়ার্ড পরিবর্তন", "Update Password")}
-                  </button>
-                </form>
-                <div style={{ marginTop: 10 }}>
-                  {confirmClearMaster ? (
-                    <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-                      <span style={{ fontSize: 12.5, color: "var(--danger)", fontWeight: 700 }}>{L("মাস্টার পাসওয়ার্ড মুছে ফেলবেন?", "Clear Master Admin password?")}</span>
-                      <button type="button" className="mini-btn red" onClick={clearMasterAccount} disabled={masterBusy}>{L("হ্যাঁ, মুছুন", "Yes, Clear")}</button>
-                      <button type="button" className="mini-btn" onClick={() => setConfirmClearMaster(false)}>{L("বাতিল", "Cancel")}</button>
-                    </div>
-                  ) : (
-                    <button type="button" className="mini-btn red" onClick={() => setConfirmClearMaster(true)} disabled={!masterInfo.configured || masterBusy}>
-                      🗑 {L("মাস্টার অ্যাডমিন পাসওয়ার্ড রিসেট / মুছুন", "Reset / Clear Master Admin Login")}
-                    </button>
-                  )}
-                </div>
-              </>
-            )}
-          </div>
-
-          <div className="card" style={{ borderTop: "4px solid #4f46e5" }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 10 }}>
-              <h4 style={{ margin: 0 }}>⚡ {L("ডেভেলপার অ্যাকাউন্ট", "Developer Account")}</h4>
-              <span className="pill pill-ok">{L("পূর্ণ কন্ট্রোল", "Full Control")}</span>
-            </div>
-            <div style={{ fontSize: 13.5, display: "grid", gap: 4, marginBottom: 12 }}>
-              <div><span style={{ color: "var(--muted)" }}>{L("বর্তমান ইমেইল:", "Current Email:")}</span> <b>{devInfo.email}</b></div>
-              {devInfo.updatedAt && (
-                <div><span style={{ color: "var(--muted)" }}>{L("সর্বশেষ আপডেট:", "Last Updated:")}</span> {fmtDate(String(devInfo.updatedAt).slice(0, 10), lang)}</div>
-              )}
-            </div>
-            {devInfo.envManaged ? (
-              <p style={{ fontSize: 12.5, color: "var(--muted)", margin: 0 }}>
-                {L("DEVELOPER_PASSWORD এনভায়রনমেন্ট ভেরিয়েবল থেকে নিয়ন্ত্রিত হচ্ছে।", "Managed via DEVELOPER_PASSWORD environment variable.")}
-              </p>
-            ) : (
-              <form onSubmit={saveDevAccount} style={{ display: "grid", gap: 8 }}>
-                <input
-                  type="email"
-                  value={devEmailInput}
-                  disabled={devInfo.emailEnvPinned}
-                  onChange={e => setDevEmailInput(e.target.value)}
-                  placeholder={L("ডেভেলপার ইমেইল", "Developer email")}
-                />
-                <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                  <input
-                    type={showDevPass ? "text" : "password"}
-                    value={devNewPass}
-                    onChange={e => setDevNewPass(e.target.value)}
-                    placeholder={L("নতুন পাসওয়ার্ড (ঐচ্ছিক, ৬+ অক্ষর)", "New password (optional, 6+ chars)")}
-                    style={{ flex: 1 }}
-                  />
-                  <button type="button" className="mini-btn" onClick={() => setShowDevPass(p => !p)}>{showDevPass ? "🙈" : "👁"}</button>
-                </div>
-                <button type="submit" className="btn btn-brand btn-sm" disabled={devBusy}>
-                  {devBusy ? L("আপডেট হচ্ছে…", "Updating…") : L("ডেভেলপার তথ্য সংরক্ষণ", "Save Developer Account")}
-                </button>
-              </form>
-            )}
-          </div>
-        </div>
-      )}
-
       {tab === "staff" && (
         <div>
           <div style={{ display: "flex", gap: 10, justifyContent: "space-between", flexWrap: "wrap", marginBottom: 12 }}>
@@ -851,9 +1393,14 @@ export default function DeveloperAccountsHub({
               placeholder={L("নাম, পদবী, ইমেইল বা ফোন দিয়ে খুঁজুন…", "Search by name, designation, email, or phone…")}
               style={{ flex: 1, minWidth: 220, maxWidth: 380 }}
             />
-            <button type="button" className="btn btn-brand btn-sm" onClick={() => onOpenModule && onOpenModule("staff-ids")}>
-              + {L("নতুন স্টাফ আইডি ও পারমিশন", "Add Staff ID / Permissions")}
-            </button>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              <button type="button" className="btn btn-brand btn-sm" onClick={openAddStaff}>
+                + {L("নতুন স্টাফ / অ্যাডমিন লগইন যোগ", "Add Staff / Admin Login")}
+              </button>
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => onOpenModule && onOpenModule("staff-ids")}>
+                🪪 {L("পূর্ণ স্টাফ প্যানেল", "Full Staff Sheet")}
+              </button>
+            </div>
           </div>
           {filteredStaff.length === 0 ? (
             <p style={{ color: "var(--muted)", margin: 0 }}>{L("কোনো শিক্ষক বা স্টাফ অ্যাকাউন্ট পাওয়া যায়নি।", "No teacher or staff accounts found.")}</p>
@@ -864,6 +1411,7 @@ export default function DeveloperAccountsHub({
                   <tr>
                     <th>{L("নাম ও পদবী", "Name & Designation")}</th>
                     <th>{L("ইমেইল (ইউজার আইডি)", "Email (User ID)")}</th>
+                    <th>{L("পাসওয়ার্ড", "Password")}</th>
                     <th>{L("মোবাইল", "Phone")}</th>
                     <th>{L("অবস্থা", "Status")}</th>
                     <th>{L("মডিউল অ্যাক্সেস", "Permissions")}</th>
@@ -874,6 +1422,7 @@ export default function DeveloperAccountsHub({
                   {filteredStaff.map(acc => {
                     const permCount = acc.modulePermissions ? Object.keys(acc.modulePermissions).length : 0;
                     const photo = safePhoto(acc.photoUrl);
+                    const isShown = Boolean(revealedStaffPw[acc.id]);
                     return (
                       <tr key={acc.id}>
                         <td>
@@ -885,7 +1434,37 @@ export default function DeveloperAccountsHub({
                             </div>
                           </div>
                         </td>
-                        <td><b>{acc.email}</b></td>
+                        <td>
+                          <div style={{ display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                            <b style={{ fontFamily: "var(--latin)" }}>{acc.email}</b>
+                            <button type="button" className="mini-btn" onClick={() => copyText(acc.email, "ইউজার আইডি", "User ID")}>📋</button>
+                          </div>
+                        </td>
+                        <td>
+                          <div style={{ display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                            <span style={{ fontFamily: "var(--latin)", fontSize: 12.5 }}>
+                              {acc.passwordPlain ? (isShown ? acc.passwordPlain : "••••••") : L("এডিট করে সেট করুন", "Edit to view")}
+                            </span>
+                            {acc.passwordPlain && (
+                              <>
+                                <button
+                                  type="button"
+                                  className="mini-btn"
+                                  onClick={() => setRevealedStaffPw(prev => ({ ...prev, [acc.id]: !prev[acc.id] }))}
+                                >
+                                  {isShown ? "🙈" : "👁"}
+                                </button>
+                                <button
+                                  type="button"
+                                  className="mini-btn"
+                                  onClick={() => copyText(acc.passwordPlain, "পাসওয়ার্ড", "Password")}
+                                >
+                                  📋
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        </td>
                         <td>{fmtNum(acc.phone || "—", lang)}</td>
                         <td>
                           <span className={`pill ${acc.active !== false ? "pill-ok" : "pill-bad"}`}>
@@ -930,9 +1509,14 @@ export default function DeveloperAccountsHub({
               placeholder={L("আইডি, নাম, শ্রেণি বা মোবাইল নম্বর দিয়ে খুঁজুন…", "Search by ID, name, class, or phone…")}
               style={{ flex: 1, minWidth: 220, maxWidth: 380 }}
             />
-            <button type="button" className="btn btn-ghost btn-sm" onClick={() => onOpenModule && onOpenModule("students")}>
-              🎓 {L("শিক্ষার্থী তালিকা শীট খুলুন", "Open Students Sheet")}
-            </button>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              <button type="button" className="btn btn-brand btn-sm" onClick={openAddStudentCred}>
+                + {L("নতুন শিক্ষার্থী লগইন যোগ", "Add Student Login")}
+              </button>
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => onOpenModule && onOpenModule("students")}>
+                🎓 {L("শিক্ষার্থী তালিকা শীট", "Students Sheet")}
+              </button>
+            </div>
           </div>
           {filteredStudents.length === 0 ? (
             <p style={{ color: "var(--muted)", margin: 0 }}>{L("কোনো শিক্ষার্থী লগইন অ্যাকাউন্ট পাওয়া যায়নি।", "No student portal accounts found.")}</p>
@@ -954,7 +1538,12 @@ export default function DeveloperAccountsHub({
                     const isShown = Boolean(revealedStuPw[stu.userId]);
                     return (
                       <tr key={stu.userId}>
-                        <td><b style={{ fontFamily: "var(--latin)" }}>{stu.userId}</b></td>
+                        <td>
+                          <div style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                            <b style={{ fontFamily: "var(--latin)" }}>{stu.userId}</b>
+                            <button type="button" className="mini-btn" onClick={() => copyText(stu.userId, "ইউজার আইডি", "User ID")}>📋</button>
+                          </div>
+                        </td>
                         <td>
                           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                             {stu.photo && <img src={stu.photo} alt={stu.name} style={{ width: 30, height: 30, borderRadius: 8, objectFit: "cover" }} />}
@@ -968,25 +1557,34 @@ export default function DeveloperAccountsHub({
                         </td>
                         <td>{fmtNum(stu.phone || "—", lang)}</td>
                         <td>
-                          <div style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                          <div style={{ display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
                             <span style={{ fontFamily: "var(--latin)", fontSize: 12.5 }}>
                               {stu.passwordPlain ? (isShown ? stu.passwordPlain : "••••••") : L("সেট করা", "Set")}
                             </span>
                             {stu.passwordPlain && (
-                              <button
-                                type="button"
-                                className="mini-btn"
-                                onClick={() => setRevealedStuPw(prev => ({ ...prev, [stu.userId]: !prev[stu.userId] }))}
-                              >
-                                {isShown ? "🙈" : "👁"}
-                              </button>
+                              <>
+                                <button
+                                  type="button"
+                                  className="mini-btn"
+                                  onClick={() => setRevealedStuPw(prev => ({ ...prev, [stu.userId]: !prev[stu.userId] }))}
+                                >
+                                  {isShown ? "🙈" : "👁"}
+                                </button>
+                                <button
+                                  type="button"
+                                  className="mini-btn"
+                                  onClick={() => copyText(stu.passwordPlain, "পাসওয়ার্ড", "Password")}
+                                >
+                                  📋
+                                </button>
+                              </>
                             )}
                           </div>
                         </td>
                         <td>{stu.year ? fmtYear(stu.year, lang) : "—"}</td>
                         <td>
                           <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                            <button type="button" className="mini-btn" onClick={() => openEditStudentCred(stu)}>✏ {L("এডিট / পাসওয়ার্ড", "Edit / Password")}</button>
+                            <button type="button" className="mini-btn" onClick={() => openEditStudentCred(stu)}>✏ {L("এডিট / আইডি / পাসওয়ার্ড", "Edit ID / Password")}</button>
                             {stu.linkedStudent && onEditStudentRecord && (
                               <button type="button" className="mini-btn" onClick={() => onEditStudentRecord(stu.linkedStudent)}>📋 {L("সম্পূর্ণ তথ্য", "Full Profile")}</button>
                             )}
@@ -1010,46 +1608,136 @@ export default function DeveloperAccountsHub({
         </div>
       )}
 
-      {editStaff && (
-        <div className="modal-bg" onClick={e => { if (e.target === e.currentTarget) setEditStaff(null); }}>
-          <form className="modal" onSubmit={saveEditStaff}>
-            <h2>✏ {L("স্টাফ অ্যাকাউন্ট এডিট করুন", "Edit Staff Account")}</h2>
-            <p className="sub">{editStaff.email}</p>
+      {staffModalMode && (
+        <div className="modal-bg" onClick={e => { if (e.target === e.currentTarget) setStaffModalMode(""); }}>
+          <form className="modal" style={{ maxWidth: 680 }} onSubmit={saveStaffModal}>
+            <h2>
+              {staffModalMode === "add"
+                ? `➕ ${L("নতুন স্টাফ / অ্যাডমিন লগইন তৈরি করুন", "Add New Staff / Admin Login")}`
+                : `✏ ${L("স্টাফ / অ্যাডমিন অ্যাকাউন্ট এডিট করুন", "Edit Staff / Admin Account")}`}
+            </h2>
+            {editStaff && <p className="sub">{editStaff.email}</p>}
             <div className="form-grid">
-              <div className="full"><label>{L("নাম *", "Name *")}</label><input value={staffEditForm.name} onChange={e => setStaffEditForm(f => ({ ...f, name: e.target.value }))} /></div>
-              <div><label>{L("পদবী *", "Designation *")}</label><input value={staffEditForm.designation} onChange={e => setStaffEditForm(f => ({ ...f, designation: e.target.value }))} /></div>
-              <div><label>{L("মোবাইল", "Phone")}</label><input value={staffEditForm.phone} onChange={e => setStaffEditForm(f => ({ ...f, phone: e.target.value }))} /></div>
-              <div className="full"><label>{L("ইমেইল (ইউজার আইডি) *", "Email (User ID) *")}</label><input type="email" value={staffEditForm.email} onChange={e => setStaffEditForm(f => ({ ...f, email: e.target.value }))} /></div>
-              <div className="full"><label>{L("নতুন পাসওয়ার্ড (ঐচ্ছিক)", "New Password (Optional)")}</label><input type="password" value={staffEditForm.newPassword} onChange={e => setStaffEditForm(f => ({ ...f, newPassword: e.target.value }))} placeholder={L("পরিবর্তন না করলে ফাঁকা রাখুন", "Leave blank to keep existing")} /></div>
+              <div className="full"><label>{L("নাম *", "Name *")}</label><input value={staffModalForm.name} onChange={e => setStaffModalForm(f => ({ ...f, name: e.target.value }))} placeholder={L("পূর্ণ নাম", "Full name")} /></div>
+              <div><label>{L("পদবী *", "Designation *")}</label><input value={staffModalForm.designation} onChange={e => setStaffModalForm(f => ({ ...f, designation: e.target.value }))} placeholder={L("যেমন: সহকারী শিক্ষক / অ্যাডমিন", "e.g. Assistant Teacher / Admin")} /></div>
+              <div><label>{L("মোবাইল", "Phone")}</label><input value={staffModalForm.phone} onChange={e => setStaffModalForm(f => ({ ...f, phone: e.target.value }))} placeholder="017..." /></div>
+              <div className="full"><label>{L("ইমেইল (ইউজার আইডি) *", "Email (User ID) *")}</label><input type="email" value={staffModalForm.email} onChange={e => setStaffModalForm(f => ({ ...f, email: e.target.value }))} placeholder="teacher@school.edu" /></div>
+              <div className="full">
+                <label>
+                  {staffModalMode === "add"
+                    ? L("পাসওয়ার্ড (কমপক্ষে ৬ অক্ষর) *", "Password (6+ chars) *")
+                    : L("নতুন পাসওয়ার্ড (ঐচ্ছিক)", "New Password (Optional)")}
+                </label>
+                <div style={{ display: "flex", gap: 8 }}>
+                  <input
+                    type={showStaffModalPw ? "text" : "password"}
+                    value={staffModalForm.password}
+                    onChange={e => setStaffModalForm(f => ({ ...f, password: e.target.value }))}
+                    placeholder={staffModalMode === "add" ? L("কমপক্ষে ৬ অক্ষর", "At least 6 characters") : L("পরিবর্তন না করলে ফাঁকা রাখুন", "Leave blank to keep existing")}
+                    style={{ flex: 1 }}
+                  />
+                  <button type="button" className="mini-btn" onClick={() => setShowStaffModalPw(p => !p)}>{showStaffModalPw ? "🙈" : "👁"}</button>
+                </div>
+              </div>
               <div className="full" style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                <input id="dev-staff-active" type="checkbox" checked={staffEditForm.active} onChange={e => setStaffEditForm(f => ({ ...f, active: e.target.checked }))} style={{ width: "auto" }} />
+                <input id="dev-staff-active" type="checkbox" checked={staffModalForm.active} onChange={e => setStaffModalForm(f => ({ ...f, active: e.target.checked }))} style={{ width: "auto" }} />
                 <label htmlFor="dev-staff-active" style={{ margin: 0 }}>{L("অ্যাকাউন্ট সক্রিয় (Active)", "Account Active")}</label>
+              </div>
+              <div className="full" style={{ borderTop: "1px solid var(--line)", paddingTop: 10 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 6, marginBottom: 8 }}>
+                  <b style={{ fontSize: 13.5 }}>🔐 {L("মডিউল অ্যাক্সেস ও পারমিশন", "Module Access & Permissions")}</b>
+                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                    <button type="button" className="mini-btn" onClick={() => applyStaffPermPreset("view_edit_delete")}>{L("সব পূর্ণ (Admin)", "Full Admin")}</button>
+                    <button type="button" className="mini-btn" onClick={() => applyStaffPermPreset("view_edit")}>{L("সব ভিউ+এডিট", "Editor")}</button>
+                    <button type="button" className="mini-btn" onClick={() => applyStaffPermPreset("view")}>{L("সব শুধু ভিউ", "Viewer")}</button>
+                    <button type="button" className="mini-btn red" onClick={() => applyStaffPermPreset("")}>{L("সব সরান", "Clear")}</button>
+                  </div>
+                </div>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(215px, 1fr))", gap: 6, maxHeight: 220, overflowY: "auto", padding: 6, border: "1px solid var(--line)", borderRadius: 10 }}>
+                  {ASSIGNABLE_MODULES.map(m => {
+                    const curLvl = staffModalForm.modulePermissions?.[m.id] || "";
+                    return (
+                      <div key={m.id} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, padding: "4px 6px", borderRadius: 6, background: curLvl ? "rgba(14,165,233,0.08)" : "transparent", fontSize: 12.5 }}>
+                        <span>{m.icon} {L(m.bn, m.en)}</span>
+                        <select
+                          value={curLvl}
+                          onChange={e => {
+                            const val = e.target.value;
+                            setStaffModalForm(f => {
+                              const next = { ...(f.modulePermissions || {}) };
+                              if (val) next[m.id] = val;
+                              else delete next[m.id];
+                              return { ...f, modulePermissions: next };
+                            });
+                          }}
+                          style={{ width: "auto", padding: "3px 6px", fontSize: 11.5 }}
+                        >
+                          {PERM_OPTIONS.map(opt => (
+                            <option key={opt.id || "none"} value={opt.id}>{L(opt.bn, opt.en)}</option>
+                          ))}
+                        </select>
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
             </div>
             <div style={{ display: "flex", gap: 8, marginTop: 14, flexWrap: "wrap" }}>
-              <button type="submit" className="btn btn-brand" disabled={staffBusy}>{staffBusy ? L("সংরক্ষণ হচ্ছে…", "Saving…") : L("সংরক্ষণ করুন", "Save Changes")}</button>
-              <button type="button" className="btn btn-ghost" onClick={() => { setEditStaff(null); onOpenModule && onOpenModule("staff-ids"); }}>🔐 {L("মডিউল পারমিশন", "Module Permissions")}</button>
-              <button type="button" className="btn btn-ghost" onClick={() => setEditStaff(null)}>{L("বাতিল", "Cancel")}</button>
+              <button type="submit" className="btn btn-brand" disabled={staffBusy}>
+                {staffBusy ? L("সংরক্ষণ হচ্ছে…", "Saving…") : (staffModalMode === "add" ? L("তৈরি করুন", "Create Account") : L("সংরক্ষণ করুন", "Save Changes"))}
+              </button>
+              <button type="button" className="btn btn-ghost" onClick={() => setStaffModalMode("")}>{L("বাতিল", "Cancel")}</button>
             </div>
           </form>
         </div>
       )}
 
-      {editStuCred && (
-        <div className="modal-bg" onClick={e => { if (e.target === e.currentTarget) setEditStuCred(null); }}>
-          <form className="modal" onSubmit={saveEditStudentCred}>
-            <h2>✏ {L("শিক্ষার্থী অ্যাকাউন্ট ও পাসওয়ার্ড এডিট", "Edit Student Account & Password")}</h2>
-            <p className="sub">{editStuCred.userId}</p>
+      {stuModalMode && (
+        <div className="modal-bg" onClick={e => { if (e.target === e.currentTarget) setStuModalMode(""); }}>
+          <form className="modal" onSubmit={saveStudentModal}>
+            <h2>
+              {stuModalMode === "add"
+                ? `➕ ${L("নতুন শিক্ষার্থী লগইন তৈরি করুন", "Add New Student Login")}`
+                : `✏ ${L("শিক্ষার্থী আইডি ও পাসওয়ার্ড এডিট", "Edit Student ID & Password")}`}
+            </h2>
+            {editStuCred && <p className="sub">{editStuCred.userId}</p>}
             <div className="form-grid">
-              <div className="full"><label>{L("নাম", "Name")}</label><input value={stuEditForm.name} onChange={e => setStuEditForm(f => ({ ...f, name: e.target.value }))} /></div>
-              <div><label>{L("শ্রেণি", "Class")}</label><input value={stuEditForm.cls} onChange={e => setStuEditForm(f => ({ ...f, cls: e.target.value }))} /></div>
-              <div><label>{L("শাখা", "Section")}</label><input value={stuEditForm.section} onChange={e => setStuEditForm(f => ({ ...f, section: e.target.value }))} /></div>
-              <div><label>{L("শিক্ষাবর্ষ", "Academic Year")}</label><input value={stuEditForm.year} onChange={e => setStuEditForm(f => ({ ...f, year: e.target.value }))} /></div>
-              <div><label>{L("নতুন পাসওয়ার্ড (ঐচ্ছিক, ৪+ অক্ষর)", "New Password (Optional, 4+ chars)")}</label><input type="text" value={stuEditForm.newPassword} onChange={e => setStuEditForm(f => ({ ...f, newPassword: e.target.value }))} placeholder={L("ফাঁকা রাখলে আগেরটিই থাকবে", "Leave blank to keep current")} /></div>
+              <div className="full">
+                <label>{L("শিক্ষার্থী ইউজার আইডি (User ID) *", "Student User ID *")}</label>
+                <input
+                  value={stuModalForm.userId}
+                  onChange={e => setStuModalForm(f => ({ ...f, userId: e.target.value.toUpperCase() }))}
+                  placeholder="STU2026001"
+                  style={{ fontFamily: "var(--latin)", textTransform: "uppercase" }}
+                />
+              </div>
+              <div className="full"><label>{L("শিক্ষার্থীর নাম", "Student Name")}</label><input value={stuModalForm.name} onChange={e => setStuModalForm(f => ({ ...f, name: e.target.value }))} /></div>
+              <div><label>{L("শ্রেণি", "Class")}</label><input value={stuModalForm.cls} onChange={e => setStuModalForm(f => ({ ...f, cls: e.target.value }))} placeholder="ষষ্ঠ" /></div>
+              <div><label>{L("শাখা", "Section")}</label><input value={stuModalForm.section} onChange={e => setStuModalForm(f => ({ ...f, section: e.target.value }))} placeholder="ক" /></div>
+              <div><label>{L("শিক্ষাবর্ষ", "Academic Year")}</label><input value={stuModalForm.year} onChange={e => setStuModalForm(f => ({ ...f, year: e.target.value }))} placeholder="2026" /></div>
+              <div>
+                <label>
+                  {stuModalMode === "add"
+                    ? L("পাসওয়ার্ড (৪+ অক্ষর) *", "Password (4+ chars) *")
+                    : L("নতুন পাসওয়ার্ড (ঐচ্ছিক, ৪+ অক্ষর)", "New Password (Optional, 4+ chars)")}
+                </label>
+                <div style={{ display: "flex", gap: 6 }}>
+                  <input
+                    type={showStuModalPw ? "text" : "password"}
+                    value={stuModalForm.password}
+                    onChange={e => setStuModalForm(f => ({ ...f, password: e.target.value }))}
+                    placeholder={stuModalMode === "add" ? L("৪+ অক্ষরের পাসওয়ার্ড", "4+ chars") : L("ফাঁকা রাখলে আগেরটিই থাকবে", "Leave blank to keep current")}
+                    style={{ flex: 1 }}
+                  />
+                  <button type="button" className="mini-btn" onClick={() => setShowStuModalPw(p => !p)}>{showStuModalPw ? "🙈" : "👁"}</button>
+                </div>
+              </div>
             </div>
             <div style={{ display: "flex", gap: 8, marginTop: 14, flexWrap: "wrap" }}>
-              <button type="submit" className="btn btn-brand" disabled={stuBusy}>{stuBusy ? L("সংরক্ষণ হচ্ছে…", "Saving…") : L("সংরক্ষণ করুন", "Save Changes")}</button>
-              <button type="button" className="btn btn-ghost" onClick={() => setEditStuCred(null)}>{L("বাতিল", "Cancel")}</button>
+              <button type="submit" className="btn btn-brand" disabled={stuBusy}>
+                {stuBusy ? L("সংরক্ষণ হচ্ছে…", "Saving…") : (stuModalMode === "add" ? L("তৈরি করুন", "Create Login") : L("সংরক্ষণ করুন", "Save Changes"))}
+              </button>
+              <button type="button" className="btn btn-ghost" onClick={() => setStuModalMode("")}>{L("বাতিল", "Cancel")}</button>
             </div>
           </form>
         </div>
