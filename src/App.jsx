@@ -8121,10 +8121,10 @@ function Console({
             { key: "sid", mod: "staff-ids", tone: "tone-violet", icon: "🪪", label: L("স্টাফ আইডি", "Staff IDs"), val: fmtNum((staffAccounts || []).length, lang) },
             { key: "exp", mod: "expenses", tone: "tone-indigo", icon: "💸", label: L("অফিস খরচ", "Office Expenses"), val: taka(officeExpTotal) },
           ];
-          const syncLabel = syncStatus?.status === "syncing"
+          const syncLabel = syncStatus?.syncing
             ? L("সিঙ্ক হচ্ছে...", "Syncing...")
-            : syncStatus?.status === "error"
-              ? L("সিঙ্ক ত্রুটি", "Sync Error")
+            : syncStatus?.configured && !syncStatus?.schemaReady
+              ? L("স্কিমা বাকি", "Schema Pending")
               : L("ডাটাবেস সংযুক্ত", "Cloud Connected");
 
           return (
@@ -18679,6 +18679,7 @@ function AppInner() {
           ? {
               ...(typeof pub.siteBranding.faviconUrl === "string" ? { faviconUrl: pub.siteBranding.faviconUrl } : {}),
               ...(typeof pub.siteBranding.headerLogo === "string" ? { headerLogo: pub.siteBranding.headerLogo } : {}),
+              ...pickThemeSettings(pub.siteBranding),
             }
           : {};
         const offlineMerged = { ...offlineBaseSet, ...offlineLeader, ...offlineBrand, ...offlineDev };

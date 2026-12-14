@@ -55,6 +55,18 @@ async function inlineCloneImages(rootEl) {
         const testUrl = new URL(src, window.location.href);
         if (testUrl.origin !== window.location.origin) {
           img.remove();
+          return;
+        }
+        if (!img.complete) {
+          await new Promise(resolve => {
+            img.onload = resolve;
+            img.onerror = () => {
+              img.remove();
+              resolve();
+            };
+          });
+        } else if (img.naturalWidth === 0) {
+          img.remove();
         }
       } catch {
         img.remove();
@@ -170,7 +182,10 @@ export default function AdmissionFormPdfModal({
     let offscreenHost = null;
     try {
       if (document.fonts && document.fonts.ready) {
-        await document.fonts.ready;
+        await Promise.race([
+          document.fonts.ready.catch(() => {}),
+          new Promise(resolve => setTimeout(resolve, 1200)),
+        ]);
       }
       const sourceEl = sheetRef.current;
       offscreenHost = document.createElement("div");
@@ -270,11 +285,11 @@ export default function AdmissionFormPdfModal({
     printIsolatedElement(sheetRef.current, {
       pageSizeCss: "@page { size: A4 portrait; margin: 6mm; }",
       maxSinglePageWidthPx: 794,
-      maxSinglePageHeightPx: 1065,
+      maxSinglePageHeightPx: 1054,
       setupClone: clone => {
-        clone.classList.add("is-pdf-export");
+        clone.classList.add("is-pdf-export", "is-adm-print");
         clone.style.width = "100%";
-        clone.style.maxWidth = "794px";
+        clone.style.maxWidth = "none";
         clone.style.margin = "0 auto";
         clone.style.boxShadow = "none";
       },

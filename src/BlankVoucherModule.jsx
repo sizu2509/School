@@ -74,6 +74,18 @@ async function inlineCloneImages(rootEl) {
         const testUrl = new URL(src, window.location.href);
         if (testUrl.origin !== window.location.origin) {
           img.remove();
+          return;
+        }
+        if (!img.complete) {
+          await new Promise(resolve => {
+            img.onload = resolve;
+            img.onerror = () => {
+              img.remove();
+              resolve();
+            };
+          });
+        } else if (img.naturalWidth === 0) {
+          img.remove();
         }
       } catch {
         img.remove();
@@ -291,7 +303,10 @@ export default function BlankVoucherModule({ settings = {}, activeYear, toast })
     let offscreenHost = null;
     try {
       if (document.fonts && document.fonts.ready) {
-        await document.fonts.ready;
+        await Promise.race([
+          document.fonts.ready.catch(() => {}),
+          new Promise(resolve => setTimeout(resolve, 1200)),
+        ]);
       }
 
       const sourceEl = a4SheetRef.current;

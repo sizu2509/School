@@ -80,6 +80,9 @@ export async function printIsolatedElement(sourceEl, {
     const measureClone = clone.cloneNode(true);
     measureClone.style.width = `${maxSinglePageWidthPx}px`;
     measureClone.style.maxWidth = `${maxSinglePageWidthPx}px`;
+    measureClone.style.setProperty("height", "auto", "important");
+    measureClone.style.setProperty("min-height", "0", "important");
+    measureClone.style.setProperty("max-height", "none", "important");
     measurer.appendChild(measureClone);
     document.body.appendChild(measurer);
     const naturalH = measureClone.scrollHeight || 0;
@@ -88,6 +91,10 @@ export async function printIsolatedElement(sourceEl, {
     if (naturalH > maxSinglePageHeightPx) {
       const zoomScale = Math.max(0.68, Math.min(1, (maxSinglePageHeightPx - 8) / naturalH));
       clone.style.zoom = String(zoomScale);
+      const compensatedH = Math.round((maxSinglePageHeightPx - 8) / zoomScale);
+      clone.style.setProperty("height", `${compensatedH}px`, "important");
+      clone.style.setProperty("min-height", `${compensatedH}px`, "important");
+      clone.style.setProperty("max-height", "none", "important");
     }
   }
 
