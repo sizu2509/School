@@ -4,6 +4,7 @@ import html2canvas from "html2canvas";
 import { useLang, fmtNum, normalizeYearId, DEFAULT_ACTIVE_YEAR } from "./i18n.js";
 import { safeAssetUrl } from "./RecruitmentModule.jsx";
 import { buildDocumentHeaderThemeVars } from "./themeUtils.js";
+import { printIsolatedElement } from "./printUtils.js";
 
 const VOUCHER_TYPES = [
   {
@@ -381,25 +382,13 @@ export default function BlankVoucherModule({ settings = {}, activeYear, toast })
   };
 
   const handlePrint = () => {
-    const existingRule = document.getElementById("bv-a4-print-page-style");
-    if (existingRule) existingRule.remove();
-    const styleEl = document.createElement("style");
-    styleEl.id = "bv-a4-print-page-style";
-    styleEl.textContent = "@page { size: A4 portrait; margin: 0; }";
-    document.head.appendChild(styleEl);
-
-    document.body.classList.add("printing-blank-voucher");
-    const cleanup = () => {
-      document.body.classList.remove("printing-blank-voucher");
-      const r = document.getElementById("bv-a4-print-page-style");
-      if (r) r.remove();
-      window.removeEventListener("afterprint", cleanup);
-    };
-    window.addEventListener("afterprint", cleanup);
-    setTimeout(() => {
-      window.print();
-      setTimeout(cleanup, 1200);
-    }, 80);
+    if (!a4SheetRef.current) return;
+    printIsolatedElement(a4SheetRef.current, {
+      pageSizeCss: "@page { size: A4 portrait; margin: 0; }",
+      setupClone: clone => {
+        clone.classList.add("is-bv-print");
+      },
+    });
   };
 
   const slipProps = {
