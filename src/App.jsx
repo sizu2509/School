@@ -15,6 +15,7 @@ import FinancialAccountsModule, {
   isTransportExpenseRow,
 } from "./FinancialAccountsModule.jsx";
 import AdmissionFormPdfModal from "./AdmissionFormPdfModal.jsx";
+import BlankVoucherModule from "./BlankVoucherModule.jsx";
 import LampLoginVisual, { LAMP_MOODS } from "./LampLoginVisual.jsx";
 import { ThemeCustomizerPanel, ThemeCustomizerModal } from "./ThemeCustomizerPanel.jsx";
 import {
@@ -5152,6 +5153,7 @@ const MODULES = [
   { id: "student-costs", label: "শিক্ষার্থীর বার্ষিক খরচ", labelEn: "Student Annual Costs", icon: "🧮", office: true },
   { id: "financial-accounts", label: "আর্থিক হিসাব", labelEn: "Financial Accounts", icon: "💹", office: true },
   { id: "expenses", label: "অফিস খরচ", labelEn: "Office Expenses", icon: "🧾", office: true },
+  { id: "blank-voucher", label: "ব্লাংক ভাউচার", labelEn: "Blank Voucher", icon: "📑", office: true },
   { id: "payroll", label: "বেতন / পেরোল", labelEn: "Payroll", icon: "💵", office: true },
   { id: "employees", label: "অফিস কর্মী", labelEn: "Office Staff", icon: "🧑‍💼", office: true },
   { id: "staff-ids", label: "শিক্ষক ও কর্মচারী আইডি", labelEn: "Teacher & Staff IDs", icon: "🪪", office: true },
@@ -5237,6 +5239,9 @@ function Console({
       }
       if (s.has("notices") || s.has("media") || s.has("results")) {
         s.add("achievements");
+      }
+      if (s.has("expenses") || s.has("financial-accounts") || s.has("office-docs")) {
+        s.add("blank-voucher");
       }
       return s;
     }
@@ -8095,6 +8100,7 @@ function Console({
               case "fees": return taka(dues);
               case "financial-accounts": return `${fmtNum((data.financialAccounts || []).length, lang)} ${L("এন্ট্রি", "entries")}`;
               case "expenses": return taka(officeExpTotal);
+              case "blank-voucher": return L("৭×৫ ইঞ্চি · A4", "7×5 in · A4");
               case "employees": return `${fmtNum(data.employees.length, lang)} ${L("জন", "staff")}`;
               case "staff-ids": return `${fmtNum((staffAccounts || []).length, lang)} ${L("টি আইডি", "accounts")}`;
               case "recruitment": return pendingRecruitment.length > 0 ? `${fmtNum(pendingRecruitment.length, lang)} ${L("অপেক্ষমান", "pending")}` : `${fmtNum((data.recruitmentApplications || []).length, lang)} ${L("টি", "items")}`;
@@ -12320,6 +12326,11 @@ function Console({
           <div className="toolbar">
             <span className="pill pill-info">{L("মোট:", "Total:")} {taka(officeExpTotal)}</span>
             <span className="sp"></span>
+            {allowedSet.has("blank-voucher") && (
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => setMod("blank-voucher")}>
+                📑 {L("ব্লাংক ভাউচার (৭×৫ PDF)", "Blank Voucher (7×5 PDF)")}
+              </button>
+            )}
             {canEditMod("expenses") && <button className="btn btn-brand" onClick={() => setExpenseForm(true)}>{L("+ খরচ যোগ", "+ Add Expense")}</button>}
           </div>
           {data.expenses.length === 0
@@ -12435,6 +12446,14 @@ function Console({
             </div>
           </div>
         </div>}
+
+        {mod === "blank-voucher" && !isStudent && (
+          <BlankVoucherModule
+            settings={S}
+            activeYear={curYr}
+            toast={toast}
+          />
+        )}
 
         {mod === "office-docs" && <div>
           <h1>{L("নথি ও অফিস নোটিশ", "Docs & Office Notices")}</h1>

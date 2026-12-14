@@ -2110,17 +2110,102 @@ code.inline{font-family:var(--mono);background:var(--surface2);padding:1px 6px;b
   gap:10px;
 }
 
-/* ---------- অনলাইন ভর্তি ফরম PDF প্রিভিউ ও প্রিন্ট ---------- */
+/* ---------- অনলাইন ভর্তি ফরম PDF (১ পেজ A4) ও প্রিন্ট ---------- */
 .full-info-pdf-sheet .esp-sig-line{border-top-color:#18261a;color:#18261a}
-.adm-pdf-sec-heading{margin:12px 0 6px;color:#123f24;font-size:13.5px;font-weight:800;border-bottom:1px solid #cbd5e1;padding-bottom:3px}
-.adm-pdf-blank-line{display:inline-block;min-height:17px;border-bottom:1.4px dotted #64748b;vertical-align:bottom;width:86%}
+.adm-pdf-sec-heading{margin:10px 0 5px;color:#123f24;font-size:13px;font-weight:800;border-bottom:1px solid #cbd5e1;padding-bottom:3px}
+.adm-pdf-blank-line{display:inline-block;min-height:13px;border-bottom:1.2px dotted #64748b;vertical-align:bottom;width:88%}
 .adm-pdf-doc-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .adm-pdf-doc-card{border:1px solid #cbd5e1;border-radius:8px;padding:8px;background:#fafbf8;text-align:center}
 .adm-pdf-doc-card small{display:block;font-size:11px;font-weight:700;color:#46543f;margin-bottom:5px}
-.adm-pdf-doc-card img{width:100%;max-height:175px;object-fit:contain;border-radius:6px;background:#fff}
-.adm-pdf-declaration{margin-top:10px;padding:8px 10px;border-radius:7px;border:1px solid #d8dfd0;background:#f7faf6;font-size:12px;color:#18261a;line-height:1.45}
+.adm-pdf-doc-card img{width:100%;max-height:140px;object-fit:contain;border-radius:6px;background:#fff}
+.adm-pdf-declaration{margin-top:8px;padding:7px 9px;border-radius:7px;border:1px solid #d8dfd0;background:#f7faf6;font-size:11.5px;color:#18261a;line-height:1.4}
+
+/* Single-page A4 Admission Form Layout */
+.adm-a4-sheet{
+  width:100%;max-width:794px;margin:0 auto;
+  background:#ffffff;color:#18261a;
+  border:1.5px solid #cbd5e1;border-radius:8px;
+  padding:14px 18px;box-sizing:border-box;
+  box-shadow:0 4px 18px rgba(15,36,74,.1);
+}
+.adm-a4-sheet.is-pdf-export{border:1px solid #cbd5e1;border-radius:0;box-shadow:none;padding:12px 16px}
+.adm-a4-head{
+  display:flex;justify-content:space-between;align-items:center;gap:12px;
+  padding-bottom:8px;margin-bottom:8px;border-bottom:2px solid #123f24;
+}
+.adm-a4-brand{display:flex;align-items:center;gap:10px;min-width:0;flex:1}
+.adm-a4-logo{
+  width:46px;height:46px;border-radius:8px;border:1.5px solid #1d6b3c;
+  background:#f4f8f5;display:flex;align-items:center;justify-content:center;
+  font-size:22px;overflow:hidden;flex:none;
+}
+.adm-a4-logo img{width:100%;height:100%;object-fit:contain}
+.adm-a4-brand-text{min-width:0;flex:1}
+.adm-a4-title{margin:0;font-size:17.5px;font-weight:800;color:#123f24;line-height:1.18}
+.adm-a4-motto{margin:1px 0 0;font-size:10.5px;font-style:italic;color:#475569;font-weight:600}
+.adm-a4-contact{margin:1px 0 0;font-size:10.5px;color:#334155;font-weight:600}
+.adm-a4-banner{
+  display:inline-block;margin-top:4px;padding:2.5px 9px;border-radius:4px;
+  background:#123f24;color:#ffffff;font-size:11px;font-weight:700;letter-spacing:.01em;
+}
+.adm-a4-photo-wrap{flex:none}
+.adm-a4-photo{
+  width:66px;height:76px;border-radius:7px;border:1.5px solid #1d6b3c;
+  background:#f1f5f2;display:flex;align-items:center;justify-content:center;
+  text-align:center;overflow:hidden;
+}
+.adm-a4-photo img{width:100%;height:100%;object-fit:cover;display:block}
+.adm-a4-photo span{font-size:9.5px;font-weight:700;color:#46543f;white-space:pre-line;line-height:1.25;padding:4px}
+
+.adm-a4-meta-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;margin-bottom:6px}
+.adm-a4-sec-head{
+  display:flex;justify-content:space-between;align-items:center;gap:8px;
+  background:#e6f2ea;border-left:3.5px solid #123f24;color:#123f24;
+  padding:3.5px 8px;border-radius:4px;font-size:11.5px;font-weight:800;
+  margin:7px 0 5px;
+}
+.adm-a4-grid2{display:grid;grid-template-columns:1fr 1fr;gap:5px}
+.adm-a4-cell{
+  border:1px solid #d4dde6;border-radius:5px;padding:4px 7px;
+  background:#fafcfa;min-height:31px;box-sizing:border-box;
+}
+.adm-a4-cell.full{grid-column:1 / -1}
+.adm-a4-cell small{display:block;font-size:9.5px;font-weight:700;color:#4b5d50;line-height:1.15;margin-bottom:2px}
+.adm-a4-cell b{display:block;font-size:11px;font-weight:700;color:#18261a;line-height:1.25;word-break:break-word}
+
+.adm-a4-doc-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:5px}
+.adm-a4-doc-card{border:1px solid #cbd5e1;border-radius:6px;padding:4px 6px;background:#fafbf8;text-align:center}
+.adm-a4-doc-card small{display:block;font-size:9.5px;font-weight:700;color:#46543f;margin-bottom:2px}
+.adm-a4-doc-card img{width:100%;max-height:58px;object-fit:contain;border-radius:4px;background:#fff;display:block;margin:0 auto}
+
+.adm-a4-cost-table{width:100%;border-collapse:collapse;font-size:10.5px;color:#18261a}
+.adm-a4-cost-table th{
+  background:#edf5ef;color:#123f24;border:1px solid #94a3b8;
+  padding:3px 6px;font-size:10px;font-weight:800;text-align:left;
+}
+.adm-a4-cost-table td{border:1px solid #cbd5e1;padding:3px 6px;background:#ffffff;vertical-align:middle}
+.adm-a4-cost-table tr:nth-child(even) td{background:#f8fbf8}
+
+.adm-a4-declaration{
+  margin-top:6px;padding:5px 8px;border-radius:5px;
+  border:1px solid #d4dfd5;background:#f5faf6;
+  font-size:10.5px;color:#18261a;line-height:1.35;
+}
+.adm-a4-foot{
+  display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;
+  margin-top:8px;align-items:end;
+}
+.adm-a4-sig-box{text-align:center}
+.adm-a4-sig-spacer{height:28px;display:flex;align-items:flex-end;justify-content:center}
+.adm-a4-sig-img{max-height:26px;max-width:110px;object-fit:contain;display:block;margin:0 auto 2px}
+.adm-a4-sig-line{
+  border-top:1.2px solid #1e293b;padding-top:3px;
+  font-size:10px;font-weight:700;color:#18261a;
+}
+
 @media (max-width:640px){
-  .adm-pdf-doc-grid{grid-template-columns:1fr}
+  .adm-pdf-doc-grid,.adm-a4-grid2,.adm-a4-doc-grid,.adm-a4-meta-grid,.adm-a4-foot{grid-template-columns:1fr}
+  .adm-a4-head{flex-direction:column;align-items:flex-start}
 }
 @media print{
   body.printing-admission *{visibility:hidden}
@@ -2128,12 +2213,132 @@ code.inline{font-family:var(--mono);background:var(--surface2);padding:1px 6px;b
   body.printing-admission .modal{position:static!important;overflow:visible!important;max-height:none!important;max-width:none!important;width:100%!important;margin:0!important;padding:0!important;border:none!important;box-shadow:none!important;background:#ffffff!important;transform:none!important;animation:none!important}
   body.printing-admission .adm-pdf-print-area,
   body.printing-admission .adm-pdf-print-area *{visibility:visible}
-  body.printing-admission .adm-pdf-print-area{position:relative!important;inset:auto!important;padding:6px;margin:0!important;background:#ffffff!important;color:#111111!important;overflow:visible!important;max-height:none!important;border:none!important}
+  body.printing-admission .adm-pdf-print-area{position:relative!important;inset:auto!important;padding:0!important;margin:0!important;background:#ffffff!important;color:#111111!important;overflow:visible!important;max-height:none!important;border:none!important}
   body.printing-admission .no-print{display:none!important}
-  body.printing-admission .full-info-pdf-sheet{box-shadow:none;border:none;padding:4px;-webkit-print-color-adjust:exact;print-color-adjust:exact}
-  body.printing-admission .full-info-pdf-table{font-size:10.5px}
-  body.printing-admission .full-info-pdf-table th,
-  body.printing-admission .full-info-pdf-table td{padding:4px 5px}
+  body.printing-admission .adm-a4-sheet{
+    max-width:none!important;width:100%!important;border:none!important;
+    box-shadow:none!important;padding:4px 6px!important;
+    -webkit-print-color-adjust:exact;print-color-adjust:exact;
+    page-break-inside:avoid;break-inside:avoid;
+  }
+  body.printing-admission .adm-a4-meta-grid{grid-template-columns:repeat(4,minmax(0,1fr))!important}
+  body.printing-admission .adm-a4-grid2,
+  body.printing-admission .adm-a4-doc-grid{grid-template-columns:1fr 1fr!important}
+  body.printing-admission .adm-a4-foot{grid-template-columns:repeat(3,minmax(0,1fr))!important}
+}
+
+/* ---------- ব্লাংক ভাউচার তৈরি (৭″ × ৫″ · A4 পেজে ২টি ভাউচার) ---------- */
+.bv-preview-scroll{
+  overflow-x:auto;padding:14px;border-radius:12px;
+  border:1px solid var(--line);background:var(--surface2);
+}
+.bv-a4-page{
+  width:210mm;min-height:297mm;height:297mm;margin:0 auto;
+  background:#ffffff;color:#111827;
+  padding:10mm 16.1mm;box-sizing:border-box;
+  display:flex;flex-direction:column;justify-content:space-between;align-items:center;
+  border:1px solid #cbd5e1;box-shadow:0 8px 26px rgba(15,23,42,.12);
+}
+.bv-slip{
+  position:relative;width:7in;height:5in;box-sizing:border-box;
+  border:1.8px solid #163d29;border-radius:6px;
+  padding:9px 14px;background:#ffffff;color:#111827;
+  display:flex;flex-direction:column;justify-content:space-between;gap:6px;
+  overflow:hidden;
+}
+.bv-watermark{
+  position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+  pointer-events:none;opacity:.055;z-index:0;
+}
+.bv-watermark img{width:170px;height:170px;object-fit:contain;filter:grayscale(30%)}
+.bv-watermark span{font-size:28px;font-weight:800;color:#163d29;transform:rotate(-18deg);text-align:center}
+.bv-slip > *:not(.bv-watermark){position:relative;z-index:1}
+
+.bv-slip-head{
+  display:flex;justify-content:space-between;align-items:center;gap:10px;
+  padding-bottom:6px;border-bottom:1.6px solid #163d29;
+}
+.bv-slip-brand{display:flex;align-items:center;gap:9px;min-width:0;flex:1}
+.bv-slip-logo{
+  width:40px;height:40px;border-radius:7px;border:1.2px solid #163d29;
+  background:#f4f8f5;display:flex;align-items:center;justify-content:center;
+  font-size:20px;overflow:hidden;flex:none;
+}
+.bv-slip-logo img{width:100%;height:100%;object-fit:contain}
+.bv-slip-brand-txt{min-width:0;flex:1}
+.bv-slip-school{margin:0;font-size:15.5px;font-weight:800;color:#163d29;line-height:1.18}
+.bv-slip-motto{margin:1px 0 0;font-size:9.5px;font-style:italic;color:#475569;font-weight:600}
+.bv-slip-contact{margin:1px 0 0;font-size:9.5px;color:#334155;font-weight:600;line-height:1.25}
+.bv-slip-title-col{flex:none;text-align:right;display:flex;flex-direction:column;align-items:flex-end;gap:3px}
+.bv-slip-badge{
+  padding:4px 10px;border-radius:5px;border:1.5px solid #163d29;
+  background:#e7f3ec;color:#123823;font-size:11px;font-weight:800;
+  white-space:nowrap;
+}
+.bv-slip-copy-tag{font-size:9px;font-weight:700;color:#475569;letter-spacing:.03em}
+
+.bv-meta-row{
+  display:flex;align-items:flex-end;justify-content:space-between;gap:10px;
+  font-size:10.5px;font-weight:700;color:#1e293b;
+}
+.bv-meta-field{display:flex;align-items:flex-end;gap:4px;min-width:0}
+.bv-meta-field span,.bv-party-row span,.bv-words-row span{white-space:nowrap}
+.bv-line{
+  flex:1;min-width:24px;height:13px;border-bottom:1.2px dotted #475569;
+  font-style:normal;font-size:10px;color:#64748b;text-align:center;line-height:13px;
+}
+.bv-party-row,.bv-words-row{
+  display:flex;align-items:flex-end;gap:6px;
+  font-size:10.5px;font-weight:700;color:#1e293b;
+}
+
+.bv-table{
+  width:100%;flex:1;border-collapse:collapse;font-size:10.5px;color:#111827;
+  table-layout:fixed;
+}
+.bv-table th{
+  background:#e9f3ed;color:#123823;border:1px solid #64748b;
+  padding:4px 6px;font-size:10px;font-weight:800;text-align:left;
+}
+.bv-table td{
+  border:1px solid #94a3b8;padding:3px 6px;background:#ffffff;
+}
+.bv-table tfoot td{
+  background:#f4f9f6;border-top:1.4px solid #334155;padding:4px 6px;font-size:10.5px;
+}
+
+.bv-sigs{
+  display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;
+  margin-top:2px;align-items:end;
+}
+.bv-sig-col{text-align:center}
+.bv-sig-space{height:24px;display:flex;align-items:flex-end;justify-content:center}
+.bv-sig-img{max-height:22px;max-width:100px;object-fit:contain;display:block}
+.bv-sig-line{
+  border-top:1.2px solid #1e293b;padding-top:3px;
+  font-size:9.8px;font-weight:700;color:#1e293b;
+}
+
+.bv-cut-guide{
+  width:100%;display:flex;align-items:center;gap:8px;
+  color:#475569;font-size:9.5px;font-weight:700;letter-spacing:.04em;
+}
+.bv-cut-dash{flex:1;height:0;border-top:1.4px dashed #64748b}
+.bv-cut-label{white-space:nowrap}
+
+@media print{
+  body.printing-blank-voucher *{visibility:hidden}
+  body.printing-blank-voucher .bv-print-area,
+  body.printing-blank-voucher .bv-print-area *{visibility:visible}
+  body.printing-blank-voucher .bv-print-area{
+    position:fixed!important;inset:0!important;padding:0!important;margin:0!important;
+    border:none!important;background:#ffffff!important;overflow:visible!important;
+  }
+  body.printing-blank-voucher .bv-a4-page{
+    border:none!important;box-shadow:none!important;margin:0!important;
+    -webkit-print-color-adjust:exact;print-color-adjust:exact;
+  }
+  body.printing-blank-voucher .no-print{display:none!important}
 }
 
 /* ---------- Lamp Login V5 Interactive Stage & Frosted Liquid-Blue Glass Card ---------- */

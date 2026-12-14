@@ -47,7 +47,7 @@ async function inlineCloneImages(rootEl) {
           }
         }
       } catch {
-        // Fallback: check if same-origin without cors or remove if tainted
+        // Fallback check for same-origin URL
       }
       try {
         const testUrl = new URL(src, window.location.href);
@@ -107,7 +107,7 @@ export default function AdmissionFormPdfModal({
   const schoolAddr = settings?.address || "";
   const schoolPhone = settings?.phone || "";
   const schoolEmail = settings?.email || "";
-  const logoSrc = safeAssetUrl(settings?.idLogo || "");
+  const logoSrc = safeAssetUrl(settings?.headerLogo || settings?.idLogo || "");
   const principalSigSrc = safeAssetUrl(settings?.principalSignature || "");
 
   const photoSrc = !isBlank
@@ -120,7 +120,7 @@ export default function AdmissionFormPdfModal({
     ? safeAssetUrl(a.paymentReceiptUrl || a.paymentReceiptDataUrl || "")
     : "";
 
-  const valOrBlank = (v, minWidth = 110) => {
+  const valOrBlank = (v, minWidth = 96) => {
     const s = String(v ?? "").trim();
     if (isBlank) {
       return <span className="adm-pdf-blank-line" style={{ minWidth }} aria-hidden="true" />;
@@ -129,15 +129,17 @@ export default function AdmissionFormPdfModal({
   };
 
   const statusLabel = () => {
-    if (isBlank) return L("নতুন আবেদন (অফিস ব্যবহার)", "New Application (Office Use)");
+    if (isBlank) return L("নতুন আবেদন (অফিস ব্যবহার)", "New Application");
     if (a.status === "approved") return L("অনুমোদিত (Approved)", "Approved");
     if (a.status === "rejected") return L("বাতিল (Rejected)", "Rejected");
     if (a.status === "pending") return L("অপেক্ষমাণ (Pending)", "Pending");
-    return L("খসড়া / জমা পূর্ব (Draft)", "Draft / Pre-Submit");
+    return L("খসড়া / জমা পূর্ব", "Draft / Pre-Submit");
   };
 
   const genderLabel = () => {
-    if (isBlank) return <span className="adm-pdf-blank-line" style={{ minWidth: 90 }} />;
+    if (isBlank) {
+      return L("☐ পুরুষ   ☐ মহিলা   ☐ অন্যান্য", "☐ Male   ☐ Female   ☐ Other");
+    }
     const g = String(a.gender || "").trim();
     if (g === "Male") return L("পুরুষ (Male)", "Male");
     if (g === "Female") return L("মহিলা (Female)", "Female");
@@ -146,13 +148,13 @@ export default function AdmissionFormPdfModal({
   };
 
   const buildPdfFileName = () => {
-    if (isBlank) return `online-admission-form-${yr}-blank.pdf`;
+    if (isBlank) return `online-admission-form-${yr}-blank-A4.pdf`;
     const idSlug = String(a.studentUserId || a.nameEn || a.id || "applicant")
       .trim()
       .replace(/[^a-zA-Z0-9_-]+/g, "-")
       .replace(/^-+|-+$/g, "")
       .slice(0, 40);
-    return `online-admission-form-${yr}-${idSlug || "applicant"}.pdf`;
+    return `online-admission-form-${yr}-${idSlug || "applicant"}-A4.pdf`;
   };
 
   const handleDownloadPdfFile = async () => {
@@ -160,7 +162,7 @@ export default function AdmissionFormPdfModal({
     setDownloading(true);
     setDlFeedback({
       type: "info",
-      text: L("PDF ফাইল তৈরি হচ্ছে… অনুগ্রহ করে অপেক্ষা করুন।", "Generating PDF file… please wait."),
+      text: L("১ পেজের A4 PDF তৈরি হচ্ছে… অনুগ্রহ করে অপেক্ষা করুন।", "Generating single-page A4 PDF… please wait."),
     });
     let offscreenHost = null;
     try {
@@ -180,13 +182,12 @@ export default function AdmissionFormPdfModal({
       offscreenHost.style.pointerEvents = "none";
 
       const clone = sourceEl.cloneNode(true);
+      clone.classList.add("is-pdf-export");
       clone.style.width = "794px";
       clone.style.maxWidth = "794px";
       clone.style.boxSizing = "border-box";
       clone.style.boxShadow = "none";
-      clone.style.border = "none";
       clone.style.borderRadius = "0";
-      clone.style.padding = "18px 22px";
       clone.style.background = "#ffffff";
       offscreenHost.appendChild(clone);
       document.body.appendChild(offscreenHost);
@@ -212,33 +213,19 @@ export default function AdmissionFormPdfModal({
         compress: true,
       });
 
-      const marginX = 8;
-      const marginY = 8;
-      const usableW = 210 - marginX * 2; // 194mm
-      const usableH = 297 - marginY * 2; // 281mm
-      const pxPerMm = canvas.width / usableW;
-      const pageSlicePx = Math.max(100, Math.floor(usableH * pxPerMm));
+      // Strictly fit entire admission form onto ONE single A4 page (210mm x 297mm)
+      const marginX = 6;
+      const marginY = 6;
+      const maxW = 210 - marginX * 2; // 198mm
+      const maxH = 297 - marginY * 2; // 285mm
+      const scale = Math.min(maxW / canvas.width, maxH / canvas.height);
+      const renderW = canvas.width * scale;
+      const renderH = canvas.height * scale;
+      const offsetX = (210 - renderW) / 2;
+      const offsetY = marginY + Math.max(0, (maxH - renderH) / 4);
 
-      let offsetY = 0;
-      let pageIndex = 0;
-      while (offsetY < canvas.height) {
-        const sliceH = Math.min(pageSlicePx, canvas.height - offsetY);
-        const pageCanvas = document.createElement("canvas");
-        pageCanvas.width = canvas.width;
-        pageCanvas.height = sliceH;
-        const ctx = pageCanvas.getContext("2d");
-        if (ctx) {
-          ctx.fillStyle = "#ffffff";
-          ctx.fillRect(0, 0, pageCanvas.width, pageCanvas.height);
-          ctx.drawImage(canvas, 0, offsetY, canvas.width, sliceH, 0, 0, canvas.width, sliceH);
-        }
-        const imgData = pageCanvas.toDataURL("image/jpeg", 0.94);
-        const imgH = sliceH / pxPerMm;
-        if (pageIndex > 0) pdf.addPage();
-        pdf.addImage(imgData, "JPEG", marginX, marginY, usableW, imgH, undefined, "FAST");
-        offsetY += sliceH;
-        pageIndex += 1;
-      }
+      const imgData = canvas.toDataURL("image/jpeg", 0.95);
+      pdf.addImage(imgData, "JPEG", offsetX, offsetY, renderW, renderH, undefined, "FAST");
 
       const fileName = buildPdfFileName();
       const pdfBlob = pdf.output("blob");
@@ -256,8 +243,8 @@ export default function AdmissionFormPdfModal({
       setDlFeedback({
         type: "ok",
         text: L(
-          `✅ ${fileName} ডাউনলোড শুরু হয়েছে।`,
-          `✅ ${fileName} download started.`
+          `✅ ১ পেজের A4 PDF (${fileName}) ডাউনলোড শুরু হয়েছে।`,
+          `✅ Single-page A4 PDF (${fileName}) download started.`
         ),
       });
     } catch (err) {
@@ -278,9 +265,18 @@ export default function AdmissionFormPdfModal({
   };
 
   const handlePrintPdf = () => {
+    const existingRule = document.getElementById("adm-a4-print-page-style");
+    if (existingRule) existingRule.remove();
+    const styleEl = document.createElement("style");
+    styleEl.id = "adm-a4-print-page-style";
+    styleEl.textContent = "@page { size: A4 portrait; margin: 6mm; }";
+    document.head.appendChild(styleEl);
+
     document.body.classList.add("printing-admission");
     const cleanup = () => {
       document.body.classList.remove("printing-admission");
+      const r = document.getElementById("adm-a4-print-page-style");
+      if (r) r.remove();
       window.removeEventListener("afterprint", cleanup);
     };
     window.addEventListener("afterprint", cleanup);
@@ -290,9 +286,13 @@ export default function AdmissionFormPdfModal({
     }, 80);
   };
 
-  const totalAnnualCost = Array.isArray(costTypes)
-    ? costTypes.reduce((sum, item) => sum + (+item?.amount || 0), 0)
-    : 0;
+  const validCosts = Array.isArray(costTypes) ? costTypes : [];
+  const totalAnnualCost = validCosts.reduce((sum, item) => sum + (+item?.amount || 0), 0);
+  const costPairCount = Math.ceil(validCosts.length / 2);
+  const costRows = Array.from({ length: costPairCount }, (_, rIdx) => [
+    validCosts[rIdx * 2] || null,
+    validCosts[rIdx * 2 + 1] || null,
+  ]);
 
   return (
     <div
@@ -302,7 +302,7 @@ export default function AdmissionFormPdfModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="modal xl" style={{ maxWidth: 900 }}>
+      <div className="modal xl" style={{ maxWidth: 920 }}>
         <div
           className="no-print"
           style={{
@@ -316,12 +316,12 @@ export default function AdmissionFormPdfModal({
         >
           <div>
             <h2 style={{ margin: 0 }}>
-              📄 {L("অনলাইন ভর্তি আবেদন ফরম PDF", "Online Admission Form PDF")}
+              📄 {L("অনলাইন ভর্তি আবেদন ফরম (১ পেজ A4 PDF)", "Online Admission Form (1-Page A4 PDF)")}
             </h2>
             <p className="sub" style={{ margin: "2px 0 0" }}>
               {L(
-                "নিচের 'PDF ডাউনলোড করুন' বাটনে ক্লিক করলে সরাসরি A4 PDF ফাইল সেভ হবে",
-                "Click 'Download PDF' below to directly save the A4 PDF file"
+                "ফরমটির সকল অপশন এক পেজের A4 আকারে সুন্দরভাবে সাজানো হয়েছে — 'PDF ডাউনলোড' বাটনে ক্লিক করুন।",
+                "All admission form fields are cleanly organized onto a single A4 page — click Download PDF."
               )}
             </p>
           </div>
@@ -334,7 +334,7 @@ export default function AdmissionFormPdfModal({
             >
               {downloading
                 ? L("⏳ PDF তৈরি হচ্ছে…", "⏳ Generating PDF…")
-                : L("⬇ PDF ডাউনলোড করুন", "⬇ Download PDF")}
+                : L("⬇ ১-পেজ A4 PDF ডাউনলোড", "⬇ Download 1-Page A4 PDF")}
             </button>
             <button type="button" className="btn btn-ghost btn-sm" onClick={handlePrintPdf}>
               🖨 {L("প্রিন্ট", "Print")}
@@ -365,7 +365,7 @@ export default function AdmissionFormPdfModal({
         )}
 
         {admission && (
-          <div ref={modeTabsRef} className="role-tabs no-print" style={{ marginBottom: 12 }}>
+          <div ref={modeTabsRef} className="role-tabs no-print" style={{ marginBottom: 10 }}>
             <button
               type="button"
               className={mode === "filled" ? "on" : ""}
@@ -383,165 +383,164 @@ export default function AdmissionFormPdfModal({
           </div>
         )}
 
-        <div className="full-info-preview-box adm-pdf-print-area" style={{ maxHeight: "72vh" }}>
-          <div className="full-info-pdf-sheet" ref={sheetRef}>
-            <div className="full-info-pdf-head">
-              <div className="full-info-pdf-brand">
-                <div className="full-info-pdf-logo">
+        <div className="full-info-preview-box adm-pdf-print-area" style={{ maxHeight: "74vh" }}>
+          <div className="adm-a4-sheet" ref={sheetRef}>
+            {/* Institution Letterhead & Photo */}
+            <div className="adm-a4-head">
+              <div className="adm-a4-brand">
+                <div className="adm-a4-logo">
                   {logoSrc ? <img src={logoSrc} alt={schoolName} /> : "🎓"}
                 </div>
-                <div>
-                  <h3 className="full-info-pdf-title">{schoolName}</h3>
-                  {schoolMotto && (
-                    <p className="full-info-pdf-sub" style={{ fontStyle: "italic" }}>
-                      {schoolMotto}
+                <div className="adm-a4-brand-text">
+                  <h3 className="adm-a4-title">{schoolName}</h3>
+                  {schoolMotto && <p className="adm-a4-motto">{schoolMotto}</p>}
+                  {(schoolAddr || schoolPhone || schoolEmail) && (
+                    <p className="adm-a4-contact">
+                      {[schoolAddr, schoolPhone, schoolEmail].filter(Boolean).join("  ·  ")}
                     </p>
                   )}
-                  <p className="full-info-pdf-sub">
-                    {[schoolAddr, schoolPhone, schoolEmail].filter(Boolean).join(" · ")}
-                  </p>
-                  <p
-                    className="full-info-pdf-sub"
-                    style={{ color: "#1d6b3c", fontWeight: 800, marginTop: 4, fontSize: 13.5 }}
-                  >
+                  <div className="adm-a4-banner">
                     {L(
                       `অনলাইন ভর্তি আবেদন ফরম · শিক্ষাবর্ষ ${fmtYear(yr, lang)}`,
-                      `Online Admission Application Form · Session ${fmtYear(yr, lang)}`
+                      `Online Admission Application Form · Academic Year ${fmtYear(yr, lang)}`
                     )}
-                  </p>
+                  </div>
                 </div>
               </div>
-              <div className="full-info-pdf-photo" style={{ textAlign: "center" }}>
-                {photoSrc ? (
-                  <img src={photoSrc} alt={a.name || "Student"} />
-                ) : (
-                  <span style={{ fontSize: 10.5, lineHeight: 1.3, padding: 6, color: "#46543f" }}>
-                    {L("পাসপোর্ট সাইজ ছবি", "Passport Size Photo")}
-                  </span>
-                )}
+              <div className="adm-a4-photo-wrap">
+                <div className="adm-a4-photo">
+                  {photoSrc ? (
+                    <img src={photoSrc} alt={a.name || "Student"} />
+                  ) : (
+                    <span>{L("পাসপোর্ট\nছবি", "Passport\nPhoto")}</span>
+                  )}
+                </div>
               </div>
             </div>
 
-            <div className="full-info-single-grid" style={{ marginBottom: 12 }}>
-              <div className="full-info-single-item">
+            {/* Meta Strip */}
+            <div className="adm-a4-meta-grid">
+              <div className="adm-a4-cell">
                 <small>{L("শিক্ষার্থী ইউজার আইডি", "Student User ID")}</small>
-                <b>{isBlank ? valOrBlank("", 130) : (a.studentUserId || "—")}</b>
+                <b>{isBlank ? valOrBlank("", 110) : (a.studentUserId || "—")}</b>
               </div>
-              <div className="full-info-single-item">
-                <small>{L("আবেদনের তারিখ ও অবস্থা", "Application Date & Status")}</small>
-                <b>
-                  {isBlank
-                    ? L("তারিখ: ....../....../২০....", "Date: ....../....../20....")
-                    : `${a.date ? fmtDate(a.date, lang) : fmtDate(new Date().toISOString().slice(0, 10), lang)} · ${statusLabel()}`}
-                </b>
-              </div>
-              <div className="full-info-single-item">
+              <div className="adm-a4-cell">
                 <small>{L("ভর্তিচ্ছু শ্রেণি ও শাখা", "Target Class & Section")}</small>
                 <b>
                   {isBlank
-                    ? valOrBlank("", 140)
+                    ? valOrBlank("", 120)
                     : `${a.cls ? tClass(a.cls, lang) : "—"}${a.section ? ` (${tSection(a.section, lang)})` : ""}${a.assignedRoll ? ` · ${L("রোল:", "Roll:")} ${fmtNum(a.assignedRoll, lang)}` : ""}`}
                 </b>
               </div>
-              <div className="full-info-single-item">
-                <small>{L("শিক্ষাবর্ষ", "Academic Year")}</small>
-                <b>{fmtYear(yr, lang)}</b>
+              <div className="adm-a4-cell">
+                <small>{L("আবেদনের তারিখ", "Application Date")}</small>
+                <b>
+                  {isBlank
+                    ? L("....../....../২০....", "....../....../20....")
+                    : (a.date ? fmtDate(a.date, lang) : fmtDate(new Date().toISOString().slice(0, 10), lang))}
+                </b>
+              </div>
+              <div className="adm-a4-cell">
+                <small>{L("শিক্ষাবর্ষ ও অবস্থা", "Session & Status")}</small>
+                <b>{fmtYear(yr, lang)} · {statusLabel()}</b>
               </div>
             </div>
 
-            <h4 className="adm-pdf-sec-heading">
-              {L("১. শিক্ষার্থীর ব্যক্তিগত ও জন্ম নিবন্ধন তথ্য", "1. Student & Birth Certificate Information")}
-            </h4>
-            <div className="full-info-single-grid" style={{ marginBottom: 12 }}>
-              <div className="full-info-single-item">
+            {/* Section 1: Student & Parent Info */}
+            <div className="adm-a4-sec-head">
+              <span>{L("১. শিক্ষার্থীর ব্যক্তিগত, জন্ম নিবন্ধন ও অভিভাবকের তথ্য", "1. Student, Birth Certificate & Guardian Information")}</span>
+            </div>
+            <div className="adm-a4-grid2">
+              <div className="adm-a4-cell">
                 <small>{L("শিক্ষার্থীর নাম (বাংলা)", "Student Name (Bangla)")}</small>
-                <b>{valOrBlank(a.name, 160)}</b>
+                <b>{valOrBlank(a.name, 140)}</b>
               </div>
-              <div className="full-info-single-item">
+              <div className="adm-a4-cell">
                 <small>{L("শিক্ষার্থীর নাম (ইংরেজি)", "Student Name (English)")}</small>
-                <b>{valOrBlank(a.nameEn, 160)}</b>
+                <b>{valOrBlank(a.nameEn, 140)}</b>
               </div>
-              <div className="full-info-single-item">
-                <small>{L("জন্ম তারিখ", "Date of Birth")}</small>
-                <b>{isBlank ? valOrBlank("", 110) : (a.dob ? fmtDate(a.dob, lang) : "—")}</b>
+              <div className="adm-a4-cell">
+                <small>{L("জন্ম তারিখ (Date of Birth)", "Date of Birth")}</small>
+                <b>{isBlank ? L("দিন: ...... / মাস: ...... / বছর: ......", "DD: ...... / MM: ...... / YYYY: ........") : (a.dob ? fmtDate(a.dob, lang) : "—")}</b>
               </div>
-              <div className="full-info-single-item">
-                <small>{L("লিঙ্গ", "Sex / Gender")}</small>
+              <div className="adm-a4-cell">
+                <small>{L("লিঙ্গ (Sex / Gender)", "Sex / Gender")}</small>
                 <b>{genderLabel()}</b>
               </div>
-              <div className="full-info-single-item">
+              <div className="adm-a4-cell">
                 <small>{L("পিতার নাম (বাংলা)", "Father's Name (Bangla)")}</small>
-                <b>{valOrBlank(a.fatherName, 150)}</b>
+                <b>{valOrBlank(a.fatherName, 140)}</b>
               </div>
-              <div className="full-info-single-item">
+              <div className="adm-a4-cell">
                 <small>{L("পিতার নাম (ইংরেজি)", "Father's Name (English)")}</small>
-                <b>{valOrBlank(a.fatherNameEn, 150)}</b>
+                <b>{valOrBlank(a.fatherNameEn, 140)}</b>
               </div>
-              <div className="full-info-single-item">
+              <div className="adm-a4-cell">
                 <small>{L("মাতার নাম (বাংলা)", "Mother's Name (Bangla)")}</small>
-                <b>{valOrBlank(a.motherName, 150)}</b>
+                <b>{valOrBlank(a.motherName, 140)}</b>
               </div>
-              <div className="full-info-single-item">
+              <div className="adm-a4-cell">
                 <small>{L("মাতার নাম (ইংরেজি)", "Mother's Name (English)")}</small>
-                <b>{valOrBlank(a.motherNameEn, 150)}</b>
+                <b>{valOrBlank(a.motherNameEn, 140)}</b>
               </div>
-              <div className="full-info-single-item">
+              <div className="adm-a4-cell">
                 <small>{L("জন্মস্থান (বাংলা)", "Place of Birth (Bangla)")}</small>
-                <b>{valOrBlank(a.birthPlace, 130)}</b>
+                <b>{valOrBlank(a.birthPlace, 120)}</b>
               </div>
-              <div className="full-info-single-item">
+              <div className="adm-a4-cell">
                 <small>{L("জন্মস্থান (ইংরেজি)", "Place of Birth (English)")}</small>
-                <b>{valOrBlank(a.birthPlaceEn, 130)}</b>
+                <b>{valOrBlank(a.birthPlaceEn, 120)}</b>
               </div>
-              <div className="full-info-single-item">
-                <small>{L("জাতীয়তা", "Nationality")}</small>
+              <div className="adm-a4-cell">
+                <small>{L("জাতীয়তা (Nationality)", "Nationality")}</small>
                 <b>{valOrBlank(a.nationality || a.fatherNationality || a.motherNationality, 110)}</b>
               </div>
-              <div className="full-info-single-item">
+              <div className="adm-a4-cell">
                 <small>{L("অভিভাবকের নাম ও মোবাইল নম্বর", "Guardian Name & Phone")}</small>
                 <b>
                   {isBlank
-                    ? valOrBlank("", 170)
+                    ? valOrBlank("", 150)
                     : `${a.guardian || a.fatherName || "—"} · ${fmtNum(a.phone || "—", lang)}`}
                 </b>
               </div>
-              <div className="full-info-single-item full">
+              <div className="adm-a4-cell">
                 <small>{L("বর্তমান ঠিকানা", "Present Address")}</small>
-                <b>{valOrBlank(a.presentAddress || a.address, 340)}</b>
+                <b>{valOrBlank(a.presentAddress || a.address, 150)}</b>
               </div>
-              <div className="full-info-single-item full">
+              <div className="adm-a4-cell">
                 <small>{L("স্থায়ী ঠিকানা (ইংরেজি)", "Permanent Address (English)")}</small>
-                <b>{valOrBlank(a.permanentAddressEn || a.permanentAddress, 340)}</b>
+                <b>{valOrBlank(a.permanentAddressEn || a.permanentAddress, 150)}</b>
               </div>
             </div>
 
-            <h4 className="adm-pdf-sec-heading">
-              {L("২. ভর্তি পেমেন্ট ও সংযুক্ত কাগজপত্র", "2. Admission Payment & Attached Documents")}
-            </h4>
-            <div className="full-info-single-grid" style={{ marginBottom: 12 }}>
-              <div className="full-info-single-item">
+            {/* Section 2: Payment & Documents */}
+            <div className="adm-a4-sec-head">
+              <span>{L("২. ভর্তি পেমেন্ট ও সংযুক্ত কাগজপত্র", "2. Admission Payment & Attached Documents")}</span>
+            </div>
+            <div className="adm-a4-grid2">
+              <div className="adm-a4-cell">
                 <small>{L("পেমেন্টের মাধ্যম ও অ্যাকাউন্ট", "Payment Method & Account")}</small>
                 <b>
                   {isBlank
-                    ? L("[ ] বিকাশ   [ ] নগদ   [ ] ব্যাংক   [ ] সরাসরি", "[ ] bKash  [ ] Nagad  [ ] Bank  [ ] Cash")
+                    ? L("☐ বিকাশ  ☐ নগদ  ☐ রকেট  ☐ ব্যাংক  ☐ সরাসরি", "☐ bKash  ☐ Nagad  ☐ Rocket  ☐ Bank  ☐ Cash")
                     : `${a.paymentMethod || "—"}${a.paymentAccount ? ` · ${a.paymentAccount}` : ""}`}
                 </b>
               </div>
-              <div className="full-info-single-item">
+              <div className="adm-a4-cell">
                 <small>{L("ট্রানজেকশন আইডি ও পরিশোধিত টাকা", "Transaction ID & Paid Amount")}</small>
                 <b>
                   {isBlank
-                    ? valOrBlank("", 150)
+                    ? valOrBlank("", 140)
                     : `${a.paymentTxId || "—"}${Number(a.paymentAmount) > 0 ? ` · ${fmtMoney(a.paymentAmount, lang)}` : ""}`}
                 </b>
               </div>
-              <div className="full-info-single-item full">
+              <div className="adm-a4-cell full">
                 <small>{L("সংযুক্ত কাগজপত্র তালিকা", "Submitted Documents Checklist")}</small>
                 <b>
                   {isBlank
                     ? L(
-                        "[ ] জন্ম নিবন্ধন সনদের কপি    [ ] শিক্ষার্থীর পাসপোর্ট ছবি (২ কপি)    [ ] পেমেন্ট মানি রিসিট",
-                        "[ ] Birth Certificate Copy    [ ] Student Passport Photo (2 copies)    [ ] Payment Receipt"
+                        "☐ জন্ম নিবন্ধন সনদের কপি     ☐ শিক্ষার্থীর পাসপোর্ট ছবি (২ কপি)     ☐ পেমেন্ট মানি রিসিট     ☐ পূর্ববর্তী ছাড়পত্র (যদি থাকে)",
+                        "☐ Birth Certificate Copy     ☐ Student Passport Photo (2 copies)     ☐ Payment Receipt     ☐ Previous TC (if any)"
                       )
                     : [
                         `${L("জন্ম নিবন্ধন:", "Birth Cert:")} ${certSrc ? L("সংযুক্ত ✓", "Attached ✓") : L("নেই", "Not Attached")}`,
@@ -553,59 +552,64 @@ export default function AdmissionFormPdfModal({
             </div>
 
             {!isBlank && (certSrc || receiptSrc) && (
-              <div className="adm-pdf-doc-grid" style={{ marginBottom: 12 }}>
+              <div className="adm-a4-doc-grid">
                 {certSrc && (
-                  <div className="adm-pdf-doc-card">
-                    <small>{L("সংযুক্ত জন্ম নিবন্ধন সনদ", "Attached Birth Certificate")}</small>
+                  <div className="adm-a4-doc-card">
+                    <small>{L("জন্ম নিবন্ধন সনদ", "Birth Certificate")}</small>
                     <img src={certSrc} alt={L("জন্ম নিবন্ধন সনদ", "Birth Certificate")} />
                   </div>
                 )}
                 {receiptSrc && (
-                  <div className="adm-pdf-doc-card">
-                    <small>{L("সংযুক্ত পেমেন্ট মানি রিসিট", "Attached Payment Receipt")}</small>
+                  <div className="adm-a4-doc-card">
+                    <small>{L("পেমেন্ট মানি রিসিট", "Payment Receipt")}</small>
                     <img src={receiptSrc} alt={L("পেমেন্ট মানি রিসিট", "Payment Receipt")} />
                   </div>
                 )}
               </div>
             )}
 
-            {showCost && Array.isArray(costTypes) && costTypes.length > 0 && (
+            {/* Section 3: Compact 2-Column Annual Fee Structure */}
+            {showCost && validCosts.length > 0 && (
               <>
-                <h4 className="adm-pdf-sec-heading">
-                  {L("৩. বার্ষিক ফি ও খরচের বিবরণ", "3. Annual Fee & Cost Structure")}
-                </h4>
-                <table className="full-info-pdf-table" style={{ marginBottom: 12 }}>
+                <div className="adm-a4-sec-head">
+                  <span>{L("৩. বার্ষিক ফি ও খরচের বিবরণ", "3. Annual Fee & Cost Structure")}</span>
+                  <span style={{ fontWeight: 800 }}>
+                    {L("মোট বার্ষিক খরচ:", "Total Annual Cost:")} {fmtMoney(totalAnnualCost, lang)}
+                  </span>
+                </div>
+                <table className="adm-a4-cost-table">
                   <thead>
                     <tr>
-                      <th style={{ width: 48 }}>{L("ক্রম", "SL")}</th>
+                      <th style={{ width: 28 }}>{L("নং", "#")}</th>
                       <th>{L("খরচের খাত", "Cost Head")}</th>
-                      <th style={{ textAlign: "right" }}>{L("পরিমাণ", "Amount")}</th>
+                      <th style={{ textAlign: "right", width: 72 }}>{L("পরিমাণ", "Amount")}</th>
+                      <th style={{ width: 28 }}>{L("নং", "#")}</th>
+                      <th>{L("খরচের খাত", "Cost Head")}</th>
+                      <th style={{ textAlign: "right", width: 72 }}>{L("পরিমাণ", "Amount")}</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {costTypes.map((ct, idx) => (
-                      <tr key={ct.id || idx}>
-                        <td>{fmtNum(idx + 1, lang)}</td>
-                        <td>{tCostHead(ct.name, lang)}</td>
+                    {costRows.map(([leftItem, rightItem], rIdx) => (
+                      <tr key={rIdx}>
+                        <td>{leftItem ? fmtNum(rIdx * 2 + 1, lang) : ""}</td>
+                        <td>{leftItem ? tCostHead(leftItem.name, lang) : ""}</td>
                         <td style={{ textAlign: "right" }}>
-                          <b>{fmtMoney(ct.amount, lang)}</b>
+                          <b>{leftItem ? fmtMoney(leftItem.amount, lang) : ""}</b>
+                        </td>
+                        <td>{rightItem ? fmtNum(rIdx * 2 + 2, lang) : ""}</td>
+                        <td>{rightItem ? tCostHead(rightItem.name, lang) : ""}</td>
+                        <td style={{ textAlign: "right" }}>
+                          <b>{rightItem ? fmtMoney(rightItem.amount, lang) : ""}</b>
                         </td>
                       </tr>
                     ))}
-                    <tr>
-                      <td colSpan={2}>
-                        <b>{L("মোট বার্ষিক খরচ", "Total Annual Cost")}</b>
-                      </td>
-                      <td style={{ textAlign: "right" }}>
-                        <b>{fmtMoney(totalAnnualCost, lang)}</b>
-                      </td>
-                    </tr>
                   </tbody>
                 </table>
               </>
             )}
 
-            <div className="adm-pdf-declaration">
+            {/* Declaration */}
+            <div className="adm-a4-declaration">
               <b>{L("অঙ্গীকারনামা:", "Declaration:")}</b>{" "}
               {L(
                 "আমি ঘোষণা করছি যে, এই ভর্তি আবেদন ফরমে প্রদত্ত সকল তথ্য সম্পূর্ণ সত্য ও সঠিক। বিদ্যালয়ের সকল নিয়ম-কানুন মেনে চলতে বাধ্য থাকব।",
@@ -613,22 +617,31 @@ export default function AdmissionFormPdfModal({
               )}
             </div>
 
-            <div className="full-info-pdf-foot">
-              <div style={{ textAlign: "center" }}>
-                <div className="esp-sig-line" style={{ marginTop: principalSigSrc ? 40 : 0 }}>
+            {/* Signatures Footer */}
+            <div className="adm-a4-foot">
+              <div className="adm-a4-sig-box">
+                <div className="adm-a4-sig-spacer" />
+                <div className="adm-a4-sig-line">
                   {L("আবেদনকারী / অভিভাবকের স্বাক্ষর ও তারিখ", "Applicant / Guardian Signature & Date")}
                 </div>
               </div>
-              <div style={{ textAlign: "center" }}>
-                {principalSigSrc && (
-                  <img
-                    src={principalSigSrc}
-                    alt={L("প্রধান শিক্ষকের স্বাক্ষর", "Principal Signature")}
-                    className="id-sig-img"
-                    style={{ display: "block", margin: "0 auto 4px" }}
-                  />
-                )}
-                <div className="esp-sig-line">
+              <div className="adm-a4-sig-box">
+                <div className="adm-a4-sig-spacer" />
+                <div className="adm-a4-sig-line">
+                  {L("অফিস সহকারী / যাচাইকারী", "Office Assistant / Verified By")}
+                </div>
+              </div>
+              <div className="adm-a4-sig-box">
+                <div className="adm-a4-sig-spacer">
+                  {principalSigSrc && (
+                    <img
+                      src={principalSigSrc}
+                      alt={L("প্রধান শিক্ষকের স্বাক্ষর", "Principal Signature")}
+                      className="adm-a4-sig-img"
+                    />
+                  )}
+                </div>
+                <div className="adm-a4-sig-line">
                   {L("অধ্যক্ষ / প্রধান শিক্ষকের স্বাক্ষর ও সীল", "Principal / Head Teacher Signature & Seal")}
                 </div>
               </div>
