@@ -220,3 +220,111 @@ export function buildThemeCssVars(settings) {
 
   return vars;
 }
+
+function rgbToHsl({ r, g, b }) {
+  const rn = r / 255;
+  const gn = g / 255;
+  const bn = b / 255;
+  const max = Math.max(rn, gn, bn);
+  const min = Math.min(rn, gn, bn);
+  const d = max - min;
+  let h = 0;
+  if (d !== 0) {
+    if (max === rn) h = ((gn - bn) / d + (gn < bn ? 6 : 0)) / 6;
+    else if (max === gn) h = ((bn - rn) / d + 2) / 6;
+    else h = ((rn - gn) / d + 4) / 6;
+  }
+  const l = (max + min) / 2;
+  const s = d === 0 ? 0 : d / (1 - Math.abs(2 * l - 1));
+  return { h, s, l };
+}
+
+function hslToHex(h, s, l) {
+  const hue2rgb = (p, q, t) => {
+    let tt = t;
+    if (tt < 0) tt += 1;
+    if (tt > 1) tt -= 1;
+    if (tt < 1 / 6) return p + (q - p) * 6 * tt;
+    if (tt < 1 / 2) return q;
+    if (tt < 2 / 3) return p + (q - p) * (2 / 3 - tt) * 6;
+    return p;
+  };
+  let r;
+  let g;
+  let b;
+  if (s === 0) {
+    r = g = b = l;
+  } else {
+    const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+    const p = 2 * l - q;
+    r = hue2rgb(p, q, h + 1 / 3);
+    g = hue2rgb(p, q, h);
+    b = hue2rgb(p, q, h - 1 / 3);
+  }
+  const toByte = v => Math.max(0, Math.min(255, Math.round(v * 255)));
+  return `#${((1 << 24) + (toByte(r) << 16) + (toByte(g) << 8) + toByte(b)).toString(16).slice(1)}`;
+}
+
+/**
+ * Produces a rich, contrast-safe ink/border hex preserving the exact hue of a light or dark color.
+ */
+export function deriveDocumentAccentHex(hex) {
+  const clean = normalizeThemeHex(hex);
+  if (!clean) return "#153e82";
+  const { h, s, l } = rgbToHsl(hexToRgb(clean));
+  if (l <= 0.42) return clean;
+  // Neutral / grayscale light color (no hue saturation) -> deep slate-navy
+  if (s < 0.08) return "#1e3a5f";
+  const richSat = Math.min(0.86, Math.max(0.58, s));
+  const richLight = 0.31;
+  return hslToHex(h, richSat, richLight);
+}
+
+/**
+ * Builds CSS variables (--doc-*) for Printable/PDF Admission Forms & Blank Vouchers
+ * matching whatever color is currently selected for the Website Homepage Header.
+ */
+export function buildDocumentHeaderThemeVars(settings) {
+  const t = pickThemeSettings(settings);
+  const hasCustomHeader = Boolean(t.themeHeaderColor1 || t.themeHeaderColor2);
+
+  // Default homepage header palette: Royal Ice-Blue glass matching .topbar & .head-prism-line
+  const c1 = hasCustomHeader ? (t.themeHeaderColor1 || t.themeHeaderColor2) : "#0f2d6b";
+  const c2 = hasCustomHeader
+    ? (t.themeHeaderColor2 || mixHex(c1, isLightThemeColor(c1) ? "#dbeafe" : "#0ea5e9", 0.45))
+    : "#1d4ed8";
+
+  const mid = mixHex(c1, c2, 0.5);
+  const isLightHeader = isLightThemeColor(mid);
+  const accent = isLightHeader ? deriveDocumentAccentHex(c2 || c1) : c1;
+  const accent2 = isLightHeader ? deriveDocumentAccentHex(c1 || c2) : c2;
+  const deepAccent = isLightHeader ? mixHex(accent, "#0f172a", 0.18) : mixHex(accent, "#020617", 0.22);
+
+  return {
+    "--doc-border": accent,
+    "--doc-accent": deepAccent,
+    "--doc-accent-2": accent2,
+    "--doc-accent-soft": isLightHeader ? rgbaHex(c2, 0.42) : rgbaHex(c2, 0.10),
+    "--doc-cell-border": rgbaHex(accent, 0.34),
+    "--doc-header-bg": `linear-gradient(130deg, ${c1} 0%, ${mid} 52%, ${c2} 100%)`,
+    "--doc-header-ink": isLightHeader ? deepAccent : "#ffffff",
+    "--doc-header-sub": isLightHeader ? mixHex(deepAccent, "#334155", 0.35) : "rgba(255,255,255,0.90)",
+    "--doc-header-inner-border": isLightHeader ? rgbaHex(accent, 0.45) : "rgba(255,255,255,0.42)",
+    "--doc-prism-bg": isLightHeader
+      ? `linear-gradient(90deg, ${accent}, ${accent2}, ${c2}, ${accent})`
+      : `linear-gradient(90deg, ${c1}, ${c2}, ${mixHex(c2, "#ffffff", 0.48)}, ${c1}, ${c2})`,
+    "--doc-badge-bg": isLightHeader ? deepAccent : "rgba(255,255,255,0.18)",
+    "--doc-badge-border": isLightHeader ? deepAccent : "rgba(255,255,255,0.58)",
+    "--doc-badge-ink": "#ffffff",
+    "--doc-sec-bg": isLightHeader ? rgbaHex(c2, 0.46) : rgbaHex(c2, 0.11),
+    "--doc-sec-border": accent,
+    "--doc-sec-ink": deepAccent,
+    "--doc-th-bg": isLightHeader ? rgbaHex(c2, 0.45) : rgbaHex(c2, 0.12),
+    "--doc-th-ink": deepAccent,
+    "--doc-footer-bg": `linear-gradient(130deg, ${c1} 0%, ${mid} 52%, ${c2} 100%)`,
+    "--doc-footer-ink": isLightHeader ? deepAccent : "#ffffff",
+    "--doc-footer-sub": isLightHeader ? mixHex(deepAccent, "#334155", 0.35) : "rgba(255,255,255,0.88)",
+    "--doc-watermark-ink": accent,
+  };
+}
+

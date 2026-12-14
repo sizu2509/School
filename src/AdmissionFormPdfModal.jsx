@@ -15,6 +15,7 @@ import {
 } from "./i18n.js";
 import { safeAssetUrl } from "./RecruitmentModule.jsx";
 import { useElasticIndicator } from "./motion";
+import { buildDocumentHeaderThemeVars } from "./themeUtils.js";
 
 async function inlineCloneImages(rootEl) {
   const imgs = Array.from(rootEl.querySelectorAll("img"));
@@ -109,6 +110,7 @@ export default function AdmissionFormPdfModal({
   const schoolEmail = settings?.email || "";
   const logoSrc = safeAssetUrl(settings?.headerLogo || settings?.idLogo || "");
   const principalSigSrc = safeAssetUrl(settings?.principalSignature || "");
+  const docThemeVars = buildDocumentHeaderThemeVars(settings);
 
   const photoSrc = !isBlank
     ? safeAssetUrl(a.studentPhotoUrl || a.studentPhotoDataUrl || a.photo || "")
@@ -384,7 +386,7 @@ export default function AdmissionFormPdfModal({
         )}
 
         <div className="full-info-preview-box adm-pdf-print-area" style={{ maxHeight: "74vh" }}>
-          <div className="adm-a4-sheet" ref={sheetRef}>
+          <div className="adm-a4-sheet" ref={sheetRef} style={docThemeVars}>
             {/* Institution Letterhead & Photo */}
             <div className="adm-a4-head">
               <div className="adm-a4-brand">
@@ -417,6 +419,8 @@ export default function AdmissionFormPdfModal({
                 </div>
               </div>
             </div>
+            <div className="adm-a4-prism" aria-hidden="true" />
+            <div className="adm-a4-body">
 
             {/* Meta Strip */}
             <div className="adm-a4-meta-grid">
@@ -645,6 +649,15 @@ export default function AdmissionFormPdfModal({
                   {L("অধ্যক্ষ / প্রধান শিক্ষকের স্বাক্ষর ও সীল", "Principal / Head Teacher Signature & Seal")}
                 </div>
               </div>
+            </div>
+            </div>
+            <div className="adm-a4-prism" aria-hidden="true" />
+            <div className="adm-a4-footer-bar">
+              <span>{schoolName}</span>
+              <span>
+                {[schoolAddr, schoolPhone].filter(Boolean).join(" · ") ||
+                  L(`ভর্তি আবেদন ফরম · শিক্ষাবর্ষ ${fmtYear(yr, lang)}`, `Admission Form · Session ${fmtYear(yr, lang)}`)}
+              </span>
             </div>
           </div>
         </div>

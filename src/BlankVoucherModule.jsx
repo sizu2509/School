@@ -3,6 +3,7 @@ import { jsPDF } from "jspdf";
 import html2canvas from "html2canvas";
 import { useLang, fmtNum, normalizeYearId, DEFAULT_ACTIVE_YEAR } from "./i18n.js";
 import { safeAssetUrl } from "./RecruitmentModule.jsx";
+import { buildDocumentHeaderThemeVars } from "./themeUtils.js";
 
 const VOUCHER_TYPES = [
   {
@@ -125,86 +126,96 @@ function VoucherSlip({
           {copyTag && <div className="bv-slip-copy-tag">{copyTag}</div>}
         </div>
       </div>
+      <div className="bv-slip-prism" aria-hidden="true" />
 
-      {/* Meta Strip */}
-      <div className="bv-meta-row">
-        <div className="bv-meta-field" style={{ flex: "1 1 32%" }}>
-          <span>{txt("ভাউচার নং", "Voucher No.")}:</span>
+      <div className="bv-slip-body">
+        {/* Meta Strip */}
+        <div className="bv-meta-row">
+          <div className="bv-meta-field" style={{ flex: "1 1 32%" }}>
+            <span>{txt("ভাউচার নং", "Voucher No.")}:</span>
+            <i className="bv-line" />
+          </div>
+          <div className="bv-meta-field" style={{ flex: "1 1 34%" }}>
+            <span>{txt("হিসাব খাত", "A/C Head")}:</span>
+            <i className="bv-line" />
+          </div>
+          <div className="bv-meta-field" style={{ flex: "0 0 30%" }}>
+            <span>{txt("তারিখ", "Date")}:</span>
+            <i className="bv-line">{vLang === "en" ? "___/___/20___" : "___/___/২০___"}</i>
+          </div>
+        </div>
+
+        {/* Payee Line */}
+        <div className="bv-party-row">
+          <span>{partyLabel}:</span>
           <i className="bv-line" />
         </div>
-        <div className="bv-meta-field" style={{ flex: "1 1 34%" }}>
-          <span>{txt("হিসাব খাত", "A/C Head")}:</span>
-          <i className="bv-line" />
-        </div>
-        <div className="bv-meta-field" style={{ flex: "0 0 30%" }}>
-          <span>{txt("তারিখ", "Date")}:</span>
-          <i className="bv-line">{vLang === "en" ? "___/___/20___" : "___/___/২০___"}</i>
-        </div>
-      </div>
 
-      {/* Payee Line */}
-      <div className="bv-party-row">
-        <span>{partyLabel}:</span>
-        <i className="bv-line" />
-      </div>
-
-      {/* Particulars Table */}
-      <table className="bv-table">
-        <thead>
-          <tr>
-            <th style={{ width: "36px", textAlign: "center" }}>{vLang === "en" ? "SL" : vLang === "bn" ? "নং" : "নং/SL"}</th>
-            <th>{txt("ব্যয় / বিবরণের বিস্তারিত", "Particulars / Description")}</th>
-            <th style={{ width: "92px", textAlign: "right" }}>{txt("টাকা", "Taka")}</th>
-            <th style={{ width: "44px", textAlign: "center" }}>{vLang === "en" ? "Ps." : vLang === "bn" ? "পয়সা" : "প./Ps"}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map(n => (
-            <tr key={n}>
-              <td style={{ textAlign: "center", color: "#475569" }}>
-                {vLang === "en" ? n : fmtNum(n, "bn")}
+        {/* Particulars Table */}
+        <table className="bv-table">
+          <thead>
+            <tr>
+              <th style={{ width: "36px", textAlign: "center" }}>{vLang === "en" ? "SL" : vLang === "bn" ? "নং" : "নং/SL"}</th>
+              <th>{txt("ব্যয় / বিবরণের বিস্তারিত", "Particulars / Description")}</th>
+              <th style={{ width: "92px", textAlign: "right" }}>{txt("টাকা", "Taka")}</th>
+              <th style={{ width: "44px", textAlign: "center" }}>{vLang === "en" ? "Ps." : vLang === "bn" ? "পয়সা" : "প./Ps"}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map(n => (
+              <tr key={n}>
+                <td style={{ textAlign: "center", color: "#475569" }}>
+                  {vLang === "en" ? n : fmtNum(n, "bn")}
+                </td>
+                <td></td>
+                <td></td>
+                <td></td>
+              </tr>
+            ))}
+          </tbody>
+          <tfoot>
+            <tr>
+              <td colSpan={2} style={{ textAlign: "right", fontWeight: 800 }}>
+                {txt("সর্বমোট টাকা", "Total Amount")}
               </td>
               <td></td>
               <td></td>
-              <td></td>
             </tr>
-          ))}
-        </tbody>
-        <tfoot>
-          <tr>
-            <td colSpan={2} style={{ textAlign: "right", fontWeight: 800 }}>
-              {txt("সর্বমোট টাকা", "Total Amount")}
-            </td>
-            <td></td>
-            <td></td>
-          </tr>
-        </tfoot>
-      </table>
+          </tfoot>
+        </table>
 
-      {/* In Words & Remarks */}
-      <div className="bv-words-row">
-        <span>{txt("কথায়", "In Words")}:</span>
-        <i className="bv-line" />
+        {/* In Words */}
+        <div className="bv-words-row">
+          <span>{txt("কথায়", "In Words")}:</span>
+          <i className="bv-line" />
+        </div>
+
+        {/* Signatures */}
+        <div className="bv-sigs">
+          <div className="bv-sig-col">
+            <div className="bv-sig-space" />
+            <div className="bv-sig-line">{txt("প্রাপকের স্বাক্ষর", "Receiver's Signature")}</div>
+          </div>
+          <div className="bv-sig-col">
+            <div className="bv-sig-space" />
+            <div className="bv-sig-line">{txt("হিসাবরক্ষক / ক্যাশিয়ার", "Accountant / Cashier")}</div>
+          </div>
+          <div className="bv-sig-col">
+            <div className="bv-sig-space">
+              {showPrincipalSig && principalSigSrc && (
+                <img src={principalSigSrc} alt="Principal Signature" className="bv-sig-img" />
+              )}
+            </div>
+            <div className="bv-sig-line">{txt("অধ্যক্ষ / প্রধান শিক্ষক", "Principal / Head Teacher")}</div>
+          </div>
+        </div>
       </div>
 
-      {/* Signatures */}
-      <div className="bv-sigs">
-        <div className="bv-sig-col">
-          <div className="bv-sig-space" />
-          <div className="bv-sig-line">{txt("প্রাপকের স্বাক্ষর", "Receiver's Signature")}</div>
-        </div>
-        <div className="bv-sig-col">
-          <div className="bv-sig-space" />
-          <div className="bv-sig-line">{txt("হিসাবরক্ষক / ক্যাশিয়ার", "Accountant / Cashier")}</div>
-        </div>
-        <div className="bv-sig-col">
-          <div className="bv-sig-space">
-            {showPrincipalSig && principalSigSrc && (
-              <img src={principalSigSrc} alt="Principal Signature" className="bv-sig-img" />
-            )}
-          </div>
-          <div className="bv-sig-line">{txt("অধ্যক্ষ / প্রধান শিক্ষক", "Principal / Head Teacher")}</div>
-        </div>
+      {/* Footer Band */}
+      <div className="bv-slip-prism" aria-hidden="true" />
+      <div className="bv-slip-foot">
+        <span>{schoolName}</span>
+        <span>{txt("অফিস ভাউচার (৭″ × ৫″)", "Official Office Voucher (7″ × 5″)")}</span>
       </div>
     </div>
   );
@@ -247,6 +258,7 @@ export default function BlankVoucherModule({ settings = {}, activeYear, toast })
     .join("  ·  ");
   const logoSrc = safeAssetUrl(settings?.headerLogo || settings?.idLogo || "");
   const principalSigSrc = safeAssetUrl(settings?.principalSignature || "");
+  const docThemeVars = buildDocumentHeaderThemeVars(settings);
 
   const activePreset = VOUCHER_TYPES.find(v => v.id === presetId) || VOUCHER_TYPES[0];
   const resolvedTitle = customTitle.trim()
@@ -550,7 +562,7 @@ export default function BlankVoucherModule({ settings = {}, activeYear, toast })
 
       {/* A4 Page Preview & Print Area */}
       <div className="bv-preview-scroll bv-print-area">
-        <div className="bv-a4-page" ref={a4SheetRef}>
+        <div className="bv-a4-page" ref={a4SheetRef} style={docThemeVars}>
           <VoucherSlip
             {...slipProps}
             copyTag={showCopyTags ? (vLang === "en" ? "VOUCHER COPY — 01" : "ভাউচার কপি — ১") : ""}
