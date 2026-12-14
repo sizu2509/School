@@ -1568,7 +1568,7 @@ const DEFAULT_FAVICON_SVG_URL =
 function safeFaviconHref(raw) {
   if (typeof raw !== "string") return "";
   const v = raw.trim();
-  if (!v || v.length > 650000) return "";
+  if (!v || v.length > 1500000) return "";
   if (
     /^https?:\/\/[^\s<>"'`]+$/i.test(v) ||
     v.startsWith("/assets/") ||
@@ -1617,7 +1617,7 @@ function buildFreshYearSnapshot(targetYear, baseData) {
     settings: baseData?.settings ? { ...baseData.settings } : {
       name: "আমার স্কুল", motto: "জ্ঞানেই আলো, চরিত্রেই শক্তি", established: "",
       address: "মেইন রোড, সদর উপজেলা", phone: "", email: "", showYearlyCostAtAdmission: true,
-      principalName: "", principalPhone: "", idLogo: "", faviconUrl: "", principalSignature: "",
+      principalName: "", principalPhone: "", idLogo: "", headerLogo: "", faviconUrl: "", principalSignature: "",
       principalMsg: "শিক্ষাই জাতির মেরুদণ্ড।", defaultLang: getAppLang(),
       fb: "", yt: "", ig: "",
       ...DEFAULT_LEADERSHIP_INFO,
@@ -2003,7 +2003,7 @@ function emptyData(activeYear = DEFAULT_ACTIVE_YEAR) {
     settings: {
       name: "আমার স্কুল", motto: "জ্ঞানেই আলো, চরিত্রেই শক্তি", established: "",
       address: "মেইন রোড, সদর উপজেলা", phone: "", email: "", showYearlyCostAtAdmission: true,
-      principalName: "", principalPhone: "", idLogo: "", faviconUrl: "", principalSignature: "",
+      principalName: "", principalPhone: "", idLogo: "", headerLogo: "", faviconUrl: "", principalSignature: "",
       principalMsg: "শিক্ষাই জাতির মেরুদণ্ড। আমাদের লক্ষ্য প্রতিটি শিক্ষার্থীকে জ্ঞান, চরিত্র ও মানবিক মূল্যবোধে গড়ে তোলা — যাতে তারা আগামীর বাংলাদেশ গড়ার কারিগর হতে পারে।",
       defaultLang: "bn",
       fb: "", yt: "", ig: "",
@@ -2027,7 +2027,7 @@ function sampleData(activeYear = DEFAULT_ACTIVE_YEAR) {
   d.settings = {
     name: "নমুনা উচ্চ বিদ্যালয়", motto: "জ্ঞানেই আলো, চরিত্রেই শক্তি", established: "১৯৯৮",
     address: "মেইন রোড, সদর উপজেলা", phone: "01XXX-XXXXXX", email: "info@school.edu.bd", showYearlyCostAtAdmission: true,
-    principalName: "মোঃ আব্দুল করিম", principalPhone: "01711-000100", idLogo: "", faviconUrl: "", principalSignature: "",
+    principalName: "মোঃ আব্দুল করিম", principalPhone: "01711-000100", idLogo: "", headerLogo: "", faviconUrl: "", principalSignature: "",
     principalMsg: "আমাদের বিদ্যালয়ে প্রতিটি শিশুই একেকটি সম্ভাবনা। আমরা শুধু পাঠ্যপুস্তকের জ্ঞান নয়, শৃঙ্খলা, সততা ও মানবিকতাও শেখাই। অভিভাবকদের সহযোগিতায় আমাদের শিক্ষার্থীরা প্রতি বছর বোর্ড পরীক্ষায় চমৎকার ফল করছে।",
     defaultLang: getAppLang(),
     fb: "", yt: "", ig: "",
@@ -2700,7 +2700,18 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, open
 
       <div className="head-prism-line" aria-hidden="true" />
       <header className="site-head" ref={siteHeadRef}><div className="wrap">
-        <div className="logo-badge">🎓</div>
+        {(() => {
+          const headerLogoSrc = safeAssetUrl(s.headerLogo || "");
+          return (
+            <div className={`logo-badge${headerLogoSrc ? " has-img" : ""}`}>
+              {headerLogoSrc ? (
+                <img src={headerLogoSrc} alt={s.name || L("প্রতিষ্ঠানের লোগো", "School Logo")} className="logo-badge-img" />
+              ) : (
+                "🎓"
+              )}
+            </div>
+          );
+        })()}
         <div>
           <h1 className="school-name">{s.name}</h1>
           <p className="school-motto">
@@ -3248,7 +3259,12 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, open
         <div className="wrap">
           <div className="cols cols-two">
             <div>
-              <h3>🎓 {s.name}</h3>
+              <h3>
+                {safeAssetUrl(s.headerLogo || "")
+                  ? <img src={safeAssetUrl(s.headerLogo || "")} alt={s.name || L("প্রতিষ্ঠানের লোগো", "School Logo")} className="foot-school-logo" />
+                  : "🎓"}
+                <span>{s.name}</span>
+              </h3>
               <p>{s.motto}</p>
               <p>{L("শিক্ষার্থীদের জ্ঞান, চরিত্র ও দক্ষতায় গড়ে তোলাই আমাদের অঙ্গীকার।", "Committed to shaping students with knowledge, character, and skill.")}</p>
               <div className="socials">
@@ -5138,7 +5154,7 @@ function ModalForm({ title, sub, close, onSubmit, children, submitLabel }) {
 
 function Console({
   data, setData, user, authToken, logout, goLanding, toast, initialSecKey, clearInitialSecKey,
-  syncStatus, onForceSync, onFlushSyncNow, onRefreshFromDb, onTeachersCleared,
+  syncStatus, onForceSync, onFlushSyncNow, onSaveSettings, onRefreshFromDb, onTeachersCleared,
   activeYear, availableYears, yearSnapshots, onChangeYear, onAddYear, onCarryForwardYear,
   onPromoteStudents, onCopyTeachersToYear, onCopySubjectsToYear, onAdminAddStudent,
   studentPasswords = {}, onUpdateStudentPassword,
@@ -5407,6 +5423,7 @@ function Console({
   const [mediaCat, setMediaCat] = useState("গ্যালারি");
   const [mediaDesc, setMediaDesc] = useState("");
   const [mediaUploading, setMediaUploading] = useState(false);
+  const [headerLogoBusy, setHeaderLogoBusy] = useState(false);
   const [previewReceiptModal, setPreviewReceiptModal] = useState(null);
   const [decidingPaymentId, setDecidingPaymentId] = useState("");
   const [studentPortal, setStudentPortal] = useState({ loading: false, error: "", profile: null });
@@ -7578,10 +7595,12 @@ function Console({
       })
       .catch(() => { setPhotoErr(""); cb(dataUrl); });
   };
-  const onPhoto = (e, cb) => {
+  const onPhoto = (e, cb, opts = {}) => {
     const file = e.target.files && e.target.files[0]; if (!file) return;
     if (file.size > 5 * 1024 * 1024) { setPhotoErr(L("ছবি ৫MB-এর বেশি — ছোট ছবি দিন।", "Image exceeds 5MB — please choose a smaller file.")); e.target.value = ""; return; }
     const isIco = /\.ico$/i.test(file.name || "") || /icon/i.test(file.type || "");
+    const maxSide = Number(opts?.maxSide) > 0 ? Number(opts.maxSide) : 640;
+    const resizeThreshold = Number(opts?.maxSide) > 0 ? 120 * 1024 : 450 * 1024;
     const r = new FileReader();
     r.onload = () => {
       let dataUrl = typeof r.result === "string" ? r.result : "";
@@ -7592,14 +7611,17 @@ function Console({
         uploadPhotoUrlOrFallback(dataUrl, "image/x-icon", cb);
         return;
       }
-      if (file.size <= 450 * 1024 || typeof Image === "undefined") {
+      if ((file.size <= resizeThreshold && !opts?.forceResize) || typeof Image === "undefined") {
         uploadPhotoUrlOrFallback(dataUrl, file.type || "image/jpeg", cb);
         return;
       }
       const img = new Image();
       img.onload = () => {
-        const maxSide = 640;
         const scale = Math.min(1, maxSide / Math.max(img.width || 1, img.height || 1));
+        if (scale === 1 && file.size <= resizeThreshold) {
+          uploadPhotoUrlOrFallback(dataUrl, file.type || "image/jpeg", cb);
+          return;
+        }
         const w = Math.max(1, Math.round(img.width * scale));
         const h = Math.max(1, Math.round(img.height * scale));
         const cv = document.createElement("canvas");
@@ -7679,11 +7701,122 @@ function Console({
     }
     toast(L("মিডিয়া মুছে ফেলা হয়েছে", "Media deleted"));
   };
+  const headerLogoSrc = safeAssetUrl(S.headerLogo || "");
+  const canEditSettings = canEditMod("settings");
+  const canDeleteSettings = canDeleteMod("settings");
+  const handleQuickHeaderLogoUpload = e => {
+    if (!canEditSettings || headerLogoBusy) return;
+    const file = e.target.files && e.target.files[0];
+    if (!file) return;
+    if (file.size > 5 * 1024 * 1024) {
+      toast(L("ছবি ৫MB-এর বেশি — ছোট ছবি দিন।", "Image exceeds 5MB — please choose a smaller file."), true);
+      e.target.value = "";
+      return;
+    }
+    setHeaderLogoBusy(true);
+    onPhoto(e, async url => {
+      try {
+        let finalUrl = url;
+        let apiSaved = false;
+        if (authToken) {
+          try {
+            const r = await fetch("/api/school/header-logo", {
+              method: "PUT",
+              headers: { "Content-Type": "application/json", Authorization: "Bearer " + authToken },
+              body: JSON.stringify({ headerLogo: url }),
+            });
+            const j = await r.json().catch(() => ({}));
+            if (r.ok && j.ok && typeof j.headerLogo === "string") {
+              finalUrl = j.headerLogo;
+              apiSaved = true;
+            }
+          } catch {}
+        }
+        if (onSaveSettings) {
+          await onSaveSettings({ headerLogo: finalUrl }, { brandingPatch: true, skipServerSync: apiSaved });
+        } else {
+          setData(prev => ({ ...prev, settings: { ...(prev.settings || {}), headerLogo: finalUrl } }));
+        }
+        toast(L("ওয়েবসাইটের হেডার লোগো আপলোড ও সংরক্ষিত হয়েছে", "Institution header logo uploaded & saved"));
+      } catch {
+        toast(L("হেডার লোগো আপলোড করা যায়নি", "Could not upload header logo"), true);
+      } finally {
+        setHeaderLogoBusy(false);
+      }
+    }, { maxSide: 512 });
+  };
+  const handleQuickHeaderLogoRemove = async () => {
+    if (!canDeleteSettings || headerLogoBusy) return;
+    setHeaderLogoBusy(true);
+    try {
+      let apiDeleted = false;
+      if (authToken) {
+        try {
+          const r = await fetch("/api/school/header-logo", {
+            method: "DELETE",
+            headers: { Authorization: "Bearer " + authToken },
+          });
+          if (r.ok) apiDeleted = true;
+        } catch {}
+      }
+      if (onSaveSettings) {
+        await onSaveSettings({ headerLogo: "" }, { brandingPatch: true, skipServerSync: apiDeleted });
+      } else {
+        setData(prev => ({ ...prev, settings: { ...(prev.settings || {}), headerLogo: "" } }));
+      }
+      toast(L("প্রতিষ্ঠানের হেডার লোগো সরানো হয়েছে", "Institution header logo removed"));
+    } catch {
+      toast(L("হেডার লোগো সরানো যায়নি", "Could not remove header logo"), true);
+    } finally {
+      setHeaderLogoBusy(false);
+    }
+  };
 
   return (
     <div className="console">
       <aside className="sidebar">
-        <div className="s-school">{S.name}</div>
+        <div className="side-school-head">
+          {headerLogoSrc ? (
+            <img src={headerLogoSrc} alt={S.name || L("লোগো", "Logo")} className="side-school-logo" />
+          ) : (
+            <div className="side-school-fallback" aria-hidden="true">🎓</div>
+          )}
+          <div className="s-school">{S.name}</div>
+        </div>
+        {(canEditSettings || (canDeleteSettings && headerLogoSrc)) && (
+          <div className="side-logo-actions">
+            {canEditSettings && (
+              <label className={`side-logo-btn${headerLogoBusy ? " is-busy" : ""}`}>
+                <span>{headerLogoBusy ? "⏳" : "🏫"}</span>
+                <span>
+                  {headerLogoBusy
+                    ? L("আপলোড হচ্ছে…", "Uploading…")
+                    : headerLogoSrc
+                      ? L("লোগো পরিবর্তন", "Change Logo")
+                      : L("হেডার লোগো আপলোড", "Upload Header Logo")}
+                </span>
+                <input
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp,image/gif,image/*"
+                  disabled={headerLogoBusy}
+                  onChange={handleQuickHeaderLogoUpload}
+                  style={{ display: "none" }}
+                />
+              </label>
+            )}
+            {canDeleteSettings && headerLogoSrc && (
+              <button
+                type="button"
+                className="side-logo-del"
+                disabled={headerLogoBusy}
+                title={L("হেডার লোগো মুছুন", "Remove Header Logo")}
+                onClick={handleQuickHeaderLogoRemove}
+              >
+                ✕
+              </button>
+            )}
+          </div>
+        )}
         <div className="s-role">{isDeveloper ? L("ডেভেলপার প্যানেল", "DEVELOPER PANEL") : isMaster ? L("মাস্টার অ্যাডমিন কনসোল", "Master Admin Console") : isStudent ? L("শিক্ষার্থী পোর্টাল", "Student Portal") : L("শিক্ষক / স্টাফ কনসোল", "Teacher / Staff Console")}</div>
         {isDeveloper
           ? <span className="admin-chip" style={{ background: "linear-gradient(135deg,#4f46e5,#0d9488)" }}>⚡ {L("DEVELOPER (পূর্ণ কন্ট্রোল)", "DEVELOPER (Full Control)")}</span>
@@ -7954,6 +8087,25 @@ function Console({
                   </p>
                 </div>
                 <div className="dash-simple-head-actions">
+                  {canEditSettings && (
+                    <label className="dash-head-btn" style={{ opacity: headerLogoBusy ? 0.68 : 1 }}>
+                      <span>{headerLogoBusy ? "⏳" : "🏫"}</span>
+                      <span>
+                        {headerLogoBusy
+                          ? L("আপলোড হচ্ছে…", "Uploading…")
+                          : headerLogoSrc
+                            ? L("হেডার লোগো পরিবর্তন", "Change Header Logo")
+                            : L("হেডার লোগো আপলোড", "Upload Header Logo")}
+                      </span>
+                      <input
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp,image/gif,image/*"
+                        disabled={headerLogoBusy}
+                        onChange={handleQuickHeaderLogoUpload}
+                        style={{ display: "none" }}
+                      />
+                    </label>
+                  )}
                   {onForceSync && (
                     <button type="button" className="dash-head-btn primary" onClick={() => onForceSync()}>
                       ↻ {L("সিঙ্ক করুন", "Force Sync")}
@@ -7998,6 +8150,7 @@ function Console({
                 user={user}
                 data={data}
                 setData={setData}
+                onSaveSettings={onSaveSettings}
                 staffAccounts={staffAccounts}
                 onStaffAccountsChange={onStaffAccountsChange}
                 onUpdateSession={onUpdateSession}
@@ -8652,11 +8805,48 @@ function Console({
           return (
             <div className="dash-simple-wrap">
               <div className="dash-simple-head">
-                <div>
-                  <h2>{S.name}</h2>
-                  <p className="dash-simple-meta">{fmtYear(curYr, lang)} · {bnDate(todayStr(curYr))}</p>
+                <div className="dash-head-brand">
+                  {headerLogoSrc ? (
+                    <img src={headerLogoSrc} alt={S.name || L("প্রতিষ্ঠানের লোগো", "Institution Logo")} className="dash-head-logo" />
+                  ) : (
+                    <div className="dash-head-fallback" aria-hidden="true">🎓</div>
+                  )}
+                  <div>
+                    <h2>{S.name}</h2>
+                    <p className="dash-simple-meta">{fmtYear(curYr, lang)} · {bnDate(todayStr(curYr))}</p>
+                  </div>
                 </div>
                 <div className="dash-simple-head-actions">
+                  {canEditSettings && (
+                    <label className="dash-head-btn" style={{ opacity: headerLogoBusy ? 0.68 : 1 }}>
+                      <span>{headerLogoBusy ? "⏳" : "🏫"}</span>
+                      <span>
+                        {headerLogoBusy
+                          ? L("আপলোড হচ্ছে…", "Uploading…")
+                          : headerLogoSrc
+                            ? L("হেডার লোগো পরিবর্তন", "Change Header Logo")
+                            : L("হেডার লোগো আপলোড", "Upload Header Logo")}
+                      </span>
+                      <input
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp,image/gif,image/*"
+                        disabled={headerLogoBusy}
+                        onChange={handleQuickHeaderLogoUpload}
+                        style={{ display: "none" }}
+                      />
+                    </label>
+                  )}
+                  {canDeleteSettings && headerLogoSrc && (
+                    <button
+                      type="button"
+                      className="dash-head-btn"
+                      disabled={headerLogoBusy}
+                      onClick={handleQuickHeaderLogoRemove}
+                      title={L("হেডার লোগো মুছুন", "Remove Header Logo")}
+                    >
+                      🗑 {L("লোগো সরান", "Remove Logo")}
+                    </button>
+                  )}
                   {allowedSet.has("students") && canEditMod("students") && (
                     <button type="button" className="dash-head-btn primary" onClick={() => { setMod("students"); setEditStudent(null); setShowStudentForm(true); }}>
                       + {L("শিক্ষার্থী", "Add Student")}
@@ -12284,7 +12474,7 @@ function Console({
 
         {mod === "settings" && <div>
           <h1>{L("সেটিংস", "Settings")}</h1>
-          <SettingsForm data={data} setData={setData} activeYear={curYr} authToken={authToken} canEdit={canEditMod("settings")} canDelete={canDeleteMod("settings")} toast={toast} onPhoto={onPhoto} photoErr={photoErr} downloadBackup={downloadBackup} importBackup={importBackup} syncStatus={syncStatus} onForceSync={onForceSync} onRefreshFromDb={onRefreshFromDb} />
+          <SettingsForm data={data} setData={setData} activeYear={curYr} authToken={authToken} canEdit={canEditMod("settings")} canDelete={canDeleteMod("settings")} toast={toast} onPhoto={onPhoto} photoErr={photoErr} downloadBackup={downloadBackup} importBackup={importBackup} syncStatus={syncStatus} onForceSync={onForceSync} onSaveSettings={onSaveSettings} onRefreshFromDb={onRefreshFromDb} />
         </div>}
 
         </div>
@@ -16643,12 +16833,37 @@ function QrAttendanceDevice({ data, attDate, setAttDate, onScanCode, autoPayload
   );
 }
 
-function SettingsForm({ data, setData, activeYear, authToken = "", toast, onPhoto, photoErr, downloadBackup, importBackup, syncStatus, onForceSync, onRefreshFromDb, canEdit = true, canDelete = true }) {
+function SettingsForm({ data, setData, activeYear, authToken = "", toast, onPhoto, photoErr, downloadBackup, importBackup, syncStatus, onForceSync, onSaveSettings, onRefreshFromDb, canEdit = true, canDelete = true }) {
   const { lang, setLang, L } = useLang();
   const curYr = normalizeYearId(activeYear || data.activeYear || DEFAULT_ACTIVE_YEAR);
   const s = data.settings;
   const [f, setF] = useState(s);
-  useEffect(() => { setF(data.settings); }, [data.settings]);
+  const dirtyKeysRef = useRef(new Set());
+  const prevYrRef = useRef(curYr);
+  const [pendingUploads, setPendingUploads] = useState(0);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (prevYrRef.current !== curYr) {
+      prevYrRef.current = curYr;
+      dirtyKeysRef.current = new Set();
+      setF(data.settings);
+      return;
+    }
+    const dirty = dirtyKeysRef.current;
+    if (!dirty || dirty.size === 0) {
+      setF(data.settings);
+      return;
+    }
+    setF(prev => {
+      const merged = { ...(data.settings || {}) };
+      for (const k of dirty) {
+        merged[k] = prev?.[k];
+      }
+      return merged;
+    });
+  }, [data.settings, curYr]);
+
   const [syncBusy, setSyncBusy] = useState(false);
   const doSync = async () => {
     if (!onForceSync || !canEdit) return;
@@ -16660,7 +16875,43 @@ function SettingsForm({ data, setData, activeYear, authToken = "", toast, onPhot
     setSyncBusy(true);
     try { await onRefreshFromDb(true); } finally { setSyncBusy(false); }
   };
-  const set = k => e => setF({ ...f, [k]: e.target.value });
+  const set = k => e => {
+    dirtyKeysRef.current.add(k);
+    const val = e.target.value;
+    setF(prev => ({ ...prev, [k]: val }));
+  };
+  const setField = (k, val) => {
+    dirtyKeysRef.current.add(k);
+    setF(prev => ({ ...prev, [k]: val }));
+  };
+  const pickPhoto = (e, cb, opts) => {
+    const file = e?.target?.files && e.target.files[0];
+    if (!file || !onPhoto) return;
+    if (file.size > 5 * 1024 * 1024) {
+      onPhoto(e, cb, opts);
+      return;
+    }
+    setPendingUploads(c => c + 1);
+    let settled = false;
+    const done = async url => {
+      try {
+        await cb(url);
+      } finally {
+        if (!settled) {
+          settled = true;
+          setPendingUploads(c => Math.max(0, c - 1));
+        }
+      }
+    };
+    try {
+      onPhoto(e, done, opts);
+    } catch {
+      if (!settled) {
+        settled = true;
+        setPendingUploads(c => Math.max(0, c - 1));
+      }
+    }
+  };
   const totalYearlyCost = costTypesOf(data).reduce((a, t) => a + (+t.amount || 0), 0);
   const preserveMeta = prevS => ({
     ...(prevS?.yearSnapshots ? { yearSnapshots: prevS.yearSnapshots } : {}),
@@ -16686,11 +16937,93 @@ function SettingsForm({ data, setData, activeYear, authToken = "", toast, onPhot
           <Field label={L("ইমেইল", "Email")}><input value={f.email || ""} onChange={set("email")} disabled={!canEdit} /></Field>
           <Field label={L("প্রিন্সিপাল / প্রধান শিক্ষকের নাম", "Principal / Head Teacher Name")}><input value={f.principalName || ""} onChange={set("principalName")} disabled={!canEdit} /></Field>
           <Field label={L("প্রধানের মোবাইল নাম্বার", "Principal Phone")}><input value={f.principalPhone || ""} onChange={set("principalPhone")} placeholder={L("যেমন: 01711-000100", "e.g. 01711-000100")} disabled={!canEdit} /></Field>
+          <Field label={L("হেডার লোগো আপলোড (Header Logo)", "Upload Institution Header Logo")}>
+            {(canEdit || canDelete) && (
+              <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+                {canEdit && (
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp,image/gif,image/*"
+                    onChange={e => pickPhoto(e, async url => {
+                      let finalUrl = url;
+                      let apiSaved = false;
+                      if (authToken) {
+                        try {
+                          const r = await fetch("/api/school/header-logo", {
+                            method: "PUT",
+                            headers: { "Content-Type": "application/json", Authorization: "Bearer " + authToken },
+                            body: JSON.stringify({ headerLogo: url }),
+                          });
+                          const j = await r.json().catch(() => ({}));
+                          if (r.ok && j.ok && typeof j.headerLogo === "string") {
+                            finalUrl = j.headerLogo;
+                            apiSaved = true;
+                          }
+                        } catch {}
+                      }
+                      dirtyKeysRef.current.add("headerLogo");
+                      setF(prev => ({ ...prev, headerLogo: finalUrl }));
+                      if (onSaveSettings) {
+                        await onSaveSettings({ headerLogo: finalUrl }, { brandingPatch: true, skipServerSync: apiSaved });
+                      } else {
+                        setData(prev => ({ ...prev, settings: { ...(prev.settings || {}), headerLogo: finalUrl } }));
+                      }
+                      toast(L("ওয়েবসাইটের হেডার লোগো আপলোড ও সংরক্ষিত হয়েছে", "Institution header logo uploaded & saved"));
+                    }, { maxSide: 512 })}
+                  />
+                )}
+                {canDelete && f.headerLogo && (
+                  <button
+                    type="button"
+                    className="mini-btn red"
+                    onClick={async () => {
+                      let apiDeleted = false;
+                      if (authToken) {
+                        try {
+                          const r = await fetch("/api/school/header-logo", {
+                            method: "DELETE",
+                            headers: { Authorization: "Bearer " + authToken },
+                          });
+                          if (r.ok) apiDeleted = true;
+                        } catch {}
+                      }
+                      dirtyKeysRef.current.add("headerLogo");
+                      setF(prev => ({ ...prev, headerLogo: "" }));
+                      if (onSaveSettings) {
+                        await onSaveSettings({ headerLogo: "" }, { brandingPatch: true, skipServerSync: apiDeleted });
+                      } else {
+                        setData(prev => ({ ...prev, settings: { ...(prev.settings || {}), headerLogo: "" } }));
+                      }
+                      toast(L("প্রতিষ্ঠানের হেডার লোগো সরানো হয়েছে", "Institution header logo removed"));
+                    }}
+                  >
+                    {L("মুছুন", "Remove")}
+                  </button>
+                )}
+              </div>
+            )}
+            <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 6 }}>
+              {safeAssetUrl(f.headerLogo || "") ? (
+                <img
+                  src={safeAssetUrl(f.headerLogo || "")}
+                  alt={L("হেডার লোগো", "Header Logo")}
+                  style={{ width: 52, height: 52, objectFit: "contain", border: "1px solid var(--line)", borderRadius: 12, padding: 3, background: "#fff" }}
+                />
+              ) : (
+                <div style={{ width: 52, height: 52, borderRadius: 12, border: "1px dashed var(--line)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 22, background: "rgba(37,99,235,0.06)" }}>🎓</div>
+              )}
+              <span style={{ fontSize: 12, color: "var(--muted)" }}>
+                {safeAssetUrl(f.headerLogo || "")
+                  ? L("ওয়েবসাইট হেডারে লোগো প্রদর্শিত হচ্ছে", "Displayed in website & admin header")
+                  : L("ওয়েবসাইট Header-এ দেখানোর জন্য প্রতিষ্ঠানের লোগো আপলোড করুন", "Upload institution logo to display in Header")}
+              </span>
+            </div>
+          </Field>
           <Field label={L("আইডি কার্ড লোগো আপলোড", "Upload ID Card Logo")}>
             {(canEdit || canDelete) && (
               <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-                {canEdit && <input type="file" accept="image/*" onChange={e => onPhoto && onPhoto(e, url => setF(prev => ({ ...prev, idLogo: url })))} />}
-                {canDelete && f.idLogo && <button type="button" className="mini-btn red" onClick={() => setF(prev => ({ ...prev, idLogo: "" }))}>{L("মুছুন", "Remove")}</button>}
+                {canEdit && <input type="file" accept="image/*" onChange={e => pickPhoto(e, url => { setField("idLogo", url); toast(L("আইডি লোগো নির্বাচিত — নিচে 'সেটিংস সংরক্ষণ করুন' চাপুন", "ID logo ready — click Save Settings below")); })} />}
+                {canDelete && f.idLogo && <button type="button" className="mini-btn red" onClick={() => setField("idLogo", "")}>{L("মুছুন", "Remove")}</button>}
               </div>
             )}
             {f.idLogo ? <img src={f.idLogo} alt={L("আইডি লোগো", "ID Logo")} style={{ width: 52, height: 52, objectFit: "contain", marginTop: 6, border: "1px solid var(--line)", borderRadius: 8, padding: 2, background: "#fff" }} /> : (!canEdit && <span style={{ fontSize: 12.5, color: "var(--muted)" }}>—</span>)}
@@ -16702,8 +17035,9 @@ function SettingsForm({ data, setData, activeYear, authToken = "", toast, onPhot
                   <input
                     type="file"
                     accept=".ico,.png,.jpg,.jpeg,.webp,image/x-icon,image/vnd.microsoft.icon,image/png,image/jpeg,image/webp"
-                    onChange={e => onPhoto && onPhoto(e, async url => {
+                    onChange={e => pickPhoto(e, async url => {
                       let finalUrl = url;
+                      let apiSaved = false;
                       if (authToken) {
                         try {
                           const r = await fetch("/api/school/favicon", {
@@ -16712,13 +17046,21 @@ function SettingsForm({ data, setData, activeYear, authToken = "", toast, onPhot
                             body: JSON.stringify({ faviconUrl: url }),
                           });
                           const j = await r.json().catch(() => ({}));
-                          if (r.ok && j.ok && typeof j.faviconUrl === "string") finalUrl = j.faviconUrl;
+                          if (r.ok && j.ok && typeof j.faviconUrl === "string") {
+                            finalUrl = j.faviconUrl;
+                            apiSaved = true;
+                          }
                         } catch {}
                       }
+                      dirtyKeysRef.current.add("faviconUrl");
                       setF(prev => ({ ...prev, faviconUrl: finalUrl }));
-                      setData(prev => ({ ...prev, settings: { ...(prev.settings || {}), faviconUrl: finalUrl } }));
-                      toast(L("ওয়েবসাইটের Favicon আপলোড হয়েছে", "Website favicon uploaded & saved"));
-                    })}
+                      if (onSaveSettings) {
+                        await onSaveSettings({ faviconUrl: finalUrl }, { brandingPatch: true, skipServerSync: apiSaved });
+                      } else {
+                        setData(prev => ({ ...prev, settings: { ...(prev.settings || {}), faviconUrl: finalUrl } }));
+                      }
+                      toast(L("ওয়েবসাইটের Favicon আপলোড ও সংরক্ষিত হয়েছে", "Website favicon uploaded & saved"));
+                    }, { maxSide: 256 })}
                   />
                 )}
                 {canDelete && f.faviconUrl && (
@@ -16726,16 +17068,23 @@ function SettingsForm({ data, setData, activeYear, authToken = "", toast, onPhot
                     type="button"
                     className="mini-btn red"
                     onClick={async () => {
+                      let apiDeleted = false;
                       if (authToken) {
                         try {
-                          await fetch("/api/school/favicon", {
+                          const r = await fetch("/api/school/favicon", {
                             method: "DELETE",
                             headers: { Authorization: "Bearer " + authToken },
                           });
+                          if (r.ok) apiDeleted = true;
                         } catch {}
                       }
+                      dirtyKeysRef.current.add("faviconUrl");
                       setF(prev => ({ ...prev, faviconUrl: "" }));
-                      setData(prev => ({ ...prev, settings: { ...(prev.settings || {}), faviconUrl: "" } }));
+                      if (onSaveSettings) {
+                        await onSaveSettings({ faviconUrl: "" }, { brandingPatch: true, skipServerSync: apiDeleted });
+                      } else {
+                        setData(prev => ({ ...prev, settings: { ...(prev.settings || {}), faviconUrl: "" } }));
+                      }
                       toast(L("ওয়েবসাইটের Favicon সরানো হয়েছে", "Website favicon removed"));
                     }}
                   >
@@ -16760,8 +17109,8 @@ function SettingsForm({ data, setData, activeYear, authToken = "", toast, onPhot
           <Field label={L("প্রিন্সিপাল / প্রধান শিক্ষকের স্বাক্ষর আপলোড", "Upload Principal Signature")}>
             {(canEdit || canDelete) && (
               <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-                {canEdit && <input type="file" accept="image/*" onChange={e => onPhoto && onPhoto(e, url => setF(prev => ({ ...prev, principalSignature: url })))} />}
-                {canDelete && f.principalSignature && <button type="button" className="mini-btn red" onClick={() => setF(prev => ({ ...prev, principalSignature: "" }))}>{L("মুছুন", "Remove")}</button>}
+                {canEdit && <input type="file" accept="image/*" onChange={e => pickPhoto(e, url => { setField("principalSignature", url); toast(L("স্বাক্ষর নির্বাচিত — নিচে 'সেটিংস সংরক্ষণ করুন' চাপুন", "Signature ready — click Save Settings below")); })} />}
+                {canDelete && f.principalSignature && <button type="button" className="mini-btn red" onClick={() => setField("principalSignature", "")}>{L("মুছুন", "Remove")}</button>}
               </div>
             )}
             {f.principalSignature ? <img src={f.principalSignature} alt={L("স্বাক্ষর", "Signature")} style={{ height: 38, maxWidth: 160, objectFit: "contain", marginTop: 6, border: "1px solid var(--line)", borderRadius: 6, padding: 2, background: "#fff" }} /> : (!canEdit && <span style={{ fontSize: 12.5, color: "var(--muted)" }}>—</span>)}
@@ -16781,8 +17130,8 @@ function SettingsForm({ data, setData, activeYear, authToken = "", toast, onPhot
                 <Field label={L("প্রতিষ্ঠাতার ছবি আপলোড", "Upload Founder Photo")}>
                   {(canEdit || canDelete) && (
                     <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
-                      {canEdit && <input type="file" accept="image/*" onChange={e => onPhoto && onPhoto(e, url => setF(prev => ({ ...prev, founderPhoto: url })))} />}
-                      {canDelete && f.founderPhoto && <button type="button" className="mini-btn red" onClick={() => setF(prev => ({ ...prev, founderPhoto: "" }))}>{L("মুছুন", "Remove")}</button>}
+                      {canEdit && <input type="file" accept="image/*" onChange={e => pickPhoto(e, url => { setField("founderPhoto", url); toast(L("প্রতিষ্ঠাতার ছবি নির্বাচিত — সেটিংস সংরক্ষণ করুন", "Founder photo ready — click Save Settings")); })} />}
+                      {canDelete && f.founderPhoto && <button type="button" className="mini-btn red" onClick={() => setField("founderPhoto", "")}>{L("মুছুন", "Remove")}</button>}
                     </div>
                   )}
                   {f.founderPhoto && <img src={f.founderPhoto} alt={L("প্রতিষ্ঠাতা", "Founder")} className="settings-leader-preview" />}
@@ -16797,8 +17146,8 @@ function SettingsForm({ data, setData, activeYear, authToken = "", toast, onPhot
                 <Field label={L("অধ্যক্ষ / প্রধানের ছবি আপলোড", "Upload Principal Photo")}>
                   {(canEdit || canDelete) && (
                     <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
-                      {canEdit && <input type="file" accept="image/*" onChange={e => onPhoto && onPhoto(e, url => setF(prev => ({ ...prev, principalPhoto: url })))} />}
-                      {canDelete && f.principalPhoto && <button type="button" className="mini-btn red" onClick={() => setF(prev => ({ ...prev, principalPhoto: "" }))}>{L("মুছুন", "Remove")}</button>}
+                      {canEdit && <input type="file" accept="image/*" onChange={e => pickPhoto(e, url => { setField("principalPhoto", url); toast(L("প্রধান শিক্ষকের ছবি নির্বাচিত — সেটিংস সংরক্ষণ করুন", "Principal photo ready — click Save Settings")); })} />}
+                      {canDelete && f.principalPhoto && <button type="button" className="mini-btn red" onClick={() => setField("principalPhoto", "")}>{L("মুছুন", "Remove")}</button>}
                     </div>
                   )}
                   {f.principalPhoto && <img src={f.principalPhoto} alt={L("প্রধান শিক্ষক", "Principal")} className="settings-leader-preview" />}
@@ -16816,8 +17165,8 @@ function SettingsForm({ data, setData, activeYear, authToken = "", toast, onPhot
                 <Field label={L("সহকারী প্রধান / উপাধ্যক্ষের ছবি আপলোড", "Upload Vice-Principal Photo")}>
                   {(canEdit || canDelete) && (
                     <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
-                      {canEdit && <input type="file" accept="image/*" onChange={e => onPhoto && onPhoto(e, url => setF(prev => ({ ...prev, vicePrincipalPhoto: url })))} />}
-                      {canDelete && f.vicePrincipalPhoto && <button type="button" className="mini-btn red" onClick={() => setF(prev => ({ ...prev, vicePrincipalPhoto: "" }))}>{L("মুছুন", "Remove")}</button>}
+                      {canEdit && <input type="file" accept="image/*" onChange={e => pickPhoto(e, url => { setField("vicePrincipalPhoto", url); toast(L("উপাধ্যক্ষের ছবি নির্বাচিত — সেটিংস সংরক্ষণ করুন", "Vice-Principal photo ready — click Save Settings")); })} />}
+                      {canDelete && f.vicePrincipalPhoto && <button type="button" className="mini-btn red" onClick={() => setField("vicePrincipalPhoto", "")}>{L("মুছুন", "Remove")}</button>}
                     </div>
                   )}
                   {f.vicePrincipalPhoto && <img src={f.vicePrincipalPhoto} alt={L("সহকারী প্রধান", "Vice-Principal")} className="settings-leader-preview" />}
@@ -16834,19 +17183,48 @@ function SettingsForm({ data, setData, activeYear, authToken = "", toast, onPhot
           <Field label={L("Instagram লিংক", "Instagram URL")}><input value={f.ig || ""} onChange={set("ig")} placeholder="https://instagram.com/…" disabled={!canEdit} /></Field>
         </div>
         {canEdit && (
-          <button
-            className="btn btn-brand"
-            style={{ marginTop: 14 }}
-            onClick={() => {
-              const preservedDev = pickDevInfo(data.settings);
-              const nextSettings = { ...data.settings, ...f, ...preservedDev, defaultLang: lang };
-              if (f.defaultLang && (f.defaultLang === "bn" || f.defaultLang === "en")) setLang(f.defaultLang);
-              setData({ ...data, settings: nextSettings });
-              toast(L("সেটিংস সংরক্ষিত — ল্যান্ডিং পেজ ও আইডি কার্ডে আপডেট হয়েছে", "Settings saved — landing page and ID cards updated"));
-            }}
-          >
-            {L("সেটিংস সংরক্ষণ করুন", "Save Settings")}
-          </button>
+          <div style={{ marginTop: 14, display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+            <button
+              type="button"
+              className="btn btn-brand"
+              disabled={saving || pendingUploads > 0}
+              onClick={async () => {
+                if (saving || pendingUploads > 0) return;
+                const preservedDev = pickDevInfo(data.settings);
+                const nextSettings = { ...data.settings, ...f, ...preservedDev, defaultLang: lang };
+                if (f.defaultLang && (f.defaultLang === "bn" || f.defaultLang === "en")) setLang(f.defaultLang);
+                setSaving(true);
+                try {
+                  const res = onSaveSettings
+                    ? await onSaveSettings(nextSettings)
+                    : (setData({ ...data, settings: nextSettings }), { ok: true });
+                  if (res && res.ok) {
+                    dirtyKeysRef.current = new Set();
+                    toast(
+                      res.offlineLocal
+                        ? L("সেটিংস লোকালি সংরক্ষিত — ল্যান্ডিং পেজ ও আইডি কার্ডে আপডেট হয়েছে", "Settings saved locally — landing page and ID cards updated")
+                        : L("সেটিংস সংরক্ষিত — ওয়েবসাইট, লোগো, ফ্যাভিকন ও আইডি কার্ডে আপডেট হয়েছে", "Settings saved — website, logo, favicon and ID cards updated")
+                    );
+                  } else {
+                    toast((res && res.error) || L("সেটিংস সংরক্ষণ করা যায়নি — সার্ভার সংযোগ যাচাই করুন", "Failed to save settings — please check server connection"), true);
+                  }
+                } finally {
+                  setSaving(false);
+                }
+              }}
+            >
+              {pendingUploads > 0
+                ? L("ছবি আপলোড হচ্ছে…", "Uploading image…")
+                : saving
+                  ? L("সংরক্ষণ হচ্ছে…", "Saving…")
+                  : L("সেটিংস সংরক্ষণ করুন", "Save Settings")}
+            </button>
+            {pendingUploads > 0 && (
+              <span style={{ fontSize: 12.5, color: "var(--muted)", fontWeight: 600 }}>
+                {L("অনুগ্রহ করে ছবি আপলোড শেষ হওয়া পর্যন্ত অপেক্ষা করুন…", "Please wait for image upload to finish…")}
+              </span>
+            )}
+          </div>
         )}
       </div>
       <div className="card" style={{ marginBottom: 16 }}>
@@ -16862,12 +17240,31 @@ function SettingsForm({ data, setData, activeYear, authToken = "", toast, onPhot
           </div>
           {canEdit && (
             <button
+              type="button"
               className="btn btn-brand btn-sm"
-              onClick={() => {
+              disabled={saving}
+              onClick={async () => {
+                if (saving) return;
                 const nv = data.settings.showYearlyCostAtAdmission === false;
-                setData({ ...data, settings: { ...data.settings, showYearlyCostAtAdmission: nv } });
-                setF({ ...f, showYearlyCostAtAdmission: nv });
-                toast(nv ? L("ভর্তির সময় মোট বার্ষিক খরচ দেখানো চালু হয়েছে", "Showing annual fees at admission enabled") : L("ভর্তির সময় মোট বার্ষিক খরচ দেখানো বন্ধ হয়েছে", "Showing annual fees at admission disabled"));
+                dirtyKeysRef.current.add("showYearlyCostAtAdmission");
+                setF(prev => ({ ...prev, showYearlyCostAtAdmission: nv }));
+                if (onSaveSettings) {
+                  setSaving(true);
+                  try {
+                    const res = await onSaveSettings({ ...data.settings, showYearlyCostAtAdmission: nv });
+                    if (res && res.ok) {
+                      dirtyKeysRef.current.delete("showYearlyCostAtAdmission");
+                      toast(nv ? L("ভর্তির সময় মোট বার্ষিক খরচ দেখানো চালু হয়েছে", "Showing annual fees at admission enabled") : L("ভর্তির সময় মোট বার্ষিক খরচ দেখানো বন্ধ হয়েছে", "Showing annual fees at admission disabled"));
+                    } else {
+                      toast((res && res.error) || L("সেটিংস সংরক্ষণ করা যায়নি", "Failed to save setting"), true);
+                    }
+                  } finally {
+                    setSaving(false);
+                  }
+                } else {
+                  setData({ ...data, settings: { ...data.settings, showYearlyCostAtAdmission: nv } });
+                  toast(nv ? L("ভর্তির সময় মোট বার্ষিক খরচ দেখানো চালু হয়েছে", "Showing annual fees at admission enabled") : L("ভর্তির সময় মোট বার্ষিক খরচ দেখানো বন্ধ হয়েছে", "Showing annual fees at admission disabled"));
+                }
               }}
             >
               {data.settings.showYearlyCostAtAdmission !== false ? L("বন্ধ করুন", "Hide") : L("চালু করুন", "Show")}
@@ -16951,9 +17348,14 @@ const SYNC_ARRAY_SLICES = [
   "paymentHistory", "media"
 ];
 
-function cleanSettingsForSync(s) {
+function cleanSettingsForSync(s, omitDevKeys = false) {
   if (!s || typeof s !== "object") return {};
   const { yearSnapshots: _ys, activeYear: _ay, availableYears: _av, examSeatPlans: _esp, ...rest } = s;
+  if (omitDevKeys) {
+    for (const k of DEV_SETTING_KEYS) {
+      delete rest[k];
+    }
+  }
   return rest;
 }
 
@@ -16967,7 +17369,7 @@ function shallowSettingsEqual(a, b) {
   return true;
 }
 
-function computeSliceDiff(prevSnap, nextSnap) {
+function computeSliceDiff(prevSnap, nextSnap, omitDevKeys = false) {
   const changes = {};
   const removals = {};
   let hasAny = false;
@@ -16980,8 +17382,8 @@ function computeSliceDiff(prevSnap, nextSnap) {
       changes.examSeatPlans = nextExam;
       hasAny = true;
     }
-    const prevBase = cleanSettingsForSync(prevSnap.settings);
-    const nextBase = cleanSettingsForSync(nextSnap.settings);
+    const prevBase = cleanSettingsForSync(prevSnap.settings, omitDevKeys);
+    const nextBase = cleanSettingsForSync(nextSnap.settings, omitDevKeys);
     if (!shallowSettingsEqual(prevBase, nextBase)) {
       changes.settings = nextBase;
       hasAny = true;
@@ -17415,6 +17817,8 @@ function AppInner() {
   const syncTimerRef = useRef(null);
   const flushSyncRef = useRef(false);
   const isSyncingRef = useRef(false);
+  const lastSyncErrorRef = useRef("");
+  const lastSyncOfflineRef = useRef(false);
   const applyingServerSnapRef = useRef(false);
   const didMountDataRef = useRef(false);
   const lastLocalWriteAtRef = useRef(0);
@@ -17436,6 +17840,14 @@ function AppInner() {
     if (toastTimer.current) clearTimeout(toastTimer.current);
     toastTimer.current = setTimeout(() => setToastMsg(null), 3400);
   };
+
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const schoolTitle = String(data?.settings?.name || "").trim();
+    if (schoolTitle) {
+      document.title = schoolTitle;
+    }
+  }, [data?.settings?.name]);
 
   useEffect(() => {
     if (typeof document === "undefined") return;
@@ -17546,11 +17958,18 @@ function AppInner() {
       const authLeaderObj = snapData.leadershipProfiles && typeof snapData.leadershipProfiles === "object"
         ? pickLeadershipInfo(snapData.leadershipProfiles)
         : {};
+      const authBrandObj = snapData.siteBranding && typeof snapData.siteBranding === "object"
+        ? {
+            ...(typeof snapData.siteBranding.faviconUrl === "string" ? { faviconUrl: snapData.siteBranding.faviconUrl } : {}),
+            ...(typeof snapData.siteBranding.headerLogo === "string" ? { headerLogo: snapData.siteBranding.headerLogo } : {}),
+          }
+        : {};
       const mergedSettingsObj = {
         ...(prev.settings?.examSeatPlans ? { examSeatPlans: prev.settings.examSeatPlans } : {}),
         ...cleanBaseSettings(baseServerSnap.settings),
         ...cleanBaseSettings(snapData.settings),
         ...authLeaderObj,
+        ...authBrandObj,
         ...authDevObj,
         ...(mergedExamStore ? { examSeatPlans: mergedExamStore } : {}),
       };
@@ -17595,7 +18014,17 @@ function AppInner() {
       const activeSlice = curYr === serverActive
         ? { ...snapshotOfData(prev), ...serverPublicSlice }
         : (nextSnaps[curYr] || snapshotOfData(prev));
-      const built = buildYearData(curYr, activeSlice, mergedSettingsObj, nextAvail, nextSnaps);
+      const builtRaw = buildYearData(curYr, activeSlice, mergedSettingsObj, nextAvail, nextSnaps);
+      const built = {
+        ...builtRaw,
+        settings: {
+          ...(builtRaw.settings || {}),
+          ...mergedSettingsObj,
+          activeYear: curYr,
+          availableYears: sortYearList(nextAvail),
+          yearSnapshots: nextSnaps,
+        },
+      };
       const prevCirc = Array.isArray(prev.circulars) ? prev.circulars : loadCircularsBackup();
       const serverCirc = Array.isArray(snapData.circulars) ? snapData.circulars : null;
       const keepLocalCirc = Boolean(
@@ -17719,11 +18148,18 @@ function AppInner() {
       const authLeaderObj = snapData.leadershipProfiles && typeof snapData.leadershipProfiles === "object"
         ? pickLeadershipInfo(snapData.leadershipProfiles)
         : {};
+      const authBrandObj = snapData.siteBranding && typeof snapData.siteBranding === "object"
+        ? {
+            ...(typeof snapData.siteBranding.faviconUrl === "string" ? { faviconUrl: snapData.siteBranding.faviconUrl } : {}),
+            ...(typeof snapData.siteBranding.headerLogo === "string" ? { headerLogo: snapData.siteBranding.headerLogo } : {}),
+          }
+        : {};
       const mergedSettingsObj = isRestrictedStaff
         ? {
             ...cleanBaseSettings(baseServerSnap.settings),
             ...cleanBaseSettings(snapData.settings),
             ...authLeaderObj,
+            ...authBrandObj,
             ...authDevObj,
             ...(mergedExamStore ? { examSeatPlans: mergedExamStore } : {}),
           }
@@ -17732,6 +18168,7 @@ function AppInner() {
             ...cleanBaseSettings(baseServerSnap.settings),
             ...cleanBaseSettings(snapData.settings),
             ...authLeaderObj,
+            ...authBrandObj,
             ...authDevObj,
             ...(mergedExamStore ? { examSeatPlans: mergedExamStore } : {}),
           };
@@ -17924,7 +18361,7 @@ function AppInner() {
       const targetSlice = curYr === serverActive
         ? (nextSnaps[curYr] || serverFullSlice)
         : (nextSnaps[curYr] || snapshotOfData(prev));
-      const built = isRestrictedStaff
+      const builtRaw = isRestrictedStaff
         ? {
             ...targetSlice,
             activeYear: curYr,
@@ -17936,6 +18373,16 @@ function AppInner() {
             },
           }
         : buildYearData(curYr, targetSlice, mergedSettingsObj, nextAvail, nextSnaps);
+      const built = {
+        ...builtRaw,
+        settings: {
+          ...(builtRaw.settings || {}),
+          ...mergedSettingsObj,
+          activeYear: curYr,
+          availableYears: sortYearList(nextAvail),
+          yearSnapshots: nextSnaps,
+        },
+      };
       const prevQb = Array.isArray(prev.questionBank) ? prev.questionBank : [];
       const serverQb = Array.isArray(snapData.questionBank) ? snapData.questionBank : null;
       const keepLocalQb = Boolean(
@@ -18123,13 +18570,17 @@ function AppInner() {
           lastSyncedAt: nowTimeBn(),
         }));
         if (showToast) toast(L("Supabase থেকে লাইভ ডেটা আপডেট হয়েছে", "Live data refreshed from Supabase"));
-      } else if (pub && ((pub.developerProfile && typeof pub.developerProfile === "object") || (pub.leadershipProfiles && typeof pub.leadershipProfiles === "object") || (pub.siteBranding && typeof pub.siteBranding === "object"))) {
+      } else if (pub && ((pub.settings && typeof pub.settings === "object") || (pub.developerProfile && typeof pub.developerProfile === "object") || (pub.leadershipProfiles && typeof pub.leadershipProfiles === "object") || (pub.siteBranding && typeof pub.siteBranding === "object"))) {
+        const offlineBaseSet = pub.settings && typeof pub.settings === "object" ? cleanBaseSettings(pub.settings) : {};
         const offlineDev = pub.developerProfile && typeof pub.developerProfile === "object" ? pickDevInfo(pub.developerProfile) : {};
         const offlineLeader = pub.leadershipProfiles && typeof pub.leadershipProfiles === "object" ? pickLeadershipInfo(pub.leadershipProfiles) : {};
-        const offlineBrand = pub.siteBranding && typeof pub.siteBranding === "object" && typeof pub.siteBranding.faviconUrl === "string"
-          ? { faviconUrl: pub.siteBranding.faviconUrl }
+        const offlineBrand = pub.siteBranding && typeof pub.siteBranding === "object"
+          ? {
+              ...(typeof pub.siteBranding.faviconUrl === "string" ? { faviconUrl: pub.siteBranding.faviconUrl } : {}),
+              ...(typeof pub.siteBranding.headerLogo === "string" ? { headerLogo: pub.siteBranding.headerLogo } : {}),
+            }
           : {};
-        const offlineMerged = { ...offlineLeader, ...offlineBrand, ...offlineDev };
+        const offlineMerged = { ...offlineBaseSet, ...offlineLeader, ...offlineBrand, ...offlineDev };
         if (Object.keys(offlineMerged).length > 0) {
           applyingServerSnapRef.current = true;
           setData(prev => {
@@ -18183,9 +18634,13 @@ function AppInner() {
 
   const sendSyncPayload = async (changes, removals, nextRefSnapshot) => {
     const token = authTokenRef.current;
-    if (!token || !userRef.current || userRef.current.role === "student") return false;
+    if (!token || !userRef.current || userRef.current.role === "student") {
+      lastSyncErrorRef.current = L("অনুগ্রহ করে অ্যাডমিন হিসেবে লগইন করুন।", "Please log in as admin.");
+      return false;
+    }
     isSyncingRef.current = true;
     lastLocalWriteAtRef.current = Date.now();
+    lastSyncErrorRef.current = "";
     setSyncStatus(prev => ({ ...prev, syncing: true }));
     try {
       const res = await fetch("/api/school/sync", {
@@ -18199,6 +18654,7 @@ function AppInner() {
       const json = await res.json().catch(() => ({}));
       if (res.ok && json.ok) {
         lastSyncedRef.current = nextRefSnapshot;
+        lastSyncOfflineRef.current = Boolean(json.offlineLocal);
         if (pendingServerSeedMarkRef.current) {
           pendingServerSeedMarkRef.current = false;
           try {
@@ -18213,20 +18669,25 @@ function AppInner() {
         setSyncStatus(prev => ({
           ...prev,
           syncing: false,
-          schemaReady: true,
+          schemaReady: json.offlineLocal ? prev.schemaReady : true,
           lastSyncedAt: nowTimeBn(),
-          message: L("সব পরিবর্তন স্বয়ংক্রিয়ভাবে Supabase-এ সংরক্ষিত হচ্ছে।", "All changes are automatically saved to Supabase."),
+          message: json.offlineLocal
+            ? L("সেটিংস লোকাল সার্ভারে সংরক্ষিত হয়েছে (Supabase সংযুক্ত নয়)।", "Settings saved to local server (Supabase offline).")
+            : L("সব পরিবর্তন স্বয়ংক্রিয়ভাবে Supabase-এ সংরক্ষিত হচ্ছে।", "All changes are automatically saved to Supabase."),
         }));
         return true;
       }
+      const errText = json.error || json.message || L("সার্ভারে ডেটা সংরক্ষণ ব্যর্থ হয়েছে", "Failed to save changes to server");
+      lastSyncErrorRef.current = errText;
       setSyncStatus(prev => ({
         ...prev,
         syncing: false,
         schemaReady: json.schemaReady !== undefined ? json.schemaReady : prev.schemaReady,
-        message: json.error || prev.message,
+        message: errText,
       }));
       return false;
     } catch {
+      lastSyncErrorRef.current = L("সার্ভারের সাথে সংযোগ বিচ্ছিন্ন হয়েছে।", "Could not connect to server.");
       setSyncStatus(prev => ({ ...prev, syncing: false }));
       return false;
     } finally {
@@ -18235,13 +18696,92 @@ function AppInner() {
     }
   };
 
+  const saveSettingsNow = async (nextSettingsInput, opts = {}) => {
+    const cur = dataRef.current;
+    const curYr = activeYearRef.current;
+    const isBrandingPatch = Boolean(opts?.brandingPatch);
+    const skipServerSync = Boolean(opts?.skipServerSync);
+    const cleanPatch = cleanBaseSettings(nextSettingsInput);
+    const mergedSettingsCore = isBrandingPatch
+      ? { ...cleanBaseSettings(cur.settings), ...cleanPatch }
+      : { ...cleanBaseSettings(cur.settings), ...cleanPatch };
+    const { examSeatPlans: _omitEsp, ...globalSchoolFields } = mergedSettingsCore;
+
+    const prevSnaps = yearSnapshotsRef.current || {};
+    const nextSnaps = {};
+    for (const [yr, snap] of Object.entries(prevSnaps)) {
+      if (!snap || typeof snap !== "object") continue;
+      nextSnaps[yr] = {
+        ...snap,
+        settings: {
+          ...cleanBaseSettings(snap.settings),
+          ...globalSchoolFields,
+        },
+      };
+    }
+    nextSnaps[curYr] = {
+      ...snapshotOfData(cur),
+      settings: mergedSettingsCore,
+    };
+
+    const finalSettings = {
+      ...mergedSettingsCore,
+      activeYear: curYr,
+      availableYears: availableYearsRef.current,
+      yearSnapshots: nextSnaps,
+    };
+    const nextDataObj = { ...cur, settings: finalSettings };
+
+    if (syncTimerRef.current) {
+      clearTimeout(syncTimerRef.current);
+      syncTimerRef.current = null;
+    }
+    lastLocalWriteAtRef.current = Date.now();
+    const prevSyncedSnap = lastSyncedRef.current;
+    lastSyncedRef.current = nextDataObj;
+
+    yearSnapshotsRef.current = nextSnaps;
+    setYearSnapshots(nextSnaps);
+    setData(nextDataObj);
+    const curU = userRef.current;
+    if (!curU || curU.isMasterAdmin || curU.isSuper) {
+      saveLocalYearArchive({
+        activeYear: curYr,
+        availableYears: availableYearsRef.current,
+        yearSnapshots: nextSnaps,
+      });
+    }
+
+    if (skipServerSync) {
+      return { ok: true, offlineLocal: lastSyncOfflineRef.current };
+    }
+    if (!authTokenRef.current || !curU || curU.role === "student") {
+      return { ok: false, error: L("সেটিংস সংরক্ষণ করতে অনুগ্রহ করে লগইন করুন।", "Please log in to save settings.") };
+    }
+    const isMaster = Boolean(curU.isMasterAdmin || curU.isSuper);
+    const syncChanges = {
+      settings: cleanSettingsForSync(finalSettings, !isMaster),
+      ...(isMaster ? { yearState: buildCompactYearStateForSync(curYr, availableYearsRef.current, nextSnaps) } : {}),
+    };
+    const ok = await sendSyncPayload(syncChanges, {}, nextDataObj);
+    if (!ok) {
+      lastSyncedRef.current = prevSyncedSnap;
+      return {
+        ok: false,
+        error: lastSyncErrorRef.current || L("সার্ভারে সেটিংস সংরক্ষণ করা যায়নি", "Could not save settings to server"),
+      };
+    }
+    return { ok: true, offlineLocal: lastSyncOfflineRef.current };
+  };
+
   useEffect(() => {
     if (!authToken || !user || user.role === "student" || !lastSyncedRef.current) return;
     const prevSnap = lastSyncedRef.current;
     if (prevSnap === data) return;
-    const { changes, removals, hasAny } = computeSliceDiff(prevSnap, data);
+    const isMaster = Boolean(user.isMasterAdmin || user.isSuper);
+    const { changes, removals, hasAny } = computeSliceDiff(prevSnap, data, !isMaster);
     if (!hasAny) return;
-    if (pendingServerSeedMarkRef.current && !changes.yearState) {
+    if (pendingServerSeedMarkRef.current && !changes.yearState && isMaster) {
       const curYr = activeYearRef.current;
       const latestSnaps = {
         ...yearSnapshotsRef.current,
@@ -19200,6 +19740,7 @@ function AppInner() {
             syncStatus={syncStatus}
             onForceSync={forceFullSync}
             onFlushSyncNow={() => { flushSyncRef.current = true; }}
+            onSaveSettings={saveSettingsNow}
             onRefreshFromDb={refreshFromDb}
             onTeachersCleared={() => { userClearedTeachersRef.current = true; }}
             activeYear={activeYear}

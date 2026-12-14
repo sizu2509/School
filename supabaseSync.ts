@@ -974,22 +974,69 @@ export async function syncSlicesToSupabase(
     options.isMaster || Boolean(options.allowedDeleteSlices?.has(slice));
 
   try {
-    // ১. স্কুল সেটিংস (এবং নেতৃত্বের ছবি/বাণী)
+    // ১. স্কুল সেটিংস (এবং নেতৃত্বের ছবি/বাণী + ব্র্যান্ডিং)
     if (canEditSlice("settings") && changes.settings && typeof changes.settings === "object") {
       const incomingSettings = changes.settings as Record<string, unknown>;
       await upsertInChunks(client, "school_settings", [
         mapSettingsToDb(incomingSettings),
       ]);
       const hasLeadershipKey = LEADERSHIP_PROFILE_KEYS.some((k) => k in incomingSettings);
+      let savedLeaderMerged: Record<string, string> | null = null;
       if (hasLeadershipKey) {
         const existingLeader = (await loadLeadershipProfilesFromSupabase(client)) || DEFAULT_LEADERSHIP_PROFILES;
-        const cleanLeader = sanitizeLeadershipProfiles(incomingSettings, existingLeader);
-        await saveLeadershipProfilesToSupabase(cleanLeader, client);
+        savedLeaderMerged = sanitizeLeadershipProfiles(incomingSettings, existingLeader);
+        await saveLeadershipProfilesToSupabase(savedLeaderMerged, client);
       }
-      if ("faviconUrl" in incomingSettings) {
+      let savedBrandMerged: Record<string, string> | null = null;
+      if (SITE_BRANDING_KEYS.some((k) => k in incomingSettings)) {
         const existingBrand = (await loadSiteBrandingFromSupabase(client)) || DEFAULT_SITE_BRANDING;
-        const cleanBrand = sanitizeSiteBranding(incomingSettings, existingBrand);
-        await saveSiteBrandingToSupabase(cleanBrand, client);
+        savedBrandMerged = sanitizeSiteBranding(incomingSettings, existingBrand);
+        await saveSiteBrandingToSupabase(savedBrandMerged, client);
+      }
+      if (!options.isMaster || !(changes.yearState && typeof changes.yearState === "object")) {
+        try {
+          const existingYs = await loadYearStateFromSupabase(client);
+          if (
+            existingYs &&
+            existingYs.yearSnapshots &&
+            typeof existingYs.yearSnapshots === "object" &&
+            !Array.isArray(existingYs.yearSnapshots)
+          ) {
+            const {
+              yearSnapshots: _omitYs,
+              activeYear: _omitAy,
+              availableYears: _omitAv,
+              ...globalSettingsPatch
+            } = incomingSettings;
+            const nextSnaps: Record<string, unknown> = {
+              ...(existingYs.yearSnapshots as Record<string, unknown>),
+            };
+            for (const [yr, snap] of Object.entries(nextSnaps)) {
+              if (snap && typeof snap === "object" && !Array.isArray(snap)) {
+                const sr = snap as Record<string, unknown>;
+                const prevSet =
+                  sr.settings && typeof sr.settings === "object" && !Array.isArray(sr.settings)
+                    ? (sr.settings as Record<string, unknown>)
+                    : {};
+                nextSnaps[yr] = {
+                  ...sr,
+                  settings: {
+                    ...prevSet,
+                    ...globalSettingsPatch,
+                    ...(savedLeaderMerged || {}),
+                    ...(savedBrandMerged || {}),
+                  },
+                };
+              }
+            }
+            await saveYearStateToSupabase(client, {
+              ...existingYs,
+              yearSnapshots: nextSnaps,
+            });
+          }
+        } catch {
+          // Non-fatal if yearState row doesn't exist yet
+        }
       }
       touchedTables.push("school_settings");
     }
@@ -1378,8 +1425,8 @@ export async function syncSlicesToSupabase(
       touchedTables.push("office_docs");
     }
 
-    // ৯.৬ শিক্ষাবর্ষ ও মাল্টি-ইয়ার আর্কাইভ
-    if (changes.yearState && typeof changes.yearState === "object") {
+    // ৯.৬ শিক্ষাবর্ষ ও মাল্টি-ইয়ার আর্কাইভ (শুধুমাত্র মাস্টার অ্যাডমিন/ডেভেলপার সম্পূর্ণ আর্কাইভ সেভ করতে পারবেন)
+    if (options.isMaster && changes.yearState && typeof changes.yearState === "object") {
       await saveYearStateToSupabase(client, changes.yearState as Record<string, unknown>);
       touchedTables.push("office_docs");
     }
@@ -4410,10 +4457,11 @@ export async function saveLeadershipProfilesToSupabase(
   }
 }
 
-export const SITE_BRANDING_KEYS = ["faviconUrl"] as const;
+export const SITE_BRANDING_KEYS = ["faviconUrl", "headerLogo"] as const;
 
 export const DEFAULT_SITE_BRANDING: Record<string, string> = {
   faviconUrl: "",
+  headerLogo: "",
 };
 
 export function sanitizeFaviconValue(raw: unknown): string {
@@ -4421,7 +4469,7 @@ export function sanitizeFaviconValue(raw: unknown): string {
   const s = raw.trim();
   if (!s) return "";
   if (/^data:image\/(?:png|jpeg|jpg|webp|gif|x-icon|vnd\.microsoft\.icon);base64,[A-Za-z0-9+/=\r\n]+$/i.test(s)) {
-    return s.length <= 700_000 ? s : "";
+    return s.length <= 1_500_000 ? s : "";
   }
   if (/^\/(?:assets|api\/media)\/[A-Za-z0-9._\-\/]+$/.test(s) && !s.includes("..")) {
     return s.slice(0, 600);
@@ -4440,6 +4488,7 @@ export function sanitizeSiteBranding(
       : DEFAULT_SITE_BRANDING;
   return {
     faviconUrl: sanitizeFaviconValue("faviconUrl" in src ? src.faviconUrl : fb.faviconUrl),
+    headerLogo: sanitizeFaviconValue("headerLogo" in src ? src.headerLogo : fb.headerLogo),
   };
 }
 
@@ -4517,7 +4566,7 @@ export async function uploadFaviconToSupabase(
       ? "gif"
       : "jpg";
   const buffer = Buffer.from(match[2].replace(/\s+/g, ""), "base64");
-  if (!buffer.length || buffer.length > 700_000) {
+  if (!buffer.length || buffer.length > 1_500_000) {
     return { url: "", storagePath: "" };
   }
   const client = getSupabaseClient();

@@ -386,6 +386,7 @@ values (
   52428800,
   array[
     'image/jpeg', 'image/png', 'image/webp', 'image/gif',
+    'image/x-icon', 'image/vnd.microsoft.icon',
     'video/mp4', 'video/webm', 'video/ogg', 'video/quicktime'
   ]
 )

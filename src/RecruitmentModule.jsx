@@ -77,7 +77,10 @@ export function safeAssetUrl(raw) {
   if (typeof raw !== "string") return "";
   const s = raw.trim();
   if (!s) return "";
-  if (/^data:(?:image\/(?:jpeg|jpg|png|webp)|application\/pdf);base64,[A-Za-z0-9+/=\r\n]+$/i.test(s)) {
+  if (/^data:(?:image\/(?:jpeg|jpg|png|webp|gif|x-icon|vnd\.microsoft\.icon)|application\/pdf);base64,[A-Za-z0-9+/=\r\n]+$/i.test(s)) {
+    return s;
+  }
+  if (/^\/(?:assets|api\/media)\/[A-Za-z0-9._\-\/]+$/.test(s) && !s.includes("..")) {
     return s;
   }
   if (/^https?:\/\//i.test(s)) {

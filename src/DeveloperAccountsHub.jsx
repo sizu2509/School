@@ -157,6 +157,7 @@ export default function DeveloperAccountsHub({
   user,
   data,
   setData,
+  onSaveSettings,
   staffAccounts = [],
   onStaffAccountsChange,
   onUpdateSession,
@@ -195,8 +196,9 @@ export default function DeveloperAccountsHub({
   const [revealMasterStoredPw, setRevealMasterStoredPw] = useState(false);
   const [revealDevStoredPw, setRevealDevStoredPw] = useState(false);
 
-  // Website Favicon upload state
+  // Website Favicon & Header Logo upload state
   const [faviconBusy, setFaviconBusy] = useState(false);
+  const [headerLogoBusy, setHeaderLogoBusy] = useState(false);
 
   // Footer Developer Profile & Photo edit/delete state
   const [devProfileForm, setDevProfileForm] = useState(() => pickDevProfileForm(data?.settings));
@@ -350,7 +352,9 @@ export default function DeveloperAccountsHub({
         return;
       }
       const nextUrl = json.faviconUrl || dataUrl;
-      if (setData) {
+      if (onSaveSettings) {
+        await onSaveSettings({ faviconUrl: nextUrl }, { brandingPatch: true, skipServerSync: true });
+      } else if (setData) {
         setData(prev => ({ ...prev, settings: { ...(prev.settings || {}), faviconUrl: nextUrl } }));
       }
       toast && toast(L("ওয়েবসাইটের Favicon সফলভাবে আপডেট হয়েছে", "Website favicon updated"));
@@ -373,7 +377,9 @@ export default function DeveloperAccountsHub({
         toast && toast(json.message || L("ফ্যাভিকন মুছে ফেলা যায়নি", "Could not remove favicon"), true);
         return;
       }
-      if (setData) {
+      if (onSaveSettings) {
+        await onSaveSettings({ faviconUrl: "" }, { brandingPatch: true, skipServerSync: true });
+      } else if (setData) {
         setData(prev => ({ ...prev, settings: { ...(prev.settings || {}), faviconUrl: "" } }));
       }
       toast && toast(L("ওয়েবসাইটের কাস্টম Favicon সরানো হয়েছে", "Website custom favicon removed"));
@@ -381,6 +387,72 @@ export default function DeveloperAccountsHub({
       toast && toast(L("সার্ভার ত্রুটি", "Server error"), true);
     } finally {
       setFaviconBusy(false);
+    }
+  };
+
+  // --- Website Header Logo Handlers ---
+  const handleHeaderLogoUpload = e => {
+    const saveLogoUrl = async url => {
+      setHeaderLogoBusy(true);
+      try {
+        const res = await fetch("/api/school/header-logo", {
+          method: "PUT",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: "Bearer " + authToken,
+          },
+          body: JSON.stringify({ headerLogo: url }),
+        });
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok || !json.ok) {
+          toast && toast(json.message || L("হেডার লোগো আপলোড করা যায়নি", "Failed to save header logo"), true);
+          return;
+        }
+        const nextUrl = json.headerLogo || url;
+        if (onSaveSettings) {
+          await onSaveSettings({ headerLogo: nextUrl }, { brandingPatch: true, skipServerSync: true });
+        } else if (setData) {
+          setData(prev => ({ ...prev, settings: { ...(prev.settings || {}), headerLogo: nextUrl } }));
+        }
+        toast && toast(L("প্রতিষ্ঠানের হেডার লোগো সফলভাবে আপলোড হয়েছে", "Institution header logo updated"));
+      } catch {
+        toast && toast(L("সার্ভার ত্রুটি", "Server error"), true);
+      } finally {
+        setHeaderLogoBusy(false);
+      }
+    };
+    if (onPhoto) {
+      onPhoto(e, saveLogoUrl, { maxSide: 512 });
+      return;
+    }
+    const file = e.target.files && e.target.files[0];
+    e.target.value = "";
+    if (!file || file.size > 5 * 1024 * 1024) return;
+    readFaviconFile(file).then(saveLogoUrl).catch(() => {});
+  };
+
+  const handleHeaderLogoRemove = async () => {
+    setHeaderLogoBusy(true);
+    try {
+      const res = await fetch("/api/school/header-logo", {
+        method: "DELETE",
+        headers: { Authorization: "Bearer " + authToken },
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.ok) {
+        toast && toast(json.message || L("হেডার লোগো মুছে ফেলা যায়নি", "Could not remove header logo"), true);
+        return;
+      }
+      if (onSaveSettings) {
+        await onSaveSettings({ headerLogo: "" }, { brandingPatch: true, skipServerSync: true });
+      } else if (setData) {
+        setData(prev => ({ ...prev, settings: { ...(prev.settings || {}), headerLogo: "" } }));
+      }
+      toast && toast(L("প্রতিষ্ঠানের হেডার লোগো সরানো হয়েছে", "Institution header logo removed"));
+    } catch {
+      toast && toast(L("সার্ভার ত্রুটি", "Server error"), true);
+    } finally {
+      setHeaderLogoBusy(false);
     }
   };
 
@@ -959,6 +1031,7 @@ export default function DeveloperAccountsHub({
     safeFaviconHref(data?.settings?.idLogo) ||
     DEFAULT_FAVICON_SVG_URL;
   const hasCustomFavicon = Boolean(safeFaviconHref(data?.settings?.faviconUrl));
+  const currentHeaderLogoSrc = safeFaviconHref(data?.settings?.headerLogo);
 
   return (
     <div className="dev-section-card">
@@ -986,8 +1059,47 @@ export default function DeveloperAccountsHub({
 
       {tab === "system" && (
         <div style={{ display: "grid", gap: 14 }}>
-          {/* Website Favicon Upload Card */}
-          <div className="card" style={{ borderTop: "4px solid #0ea5e9" }}>
+          {/* Website Header Logo & Favicon Card */}
+          <div className="card" style={{ borderTop: "4px solid #0ea5e9", display: "grid", gap: 14 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap", paddingBottom: 12, borderBottom: "1px dashed var(--line)" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                {currentHeaderLogoSrc ? (
+                  <img
+                    src={currentHeaderLogoSrc}
+                    alt={L("প্রতিষ্ঠানের হেডার লোগো", "Institution Header Logo")}
+                    style={{ width: 46, height: 46, objectFit: "contain", borderRadius: 12, border: "1px solid var(--line)", background: "#fff", padding: 4 }}
+                  />
+                ) : (
+                  <div style={{ width: 46, height: 46, borderRadius: 12, border: "1px dashed var(--line)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 22, background: "rgba(37,99,235,0.06)" }}>🎓</div>
+                )}
+                <div>
+                  <h4 style={{ margin: 0 }}>🏫 {L("প্রতিষ্ঠানের হেডার লোগো (Website Header Logo)", "Institution Header Logo")}</h4>
+                  <div style={{ fontSize: 12.5, color: "var(--muted)", marginTop: 2 }}>
+                    {currentHeaderLogoSrc
+                      ? L("কাস্টম হেডার লোগো সক্রিয় আছে — ওয়েবসাইট ও কনসোলের হেডারে দেখাচ্ছে।", "Custom header logo active in website & console header.")
+                      : L("ওয়েবসাইটের উপরের Header-এ প্রতিষ্ঠানের লোগো বসাতে ছবি আপলোড করুন।", "Upload institution logo to show in website Header.")}
+                  </div>
+                </div>
+              </div>
+              <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                <label className="btn btn-brand btn-sm" style={{ cursor: headerLogoBusy ? "not-allowed" : "pointer", margin: 0 }}>
+                  {headerLogoBusy ? L("আপলোড হচ্ছে…", "Uploading…") : `🏫 ${L("হেডার লোগো আপলোড", "Upload Header Logo")}`}
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp,image/gif,image/*"
+                    disabled={headerLogoBusy}
+                    onChange={handleHeaderLogoUpload}
+                    style={{ display: "none" }}
+                  />
+                </label>
+                {currentHeaderLogoSrc && (
+                  <button type="button" className="mini-btn red" disabled={headerLogoBusy} onClick={handleHeaderLogoRemove}>
+                    🗑 {L("রিমুভ", "Remove")}
+                  </button>
+                )}
+              </div>
+            </div>
+
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
               <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
                 <img

@@ -1308,15 +1308,53 @@ async function syncSlicesToSupabase(changes, removals, options) {
         mapSettingsToDb(incomingSettings)
       ]);
       const hasLeadershipKey = LEADERSHIP_PROFILE_KEYS.some((k) => k in incomingSettings);
+      let savedLeaderMerged = null;
       if (hasLeadershipKey) {
         const existingLeader = await loadLeadershipProfilesFromSupabase(client) || DEFAULT_LEADERSHIP_PROFILES;
-        const cleanLeader = sanitizeLeadershipProfiles(incomingSettings, existingLeader);
-        await saveLeadershipProfilesToSupabase(cleanLeader, client);
+        savedLeaderMerged = sanitizeLeadershipProfiles(incomingSettings, existingLeader);
+        await saveLeadershipProfilesToSupabase(savedLeaderMerged, client);
       }
-      if ("faviconUrl" in incomingSettings) {
+      let savedBrandMerged = null;
+      if (SITE_BRANDING_KEYS.some((k) => k in incomingSettings)) {
         const existingBrand = await loadSiteBrandingFromSupabase(client) || DEFAULT_SITE_BRANDING;
-        const cleanBrand = sanitizeSiteBranding(incomingSettings, existingBrand);
-        await saveSiteBrandingToSupabase(cleanBrand, client);
+        savedBrandMerged = sanitizeSiteBranding(incomingSettings, existingBrand);
+        await saveSiteBrandingToSupabase(savedBrandMerged, client);
+      }
+      if (!options.isMaster || !(changes.yearState && typeof changes.yearState === "object")) {
+        try {
+          const existingYs = await loadYearStateFromSupabase(client);
+          if (existingYs && existingYs.yearSnapshots && typeof existingYs.yearSnapshots === "object" && !Array.isArray(existingYs.yearSnapshots)) {
+            const {
+              yearSnapshots: _omitYs,
+              activeYear: _omitAy,
+              availableYears: _omitAv,
+              ...globalSettingsPatch
+            } = incomingSettings;
+            const nextSnaps = {
+              ...existingYs.yearSnapshots
+            };
+            for (const [yr, snap] of Object.entries(nextSnaps)) {
+              if (snap && typeof snap === "object" && !Array.isArray(snap)) {
+                const sr = snap;
+                const prevSet = sr.settings && typeof sr.settings === "object" && !Array.isArray(sr.settings) ? sr.settings : {};
+                nextSnaps[yr] = {
+                  ...sr,
+                  settings: {
+                    ...prevSet,
+                    ...globalSettingsPatch,
+                    ...savedLeaderMerged || {},
+                    ...savedBrandMerged || {}
+                  }
+                };
+              }
+            }
+            await saveYearStateToSupabase(client, {
+              ...existingYs,
+              yearSnapshots: nextSnaps
+            });
+          }
+        } catch {
+        }
       }
       touchedTables.push("school_settings");
     }
@@ -1660,7 +1698,7 @@ async function syncSlicesToSupabase(changes, removals, options) {
       await saveExamSeatPlansToSupabase(client, incomingExamSeatPlans);
       touchedTables.push("office_docs");
     }
-    if (changes.yearState && typeof changes.yearState === "object") {
+    if (options.isMaster && changes.yearState && typeof changes.yearState === "object") {
       await saveYearStateToSupabase(client, changes.yearState);
       touchedTables.push("office_docs");
     }
@@ -3895,15 +3933,17 @@ async function saveLeadershipProfilesToSupabase(profiles, clientArg) {
     return false;
   }
 }
+var SITE_BRANDING_KEYS = ["faviconUrl", "headerLogo"];
 var DEFAULT_SITE_BRANDING = {
-  faviconUrl: ""
+  faviconUrl: "",
+  headerLogo: ""
 };
 function sanitizeFaviconValue(raw) {
   if (typeof raw !== "string") return "";
   const s = raw.trim();
   if (!s) return "";
   if (/^data:image\/(?:png|jpeg|jpg|webp|gif|x-icon|vnd\.microsoft\.icon);base64,[A-Za-z0-9+/=\r\n]+$/i.test(s)) {
-    return s.length <= 7e5 ? s : "";
+    return s.length <= 15e5 ? s : "";
   }
   if (/^\/(?:assets|api\/media)\/[A-Za-z0-9._\-\/]+$/.test(s) && !s.includes("..")) {
     return s.slice(0, 600);
@@ -3914,7 +3954,8 @@ function sanitizeSiteBranding(raw, fallbackBase) {
   const src = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
   const fb = fallbackBase && typeof fallbackBase === "object" && !Array.isArray(fallbackBase) ? fallbackBase : DEFAULT_SITE_BRANDING;
   return {
-    faviconUrl: sanitizeFaviconValue("faviconUrl" in src ? src.faviconUrl : fb.faviconUrl)
+    faviconUrl: sanitizeFaviconValue("faviconUrl" in src ? src.faviconUrl : fb.faviconUrl),
+    headerLogo: sanitizeFaviconValue("headerLogo" in src ? src.headerLogo : fb.headerLogo)
   };
 }
 async function loadSiteBrandingFromSupabase(clientArg) {
@@ -3965,7 +4006,7 @@ async function uploadFaviconToSupabase(source) {
   const mime = rawMime === "image/jpg" ? "image/jpeg" : rawMime;
   const ext = mime === "image/x-icon" || mime === "image/vnd.microsoft.icon" ? "ico" : mime === "image/png" ? "png" : mime === "image/webp" ? "webp" : mime === "image/gif" ? "gif" : "jpg";
   const buffer = Buffer.from(match[2].replace(/\s+/g, ""), "base64");
-  if (!buffer.length || buffer.length > 7e5) {
+  if (!buffer.length || buffer.length > 15e5) {
     return { url: "", storagePath: "" };
   }
   const client = getSupabaseClient();
@@ -4509,6 +4550,7 @@ function buildAdminStudentPasswordsMap(authMap, secret) {
 }
 function readLocalSchoolStore() {
   return readJsonFile(LOCAL_ADMISSIONS_FILE, {
+    settings: {},
     admissions: [],
     students: [],
     studentCosts: [],
@@ -4787,6 +4829,30 @@ async function persistLeadershipProfiles(profilesInput, fallbackBase) {
     });
   } catch {
   }
+  try {
+    const localStore = readLocalSchoolStore();
+    localStore.settings = {
+      ...localStore.settings && typeof localStore.settings === "object" ? localStore.settings : {},
+      ...cleanProfiles
+    };
+    if (localStore.yearState && typeof localStore.yearState === "object") {
+      const ys = { ...localStore.yearState };
+      if (ys.yearSnapshots && typeof ys.yearSnapshots === "object" && !Array.isArray(ys.yearSnapshots)) {
+        const nextSnaps = { ...ys.yearSnapshots };
+        for (const [yr, snap] of Object.entries(nextSnaps)) {
+          if (snap && typeof snap === "object" && !Array.isArray(snap)) {
+            const sr = snap;
+            const prevSet = sr.settings && typeof sr.settings === "object" && !Array.isArray(sr.settings) ? sr.settings : {};
+            nextSnaps[yr] = { ...sr, settings: { ...prevSet, ...cleanProfiles } };
+          }
+        }
+        ys.yearSnapshots = nextSnaps;
+        localStore.yearState = ys;
+      }
+    }
+    writeLocalSchoolStore(localStore);
+  } catch {
+  }
   if (getSupabaseConfig().configured) {
     await saveLeadershipProfilesToSupabase(cleanProfiles);
   }
@@ -4827,6 +4893,13 @@ async function persistSiteBranding(brandingInput, fallbackBase) {
     } catch {
     }
   }
+  if (clean.headerLogo && clean.headerLogo.startsWith("data:image/")) {
+    try {
+      const uploaded = await uploadFaviconToSupabase(clean.headerLogo);
+      if (uploaded.url) clean.headerLogo = uploaded.url;
+    } catch {
+    }
+  }
   const now = (/* @__PURE__ */ new Date()).toISOString();
   try {
     writeJsonFile(SITE_BRANDING_FILE, {
@@ -4834,6 +4907,30 @@ async function persistSiteBranding(brandingInput, fallbackBase) {
       updatedAt: now,
       branding: clean
     });
+  } catch {
+  }
+  try {
+    const localStore = readLocalSchoolStore();
+    localStore.settings = {
+      ...localStore.settings && typeof localStore.settings === "object" ? localStore.settings : {},
+      ...clean
+    };
+    if (localStore.yearState && typeof localStore.yearState === "object") {
+      const ys = { ...localStore.yearState };
+      if (ys.yearSnapshots && typeof ys.yearSnapshots === "object" && !Array.isArray(ys.yearSnapshots)) {
+        const nextSnaps = { ...ys.yearSnapshots };
+        for (const [yr, snap] of Object.entries(nextSnaps)) {
+          if (snap && typeof snap === "object" && !Array.isArray(snap)) {
+            const sr = snap;
+            const prevSet = sr.settings && typeof sr.settings === "object" && !Array.isArray(sr.settings) ? sr.settings : {};
+            nextSnaps[yr] = { ...sr, settings: { ...prevSet, ...clean } };
+          }
+        }
+        ys.yearSnapshots = nextSnaps;
+        localStore.yearState = ys;
+      }
+    }
+    writeLocalSchoolStore(localStore);
   } catch {
   }
   if (getSupabaseConfig().configured) {
@@ -5218,7 +5315,7 @@ function createApiApp() {
     if (req.body && typeof req.body === "object" && Object.keys(req.body).length > 0) {
       reqWithFlag._body = true;
     }
-    if (req.path === "/api/school/sync" || req.path === "/api/media/upload" || req.path === "/api/school/scan-birth-certificate" || req.path === "/api/school/admissions" || req.path === "/api/student/payments" || req.path === "/api/school/admin-payments" || req.path === "/api/developer/profile" || req.path === "/api/school/favicon" || req.path.startsWith("/api/school/staff-accounts")) {
+    if (req.path === "/api/school/sync" || req.path === "/api/media/upload" || req.path === "/api/school/scan-birth-certificate" || req.path === "/api/school/admissions" || req.path === "/api/student/payments" || req.path === "/api/school/admin-payments" || req.path === "/api/developer/profile" || req.path === "/api/school/favicon" || req.path === "/api/school/header-logo" || req.path.startsWith("/api/school/staff-accounts")) {
       return next();
     }
     return smallJsonParser(req, res, next);
@@ -6080,11 +6177,21 @@ function createApiApp() {
           }
         });
       }
+      const localStore = readLocalSchoolStore();
+      const offlineSettingsBase = localStore.settings && typeof localStore.settings === "object" && Object.keys(localStore.settings).length > 0 ? scrubSettingsForRestricted(localStore.settings) : void 0;
+      const offlineSettingsMerged = offlineSettingsBase || devProf || leaderProf || siteBrand ? mergeDeveloperProfileIntoSettings(
+        mergeSiteBrandingIntoSettings(
+          mergeLeadershipIntoSettings(offlineSettingsBase || {}, leaderProf),
+          siteBrand
+        ),
+        devProf
+      ) : void 0;
       res.json({
         ...snap,
         ...devProf ? { developerProfile: devProf } : {},
         ...leaderProf ? { leadershipProfiles: leaderProf } : {},
-        ...siteBrand ? { siteBranding: siteBrand } : {}
+        ...siteBrand ? { siteBranding: siteBrand } : {},
+        ...offlineSettingsMerged ? { settings: offlineSettingsMerged } : {}
       });
     } catch {
       res.status(500).json({ ok: false, configured: getSupabaseConfig().configured, schemaReady: false, data: null });
@@ -6849,11 +6956,20 @@ function createApiApp() {
         resolveLeadershipProfiles(),
         resolveSiteBranding()
       ]);
+      const localBaseSettings = localStore.settings && typeof localStore.settings === "object" && Object.keys(localStore.settings).length > 0 ? scrubSettingsForRestricted(localStore.settings) : void 0;
+      const mergedLocalSettings = localBaseSettings || devProfLocal || leaderProfLocal || siteBrandLocal ? mergeDeveloperProfileIntoSettings(
+        mergeSiteBrandingIntoSettings(
+          mergeLeadershipIntoSettings(localBaseSettings || {}, leaderProfLocal),
+          siteBrandLocal
+        ),
+        devProfLocal
+      ) : void 0;
       return res.json({
         ok: true,
         configured: snap.configured,
         schemaReady: snap.schemaReady,
         data: {
+          ...mergedLocalSettings ? { settings: mergedLocalSettings } : {},
           admissions: allowAdmissionsLocal ? localStore.admissions : [],
           students: allowStudentsLocal ? localStore.students : [],
           studentCosts: allowFeesLocal ? localStore.studentCosts : [],
@@ -7108,7 +7224,7 @@ function createApiApp() {
           const savedLeader = await persistLeadershipProfiles(sObj, existingLeader);
           sObj = { ...sObj, ...savedLeader };
         }
-        if ("faviconUrl" in sObj) {
+        if (SITE_BRANDING_KEYS.some((k) => k in sObj)) {
           const existingBrand = await resolveSiteBranding();
           const savedBrand = await persistSiteBranding(sObj, existingBrand);
           sObj = { ...sObj, ...savedBrand };
@@ -7210,12 +7326,40 @@ function createApiApp() {
         }
         localStore.paymentHistory = Array.from(byId.values());
       }
-      if (changes.yearState && typeof changes.yearState === "object") {
+      if ((isMasterUser || allowedEditSlices?.has("settings")) && changes.settings && typeof changes.settings === "object" && !Array.isArray(changes.settings)) {
+        const cleanSetForLocal = scrubSettingsForRestricted(changes.settings);
+        localStore.settings = {
+          ...localStore.settings && typeof localStore.settings === "object" ? localStore.settings : {},
+          ...cleanSetForLocal
+        };
+        if ((!isMasterUser || !(changes.yearState && typeof changes.yearState === "object")) && localStore.yearState && typeof localStore.yearState === "object") {
+          const ys = { ...localStore.yearState };
+          if (ys.yearSnapshots && typeof ys.yearSnapshots === "object" && !Array.isArray(ys.yearSnapshots)) {
+            const nextSnaps = { ...ys.yearSnapshots };
+            for (const [yr, snap] of Object.entries(nextSnaps)) {
+              if (snap && typeof snap === "object" && !Array.isArray(snap)) {
+                const sr = snap;
+                const prevSet = sr.settings && typeof sr.settings === "object" && !Array.isArray(sr.settings) ? sr.settings : {};
+                nextSnaps[yr] = { ...sr, settings: { ...prevSet, ...cleanSetForLocal } };
+              }
+            }
+            ys.yearSnapshots = nextSnaps;
+            localStore.yearState = ys;
+          }
+        }
+      }
+      if (isMasterUser && changes.yearState && typeof changes.yearState === "object") {
         const ys = changes.yearState;
         localStore.yearState = ys;
         const activeYr = String(ys.activeYear || "").trim();
         const snaps = ys.yearSnapshots && typeof ys.yearSnapshots === "object" ? ys.yearSnapshots : {};
         const activeSnap = activeYr ? snaps[activeYr] : void 0;
+        if (activeSnap?.settings && typeof activeSnap.settings === "object" && !Array.isArray(activeSnap.settings)) {
+          localStore.settings = {
+            ...localStore.settings && typeof localStore.settings === "object" ? localStore.settings : {},
+            ...activeSnap.settings
+          };
+        }
         if (activeSnap && Array.isArray(activeSnap.paymentHistory) && activeSnap.paymentHistory.length === 0 && !Array.isArray(changes.paymentHistory)) {
           localStore.paymentHistory = [];
         }
@@ -8638,8 +8782,46 @@ function createApiApp() {
           message: "\u0993\u09AF\u09BC\u09C7\u09AC\u09B8\u09BE\u0987\u099F \u09AB\u09CD\u09AF\u09BE\u09AD\u09BF\u0995\u09A8 \u09AE\u09C1\u099B\u09C7 \u09AB\u09C7\u09B2\u09BE\u09B0 \u0985\u09A8\u09C1\u09AE\u09A4\u09BF \u09B6\u09C1\u09A7\u09C1\u09AE\u09BE\u09A4\u09CD\u09B0 \u0985\u09CD\u09AF\u09BE\u09A1\u09AE\u09BF\u09A8 \u09AC\u09BE \u09A1\u09C7\u09AD\u09C7\u09B2\u09AA\u09BE\u09B0\u09C7\u09B0 \u0986\u099B\u09C7\u0964"
         });
       }
-      const saved = await persistSiteBranding({ faviconUrl: "" }, DEFAULT_SITE_BRANDING);
+      const existing = await resolveSiteBranding() || DEFAULT_SITE_BRANDING;
+      const saved = await persistSiteBranding({ ...existing, faviconUrl: "" }, existing);
       return res.json({ ok: true, faviconUrl: saved.faviconUrl || "" });
+    }
+  );
+  app2.get("/api/school/header-logo", async (_req, res) => {
+    const brand = await resolveSiteBranding() || { ...DEFAULT_SITE_BRANDING };
+    return res.json({ ok: true, headerLogo: brand.headerLogo || "" });
+  });
+  app2.put(
+    "/api/school/header-logo",
+    requireAuth,
+    express.json({ limit: "3mb" }),
+    async (req, res) => {
+      const u = req.authUser;
+      if (u.role === "student" || !isMasterAdminUser(u) && !canEditAnyModule(u, ["settings"])) {
+        return res.status(403).json({
+          ok: false,
+          message: "\u09AA\u09CD\u09B0\u09A4\u09BF\u09B7\u09CD\u09A0\u09BE\u09A8\u09C7\u09B0 \u09B9\u09C7\u09A1\u09BE\u09B0 \u09B2\u09CB\u0997\u09CB \u09AA\u09B0\u09BF\u09AC\u09B0\u09CD\u09A4\u09A8\u09C7\u09B0 \u0985\u09A8\u09C1\u09AE\u09A4\u09BF \u09B6\u09C1\u09A7\u09C1\u09AE\u09BE\u09A4\u09CD\u09B0 \u0985\u09CD\u09AF\u09BE\u09A1\u09AE\u09BF\u09A8 \u09AC\u09BE \u09A1\u09C7\u09AD\u09C7\u09B2\u09AA\u09BE\u09B0\u09C7\u09B0 \u0986\u099B\u09C7\u0964"
+        });
+      }
+      const existing = await resolveSiteBranding() || DEFAULT_SITE_BRANDING;
+      const saved = await persistSiteBranding({ ...existing, headerLogo: req.body?.headerLogo || "" }, existing);
+      return res.json({ ok: true, headerLogo: saved.headerLogo || "" });
+    }
+  );
+  app2.delete(
+    "/api/school/header-logo",
+    requireAuth,
+    async (req, res) => {
+      const u = req.authUser;
+      if (u.role === "student" || !isMasterAdminUser(u) && !canEditAnyModule(u, ["settings"])) {
+        return res.status(403).json({
+          ok: false,
+          message: "\u09AA\u09CD\u09B0\u09A4\u09BF\u09B7\u09CD\u09A0\u09BE\u09A8\u09C7\u09B0 \u09B9\u09C7\u09A1\u09BE\u09B0 \u09B2\u09CB\u0997\u09CB \u09AE\u09C1\u099B\u09C7 \u09AB\u09C7\u09B2\u09BE\u09B0 \u0985\u09A8\u09C1\u09AE\u09A4\u09BF \u09B6\u09C1\u09A7\u09C1\u09AE\u09BE\u09A4\u09CD\u09B0 \u0985\u09CD\u09AF\u09BE\u09A1\u09AE\u09BF\u09A8 \u09AC\u09BE \u09A1\u09C7\u09AD\u09C7\u09B2\u09AA\u09BE\u09B0\u09C7\u09B0 \u0986\u099B\u09C7\u0964"
+        });
+      }
+      const existing = await resolveSiteBranding() || DEFAULT_SITE_BRANDING;
+      const saved = await persistSiteBranding({ ...existing, headerLogo: "" }, existing);
+      return res.json({ ok: true, headerLogo: saved.headerLogo || "" });
     }
   );
   app2.get(

@@ -302,6 +302,28 @@ img{max-width:100%;display:block}
   border:2px solid rgba(255,255,255,.82);
   box-shadow:0 0 0 5px rgba(255,255,255,.45), 0 10px 26px rgba(37,99,235,.28);
   transition:transform .32s cubic-bezier(.22,1,.36,1),box-shadow .3s ease;
+  overflow:hidden;
+}
+.logo-badge.has-img{
+  background:rgba(255,255,255,.96);
+  padding:4px;
+}
+.logo-badge-img{
+  width:100%;
+  height:100%;
+  object-fit:contain;
+  border-radius:50%;
+  display:block;
+}
+.foot-school-logo{
+  width:32px;
+  height:32px;
+  object-fit:contain;
+  border-radius:8px;
+  background:rgba(255,255,255,.95);
+  padding:2px;
+  flex:none;
+  box-shadow:0 4px 10px rgba(2,6,23,.25);
 }
 .site-head:hover .logo-badge{transform:scale(1.06) rotate(-4deg);box-shadow:0 0 0 6px rgba(191,219,254,.65), 0 14px 30px rgba(37,99,235,.36)}
 .school-name{font-size:clamp(22px,3.6vw,33px);font-weight:700;line-height:1.18;margin:0;color:var(--ink)}
@@ -1100,6 +1122,16 @@ img{max-width:100%;display:block}
   border-right:1px solid rgba(191,219,254,.28);
   box-shadow:8px 0 32px rgba(15,36,74,.18), inset -1px 0 0 rgba(255,255,255,.12);
 }
+.sidebar .side-school-head{display:flex;align-items:center;gap:10px;padding:0 8px}
+.sidebar .side-school-logo{width:40px;height:40px;border-radius:10px;object-fit:contain;background:rgba(255,255,255,.96);padding:3px;border:1px solid rgba(255,255,255,.6);box-shadow:0 6px 14px rgba(2,6,23,.25);flex:none}
+.sidebar .side-school-fallback{width:40px;height:40px;border-radius:10px;display:flex;align-items:center;justify-content:center;font-size:20px;background:rgba(255,255,255,.14);border:1px dashed rgba(191,219,254,.55);flex:none}
+.sidebar .side-school-head .s-school{padding:0}
+.sidebar .side-logo-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:6px 8px 2px}
+.sidebar .side-logo-btn{display:inline-flex;align-items:center;gap:5px;padding:4px 9px;border-radius:8px;font-size:12px;font-weight:700;color:#e0f2fe;background:rgba(255,255,255,.14);border:1px solid rgba(191,219,254,.36);cursor:pointer;transition:background .18s ease,border-color .18s ease}
+.sidebar .side-logo-btn:hover{background:rgba(255,255,255,.24);border-color:rgba(255,255,255,.6)}
+.sidebar .side-logo-btn.is-busy{opacity:.65;cursor:not-allowed}
+.sidebar .side-logo-del{padding:4px 8px;border-radius:8px;font-size:12px;font-weight:700;color:#fecaca;background:rgba(239,68,68,.24);border:1px solid rgba(252,165,165,.45);cursor:pointer;line-height:1.2}
+.sidebar .side-logo-del:hover{background:rgba(239,68,68,.42)}
 .sidebar .s-school{font-weight:700;color:#fff;font-size:18.5px;line-height:1.3;padding:0 8px}
 .sidebar .s-role{padding:0 8px;font-size:14.5px;color:#bfdbfe;margin-bottom:6px}
 .admin-chip{
@@ -1861,9 +1893,13 @@ code.inline{font-family:var(--mono);background:var(--surface2);padding:1px 6px;b
   box-shadow:inset 0 1px 0 rgba(255,255,255,.28), 0 16px 36px rgba(15,36,74,.2);
 }
 .dash-simple-head h2{margin:0;font-size:clamp(21px,2.6vw,28px);line-height:1.2;color:#fff;text-wrap:balance}
+.dash-head-brand{display:flex;align-items:center;gap:14px;min-width:0}
+.dash-head-logo{width:54px;height:54px;border-radius:14px;object-fit:contain;background:rgba(255,255,255,.96);padding:4px;border:2px solid rgba(255,255,255,.72);box-shadow:0 8px 20px rgba(2,6,23,.25);flex:none}
+.dash-head-fallback{width:54px;height:54px;border-radius:14px;display:flex;align-items:center;justify-content:center;font-size:26px;background:rgba(255,255,255,.16);border:1.5px dashed rgba(255,255,255,.55);flex:none}
 .dash-simple-meta{margin:5px 0 0;font-size:15px;font-weight:600;color:rgba(235,245,255,.94)}
 .dash-simple-head-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .dash-head-btn{
+  display:inline-flex;align-items:center;gap:6px;cursor:pointer;
   min-height:40px;padding:7px 15px;border-radius:11px;
   border:1px solid rgba(255,255,255,.34);
   background:rgba(255,255,255,.16);color:#fff;

@@ -50,6 +50,7 @@ import {
   sanitizeLeadershipProfiles,
   loadLeadershipProfilesFromSupabase,
   saveLeadershipProfilesToSupabase,
+  SITE_BRANDING_KEYS,
   DEFAULT_SITE_BRANDING,
   sanitizeSiteBranding,
   loadSiteBrandingFromSupabase,
@@ -780,6 +781,7 @@ function buildAdminStudentPasswordsMap(
 }
 
 interface LocalSchoolStore {
+  settings?: Record<string, unknown>;
   admissions: Record<string, unknown>[];
   students: Record<string, unknown>[];
   studentCosts: Record<string, unknown>[];
@@ -791,6 +793,7 @@ interface LocalSchoolStore {
 
 function readLocalSchoolStore(): LocalSchoolStore {
   return readJsonFile<LocalSchoolStore>(LOCAL_ADMISSIONS_FILE, {
+    settings: {},
     admissions: [],
     students: [],
     studentCosts: [],
@@ -1165,6 +1168,34 @@ async function persistLeadershipProfiles(
   } catch {
     // Ignore read-only FS
   }
+  try {
+    const localStore = readLocalSchoolStore();
+    localStore.settings = {
+      ...(localStore.settings && typeof localStore.settings === "object" ? localStore.settings : {}),
+      ...cleanProfiles,
+    };
+    if (localStore.yearState && typeof localStore.yearState === "object") {
+      const ys = { ...localStore.yearState };
+      if (ys.yearSnapshots && typeof ys.yearSnapshots === "object" && !Array.isArray(ys.yearSnapshots)) {
+        const nextSnaps: Record<string, unknown> = { ...(ys.yearSnapshots as Record<string, unknown>) };
+        for (const [yr, snap] of Object.entries(nextSnaps)) {
+          if (snap && typeof snap === "object" && !Array.isArray(snap)) {
+            const sr = snap as Record<string, unknown>;
+            const prevSet =
+              sr.settings && typeof sr.settings === "object" && !Array.isArray(sr.settings)
+                ? (sr.settings as Record<string, unknown>)
+                : {};
+            nextSnaps[yr] = { ...sr, settings: { ...prevSet, ...cleanProfiles } };
+          }
+        }
+        ys.yearSnapshots = nextSnaps;
+        localStore.yearState = ys;
+      }
+    }
+    writeLocalSchoolStore(localStore);
+  } catch {
+    // Non-fatal
+  }
   if (getSupabaseConfig().configured) {
     await saveLeadershipProfilesToSupabase(cleanProfiles);
   }
@@ -1225,6 +1256,14 @@ async function persistSiteBranding(
       // Keep sanitized data URL fallback
     }
   }
+  if (clean.headerLogo && clean.headerLogo.startsWith("data:image/")) {
+    try {
+      const uploaded = await uploadFaviconToSupabase(clean.headerLogo);
+      if (uploaded.url) clean.headerLogo = uploaded.url;
+    } catch {
+      // Keep sanitized data URL fallback
+    }
+  }
   const now = new Date().toISOString();
   try {
     writeJsonFile(SITE_BRANDING_FILE, {
@@ -1234,6 +1273,34 @@ async function persistSiteBranding(
     });
   } catch {
     // Ignore read-only FS
+  }
+  try {
+    const localStore = readLocalSchoolStore();
+    localStore.settings = {
+      ...(localStore.settings && typeof localStore.settings === "object" ? localStore.settings : {}),
+      ...clean,
+    };
+    if (localStore.yearState && typeof localStore.yearState === "object") {
+      const ys = { ...localStore.yearState };
+      if (ys.yearSnapshots && typeof ys.yearSnapshots === "object" && !Array.isArray(ys.yearSnapshots)) {
+        const nextSnaps: Record<string, unknown> = { ...(ys.yearSnapshots as Record<string, unknown>) };
+        for (const [yr, snap] of Object.entries(nextSnaps)) {
+          if (snap && typeof snap === "object" && !Array.isArray(snap)) {
+            const sr = snap as Record<string, unknown>;
+            const prevSet =
+              sr.settings && typeof sr.settings === "object" && !Array.isArray(sr.settings)
+                ? (sr.settings as Record<string, unknown>)
+                : {};
+            nextSnaps[yr] = { ...sr, settings: { ...prevSet, ...clean } };
+          }
+        }
+        ys.yearSnapshots = nextSnaps;
+        localStore.yearState = ys;
+      }
+    }
+    writeLocalSchoolStore(localStore);
+  } catch {
+    // Non-fatal
   }
   if (getSupabaseConfig().configured) {
     await saveSiteBrandingToSupabase(clean);
@@ -1700,6 +1767,7 @@ export function createApiApp(): express.Express {
       req.path === "/api/school/admin-payments" ||
       req.path === "/api/developer/profile" ||
       req.path === "/api/school/favicon" ||
+      req.path === "/api/school/header-logo" ||
       req.path.startsWith("/api/school/staff-accounts")
     ) {
       return next();
@@ -2682,11 +2750,27 @@ export function createApiApp(): express.Express {
           },
         });
       }
+      const localStore = readLocalSchoolStore();
+      const offlineSettingsBase =
+        localStore.settings && typeof localStore.settings === "object" && Object.keys(localStore.settings).length > 0
+          ? scrubSettingsForRestricted(localStore.settings)
+          : undefined;
+      const offlineSettingsMerged =
+        offlineSettingsBase || devProf || leaderProf || siteBrand
+          ? mergeDeveloperProfileIntoSettings(
+              mergeSiteBrandingIntoSettings(
+                mergeLeadershipIntoSettings(offlineSettingsBase || {}, leaderProf),
+                siteBrand
+              ),
+              devProf
+            )
+          : undefined;
       res.json({
         ...snap,
         ...(devProf ? { developerProfile: devProf } : {}),
         ...(leaderProf ? { leadershipProfiles: leaderProf } : {}),
         ...(siteBrand ? { siteBranding: siteBrand } : {}),
+        ...(offlineSettingsMerged ? { settings: offlineSettingsMerged } : {}),
       });
     } catch {
       res.status(500).json({ ok: false, configured: getSupabaseConfig().configured, schemaReady: false, data: null });
@@ -3626,11 +3710,26 @@ export function createApiApp(): express.Express {
         resolveLeadershipProfiles(),
         resolveSiteBranding(),
       ]);
+      const localBaseSettings =
+        localStore.settings && typeof localStore.settings === "object" && Object.keys(localStore.settings).length > 0
+          ? scrubSettingsForRestricted(localStore.settings)
+          : undefined;
+      const mergedLocalSettings =
+        localBaseSettings || devProfLocal || leaderProfLocal || siteBrandLocal
+          ? mergeDeveloperProfileIntoSettings(
+              mergeSiteBrandingIntoSettings(
+                mergeLeadershipIntoSettings(localBaseSettings || {}, leaderProfLocal),
+                siteBrandLocal
+              ),
+              devProfLocal
+            )
+          : undefined;
       return res.json({
         ok: true,
         configured: snap.configured,
         schemaReady: snap.schemaReady,
         data: {
+          ...(mergedLocalSettings ? { settings: mergedLocalSettings } : {}),
           admissions: allowAdmissionsLocal ? localStore.admissions : [],
           students: allowStudentsLocal ? localStore.students : [],
           studentCosts: allowFeesLocal ? localStore.studentCosts : [],
@@ -3938,7 +4037,7 @@ export function createApiApp(): express.Express {
           const savedLeader = await persistLeadershipProfiles(sObj, existingLeader);
           sObj = { ...sObj, ...savedLeader };
         }
-        if ("faviconUrl" in sObj) {
+        if (SITE_BRANDING_KEYS.some((k) => k in sObj)) {
           const existingBrand = await resolveSiteBranding();
           const savedBrand = await persistSiteBranding(sObj, existingBrand);
           sObj = { ...sObj, ...savedBrand };
@@ -4044,7 +4143,36 @@ export function createApiApp(): express.Express {
         }
         localStore.paymentHistory = Array.from(byId.values());
       }
-      if (changes.yearState && typeof changes.yearState === "object") {
+      if ((isMasterUser || allowedEditSlices?.has("settings")) && changes.settings && typeof changes.settings === "object" && !Array.isArray(changes.settings)) {
+        const cleanSetForLocal = scrubSettingsForRestricted(changes.settings) as Record<string, unknown>;
+        localStore.settings = {
+          ...(localStore.settings && typeof localStore.settings === "object" ? localStore.settings : {}),
+          ...cleanSetForLocal,
+        };
+        if (
+          (!isMasterUser || !(changes.yearState && typeof changes.yearState === "object")) &&
+          localStore.yearState &&
+          typeof localStore.yearState === "object"
+        ) {
+          const ys = { ...localStore.yearState };
+          if (ys.yearSnapshots && typeof ys.yearSnapshots === "object" && !Array.isArray(ys.yearSnapshots)) {
+            const nextSnaps: Record<string, unknown> = { ...(ys.yearSnapshots as Record<string, unknown>) };
+            for (const [yr, snap] of Object.entries(nextSnaps)) {
+              if (snap && typeof snap === "object" && !Array.isArray(snap)) {
+                const sr = snap as Record<string, unknown>;
+                const prevSet =
+                  sr.settings && typeof sr.settings === "object" && !Array.isArray(sr.settings)
+                    ? (sr.settings as Record<string, unknown>)
+                    : {};
+                nextSnaps[yr] = { ...sr, settings: { ...prevSet, ...cleanSetForLocal } };
+              }
+            }
+            ys.yearSnapshots = nextSnaps;
+            localStore.yearState = ys;
+          }
+        }
+      }
+      if (isMasterUser && changes.yearState && typeof changes.yearState === "object") {
         const ys = changes.yearState as Record<string, unknown>;
         localStore.yearState = ys;
         const activeYr = String(ys.activeYear || "").trim();
@@ -4053,6 +4181,12 @@ export function createApiApp(): express.Express {
             ? (ys.yearSnapshots as Record<string, Record<string, unknown>>)
             : {};
         const activeSnap = activeYr ? snaps[activeYr] : undefined;
+        if (activeSnap?.settings && typeof activeSnap.settings === "object" && !Array.isArray(activeSnap.settings)) {
+          localStore.settings = {
+            ...(localStore.settings && typeof localStore.settings === "object" ? localStore.settings : {}),
+            ...(activeSnap.settings as Record<string, unknown>),
+          };
+        }
         if (
           activeSnap &&
           Array.isArray(activeSnap.paymentHistory) &&
@@ -5746,8 +5880,53 @@ export function createApiApp(): express.Express {
           message: "ওয়েবসাইট ফ্যাভিকন মুছে ফেলার অনুমতি শুধুমাত্র অ্যাডমিন বা ডেভেলপারের আছে।",
         });
       }
-      const saved = await persistSiteBranding({ faviconUrl: "" }, DEFAULT_SITE_BRANDING);
+      const existing = (await resolveSiteBranding()) || DEFAULT_SITE_BRANDING;
+      const saved = await persistSiteBranding({ ...existing, faviconUrl: "" }, existing);
       return res.json({ ok: true, faviconUrl: saved.faviconUrl || "" });
+    }
+  );
+
+  // ============================================================
+  // WEBSITE HEADER LOGO (Admin Settings)
+  // ============================================================
+
+  app.get("/api/school/header-logo", async (_req: Request, res: Response) => {
+    const brand = (await resolveSiteBranding()) || { ...DEFAULT_SITE_BRANDING };
+    return res.json({ ok: true, headerLogo: brand.headerLogo || "" });
+  });
+
+  app.put(
+    "/api/school/header-logo",
+    requireAuth,
+    express.json({ limit: "3mb" }),
+    async (req: AuthedRequest, res: Response) => {
+      const u = req.authUser!;
+      if (u.role === "student" || (!isMasterAdminUser(u) && !canEditAnyModule(u, ["settings"]))) {
+        return res.status(403).json({
+          ok: false,
+          message: "প্রতিষ্ঠানের হেডার লোগো পরিবর্তনের অনুমতি শুধুমাত্র অ্যাডমিন বা ডেভেলপারের আছে।",
+        });
+      }
+      const existing = (await resolveSiteBranding()) || DEFAULT_SITE_BRANDING;
+      const saved = await persistSiteBranding({ ...existing, headerLogo: req.body?.headerLogo || "" }, existing);
+      return res.json({ ok: true, headerLogo: saved.headerLogo || "" });
+    }
+  );
+
+  app.delete(
+    "/api/school/header-logo",
+    requireAuth,
+    async (req: AuthedRequest, res: Response) => {
+      const u = req.authUser!;
+      if (u.role === "student" || (!isMasterAdminUser(u) && !canEditAnyModule(u, ["settings"]))) {
+        return res.status(403).json({
+          ok: false,
+          message: "প্রতিষ্ঠানের হেডার লোগো মুছে ফেলার অনুমতি শুধুমাত্র অ্যাডমিন বা ডেভেলপারের আছে।",
+        });
+      }
+      const existing = (await resolveSiteBranding()) || DEFAULT_SITE_BRANDING;
+      const saved = await persistSiteBranding({ ...existing, headerLogo: "" }, existing);
+      return res.json({ ok: true, headerLogo: saved.headerLogo || "" });
     }
   );
 
