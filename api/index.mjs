@@ -3933,11 +3933,44 @@ async function saveLeadershipProfilesToSupabase(profiles, clientArg) {
     return false;
   }
 }
-var SITE_BRANDING_KEYS = ["faviconUrl", "headerLogo"];
+var SITE_BRANDING_KEYS = [
+  "faviconUrl",
+  "headerLogo",
+  "themeHeaderColor1",
+  "themeHeaderColor2",
+  "themeBodyColor1",
+  "themeBodyColor2",
+  "themeFooterColor1",
+  "themeFooterColor2",
+  "themeGlassAnimSpeed"
+];
 var DEFAULT_SITE_BRANDING = {
   faviconUrl: "",
-  headerLogo: ""
+  headerLogo: "",
+  themeHeaderColor1: "",
+  themeHeaderColor2: "",
+  themeBodyColor1: "",
+  themeBodyColor2: "",
+  themeFooterColor1: "",
+  themeFooterColor2: "",
+  themeGlassAnimSpeed: "normal"
 };
+function sanitizeThemeHexValue(raw) {
+  if (typeof raw !== "string") return "";
+  const s = raw.trim();
+  if (!s) return "";
+  if (/^#[0-9a-fA-F]{6}$/.test(s)) return s.toLowerCase();
+  const short = s.match(/^#([0-9a-fA-F]{3})$/);
+  if (short) {
+    const h = short[1];
+    return `#${h[0]}${h[0]}${h[1]}${h[1]}${h[2]}${h[2]}`.toLowerCase();
+  }
+  return "";
+}
+function sanitizeThemeSpeedValue(raw) {
+  const v = typeof raw === "string" ? raw.trim().toLowerCase() : "";
+  return v === "calm" || v === "vivid" ? v : "normal";
+}
 function sanitizeFaviconValue(raw) {
   if (typeof raw !== "string") return "";
   const s = raw.trim();
@@ -3955,7 +3988,14 @@ function sanitizeSiteBranding(raw, fallbackBase) {
   const fb = fallbackBase && typeof fallbackBase === "object" && !Array.isArray(fallbackBase) ? fallbackBase : DEFAULT_SITE_BRANDING;
   return {
     faviconUrl: sanitizeFaviconValue("faviconUrl" in src ? src.faviconUrl : fb.faviconUrl),
-    headerLogo: sanitizeFaviconValue("headerLogo" in src ? src.headerLogo : fb.headerLogo)
+    headerLogo: sanitizeFaviconValue("headerLogo" in src ? src.headerLogo : fb.headerLogo),
+    themeHeaderColor1: sanitizeThemeHexValue("themeHeaderColor1" in src ? src.themeHeaderColor1 : fb.themeHeaderColor1),
+    themeHeaderColor2: sanitizeThemeHexValue("themeHeaderColor2" in src ? src.themeHeaderColor2 : fb.themeHeaderColor2),
+    themeBodyColor1: sanitizeThemeHexValue("themeBodyColor1" in src ? src.themeBodyColor1 : fb.themeBodyColor1),
+    themeBodyColor2: sanitizeThemeHexValue("themeBodyColor2" in src ? src.themeBodyColor2 : fb.themeBodyColor2),
+    themeFooterColor1: sanitizeThemeHexValue("themeFooterColor1" in src ? src.themeFooterColor1 : fb.themeFooterColor1),
+    themeFooterColor2: sanitizeThemeHexValue("themeFooterColor2" in src ? src.themeFooterColor2 : fb.themeFooterColor2),
+    themeGlassAnimSpeed: sanitizeThemeSpeedValue("themeGlassAnimSpeed" in src ? src.themeGlassAnimSpeed : fb.themeGlassAnimSpeed)
   };
 }
 async function loadSiteBrandingFromSupabase(clientArg) {
@@ -8822,6 +8862,75 @@ function createApiApp() {
       const existing = await resolveSiteBranding() || DEFAULT_SITE_BRANDING;
       const saved = await persistSiteBranding({ ...existing, headerLogo: "" }, existing);
       return res.json({ ok: true, headerLogo: saved.headerLogo || "" });
+    }
+  );
+  const THEME_KEYS = [
+    "themeHeaderColor1",
+    "themeHeaderColor2",
+    "themeBodyColor1",
+    "themeBodyColor2",
+    "themeFooterColor1",
+    "themeFooterColor2",
+    "themeGlassAnimSpeed"
+  ];
+  const pickThemeFields = (brand) => {
+    const out = {};
+    for (const k of THEME_KEYS) out[k] = brand[k] || "";
+    if (!out.themeGlassAnimSpeed) out.themeGlassAnimSpeed = "normal";
+    return out;
+  };
+  app2.get("/api/school/theme", async (_req, res) => {
+    const brand = await resolveSiteBranding() || { ...DEFAULT_SITE_BRANDING };
+    return res.json({ ok: true, theme: pickThemeFields(brand) });
+  });
+  app2.put(
+    "/api/school/theme",
+    requireAuth,
+    express.json({ limit: "256kb" }),
+    async (req, res) => {
+      const u = req.authUser;
+      if (u.role === "student" || !isMasterAdminUser(u) && !canEditAnyModule(u, ["settings"])) {
+        return res.status(403).json({
+          ok: false,
+          message: "\u0993\u09AF\u09BC\u09C7\u09AC\u09B8\u09BE\u0987\u099F\u09C7\u09B0 \u09B0\u0999 \u0993 \u09A5\u09BF\u09AE \u09AA\u09B0\u09BF\u09AC\u09B0\u09CD\u09A4\u09A8\u09C7\u09B0 \u0985\u09A8\u09C1\u09AE\u09A4\u09BF \u09B6\u09C1\u09A7\u09C1\u09AE\u09BE\u09A4\u09CD\u09B0 \u0985\u09CD\u09AF\u09BE\u09A1\u09AE\u09BF\u09A8 \u09AC\u09BE \u09A1\u09C7\u09AD\u09C7\u09B2\u09AA\u09BE\u09B0\u09C7\u09B0 \u0986\u099B\u09C7\u0964"
+        });
+      }
+      const existing = await resolveSiteBranding() || DEFAULT_SITE_BRANDING;
+      const bodyObj = req.body && typeof req.body === "object" ? req.body : {};
+      const patchObj = { ...existing };
+      for (const k of THEME_KEYS) {
+        if (k in bodyObj) patchObj[k] = bodyObj[k];
+      }
+      const saved = await persistSiteBranding(patchObj, existing);
+      return res.json({ ok: true, theme: pickThemeFields(saved) });
+    }
+  );
+  app2.delete(
+    "/api/school/theme",
+    requireAuth,
+    async (req, res) => {
+      const u = req.authUser;
+      if (u.role === "student" || !isMasterAdminUser(u) && !canEditAnyModule(u, ["settings"])) {
+        return res.status(403).json({
+          ok: false,
+          message: "\u0993\u09AF\u09BC\u09C7\u09AC\u09B8\u09BE\u0987\u099F\u09C7\u09B0 \u09B0\u0999 \u09B0\u09BF\u09B8\u09C7\u099F \u0995\u09B0\u09BE\u09B0 \u0985\u09A8\u09C1\u09AE\u09A4\u09BF \u09B6\u09C1\u09A7\u09C1\u09AE\u09BE\u09A4\u09CD\u09B0 \u0985\u09CD\u09AF\u09BE\u09A1\u09AE\u09BF\u09A8 \u09AC\u09BE \u09A1\u09C7\u09AD\u09C7\u09B2\u09AA\u09BE\u09B0\u09C7\u09B0 \u0986\u099B\u09C7\u0964"
+        });
+      }
+      const existing = await resolveSiteBranding() || DEFAULT_SITE_BRANDING;
+      const saved = await persistSiteBranding(
+        {
+          ...existing,
+          themeHeaderColor1: "",
+          themeHeaderColor2: "",
+          themeBodyColor1: "",
+          themeBodyColor2: "",
+          themeFooterColor1: "",
+          themeFooterColor2: "",
+          themeGlassAnimSpeed: "normal"
+        },
+        existing
+      );
+      return res.json({ ok: true, theme: pickThemeFields(saved) });
     }
   );
   app2.get(

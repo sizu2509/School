@@ -4457,12 +4457,47 @@ export async function saveLeadershipProfilesToSupabase(
   }
 }
 
-export const SITE_BRANDING_KEYS = ["faviconUrl", "headerLogo"] as const;
+export const SITE_BRANDING_KEYS = [
+  "faviconUrl",
+  "headerLogo",
+  "themeHeaderColor1",
+  "themeHeaderColor2",
+  "themeBodyColor1",
+  "themeBodyColor2",
+  "themeFooterColor1",
+  "themeFooterColor2",
+  "themeGlassAnimSpeed",
+] as const;
 
 export const DEFAULT_SITE_BRANDING: Record<string, string> = {
   faviconUrl: "",
   headerLogo: "",
+  themeHeaderColor1: "",
+  themeHeaderColor2: "",
+  themeBodyColor1: "",
+  themeBodyColor2: "",
+  themeFooterColor1: "",
+  themeFooterColor2: "",
+  themeGlassAnimSpeed: "normal",
 };
+
+function sanitizeThemeHexValue(raw: unknown): string {
+  if (typeof raw !== "string") return "";
+  const s = raw.trim();
+  if (!s) return "";
+  if (/^#[0-9a-fA-F]{6}$/.test(s)) return s.toLowerCase();
+  const short = s.match(/^#([0-9a-fA-F]{3})$/);
+  if (short) {
+    const h = short[1];
+    return `#${h[0]}${h[0]}${h[1]}${h[1]}${h[2]}${h[2]}`.toLowerCase();
+  }
+  return "";
+}
+
+function sanitizeThemeSpeedValue(raw: unknown): string {
+  const v = typeof raw === "string" ? raw.trim().toLowerCase() : "";
+  return v === "calm" || v === "vivid" ? v : "normal";
+}
 
 export function sanitizeFaviconValue(raw: unknown): string {
   if (typeof raw !== "string") return "";
@@ -4489,6 +4524,13 @@ export function sanitizeSiteBranding(
   return {
     faviconUrl: sanitizeFaviconValue("faviconUrl" in src ? src.faviconUrl : fb.faviconUrl),
     headerLogo: sanitizeFaviconValue("headerLogo" in src ? src.headerLogo : fb.headerLogo),
+    themeHeaderColor1: sanitizeThemeHexValue("themeHeaderColor1" in src ? src.themeHeaderColor1 : fb.themeHeaderColor1),
+    themeHeaderColor2: sanitizeThemeHexValue("themeHeaderColor2" in src ? src.themeHeaderColor2 : fb.themeHeaderColor2),
+    themeBodyColor1: sanitizeThemeHexValue("themeBodyColor1" in src ? src.themeBodyColor1 : fb.themeBodyColor1),
+    themeBodyColor2: sanitizeThemeHexValue("themeBodyColor2" in src ? src.themeBodyColor2 : fb.themeBodyColor2),
+    themeFooterColor1: sanitizeThemeHexValue("themeFooterColor1" in src ? src.themeFooterColor1 : fb.themeFooterColor1),
+    themeFooterColor2: sanitizeThemeHexValue("themeFooterColor2" in src ? src.themeFooterColor2 : fb.themeFooterColor2),
+    themeGlassAnimSpeed: sanitizeThemeSpeedValue("themeGlassAnimSpeed" in src ? src.themeGlassAnimSpeed : fb.themeGlassAnimSpeed),
   };
 }
 

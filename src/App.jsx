@@ -16,6 +16,14 @@ import FinancialAccountsModule, {
 } from "./FinancialAccountsModule.jsx";
 import AdmissionFormPdfModal from "./AdmissionFormPdfModal.jsx";
 import LampLoginVisual, { LAMP_MOODS } from "./LampLoginVisual.jsx";
+import { ThemeCustomizerPanel, ThemeCustomizerModal } from "./ThemeCustomizerPanel.jsx";
+import {
+  buildThemeCssVars,
+  pickThemeSettings,
+  normalizeThemeHex,
+  mixHex,
+  isLightThemeColor,
+} from "./themeUtils.js";
 import { createDefaultRoutineData, normalizeRoutineState } from "./routineUtils.js";
 import { parseSpreadsheetFile, parseStudentsFromRows, parseTeachersFromRows, downloadBulkTemplate, exportStudentsFullInfoExcel } from "./bulkImportUtils.js";
 import { scanBirthCertificateLocally } from "./birthCertOcr.js";
@@ -2219,9 +2227,24 @@ function safeHttpUrl(raw) {
   }
 }
 
-function LiquidGlassBackdrop() {
+function LiquidGlassBackdrop({ themeSettings = null }) {
+  const themeVars = useMemo(() => (themeSettings ? buildThemeCssVars(themeSettings) : {}), [themeSettings]);
+  const b1 = normalizeThemeHex(themeSettings?.themeBodyColor1) || "";
+  const b2 = normalizeThemeHex(themeSettings?.themeBodyColor2) || "";
+  const hasCustomBody = Boolean(b1 || b2);
+  const c1 = b1 || b2 || "#ffffff";
+  const c2 = b2 || mixHex(c1, isLightThemeColor(c1) ? "#dbeafe" : "#38bdf8", 0.48);
+  const mid = mixHex(c1, c2, 0.5);
+  const stopA0 = hasCustomBody ? c1 : "#ffffff";
+  const stopA1 = hasCustomBody ? mid : "#e2e8f0";
+  const stopA2 = hasCustomBody ? c2 : "#dbeafe";
+  const stopB0 = hasCustomBody ? c1 : "#ffffff";
+  const stopB1 = hasCustomBody ? mixHex(c1, "#ffffff", 0.28) : "#f1f5f9";
+  const stopB2 = hasCustomBody ? c2 : "#e0ecff";
+  const ribbonStroke = hasCustomBody && !isLightThemeColor(mid) ? "rgba(255,255,255,0.28)" : "rgba(255,255,255,0.92)";
+
   return (
-    <div className="liquid-backdrop" aria-hidden="true">
+    <div className="liquid-backdrop" style={themeVars} aria-hidden="true">
       <div className="liquid-orb liquid-orb-1" />
       <div className="liquid-orb liquid-orb-2" />
       <div className="liquid-orb liquid-orb-3" />
@@ -2233,28 +2256,28 @@ function LiquidGlassBackdrop() {
       <svg className="liquid-wave-svg" viewBox="0 0 1440 900" preserveAspectRatio="none">
         <defs>
           <linearGradient id="lgIceRibbonA" x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stopColor="#ffffff" stopOpacity="0.9" />
-            <stop offset="50%" stopColor="#e2e8f0" stopOpacity="0.45" />
-            <stop offset="100%" stopColor="#dbeafe" stopOpacity="0.52" />
+            <stop offset="0%" stopColor={stopA0} stopOpacity="0.9" />
+            <stop offset="50%" stopColor={stopA1} stopOpacity="0.48" />
+            <stop offset="100%" stopColor={stopA2} stopOpacity="0.54" />
           </linearGradient>
           <linearGradient id="lgIceRibbonB" x1="100%" y1="0%" x2="0%" y2="100%">
-            <stop offset="0%" stopColor="#ffffff" stopOpacity="0.88" />
-            <stop offset="55%" stopColor="#f1f5f9" stopOpacity="0.55" />
-            <stop offset="100%" stopColor="#e0ecff" stopOpacity="0.44" />
+            <stop offset="0%" stopColor={stopB0} stopOpacity="0.88" />
+            <stop offset="55%" stopColor={stopB1} stopOpacity="0.55" />
+            <stop offset="100%" stopColor={stopB2} stopOpacity="0.46" />
           </linearGradient>
         </defs>
         <path
           className="liquid-ribbon-a"
           d="M-80,190 C220,50 470,330 780,180 C1080,35 1290,260 1520,120 L1520,380 C1230,490 990,280 680,410 C380,535 160,340 -80,440 Z"
           fill="url(#lgIceRibbonA)"
-          stroke="rgba(255,255,255,0.92)"
+          stroke={ribbonStroke}
           strokeWidth="2"
         />
         <path
           className="liquid-ribbon-b"
           d="M-80,620 C240,510 520,760 840,610 C1120,480 1310,670 1520,560 L1520,940 L-80,940 Z"
           fill="url(#lgIceRibbonB)"
-          stroke="rgba(255,255,255,0.95)"
+          stroke={ribbonStroke}
           strokeWidth="2"
         />
       </svg>
@@ -2268,6 +2291,15 @@ function LiquidGlassBackdrop() {
 function Landing({ data, user, goConsole, openLogin, logout, openAdmission, openAdmissionPdf, openRecruitment, toast, publicStats, activeYear, availableYears, onChangeYear }) {
   const { lang, L } = useLang();
   const s = data.settings;
+  const landingThemeVars = useMemo(() => buildThemeCssVars(s), [
+    s?.themeHeaderColor1,
+    s?.themeHeaderColor2,
+    s?.themeBodyColor1,
+    s?.themeBodyColor2,
+    s?.themeFooterColor1,
+    s?.themeFooterColor2,
+    s?.themeGlassAnimSpeed,
+  ]);
   const yrList = sortYearList(availableYears);
   const curYr = normalizeYearId(activeYear || data.activeYear || DEFAULT_ACTIVE_YEAR);
   const canManageLandingMod = modId => {
@@ -2689,7 +2721,7 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, open
   );
 
   return (
-    <div className="landing-shell">
+    <div className="landing-shell" style={landingThemeVars}>
       <div className="topbar"><div className="wrap" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
         <span>{s.address || L("আমাদের স্কুলে স্বাগতম", "Welcome to Our School")}</span>
         <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
@@ -5424,6 +5456,7 @@ function Console({
   const [mediaDesc, setMediaDesc] = useState("");
   const [mediaUploading, setMediaUploading] = useState(false);
   const [headerLogoBusy, setHeaderLogoBusy] = useState(false);
+  const [themeStudioOpen, setThemeStudioOpen] = useState(false);
   const [previewReceiptModal, setPreviewReceiptModal] = useState(null);
   const [decidingPaymentId, setDecidingPaymentId] = useState("");
   const [studentPortal, setStudentPortal] = useState({ loading: false, error: "", profile: null });
@@ -7815,6 +7848,17 @@ function Console({
                 ✕
               </button>
             )}
+            {canEditSettings && (
+              <button
+                type="button"
+                className="side-logo-btn"
+                onClick={() => setThemeStudioOpen(true)}
+                title={L("ওয়েবসাইটের হেডার, বডি ও ফুটারের রঙ কাস্টমাইজ করুন", "Customize Header, Body & Footer Glass Colors")}
+              >
+                <span>🎨</span>
+                <span>{L("থিম ও রঙ", "Theme Colors")}</span>
+              </button>
+            )}
           </div>
         )}
         <div className="s-role">{isDeveloper ? L("ডেভেলপার প্যানেল", "DEVELOPER PANEL") : isMaster ? L("মাস্টার অ্যাডমিন কনসোল", "Master Admin Console") : isStudent ? L("শিক্ষার্থী পোর্টাল", "Student Portal") : L("শিক্ষক / স্টাফ কনসোল", "Teacher / Staff Console")}</div>
@@ -8105,6 +8149,11 @@ function Console({
                         style={{ display: "none" }}
                       />
                     </label>
+                  )}
+                  {canEditSettings && (
+                    <button type="button" className="dash-head-btn" onClick={() => setThemeStudioOpen(true)}>
+                      🎨 {L("হেডার/বডি/ফুটার রঙ", "Customize Colors")}
+                    </button>
                   )}
                   {onForceSync && (
                     <button type="button" className="dash-head-btn primary" onClick={() => onForceSync()}>
@@ -8845,6 +8894,16 @@ function Console({
                       title={L("হেডার লোগো মুছুন", "Remove Header Logo")}
                     >
                       🗑 {L("লোগো সরান", "Remove Logo")}
+                    </button>
+                  )}
+                  {canEditSettings && (
+                    <button
+                      type="button"
+                      className="dash-head-btn"
+                      onClick={() => setThemeStudioOpen(true)}
+                      title={L("হেডার, বডি ও ফুটারের গ্লাস রঙ পরিবর্তন করুন", "Customize Header, Body & Footer Glass Colors")}
+                    >
+                      🎨 {L("থিম ও রঙ", "Theme Colors")}
                     </button>
                   )}
                   {allowedSet.has("students") && canEditMod("students") && (
@@ -12479,6 +12538,17 @@ function Console({
 
         </div>
       </main>
+
+      <ThemeCustomizerModal
+        open={themeStudioOpen}
+        onClose={() => setThemeStudioOpen(false)}
+        settings={S}
+        schoolName={S.name}
+        authToken={authToken}
+        canEdit={canEditSettings}
+        onSaveSettings={onSaveSettings}
+        toast={toast}
+      />
 
       {viewAdm && (() => {
         const a = viewAdm;
@@ -17273,6 +17343,16 @@ function SettingsForm({ data, setData, activeYear, authToken = "", toast, onPhot
         </div>
       </div>
       <div className="card" style={{ marginBottom: 16 }}>
+        <ThemeCustomizerPanel
+          settings={data.settings}
+          schoolName={f.name || data.settings?.name || ""}
+          authToken={authToken}
+          canEdit={canEdit}
+          onSaveSettings={onSaveSettings}
+          toast={toast}
+        />
+      </div>
+      <div className="card" style={{ marginBottom: 16 }}>
         <h3 style={{ marginTop: 0 }}>{L("Supabase ডাটাবেস ও লাইভ সিঙ্ক", "Supabase Database & Live Sync")}</h3>
         <p style={{ color: "var(--ink2)", fontSize: "14.5px", marginBottom: 8 }}>
           {L("অবস্থা:", "Status:")}{" "}
@@ -17962,6 +18042,7 @@ function AppInner() {
         ? {
             ...(typeof snapData.siteBranding.faviconUrl === "string" ? { faviconUrl: snapData.siteBranding.faviconUrl } : {}),
             ...(typeof snapData.siteBranding.headerLogo === "string" ? { headerLogo: snapData.siteBranding.headerLogo } : {}),
+            ...pickThemeSettings(snapData.siteBranding),
           }
         : {};
       const mergedSettingsObj = {
@@ -18152,6 +18233,7 @@ function AppInner() {
         ? {
             ...(typeof snapData.siteBranding.faviconUrl === "string" ? { faviconUrl: snapData.siteBranding.faviconUrl } : {}),
             ...(typeof snapData.siteBranding.headerLogo === "string" ? { headerLogo: snapData.siteBranding.headerLogo } : {}),
+            ...pickThemeSettings(snapData.siteBranding),
           }
         : {};
       const mergedSettingsObj = isRestrictedStaff
@@ -19730,7 +19812,7 @@ function AppInner() {
 
   return (
     <div>
-      <LiquidGlassBackdrop />
+      <LiquidGlassBackdrop themeSettings={view === "landing" || !user ? data.settings : null} />
       {view === "console" && user && authToken
         ? <Console data={data} setData={setData} user={user} authToken={authToken} toast={toast}
             initialSecKey={consoleInitSec}

@@ -5931,6 +5931,84 @@ export function createApiApp(): express.Express {
   );
 
   // ============================================================
+  // WEBSITE HEADER / BODY / FOOTER GLASS ANIMATED THEME COLORS
+  // ============================================================
+
+  const THEME_KEYS = [
+    "themeHeaderColor1",
+    "themeHeaderColor2",
+    "themeBodyColor1",
+    "themeBodyColor2",
+    "themeFooterColor1",
+    "themeFooterColor2",
+    "themeGlassAnimSpeed",
+  ] as const;
+
+  const pickThemeFields = (brand: Record<string, string>) => {
+    const out: Record<string, string> = {};
+    for (const k of THEME_KEYS) out[k] = brand[k] || "";
+    if (!out.themeGlassAnimSpeed) out.themeGlassAnimSpeed = "normal";
+    return out;
+  };
+
+  app.get("/api/school/theme", async (_req: Request, res: Response) => {
+    const brand = (await resolveSiteBranding()) || { ...DEFAULT_SITE_BRANDING };
+    return res.json({ ok: true, theme: pickThemeFields(brand) });
+  });
+
+  app.put(
+    "/api/school/theme",
+    requireAuth,
+    express.json({ limit: "256kb" }),
+    async (req: AuthedRequest, res: Response) => {
+      const u = req.authUser!;
+      if (u.role === "student" || (!isMasterAdminUser(u) && !canEditAnyModule(u, ["settings"]))) {
+        return res.status(403).json({
+          ok: false,
+          message: "ওয়েবসাইটের রঙ ও থিম পরিবর্তনের অনুমতি শুধুমাত্র অ্যাডমিন বা ডেভেলপারের আছে।",
+        });
+      }
+      const existing = (await resolveSiteBranding()) || DEFAULT_SITE_BRANDING;
+      const bodyObj = req.body && typeof req.body === "object" ? (req.body as Record<string, unknown>) : {};
+      const patchObj: Record<string, unknown> = { ...existing };
+      for (const k of THEME_KEYS) {
+        if (k in bodyObj) patchObj[k] = bodyObj[k];
+      }
+      const saved = await persistSiteBranding(patchObj, existing);
+      return res.json({ ok: true, theme: pickThemeFields(saved) });
+    }
+  );
+
+  app.delete(
+    "/api/school/theme",
+    requireAuth,
+    async (req: AuthedRequest, res: Response) => {
+      const u = req.authUser!;
+      if (u.role === "student" || (!isMasterAdminUser(u) && !canEditAnyModule(u, ["settings"]))) {
+        return res.status(403).json({
+          ok: false,
+          message: "ওয়েবসাইটের রঙ রিসেট করার অনুমতি শুধুমাত্র অ্যাডমিন বা ডেভেলপারের আছে।",
+        });
+      }
+      const existing = (await resolveSiteBranding()) || DEFAULT_SITE_BRANDING;
+      const saved = await persistSiteBranding(
+        {
+          ...existing,
+          themeHeaderColor1: "",
+          themeHeaderColor2: "",
+          themeBodyColor1: "",
+          themeBodyColor2: "",
+          themeFooterColor1: "",
+          themeFooterColor2: "",
+          themeGlassAnimSpeed: "normal",
+        },
+        existing
+      );
+      return res.json({ ok: true, theme: pickThemeFields(saved) });
+    }
+  );
+
+  // ============================================================
   // DEVELOPER FOOTER PROFILE & PHOTO SETTINGS (Developer / Master Admin Only)
   // ============================================================
 
