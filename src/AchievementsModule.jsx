@@ -117,6 +117,18 @@ function safePhotoUrl(raw) {
   return "";
 }
 
+function safeLinkUrl(raw) {
+  if (typeof raw !== "string") return "";
+  const trimmed = raw.trim();
+  if (!/^https?:\/\//i.test(trimmed)) return "";
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === "https:" || parsed.protocol === "http:" ? parsed.toString() : "";
+  } catch {
+    return "";
+  }
+}
+
 function detectImageFile(file) {
   const name = String(file?.name || "").toLowerCase();
   const mime = String(file?.type || "").toLowerCase();
@@ -307,6 +319,20 @@ function AchievementLightboxModal({ item, initialPhotoIdx, onClose }) {
           <div className="hw-written-box" style={{ marginTop: 14, marginBottom: 0 }}>
             <div className="hw-written-head">{L("বিস্তারিত বিবরণ", "Detailed Report")}</div>
             <div className="hw-written-body">{item.description}</div>
+          </div>
+        )}
+
+        {safeLinkUrl(item.linkUrl) && (
+          <div style={{ marginTop: 14, display: "flex", justifyContent: "flex-end" }}>
+            <a
+              href={safeLinkUrl(item.linkUrl)}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="btn btn-brand btn-sm"
+              style={{ textDecoration: "none" }}
+            >
+              🔗 {L("সংশ্লিষ্ট লিংক দেখুন ↗", "Open Related Link ↗")}
+            </a>
           </div>
         )}
       </div>
@@ -540,6 +566,17 @@ export function AchievementsPublicSection({
                           ? L("বিস্তারিত ও ছবি গ্যালারি দেখুন", "View Details & Photo Gallery")
                           : L("বিস্তারিত দেখুন", "View Details")}
                       </button>
+                      {safeLinkUrl(item.linkUrl) && (
+                        <a
+                          href={safeLinkUrl(item.linkUrl)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="btn btn-ghost btn-sm"
+                          style={{ textDecoration: "none" }}
+                        >
+                          🔗 {L("বিস্তারিত লিংক ↗", "Open Link ↗")}
+                        </a>
+                      )}
                     </div>
                   </div>
 
@@ -652,6 +689,7 @@ export default function AchievementsModule({
   const [formAwardLevel, setFormAwardLevel] = useState("");
   const [formDate, setFormDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [formDescription, setFormDescription] = useState("");
+  const [formLinkUrl, setFormLinkUrl] = useState("");
   const [draftPhotos, setDraftPhotos] = useState([]);
   const [uploading, setUploading] = useState(false);
 
@@ -674,6 +712,7 @@ export default function AchievementsModule({
     setFormAwardLevel("");
     setFormDate(new Date().toISOString().slice(0, 10));
     setFormDescription("");
+    setFormLinkUrl("");
     setDraftPhotos([]);
   };
 
@@ -727,6 +766,7 @@ export default function AchievementsModule({
     setFormAwardLevel(item.awardLevel || "");
     setFormDate(item.date || new Date().toISOString().slice(0, 10));
     setFormDescription(item.description || "");
+    setFormLinkUrl(item.linkUrl || "");
     setDraftPhotos(Array.isArray(item.photos) ? item.photos.map(p => ({ ...p })) : []);
     try { window.scrollTo({ top: 0, behavior: "smooth" }); } catch { try { window.scrollTo(0, 0); } catch {} }
   };
@@ -736,12 +776,18 @@ export default function AchievementsModule({
     if (!allowEdit) return;
     const cleanTitle = formTitle.trim();
     const cleanDesc = formDescription.trim();
+    const rawLink = formLinkUrl.trim();
+    const cleanLink = rawLink ? safeLinkUrl(rawLink) : "";
     if (!cleanTitle) {
       toast(L("অর্জনের শিরোনাম লিখুন", "Enter achievement title"), true);
       return;
     }
-    if (!cleanDesc && draftPhotos.length === 0) {
-      toast(L("বিস্তারিত বিবরণ লিখুন অথবা কমপক্ষে একটি ছবি যুক্ত করুন", "Enter description or add at least one photo"), true);
+    if (rawLink && !cleanLink) {
+      toast(L("সঠিক লিংক দিন (http:// বা https:// দিয়ে শুরু হতে হবে)", "Please enter a valid link starting with http:// or https://"), true);
+      return;
+    }
+    if (!cleanDesc && draftPhotos.length === 0 && !cleanLink) {
+      toast(L("বিস্তারিত বিবরণ লিখুন অথবা কমপক্ষে একটি ছবি/লিংক যুক্ত করুন", "Enter description or add at least one photo/link"), true);
       return;
     }
 
@@ -825,6 +871,7 @@ export default function AchievementsModule({
         awardLevel: formAwardLevel.trim(),
         date: formDate || new Date().toISOString().slice(0, 10),
         description: cleanDesc,
+        ...(cleanLink ? { linkUrl: cleanLink } : {}),
         photos: processedPhotos,
         uploadedBy: user?.name || L("অ্যাডমিন", "Admin"),
         createdAt: editingId
@@ -963,7 +1010,18 @@ export default function AchievementsModule({
             </div>
 
             <div className="full">
-              <label htmlFor="ach-form-files">{L("৭. অর্জনের ছবিসমূহ (একাধিক JPG/PNG ছবি যুক্ত করা যাবে)", "7. Achievement Photos (Multiple JPG/PNG supported)")}</label>
+              <label htmlFor="ach-form-link">{L("৭. সংশ্লিষ্ট লিংক (ঐচ্ছিক)", "7. Related Link URL (Optional)")}</label>
+              <input
+                id="ach-form-link"
+                type="url"
+                value={formLinkUrl}
+                onChange={e => setFormLinkUrl(e.target.value)}
+                placeholder="https://... (বিস্তারিত প্রতিবেদন, ভিডিও বা অ্যালবামের লিংক)"
+              />
+            </div>
+
+            <div className="full">
+              <label htmlFor="ach-form-files">{L("৮. অর্জনের ছবিসমূহ (একাধিক JPG/PNG ছবি যুক্ত করা যাবে)", "8. Achievement Photos (Multiple JPG/PNG supported)")}</label>
               <input
                 id="ach-form-files"
                 type="file"
@@ -1074,6 +1132,17 @@ export default function AchievementsModule({
                     >
                       {L("দেখুন", "View")}
                     </button>
+                    {safeLinkUrl(item.linkUrl) && (
+                      <a
+                        href={safeLinkUrl(item.linkUrl)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="mini-btn"
+                        style={{ textDecoration: "none" }}
+                      >
+                        🔗 {L("লিংক ↗", "Link ↗")}
+                      </a>
+                    )}
                     {allowEdit && (
                       <button type="button" className="mini-btn" onClick={() => handleStartEdit(item)}>
                         {L("সম্পাদনা", "Edit")}

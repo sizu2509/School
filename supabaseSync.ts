@@ -288,7 +288,41 @@ function assembleClassesFromDb(
     });
 }
 
+const ENCODED_LINK_MARKER = "\n__LINK__:";
+
+function sanitizeExternalLink(raw: unknown): string {
+  if (typeof raw !== "string") return "";
+  const trimmed = raw.trim();
+  if (!/^https?:\/\//i.test(trimmed)) return "";
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === "http:" || parsed.protocol === "https:"
+      ? parsed.toString().slice(0, 600)
+      : "";
+  } catch {
+    return "";
+  }
+}
+
+function splitEncodedLink(rawText: unknown): { text: string; linkUrl: string } {
+  const s = String(rawText || "");
+  const idx = s.lastIndexOf(ENCODED_LINK_MARKER);
+  if (idx < 0) return { text: s, linkUrl: "" };
+  const candidate = s.slice(idx + ENCODED_LINK_MARKER.length).trim();
+  const cleanLink = sanitizeExternalLink(candidate);
+  if (!cleanLink) return { text: s, linkUrl: "" };
+  return { text: s.slice(0, idx), linkUrl: cleanLink };
+}
+
+function joinEncodedLink(text: unknown, linkUrl: unknown, maxTextLen = 2000): string {
+  const base = String(text || "").slice(0, maxTextLen);
+  const cleanLink = sanitizeExternalLink(linkUrl);
+  return cleanLink ? `${base}${ENCODED_LINK_MARKER}${cleanLink}` : base;
+}
+
 function mapMediaFromDb(r: Record<string, unknown>) {
+  const { text, linkUrl } = splitEncodedLink(r.description);
+  const directLink = sanitizeExternalLink(r.link_url) || linkUrl;
   return {
     id: String(r.id || ""),
     title: String(r.title || ""),
@@ -296,7 +330,8 @@ function mapMediaFromDb(r: Record<string, unknown>) {
     category: String(r.category || "গ্যালারি"),
     fileUrl: String(r.file_url || ""),
     storagePath: String(r.storage_path || ""),
-    description: String(r.description || ""),
+    description: text,
+    ...(directLink ? { linkUrl: directLink } : {}),
     createdAt: String(r.created_at || ""),
   };
 }
@@ -490,12 +525,17 @@ export async function loadPublicSnapshot() {
           mergeTeacherRow(r, teacherMetaMap[String(r.id || "")], false)
         ),
         notices: noticesRes.rows
-          .map((r) => ({
-            id: String(r.id || ""),
-            title: String(r.title || ""),
-            body: String(r.body || ""),
-            date: String(r.date || ""),
-          }))
+          .map((r) => {
+            const { text, linkUrl } = splitEncodedLink(r.body);
+            const directLink = sanitizeExternalLink(r.link_url) || linkUrl;
+            return {
+              id: String(r.id || ""),
+              title: String(r.title || ""),
+              body: text,
+              date: String(r.date || ""),
+              ...(directLink ? { linkUrl: directLink } : {}),
+            };
+          })
           .sort((a, b) => String(b.date).localeCompare(String(a.date))),
         books: booksRes.rows.map((r) => ({
           id: String(r.id || ""),
@@ -1313,7 +1353,7 @@ export async function syncSlicesToSupabase(
         (changes.notices as Record<string, unknown>[]).map((r) => ({
           id: String(r.id || ""),
           title: String(r.title || ""),
-          body: String(r.body || ""),
+          body: joinEncodedLink(r.body, r.linkUrl, 4000),
           date: String(r.date || ""),
           updated_at: now,
         }))
@@ -1396,7 +1436,7 @@ export async function syncSlicesToSupabase(
           category: String(r.category || "গ্যালারি"),
           file_url: String(r.fileUrl || ""),
           storage_path: String(r.storagePath || ""),
-          description: String(r.description || ""),
+          description: joinEncodedLink(r.description, r.linkUrl, 400),
           updated_at: now,
         }))
       );
@@ -2147,6 +2187,7 @@ export async function uploadMediaToSupabase(params: {
   title?: string;
   category?: string;
   description?: string;
+  linkUrl?: string;
   saveToGallery?: boolean;
 }) {
   const client = getSupabaseClient();
@@ -2219,7 +2260,7 @@ export async function uploadMediaToSupabase(params: {
       category: String(params.category || (info.type === "video" ? "ক্যাম্পাস ভিডিও" : "গ্যালারি")).trim().slice(0, 60),
       file_url: publicUrl,
       storage_path: storagePath,
-      description: String(params.description || "").trim().slice(0, 400),
+      description: joinEncodedLink(String(params.description || "").trim().slice(0, 400), params.linkUrl, 400),
       created_at: now,
       updated_at: now,
     };
@@ -2245,6 +2286,66 @@ export async function uploadMediaToSupabase(params: {
     url: publicUrl,
     storagePath,
     mediaType: info.type,
+    mediaItem,
+  };
+}
+
+export async function addMediaLinkToSupabase(params: {
+  mediaUrl: string;
+  mediaType?: string;
+  title?: string;
+  category?: string;
+  description?: string;
+  linkUrl?: string;
+}) {
+  const client = getSupabaseClient();
+  if (!client) {
+    return { ok: false, status: 503, error: "Supabase কনফিগার করা নেই।" };
+  }
+
+  const cleanMediaUrl = sanitizeExternalLink(params.mediaUrl);
+  if (!cleanMediaUrl) {
+    return { ok: false, status: 400, error: "সঠিক ছবি বা ভিডিওর লিংক দিন (http:// বা https://)।" };
+  }
+  const cleanLinkUrl = params.linkUrl ? sanitizeExternalLink(params.linkUrl) : "";
+  if (params.linkUrl && String(params.linkUrl).trim() && !cleanLinkUrl) {
+    return { ok: false, status: 400, error: "সঠিক সংযুক্ত লিংক দিন (http:// বা https://)।" };
+  }
+
+  const mediaType: "photo" | "video" = params.mediaType === "video" ? "video" : "photo";
+  const now = new Date().toISOString();
+  const id = `med-${Date.now()}-${crypto.randomUUID().slice(0, 6)}`;
+  const row = {
+    id,
+    title: String(params.title || (mediaType === "video" ? "ক্যাম্পাস ভিডিও" : "ক্যাম্পাসের ছবি")).trim().slice(0, 140),
+    media_type: mediaType,
+    category: String(params.category || (mediaType === "video" ? "ক্যাম্পাস ভিডিও" : "গ্যালারি")).trim().slice(0, 60),
+    file_url: cleanMediaUrl,
+    storage_path: "",
+    description: joinEncodedLink(String(params.description || "").trim().slice(0, 400), cleanLinkUrl || "", 400),
+    created_at: now,
+    updated_at: now,
+  };
+
+  const { error: dbErr } = await client.from("school_media").insert(row);
+  if (dbErr) {
+    return {
+      ok: false,
+      status: 500,
+      error: isSchemaMissingError(dbErr)
+        ? "school_media টেবিল এখনও তৈরি হয়নি।"
+        : String(dbErr.message || "মিডিয়া লিংক সংরক্ষণ ব্যর্থ হয়েছে।"),
+    };
+  }
+
+  const mediaItem = mapMediaFromDb(row);
+  broadcastSchoolUpdate("media", ["school_media"]);
+
+  return {
+    ok: true,
+    status: 200,
+    url: cleanMediaUrl,
+    mediaType,
     mediaItem,
   };
 }

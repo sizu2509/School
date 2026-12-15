@@ -77,18 +77,6 @@ import {
 import { useElasticIndicator, useClipReveal, safeScrollElement, safeScrollWindowTop } from "./motion";
 import "./index.css";
 
-/* ছবি: এই ফাইলগুলো প্রজেক্টের public/assets/ ফোল্ডারে রাখুন
-   (hero-classroom.jpg, classroom-kids.jpg, library.jpg, science-lab.jpg) */
-
-
-/* ---------- ছবি (এই পেজে assets/ ফোল্ডার থেকে; Vite প্রজেক্টে public/assets-এ রাখুন) ---------- */
-const SLIDES = [
-  { src: "/assets/hero-classroom.jpg", title: "আনন্দময় শ্রেণিকক্ষ", text: "অভিজ্ঞ শিক্ষকদের যত্নে প্রতিটি পাঠ হয় প্রাণবন্ত।" },
-  { src: "/assets/classroom-kids.jpg", title: "শিশুদের হাসিখুশি শেখা", text: "খেলার ছলে পড়াশোনা — ছোটদের জন্য নিরাপদ ও বন্ধুসুলভ পরিবেশ।" },
-  { src: "/assets/library.jpg", title: "সমৃদ্ধ লাইব্রেরি", text: "হাজারো বইয়ের ভান্ডার শিক্ষার্থীদের জ্ঞানের জানালা খুলে দেয়।" },
-  { src: "/assets/science-lab.jpg", title: "আধুনিক বিজ্ঞানাগার", text: "হাতে-কলমে পরীক্ষা-নিরীক্ষায় বিজ্ঞান শেখা হয় সহজ ও মজার।" }
-];
-
 /* ---------- জিপিএ (বাংলাদেশি গ্রেডিং) ---------- */
 function gradeOf(m) {
   if (m >= 80) return { gpa: 5.0, grade: "A+" };
@@ -2277,6 +2265,36 @@ function safeHttpUrl(raw) {
   }
 }
 
+function extractYouTubeEmbedUrl(raw) {
+  const clean = safeHttpUrl(raw);
+  if (!clean) return "";
+  try {
+    const u = new URL(clean);
+    const host = u.hostname.replace(/^www\./i, "").toLowerCase();
+    let vid = "";
+    if (host === "youtu.be") {
+      vid = u.pathname.replace(/^\/+/, "").split("/")[0] || "";
+    } else if (host === "youtube.com" || host === "m.youtube.com" || host === "youtube-nocookie.com") {
+      if (u.pathname === "/watch") vid = u.searchParams.get("v") || "";
+      else if (u.pathname.startsWith("/embed/")) vid = u.pathname.slice(7).split("/")[0] || "";
+      else if (u.pathname.startsWith("/shorts/")) vid = u.pathname.slice(8).split("/")[0] || "";
+      else if (u.pathname.startsWith("/live/")) vid = u.pathname.slice(6).split("/")[0] || "";
+    }
+    return /^[A-Za-z0-9_-]{6,20}$/.test(vid) ? `https://www.youtube.com/embed/${vid}` : "";
+  } catch {
+    return "";
+  }
+}
+
+function isDirectVideoUrl(raw) {
+  if (typeof raw !== "string") return false;
+  const trimmed = raw.trim();
+  if (!trimmed) return false;
+  if (trimmed.startsWith("data:video/") || trimmed.startsWith("/api/media/")) return true;
+  if (/\/storage\/v1\/object\//i.test(trimmed)) return true;
+  return /\.(mp4|webm|ogg|ogv|mov|m4v)(\?.*)?$/i.test(trimmed);
+}
+
 function LiquidGlassBackdrop({ themeSettings = null }) {
   const themeVars = useMemo(() => (themeSettings ? buildThemeCssVars(themeSettings) : {}), [themeSettings]);
   const b1 = normalizeThemeHex(themeSettings?.themeBodyColor1) || "";
@@ -2438,10 +2456,15 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, open
     loadOfficialNotices(false);
   }, []);
   const heroSlides = useMemo(() => {
-    const uploaded = (data.media || [])
-      .filter(m => m && m.mediaType === "photo" && m.category === "স্লাইডার" && m.fileUrl)
-      .map(m => ({ src: m.fileUrl, title: m.title || s.name, text: m.description || s.motto }));
-    return uploaded.length > 0 ? [...uploaded, ...SLIDES] : SLIDES;
+    return (data.media || [])
+      .filter(m => m && m.mediaType === "photo" && m.category === "স্লাইডার" && safeAssetUrl(m.fileUrl))
+      .map(m => ({
+        id: m.id,
+        src: safeAssetUrl(m.fileUrl),
+        title: m.title || s.name,
+        text: m.description || s.motto,
+        linkUrl: safeHttpUrl(m.linkUrl || ""),
+      }));
   }, [data.media, s.name, s.motto]);
   useEffect(() => {
     if (slide >= heroSlides.length) setSlide(0);
@@ -2622,20 +2645,35 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, open
                 {L(`${fmtYear(curYr, lang)} শিক্ষাবর্ষের নোটিশ কনসোল থেকে যোগ করলে এখানে দেখা যাবে।`, `Notices added in the console for ${fmtYear(curYr, lang)} will appear here.`)}
               </div>
             )}
-            {visibleSchool.map(n => (
-              <div className="notice-item" key={n.id}>
-                {renderDateBox(n.date)}
-                <div className="notice-body">
-                  <h3>{n.title}</h3>
-                  <p>{n.body}</p>
-                  <div className="notice-meta">
-                    <span>{L("স্কুল নোটিশ", "School Notice")}</span>
-                    <span>·</span>
-                    <span>{fmtYear(curYr, lang)}</span>
+            {visibleSchool.map(n => {
+              const nLink = safeHttpUrl(n.linkUrl || "");
+              return (
+                <div className="notice-item" key={n.id}>
+                  {renderDateBox(n.date)}
+                  <div className="notice-body">
+                    <h3>
+                      {nLink
+                        ? <a href={nLink} target="_blank" rel="noopener noreferrer" className="notice-title-link">{n.title}</a>
+                        : n.title}
+                    </h3>
+                    <p>{n.body}</p>
+                    <div className="notice-meta">
+                      <span>{L("স্কুল নোটিশ", "School Notice")}</span>
+                      <span>·</span>
+                      <span>{fmtYear(curYr, lang)}</span>
+                      {nLink && (
+                        <React.Fragment>
+                          <span>·</span>
+                          <a href={nLink} target="_blank" rel="noopener noreferrer" className="notice-ext-link">
+                            🔗 {L("বিস্তারিত লিংক ↗", "Open Link ↗")}
+                          </a>
+                        </React.Fragment>
+                      )}
+                    </div>
                   </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </React.Fragment>
         )}
 
@@ -2854,19 +2892,33 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, open
 
       <div className="landing-stage" ref={landingStageRef}>
       {page === "home" && <div className="home-body">
-        <div className="slideshow">
-          <div className="track" style={{ transform: "translateX(-" + slide * 100 + "%)" }}>
-            {heroSlides.map((sl, i) => (
-              <div className={`slide${i === slide ? " is-active" : ""}`} key={i}>
-                <img src={sl.src} alt={sl.title} />
-                <div className="cap"><h2>{sl.title}</h2><p>{sl.text}</p></div>
-              </div>
-            ))}
+        {heroSlides.length > 0 && (
+          <div className="slideshow">
+            <div className="track" style={{ transform: "translateX(-" + slide * 100 + "%)" }}>
+              {heroSlides.map((sl, i) => (
+                <div className={`slide${i === slide ? " is-active" : ""}`} key={sl.id || i}>
+                  <img src={sl.src} alt={sl.title} />
+                  <div className="cap">
+                    <h2>{sl.title}</h2>
+                    {sl.text && <p>{sl.text}</p>}
+                    {sl.linkUrl && (
+                      <a href={sl.linkUrl} target="_blank" rel="noopener noreferrer" className="cap-link">
+                        🔗 {L("বিস্তারিত দেখুন ↗", "Open Link ↗")}
+                      </a>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+            {heroSlides.length > 1 && (
+              <React.Fragment>
+                <button className="slide-arrow prev" onClick={() => setSlide((slide - 1 + heroSlides.length) % heroSlides.length)} aria-label={L("আগের ছবি", "Previous slide")}>‹</button>
+                <button className="slide-arrow next" onClick={() => setSlide((slide + 1) % heroSlides.length)} aria-label={L("পরের ছবি", "Next slide")}>›</button>
+                <div className="slide-dots">{heroSlides.map((_, i) => <button key={i} className={i === slide ? "on" : ""} onClick={() => setSlide(i)} aria-label={L("ছবি ", "Slide ") + fmtNum(i + 1, lang)} />)}</div>
+              </React.Fragment>
+            )}
           </div>
-          <button className="slide-arrow prev" onClick={() => setSlide((slide - 1 + heroSlides.length) % heroSlides.length)} aria-label={L("আগের ছবি", "Previous slide")}>‹</button>
-          <button className="slide-arrow next" onClick={() => setSlide((slide + 1) % heroSlides.length)} aria-label={L("পরের ছবি", "Next slide")}>›</button>
-          <div className="slide-dots">{heroSlides.map((_, i) => <button key={i} className={i === slide ? "on" : ""} onClick={() => setSlide(i)} aria-label={L("ছবি ", "Slide ") + fmtNum(i + 1, lang)} />)}</div>
-        </div>
+        )}
 
         <div className="wrap">
           <div className="stats-band"><div className="grid">
@@ -2892,29 +2944,49 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, open
             </div>
           </section>
 
-          <section className="section">
-            <div className="sec-head">
-              <h2>{L("ক্যাম্পাসের ঝলক", "Campus Glimpse")}{(data.media || []).length > 0 ? L(" — ফটো ও ভিডিও", " — Photos & Videos") : ""}</h2>
-              {(data.media || []).length > 0 && <p>{L("ক্যাম্পাসের সর্বশেষ আপলোডকৃত ফটো ও ভিডিও", "Latest campus photos and videos")}</p>}
-            </div>
-            {(data.media || []).length > 0 && (
-              <div className="gallery" style={{ marginBottom: 14 }}>
-                {(data.media || []).map(m => (
-                  <figure key={m.id}>
-                    {m.mediaType === "video"
-                      ? <video controls preload="metadata" src={m.fileUrl} />
-                      : <img src={m.fileUrl} alt={m.title || L("ক্যাম্পাস", "Campus")} />}
-                    <figcaption>{m.title || (m.mediaType === "video" ? L("ক্যাম্পাস ভিডিও", "Campus Video") : L("ক্যাম্পাসের ছবি", "Campus Photo"))}</figcaption>
-                  </figure>
-                ))}
+          {(data.media || []).length > 0 && (
+            <section className="section">
+              <div className="sec-head">
+                <h2>{L("ক্যাম্পাসের ঝলক — ফটো ও ভিডিও", "Campus Glimpse — Photos & Videos")}</h2>
+                <p>{L("ক্যাম্পাসের সর্বশেষ ফটো, ভিডিও ও সংযুক্ত লিংক", "Latest campus photos, videos, and links")}</p>
               </div>
-            )}
-            <div className="gallery">
-              <figure><img src="/assets/classroom-kids.jpg" alt="শ্রেণিকক্ষে পাঠদান" /><figcaption>প্রাণবন্ত শ্রেণিকক্ষ</figcaption></figure>
-              <figure><img src="/assets/library.jpg" alt="স্কুল লাইব্রেরি" /><figcaption>সমৃদ্ধ লাইব্রেরি</figcaption></figure>
-              <figure><img src="/assets/science-lab.jpg" alt="বিজ্ঞানাগারে পরীক্ষা" /><figcaption>আধুনিক বিজ্ঞানাগার</figcaption></figure>
-            </div>
-          </section>
+              <div className="gallery">
+                {(data.media || []).map(m => {
+                  const extLink = safeHttpUrl(m.linkUrl || "");
+                  const ytEmbed = m.mediaType === "video" ? extractYouTubeEmbedUrl(m.fileUrl || "") : "";
+                  const safeMediaHref = safeHttpUrl(m.fileUrl || "");
+                  return (
+                    <figure key={m.id}>
+                      {m.mediaType === "video" ? (
+                        ytEmbed ? (
+                          <iframe src={ytEmbed} title={m.title || L("ক্যাম্পাস ভিডিও", "Campus Video")} allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowFullScreen />
+                        ) : isDirectVideoUrl(m.fileUrl || "") ? (
+                          <video controls preload="metadata" src={m.fileUrl} />
+                        ) : safeMediaHref ? (
+                          <a href={safeMediaHref} target="_blank" rel="noopener noreferrer" className="gallery-video-link">
+                            <span>▶</span>
+                            <b>{L("ভিডিও দেখুন ↗", "Watch Video ↗")}</b>
+                          </a>
+                        ) : (
+                          <video controls preload="metadata" src={m.fileUrl} />
+                        )
+                      ) : (
+                        <img src={m.fileUrl} alt={m.title || L("ক্যাম্পাস", "Campus")} />
+                      )}
+                      <figcaption>
+                        <span>{m.title || (m.mediaType === "video" ? L("ক্যাম্পাস ভিডিও", "Campus Video") : L("ক্যাম্পাসের ছবি", "Campus Photo"))}</span>
+                        {(extLink || (m.mediaType === "video" && !ytEmbed && !isDirectVideoUrl(m.fileUrl || "") && safeMediaHref)) && (
+                          <a href={extLink || safeMediaHref} target="_blank" rel="noopener noreferrer" className="gallery-ext-link">
+                            🔗 {L("লিংক ↗", "Link ↗")}
+                          </a>
+                        )}
+                      </figcaption>
+                    </figure>
+                  );
+                })}
+              </div>
+            </section>
+          )}
 
           <section className="section">
             <div className="sec-head"><h2>{L("শিক্ষকবৃন্দ", "Our Teachers")}</h2><p>{L("ছবিসহ স্লাইডার — পাশে টেনে বা তীর চাপুন", "Photo slider — swipe or use arrows")}</p></div>
@@ -3172,8 +3244,7 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, open
               )}
           </section>
 
-          <div className="admit-banner">
-            <img src="/assets/hero-classroom.jpg" alt="ভর্তি চলছে" />
+          <div className="admit-banner admit-banner-noimg">
             <div className="in">
               <h2>{L(`ভর্তি চলছে — ${fmtYear(curYr, lang)}!`, `Admissions Open — ${fmtYear(curYr, lang)}!`)}</h2>
               <p>{L(`${fmtYear(curYr, lang)} শিক্ষাবর্ষে সীমিত আসনে ভর্তি চলছে। আজই অনলাইনে আবেদন করুন।`, `Limited seats open for the ${fmtYear(curYr, lang)} academic session. Apply online today.`)}</p>
@@ -5456,6 +5527,7 @@ function Console({
   const [subjectForm, setSubjectForm] = useState(false);
   const [editSubject, setEditSubject] = useState(null);
   const [noticeForm, setNoticeForm] = useState(false);
+  const [editNotice, setEditNotice] = useState(null);
   const [bookForm, setBookForm] = useState(false);
   const [routeForm, setRouteForm] = useState(false);
   const [attClass, setAttClass] = useState("প্লে");
@@ -5520,6 +5592,10 @@ function Console({
   const [mediaTitle, setMediaTitle] = useState("");
   const [mediaCat, setMediaCat] = useState("গ্যালারি");
   const [mediaDesc, setMediaDesc] = useState("");
+  const [mediaExternalLink, setMediaExternalLink] = useState("");
+  const [mediaSourceUrl, setMediaSourceUrl] = useState("");
+  const [mediaLinkKind, setMediaLinkKind] = useState("photo");
+  const [mediaLinkBusy, setMediaLinkBusy] = useState(false);
   const [mediaUploading, setMediaUploading] = useState(false);
   const [headerLogoBusy, setHeaderLogoBusy] = useState(false);
   const [themeStudioOpen, setThemeStudioOpen] = useState(false);
@@ -7746,6 +7822,12 @@ function Console({
       toast(L("ফাইলের আকার ৫০MB-এর বেশি হতে পারবে না", "File size cannot exceed 50MB"), true);
       return;
     }
+    const rawAttach = mediaExternalLink.trim();
+    const cleanAttach = rawAttach ? safeHttpUrl(rawAttach) : "";
+    if (rawAttach && !cleanAttach) {
+      toast(L("সঠিক সংযুক্ত লিংক দিন (http:// বা https:// দিয়ে শুরু)", "Please enter a valid http:// or https:// link"), true);
+      return;
+    }
     const isVideo = forcedKind === "video" || String(file.type || "").startsWith("video/");
     setMediaUploading(true);
     try {
@@ -7767,6 +7849,7 @@ function Console({
           title: mediaTitle.trim() || file.name.replace(/\.[^.]+$/, ""),
           category: isVideo && mediaCat === "গ্যালারি" ? "ক্যাম্পাস ভিডিও" : mediaCat,
           description: mediaDesc.trim(),
+          linkUrl: cleanAttach,
           saveToGallery: true,
         }),
       });
@@ -7776,10 +7859,14 @@ function Console({
         return;
       }
       if (json.mediaItem) {
-        patch({ media: [json.mediaItem, ...(data.media || [])] });
+        const savedItem = cleanAttach && !json.mediaItem.linkUrl
+          ? { ...json.mediaItem, linkUrl: cleanAttach }
+          : json.mediaItem;
+        patch({ media: [savedItem, ...(data.media || [])] });
       }
       setMediaTitle("");
       setMediaDesc("");
+      setMediaExternalLink("");
       toast(isVideo
         ? L("ভিডিও Supabase-এ সংরক্ষিত ও ওয়েবসাইটে লাইভ হয়েছে", "Video saved to Supabase and live on website")
         : L("ছবি Supabase-এ সংরক্ষিত ও ওয়েবসাইটে লাইভ হয়েছে", "Photo saved to Supabase and live on website"));
@@ -7787,6 +7874,78 @@ function Console({
       toast(L("মিডিয়া আপলোড করতে সমস্যা হয়েছে", "Error uploading media"), true);
     } finally {
       setMediaUploading(false);
+    }
+  };
+  const onAddMediaLink = async () => {
+    const cleanSource = safeHttpUrl(mediaSourceUrl);
+    if (!cleanSource) {
+      toast(L("সঠিক ছবি বা ভিডিওর লিংক দিন (http:// বা https:// দিয়ে শুরু)", "Please enter a valid photo or video URL (http:// or https://)"), true);
+      return;
+    }
+    const rawAttach = mediaExternalLink.trim();
+    const cleanAttach = rawAttach ? safeHttpUrl(rawAttach) : "";
+    if (rawAttach && !cleanAttach) {
+      toast(L("সঠিক সংযুক্ত লিংক দিন (http:// বা https:// দিয়ে শুরু)", "Please enter a valid http:// or https:// attached link"), true);
+      return;
+    }
+    const inferredVideo = mediaLinkKind === "video" || Boolean(extractYouTubeEmbedUrl(cleanSource)) || isDirectVideoUrl(cleanSource);
+    const finalKind = inferredVideo ? "video" : "photo";
+    const finalCat = finalKind === "video" && mediaCat === "গ্যালারি" ? "ক্যাম্পাস ভিডিও" : mediaCat;
+    const finalTitle = mediaTitle.trim() || (finalKind === "video" ? L("ক্যাম্পাস ভিডিও", "Campus Video") : L("ক্যাম্পাসের ছবি", "Campus Photo"));
+    setMediaLinkBusy(true);
+    try {
+      let addedItem = null;
+      if (authToken) {
+        const res = await fetch("/api/media/link", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: "Bearer " + authToken,
+          },
+          body: JSON.stringify({
+            mediaUrl: cleanSource,
+            mediaType: finalKind,
+            title: finalTitle,
+            category: finalCat,
+            description: mediaDesc.trim(),
+            linkUrl: cleanAttach,
+          }),
+        });
+        const json = await res.json().catch(() => ({}));
+        if (res.ok && json.ok && json.mediaItem) {
+          addedItem = cleanAttach && !json.mediaItem.linkUrl
+            ? { ...json.mediaItem, linkUrl: cleanAttach }
+            : json.mediaItem;
+        } else if (res.status !== 503) {
+          toast((json && json.error) || L("লিংক সংরক্ষণ করা যায়নি", "Could not save media link"), true);
+          return;
+        }
+      }
+      if (!addedItem) {
+        addedItem = {
+          id: "med-" + uid(),
+          title: finalTitle,
+          mediaType: finalKind,
+          category: finalCat,
+          fileUrl: cleanSource,
+          storagePath: "",
+          description: mediaDesc.trim(),
+          ...(cleanAttach ? { linkUrl: cleanAttach } : {}),
+          createdAt: new Date().toISOString(),
+        };
+      }
+      patch({ media: [addedItem, ...(data.media || [])] });
+      setMediaTitle("");
+      setMediaDesc("");
+      setMediaSourceUrl("");
+      setMediaExternalLink("");
+      toast(finalKind === "video"
+        ? L("ভিডিও লিংক গ্যালারিতে যুক্ত হয়েছে", "Video link added to gallery")
+        : L("ছবির লিংক গ্যালারিতে যুক্ত হয়েছে", "Photo link added to gallery"));
+    } catch {
+      toast(L("লিংক যুক্ত করতে সমস্যা হয়েছে", "Error adding media link"), true);
+    } finally {
+      setMediaLinkBusy(false);
     }
   };
   const onDeleteMedia = async item => {
@@ -11984,13 +12143,32 @@ function Console({
 
         {mod === "notices" && <div>
           <h1>{L("নোটিশ বোর্ড", "Notice Board")}</h1>
-          {canEditMod("notices") && <div className="toolbar"><span className="sp"></span><button className="btn btn-brand" onClick={() => setNoticeForm(true)}>{L("+ নতুন নোটিশ", "+ New Notice")}</button></div>}
+          {canEditMod("notices") && <div className="toolbar"><span className="sp"></span><button className="btn btn-brand" onClick={() => { setEditNotice(null); setNoticeForm(true); }}>{L("+ নতুন নোটিশ", "+ New Notice")}</button></div>}
           <div className="card">
             {data.notices.length === 0 && <div className="empty"><b>{L("কোনো নোটিশ নেই", "No notices")}</b></div>}
-            {data.notices.map(n => <div className="notice-item" key={n.id}>
-              <div className="notice-date">{fmtNum(new Date(n.date + "T00:00:00").getDate(), lang)}<small>{new Date(n.date + "T00:00:00").toLocaleDateString(lang === "en" ? "en-US" : "bn-BD", { month: "short" })}</small></div>
-              <div><h3>{n.title}</h3><p>{n.body}</p></div>
-              {canDeleteMod("notices") && <span style={{ marginLeft: "auto" }}><button className="mini-btn red" onClick={() => patch({ notices: data.notices.filter(x => x.id !== n.id) })}>{L("মুছুন", "Delete")}</button></span>}</div>)}
+            {data.notices.map(n => {
+              const nLink = safeHttpUrl(n.linkUrl || "");
+              return (
+                <div className="notice-item" key={n.id}>
+                  <div className="notice-date">{fmtNum(new Date(n.date + "T00:00:00").getDate(), lang)}<small>{new Date(n.date + "T00:00:00").toLocaleDateString(lang === "en" ? "en-US" : "bn-BD", { month: "short" })}</small></div>
+                  <div className="notice-body">
+                    <h3>{n.title}</h3>
+                    <p>{n.body}</p>
+                    {nLink && (
+                      <div className="notice-meta">
+                        <a href={nLink} target="_blank" rel="noopener noreferrer" className="notice-ext-link">🔗 {L("সংযুক্ত লিংক দেখুন ↗", "Open Attached Link ↗")}</a>
+                      </div>
+                    )}
+                  </div>
+                  {(canEditMod("notices") || canDeleteMod("notices")) && (
+                    <span style={{ marginLeft: "auto", display: "flex", gap: 6, flexWrap: "wrap" }}>
+                      {canEditMod("notices") && <button className="mini-btn" onClick={() => { setEditNotice(n); setNoticeForm(true); }}>{L("সম্পাদনা", "Edit")}</button>}
+                      {canDeleteMod("notices") && <button className="mini-btn red" onClick={() => patch({ notices: data.notices.filter(x => x.id !== n.id) })}>{L("মুছুন", "Delete")}</button>}
+                    </span>
+                  )}
+                </div>
+              );
+            })}
           </div>
         </div>}
 
@@ -12552,7 +12730,7 @@ function Console({
 
           {canEditMod("media") && (
             <div className="card" style={{ marginBottom: 16 }}>
-              <h3 style={{ marginTop: 0 }}>{L("নতুন ফটো বা ভিডিও আপলোড করুন", "Upload New Photo or Video")}</h3>
+              <h3 style={{ marginTop: 0 }}>{L("নতুন ফটো বা ভিডিও আপলোড করুন অথবা লিংক যোগ করুন", "Upload Photo / Video or Add via Link")}</h3>
               <div className="form-grid" style={{ marginBottom: 12 }}>
                 <Field label={L("শিরোনাম / ক্যাপশন", "Title / Caption")}>
                   <input value={mediaTitle} onChange={e => setMediaTitle(e.target.value)} placeholder={L(`যেমন: বার্ষিক ক্রীড়া অনুষ্ঠান ${fmtYear(curYr, "bn")}`, `e.g. Annual Sports Event ${curYr}`)} />
@@ -12565,11 +12743,15 @@ function Console({
                     <option value="অনুষ্ঠান">{L("সাংস্কৃতিক ও ক্রীড়া অনুষ্ঠান", "Cultural & Sports Events")}</option>
                   </select>
                 </Field>
-                <Field label={L("সংক্ষিপ্ত বিবরণ (ঐচ্ছিক)", "Short Description (Optional)")} full>
+                <Field label={L("সংক্ষিপ্ত বিবরণ (ঐচ্ছিক)", "Short Description (Optional)")}>
                   <input value={mediaDesc} onChange={e => setMediaDesc(e.target.value)} placeholder={L("ফটো বা ভিডিও সম্পর্কে সংক্ষিপ্ত বিবরণ লিখুন", "Write a short description about the photo or video")} />
                 </Field>
+                <Field label={L("সংশ্লিষ্ট ক্লিকেবল লিংক (ঐচ্ছিক)", "Clickable Link URL (Optional)")}>
+                  <input type="url" value={mediaExternalLink} onChange={e => setMediaExternalLink(e.target.value)} placeholder="https://... (বিস্তারিত পেজ, অ্যালবাম বা ভিডিও লিংক)" />
+                </Field>
               </div>
-              <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
+
+              <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center", marginBottom: 14 }}>
                 <label className="btn btn-brand" style={{ margin: 0, cursor: mediaUploading ? "wait" : "pointer", opacity: mediaUploading ? 0.65 : 1 }}>
                   {mediaUploading ? L("আপলোড হচ্ছে…", "Uploading…") : L("📷 ফটো আপলোড করুন (JPG / PNG / WebP)", "📷 Upload Photo (JPG / PNG / WebP)")}
                   <input type="file" accept="image/jpeg,image/png,image/webp,image/gif" style={{ display: "none" }} disabled={mediaUploading} onChange={e => onUploadMedia(e, "photo")} />
@@ -12578,6 +12760,33 @@ function Console({
                   {mediaUploading ? L("আপলোড হচ্ছে…", "Uploading…") : L("🎥 ভিডিও আপলোড করুন (MP4 / WebM · সর্বোচ্চ ৫০MB)", "🎥 Upload Video (MP4 / WebM · Max 50MB)")}
                   <input type="file" accept="video/mp4,video/webm,video/ogg,video/quicktime" style={{ display: "none" }} disabled={mediaUploading} onChange={e => onUploadMedia(e, "video")} />
                 </label>
+              </div>
+
+              <div style={{ borderTop: "1px dashed var(--line)", paddingTop: 12 }}>
+                <div style={{ fontWeight: 700, fontSize: "14px", color: "var(--ink2)", marginBottom: 8 }}>
+                  🔗 {L("অথবা সরাসরি ছবি / ভিডিও / YouTube লিংক বসান", "Or Paste Direct Photo / Video / YouTube Link")}
+                </div>
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+                  <select value={mediaLinkKind} onChange={e => setMediaLinkKind(e.target.value)} style={{ flex: "0 1 190px" }}>
+                    <option value="photo">{L("ছবির লিংক (Photo URL)", "Photo Link (URL)")}</option>
+                    <option value="video">{L("ভিডিও / YouTube লিংক", "Video / YouTube Link")}</option>
+                  </select>
+                  <input
+                    type="url"
+                    value={mediaSourceUrl}
+                    onChange={e => setMediaSourceUrl(e.target.value)}
+                    placeholder={mediaLinkKind === "video" ? "https://www.youtube.com/watch?v=... বা সরাসরি MP4 লিংক" : "https://... (ছবির ডাইরেক্ট লিংক)"}
+                    style={{ flex: "1 1 280px" }}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-brand btn-sm"
+                    disabled={mediaLinkBusy || mediaUploading}
+                    onClick={onAddMediaLink}
+                  >
+                    {mediaLinkBusy ? L("সংরক্ষণ হচ্ছে…", "Saving…") : L("+ লিংক যোগ করুন", "+ Add Media Link")}
+                  </button>
+                </div>
               </div>
             </div>
           )}
@@ -12599,27 +12808,59 @@ function Console({
               return true;
             });
             if (list.length === 0) {
-              return <div className="card empty"><b>{L("কোনো আপলোডকৃত ফটো বা ভিডিও নেই", "No Uploaded Photos or Videos")}</b>{canEditMod("media") ? L("উপরের বাটন থেকে ক্যাম্পাসের ছবি বা ভিডিও আপলোড করুন।", "Upload campus photos or videos using the buttons above.") : ""}</div>;
+              return <div className="card empty"><b>{L("কোনো আপলোডকৃত বা লিংককৃত ফটো বা ভিডিও নেই", "No Photos or Videos Yet")}</b>{canEditMod("media") ? L("উপরের বাটন থেকে ক্যাম্পাসের ছবি বা ভিডিও আপলোড করুন অথবা লিংক বসান।", "Upload campus photos/videos or add a link using the form above.") : ""}</div>;
             }
             return (
               <div className="media-grid">
-                {list.map(m => (
-                  <div className="media-card" key={m.id}>
-                    {m.mediaType === "video"
-                      ? <video controls preload="metadata" src={m.fileUrl} />
-                      : <img src={m.fileUrl} alt={m.title || L("ক্যাম্পাস", "Campus")} />}
-                    <div className="media-body">
-                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
-                        <span className={m.mediaType === "video" ? "pill pill-warn" : "pill pill-ok"}>
-                          {m.mediaType === "video" ? L("ভিডিও", "Video") : L("ফটো", "Photo")} · {tStatus(m.category || "গ্যালারি", lang)}
-                        </span>
-                        {canDeleteMod("media") && <button type="button" className="mini-btn red" onClick={() => onDeleteMedia(m)}>{L("মুছুন", "Delete")}</button>}
+                {list.map(m => {
+                  const extLink = safeHttpUrl(m.linkUrl || "");
+                  const ytEmbed = m.mediaType === "video" ? extractYouTubeEmbedUrl(m.fileUrl || "") : "";
+                  const safeMediaHref = safeHttpUrl(m.fileUrl || "");
+                  return (
+                    <div className="media-card" key={m.id}>
+                      {m.mediaType === "video" ? (
+                        ytEmbed ? (
+                          <iframe src={ytEmbed} title={m.title || L("ক্যাম্পাস ভিডিও", "Campus Video")} allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowFullScreen />
+                        ) : isDirectVideoUrl(m.fileUrl || "") ? (
+                          <video controls preload="metadata" src={m.fileUrl} />
+                        ) : safeMediaHref ? (
+                          <a href={safeMediaHref} target="_blank" rel="noopener noreferrer" className="gallery-video-link">
+                            <span>▶</span>
+                            <b>{L("ভিডিও লিংক দেখুন ↗", "Open Video Link ↗")}</b>
+                          </a>
+                        ) : (
+                          <video controls preload="metadata" src={m.fileUrl} />
+                        )
+                      ) : (
+                        <img src={m.fileUrl} alt={m.title || L("ক্যাম্পাস", "Campus")} />
+                      )}
+                      <div className="media-body">
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
+                          <span className={m.mediaType === "video" ? "pill pill-warn" : "pill pill-ok"}>
+                            {m.mediaType === "video" ? L("ভিডিও", "Video") : L("ফটো", "Photo")} · {tStatus(m.category || "গ্যালারি", lang)}
+                          </span>
+                          {canDeleteMod("media") && <button type="button" className="mini-btn red" onClick={() => onDeleteMedia(m)}>{L("মুছুন", "Delete")}</button>}
+                        </div>
+                        <b>{m.title || L("শিরোনামহীন", "Untitled")}</b>
+                        {m.description && <div style={{ fontSize: "13px", color: "var(--muted)" }}>{m.description}</div>}
+                        {(extLink || (!m.storagePath && safeMediaHref)) && (
+                          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 2 }}>
+                            {extLink && (
+                              <a href={extLink} target="_blank" rel="noopener noreferrer" className="notice-ext-link" style={{ fontSize: "13px" }}>
+                                🔗 {L("সংযুক্ত লিংক ↗", "Attached Link ↗")}
+                              </a>
+                            )}
+                            {!m.storagePath && safeMediaHref && (
+                              <a href={safeMediaHref} target="_blank" rel="noopener noreferrer" className="notice-ext-link" style={{ fontSize: "13px" }}>
+                                🌐 {L("মূল সোর্স লিংক ↗", "Source URL ↗")}
+                              </a>
+                            )}
+                          </div>
+                        )}
                       </div>
-                      <b>{m.title || L("শিরোনামহীন", "Untitled")}</b>
-                      {m.description && <div style={{ fontSize: "13px", color: "var(--muted)" }}>{m.description}</div>}
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             );
           })()}
@@ -13625,9 +13866,37 @@ function Console({
           }}
         />
       )}
-      {noticeForm && <SimpleForm title={L("নতুন নোটিশ", "New Notice")} close={() => setNoticeForm(false)}
-        fields={[{ k: "title", l: L("শিরোনাম", "Title") }, { k: "date", l: L("তারিখ", "Date"), type: "date", def: todayStr(curYr) }, { k: "body", l: L("বিবরণ", "Description"), area: true }]}
-        save={f => { patch({ notices: [{ ...f, id: uid() }, ...data.notices] }); setNoticeForm(false); toast(L("নোটিশ প্রকাশ হয়েছে", "Notice published")); }} />}
+      {noticeForm && <SimpleForm
+        title={editNotice ? L("নোটিশ সম্পাদনা", "Edit Notice") : L("নতুন নোটিশ", "New Notice")}
+        close={() => { setNoticeForm(false); setEditNotice(null); }}
+        fields={[
+          { k: "title", l: L("শিরোনাম", "Title"), def: editNotice?.title || "" },
+          { k: "date", l: L("তারিখ", "Date"), type: "date", def: editNotice?.date || todayStr(curYr) },
+          { k: "body", l: L("বিবরণ", "Description"), area: true, def: editNotice?.body || "" },
+          { k: "linkUrl", l: L("লিংক (ঐচ্ছিক)", "Link URL (Optional)"), type: "url", def: editNotice?.linkUrl || "", placeholder: "https://..." }
+        ]}
+        save={f => {
+          const rawLink = (f.linkUrl || "").trim();
+          const cleanLink = rawLink ? safeHttpUrl(rawLink) : "";
+          if (rawLink && !cleanLink) {
+            toast(L("সঠিক লিংক দিন (http:// বা https:// দিয়ে শুরু হতে হবে)", "Please enter a valid http:// or https:// URL"), true);
+            return;
+          }
+          const nextItem = {
+            ...(editNotice || { id: uid() }),
+            title: (f.title || "").trim(),
+            date: f.date || todayStr(curYr),
+            body: f.body || "",
+            ...(cleanLink ? { linkUrl: cleanLink } : { linkUrl: "" }),
+          };
+          const nextNotices = editNotice
+            ? data.notices.map(x => (x.id === editNotice.id ? nextItem : x))
+            : [nextItem, ...data.notices];
+          patch({ notices: nextNotices });
+          setNoticeForm(false);
+          setEditNotice(null);
+          toast(editNotice ? L("নোটিশ আপডেট হয়েছে", "Notice updated") : L("নোটিশ প্রকাশ হয়েছে", "Notice published"));
+        }} />}
       {bookForm && <SimpleForm title={L("নতুন বই", "New Book")} close={() => setBookForm(false)}
         fields={[{ k: "title", l: L("বইয়ের নাম", "Book Title") }, { k: "author", l: L("লেখক", "Author") }, { k: "copies", l: L("কপি সংখ্যা", "Copies"), type: "number", def: "1" }]}
         save={f => { patch({ books: [...data.books, { ...f, id: uid(), copies: +f.copies || 1 }] }); setBookForm(false); toast(L("বই যোগ হয়েছে", "Book added")); }} />}
@@ -15747,15 +16016,15 @@ function SimpleForm({ title, fields, close, save }) {
   return (
     <ModalForm title={title} close={close} onSubmit={() => save(f)}>
       {fields.map(fd => (
-        <Field key={fd.k} label={fd.l} full={!!fd.area}>
+        <Field key={fd.k} label={fd.l} full={!!fd.area || fd.type === "url"}>
           {fd.area
-            ? <textarea rows="3" value={f[fd.k]} onChange={e => setF({ ...f, [fd.k]: e.target.value })} />
+            ? <textarea rows="3" value={f[fd.k]} placeholder={fd.placeholder || ""} onChange={e => setF({ ...f, [fd.k]: e.target.value })} />
             : fd.options
               ? <select value={f[fd.k]} onChange={e => setF({ ...f, [fd.k]: e.target.value })}>
                   <option value="">{L("— বাছুন —", "— Select —")}</option>
                   {fd.options.map(o => { const ov = typeof o === "object" ? o.v : o; const ol = typeof o === "object" ? o.l : o; return <option key={ov} value={ov}>{ol}</option>; })}
                 </select>
-              : <input type={fd.type || "text"} value={f[fd.k]} onChange={e => setF({ ...f, [fd.k]: e.target.value })} />}
+              : <input type={fd.type || "text"} value={f[fd.k]} placeholder={fd.placeholder || ""} onChange={e => setF({ ...f, [fd.k]: e.target.value })} />}
         </Field>
       ))}
     </ModalForm>

@@ -15,6 +15,7 @@ import {
   syncSlicesToSupabase,
   createPublicAdmissionInSupabase,
   uploadMediaToSupabase,
+  addMediaLinkToSupabase,
   deleteMediaFromSupabase,
   registerSseClient,
   loadMasterAuthFromSupabase,
@@ -4710,7 +4711,39 @@ export function createApiApp(): express.Express {
         title: typeof b.title === "string" ? b.title : undefined,
         category: typeof b.category === "string" ? b.category : undefined,
         description: typeof b.description === "string" ? b.description : undefined,
+        linkUrl: typeof b.linkUrl === "string" ? b.linkUrl : undefined,
         saveToGallery: b.saveToGallery !== false,
+      });
+      if (!result.ok) {
+        return res.status(result.status || 500).json(result);
+      }
+      return res.json(result);
+    }
+  );
+
+  app.post(
+    "/api/media/link",
+    requireAuth,
+    express.json({ limit: "2mb" }),
+    async (req: AuthedRequest, res: Response) => {
+      const u = req.authUser!;
+      if (
+        u.role === "student" ||
+        !canEditAnyModule(u, ["media", "circulars", "homework", "achievements", "settings"])
+      ) {
+        return res.status(403).json({
+          ok: false,
+          message: "মিডিয়া লিংক যোগ করার অনুমতি নেই।",
+        });
+      }
+      const b = req.body || {};
+      const result = await addMediaLinkToSupabase({
+        mediaUrl: typeof b.mediaUrl === "string" ? b.mediaUrl : "",
+        mediaType: typeof b.mediaType === "string" ? b.mediaType : "photo",
+        title: typeof b.title === "string" ? b.title : undefined,
+        category: typeof b.category === "string" ? b.category : undefined,
+        description: typeof b.description === "string" ? b.description : undefined,
+        linkUrl: typeof b.linkUrl === "string" ? b.linkUrl : undefined,
       });
       if (!result.ok) {
         return res.status(result.status || 500).json(result);
