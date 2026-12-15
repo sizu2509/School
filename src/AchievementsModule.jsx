@@ -728,7 +728,7 @@ export default function AchievementsModule({
     setFormDate(item.date || new Date().toISOString().slice(0, 10));
     setFormDescription(item.description || "");
     setDraftPhotos(Array.isArray(item.photos) ? item.photos.map(p => ({ ...p })) : []);
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    try { window.scrollTo({ top: 0, behavior: "smooth" }); } catch { try { window.scrollTo(0, 0); } catch {} }
   };
 
   const handleSave = async e => {

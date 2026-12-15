@@ -1803,7 +1803,7 @@ export default function ExamSeatPlanModule({
                                           setRtDate(slot.date);
                                           setRtStart(slot.startTime);
                                           setRtEnd(slot.endTime);
-                                          window.scrollTo({ top: 0, behavior: "smooth" });
+                                          try { window.scrollTo({ top: 0, behavior: "smooth" }); } catch { try { window.scrollTo(0, 0); } catch {} }
                                           toast(L(`${fmtDate(slot.date, lang)} তারিখ উপরের ফরমে সেট হয়েছে`, `Set ${fmtDate(slot.date, lang)} in builder above`));
                                         }}
                                       >

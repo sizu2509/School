@@ -99,10 +99,22 @@ class AppErrorBoundary extends React.Component {
   }
 }
 
-ReactDOM.createRoot(document.getElementById("root")).render(
-  <React.StrictMode>
-    <AppErrorBoundary>
-      <App />
-    </AppErrorBoundary>
-  </React.StrictMode>
-);
+try {
+  const rootEl = document.getElementById("root");
+  if (rootEl) {
+    ReactDOM.createRoot(rootEl).render(
+      <React.StrictMode>
+        <AppErrorBoundary>
+          <App />
+        </AppErrorBoundary>
+      </React.StrictMode>
+    );
+    window.__APP_BOOTED__ = true;
+  }
+} catch (err) {
+  console.error("Root mount failed:", err);
+  if (typeof window !== "undefined" && typeof window.__showBootRecovery === "function") {
+    window.__showBootRecovery();
+  }
+}
+

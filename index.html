@@ -16,9 +16,91 @@
     <noscript>
       <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Noto+Sans+Bengali:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet" />
     </noscript>
+    <style>
+      @keyframes appBootSpin { to { transform: rotate(360deg); } }
+      .preboot-wrap {
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        background: linear-gradient(155deg, #f8fbff 0%, #e0edff 55%, #f0f7ff 100%);
+        color: #0f172a;
+        font-family: 'Hind Siliguri', 'Noto Sans Bengali', system-ui, -apple-system, sans-serif;
+      }
+      .preboot-card {
+        width: 100%;
+        max-width: 420px;
+        padding: 28px 24px;
+        border-radius: 20px;
+        background: rgba(255, 255, 255, 0.9);
+        border: 1px solid rgba(59, 130, 246, 0.22);
+        box-shadow: 0 18px 42px rgba(15, 23, 42, 0.08);
+        text-align: center;
+      }
+      .preboot-spinner {
+        width: 36px;
+        height: 36px;
+        margin: 0 auto 14px;
+        border-radius: 50%;
+        border: 3px solid rgba(37, 99, 235, 0.2);
+        border-top-color: #2563eb;
+        animation: appBootSpin 0.8s linear infinite;
+      }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div class="preboot-wrap">
+        <div class="preboot-card">
+          <div class="preboot-spinner"></div>
+          <div style="font-size:18px;font-weight:700;color:#0f172a;margin-bottom:6px;">ওয়েবসাইট লোড হচ্ছে…</div>
+          <div style="font-size:13.5px;color:#475569;line-height:1.5;">অনুগ্রহ করে কয়েক সেকেন্ড অপেক্ষা করুন</div>
+        </div>
+      </div>
+    </div>
+    <script>
+      (function () {
+        window.__APP_BOOTED__ = false;
+        var shown = false;
+        function showBootFallback() {
+          if (window.__APP_BOOTED__ || shown) return;
+          shown = true;
+          var root = document.getElementById("root");
+          if (!root) return;
+          root.innerHTML =
+            '<div class="preboot-wrap">' +
+              '<div class="preboot-card">' +
+                '<div style="font-size:20px;font-weight:700;color:#0f172a;margin-bottom:8px;">পৃষ্ঠাটি সম্পূর্ণ লোড হতে পারেনি</div>' +
+                '<div style="font-size:13.5px;color:#475569;line-height:1.6;margin-bottom:18px;">ইন্টারনেট সংযোগ ধীর হলে অথবা ইন-অ্যাপ ব্রাউজার (Messenger / Facebook) স্ক্রিপ্ট আটকে দিলে এমন হতে পারে। নিচের বাটনে চাপ দিন অথবা Chrome / Safari দিয়ে লিংকটি খুলুন।</div>' +
+                '<div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;">' +
+                  '<button type="button" onclick="window.location.reload()" style="padding:10px 18px;border:0;border-radius:10px;background:#0b5ed7;color:#fff;font-weight:700;font-size:14px;cursor:pointer;">পুনরায় লোড করুন</button>' +
+                  '<button type="button" id="preboot-clear-btn" style="padding:10px 16px;border:1px solid #cbd5e1;border-radius:10px;background:#fff;color:#0f172a;font-weight:600;font-size:14px;cursor:pointer;">ক্যাশ রিসেট করুন</button>' +
+                '</div>' +
+              '</div>' +
+            '</div>';
+          var btn = document.getElementById("preboot-clear-btn");
+          if (btn) {
+            btn.onclick = function () {
+              try {
+                if (window.localStorage) window.localStorage.clear();
+                if (window.sessionStorage) window.sessionStorage.clear();
+              } catch (e) {}
+              window.location.reload();
+            };
+          }
+        }
+        window.__showBootRecovery = showBootFallback;
+        window.addEventListener("error", function () {
+          if (!window.__APP_BOOTED__) {
+            setTimeout(showBootFallback, 2500);
+          }
+        });
+        setTimeout(function () {
+          if (!window.__APP_BOOTED__) showBootFallback();
+        }, 15000);
+      })();
+    </script>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>

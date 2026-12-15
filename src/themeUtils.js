@@ -328,3 +328,21 @@ export function buildDocumentHeaderThemeVars(settings) {
   };
 }
 
+export function isTransportPaymentRow(p) {
+  if (!p) return false;
+  const ct = String(p.costTypeId || "").trim().toLowerCase();
+  const head = String(p.head || "").trim();
+  if (ct === "ct-transport") return true;
+  return /পরিবহ[নণ]|বাস\s*ভা[ড়ড]া|transport|bus\s*(fee|fare)/i.test(head);
+}
+
+export function isTransportExpenseRow(x) {
+  if (!x) return false;
+  const cat = String(x.category || "").trim();
+  const title = String(x.title || "").trim();
+  if (/^(পরিবহ[নণ]|transport)$/i.test(cat)) return true;
+  return /পরিবহ[নণ]|জ্বালানি|ডিজেল|পেট্রোল|সিএনজি|গ্যারেজ|টোল|রুট\s*পারমিট|বাস\s*(মেরামত|ভা[ড়ড]া)|transport|fuel|diesel/i.test(
+    `${cat} ${title}`
+  );
+}
+

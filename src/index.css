@@ -25,7 +25,6 @@ body{
     radial-gradient(1000px 580px at 94% 16%, rgba(226,232,240,.54), transparent 64%),
     radial-gradient(920px 540px at 22% 94%, rgba(241,245,249,.86), transparent 62%),
     linear-gradient(160deg, #ffffff 0%, #f8fafc 50%, #ffffff 100%);
-  background-attachment:fixed;
   color:var(--ink);
   font-family:var(--font);
   font-size:17px;
@@ -1199,7 +1198,7 @@ img{max-width:100%;display:block}
 .side-nav > .motion-pill.is-moving{filter:brightness(1.12)}
 .side-nav .ic{width:22px;text-align:center;flex:none}
 .main{padding:22px 24px 60px;min-width:0}
-.main-stage{min-width:0;will-change:clip-path,transform,opacity}
+.main-stage{min-width:0}
 .main h1{font-size:26px;margin:0 0 14px;font-weight:700}
 .main .lede{color:var(--muted);margin:-10px 0 16px;font-size:15.5px}
 .kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:18px}
@@ -1858,7 +1857,7 @@ code.inline{font-family:var(--mono);background:var(--surface2);padding:1px 6px;b
   box-shadow:0 6px 18px rgba(37,99,235,.34), inset 0 1px 0 rgba(255,255,255,.45);
   will-change:transform,width,height;
 }
-.landing-stage{min-width:0;will-change:clip-path,transform,opacity}
+.landing-stage{min-width:0}
 
 @keyframes dashBarRise{
   0%{transform:scaleY(0)}

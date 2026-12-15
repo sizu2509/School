@@ -16,6 +16,41 @@ const power3Out = (t: number): number => 1 - Math.pow(1 - t, 3);
 const power3InOut = (t: number): number =>
   t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
 
+export function safeScrollElement(
+  el: HTMLElement | null | undefined,
+  opts: { left?: number; top?: number; behavior?: ScrollBehavior }
+): void {
+  if (!el) return;
+  try {
+    if (typeof el.scrollTo === "function") {
+      el.scrollTo(opts);
+      return;
+    }
+  } catch {
+    // Fallback below for browsers/WebViews that reject ScrollToOptions
+  }
+  if (typeof opts.left === "number") el.scrollLeft = opts.left;
+  if (typeof opts.top === "number") el.scrollTop = opts.top;
+}
+
+export function safeScrollWindowTop(smooth = true): void {
+  if (typeof window === "undefined") return;
+  try {
+    if (typeof window.scrollTo === "function") {
+      window.scrollTo({ top: 0, behavior: smooth ? "smooth" : "auto" });
+      return;
+    }
+  } catch {
+    // Fallback below
+  }
+  try {
+    window.scrollTo(0, 0);
+  } catch {
+    if (document?.documentElement) document.documentElement.scrollTop = 0;
+    if (document?.body) document.body.scrollTop = 0;
+  }
+}
+
 function findDirectChildByClass(container: HTMLElement, className: string): HTMLSpanElement | null {
   const kids = container.children;
   for (let i = 0; i < kids.length; i++) {
@@ -118,9 +153,9 @@ export function useElasticIndicator(
       const viewLeft = container.scrollLeft;
       const viewRight = viewLeft + container.clientWidth;
       if (to.l < viewLeft + 8) {
-        container.scrollTo({ left: Math.max(0, to.l - 12), behavior: "smooth" });
+        safeScrollElement(container, { left: Math.max(0, to.l - 12), behavior: "smooth" });
       } else if (to.r > viewRight - 8) {
-        container.scrollTo({ left: Math.max(0, to.r - container.clientWidth + 12), behavior: "smooth" });
+        safeScrollElement(container, { left: Math.max(0, to.r - container.clientWidth + 12), behavior: "smooth" });
       }
     }
 
@@ -251,6 +286,7 @@ export function useClipReveal(
 
     // 1) Directional clip-path inset leading/trailing wipe on view switch
     if (!isInitialMount) {
+      el.style.willChange = "clip-path, transform, opacity";
       const DURATION = 460;
       const start = performance.now();
 
@@ -278,6 +314,7 @@ export function useClipReveal(
           el.style.clipPath = "";
           el.style.opacity = "";
           el.style.transform = "";
+          el.style.willChange = "";
           rafRef.current = 0;
         }
       };
@@ -341,6 +378,7 @@ export function useClipReveal(
       el.style.clipPath = "";
       el.style.opacity = "";
       el.style.transform = "";
+      el.style.willChange = "";
     };
   }, [activeKey, axis]);
 

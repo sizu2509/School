@@ -1,4 +1,3 @@
-import * as XLSX from "xlsx";
 import { getAppLang, tClass, tSection, tSubject, normalizeYearId, fmtNum, fmtDate, fmtYear } from "./i18n.js";
 
 const BN_DIGITS = "০১২৩৪৫৬৭৮৯";
@@ -159,6 +158,7 @@ function resolveFieldKey(headerCell, aliasMap) {
 export async function parseSpreadsheetFile(file) {
   const isEn = getAppLang() === "en";
   if (!file) throw new Error(isEn ? "No file selected." : "কোনো ফাইল নির্বাচন করা হয়নি।");
+  const XLSX = await import("xlsx");
   const lower = (file.name || "").toLowerCase();
   const isCsv = lower.endsWith(".csv") || lower.endsWith(".tsv") || file.type === "text/csv";
   let wb;
@@ -431,7 +431,8 @@ export function parseTeachersFromRows(rows, availableClasses = [], options = {})
   };
 }
 
-export function downloadBulkTemplate(type, format = "xlsx", targetClass = "", targetSection = "", targetSubject = "", activeYear = "2026") {
+export async function downloadBulkTemplate(type, format = "xlsx", targetClass = "", targetSection = "", targetSubject = "", activeYear = "2026") {
+  const XLSX = await import("xlsx");
   const isEn = getAppLang() === "en";
   const isStudents = type === "students";
   const yr = normalizeYearId(activeYear || "2026");
@@ -499,7 +500,7 @@ function sanitizeExportFilePart(str, fallback = "all") {
   return cleaned || fallback;
 }
 
-export function exportStudentsFullInfoExcel({
+export async function exportStudentsFullInfoExcel({
   records = [],
   mode = "all",
   schoolName = "",
@@ -509,6 +510,7 @@ export function exportStudentsFullInfoExcel({
   lang = getAppLang(),
   studentPasswords = {},
 }) {
+  const XLSX = await import("xlsx");
   const isEn = lang === "en";
   const yr = normalizeYearId(year || "2026");
   const yrLabel = fmtYear(yr, lang);

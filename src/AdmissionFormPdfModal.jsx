@@ -1,6 +1,4 @@
 import React, { useState, useRef, useEffect } from "react";
-import { jsPDF } from "jspdf";
-import html2canvas from "html2canvas";
 import {
   useLang,
   fmtNum,
@@ -211,6 +209,11 @@ export default function AdmissionFormPdfModal({
 
       await inlineCloneImages(clone);
       await new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 60)));
+
+      const [{ jsPDF }, { default: html2canvas }] = await Promise.all([
+        import("jspdf"),
+        import("html2canvas"),
+      ]);
 
       const canvas = await html2canvas(clone, {
         scale: 2,

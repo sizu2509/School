@@ -1,31 +1,54 @@
-import React, { useState, useEffect, useMemo, useRef } from "react";
-import QRCode from "qrcode";
-import jsQR from "jsqr";
-import RoutineModule from "./RoutineModule.jsx";
-import ExamSeatPlanModule from "./ExamSeatPlanModule.jsx";
-import QuestionBankModule from "./QuestionBankModule.jsx";
+import React, { useState, useEffect, useMemo, useRef, Suspense } from "react";
 import CircularsModule, { CircularsPublicSection } from "./CircularsModule.jsx";
 import HomeworkModule, { HomeworkPublicSection } from "./HomeworkModule.jsx";
 import AchievementsModule, { AchievementsPublicSection } from "./AchievementsModule.jsx";
 import RecruitmentAdminModule, { RecruitmentPublicModal, CertificateViewerModal, safeAssetUrl, isTeacherDesignation } from "./RecruitmentModule.jsx";
-import StaffAccountsModule from "./StaffAccountsModule.jsx";
-import DeveloperAccountsHub from "./DeveloperAccountsHub.jsx";
-import FinancialAccountsModule, {
-  isTransportPaymentRow,
-  isTransportExpenseRow,
-} from "./FinancialAccountsModule.jsx";
-import AdmissionFormPdfModal from "./AdmissionFormPdfModal.jsx";
-import BlankVoucherModule from "./BlankVoucherModule.jsx";
 import LampLoginVisual, { LAMP_MOODS } from "./LampLoginVisual.jsx";
-import { ThemeCustomizerPanel, ThemeCustomizerModal } from "./ThemeCustomizerPanel.jsx";
 import {
   buildThemeCssVars,
   pickThemeSettings,
   normalizeThemeHex,
   mixHex,
   isLightThemeColor,
+  isTransportPaymentRow,
+  isTransportExpenseRow,
 } from "./themeUtils.js";
 import { createDefaultRoutineData, normalizeRoutineState } from "./routineUtils.js";
+
+const RoutineModule = React.lazy(() => import("./RoutineModule.jsx"));
+const ExamSeatPlanModule = React.lazy(() => import("./ExamSeatPlanModule.jsx"));
+const QuestionBankModule = React.lazy(() => import("./QuestionBankModule.jsx"));
+const StaffAccountsModule = React.lazy(() => import("./StaffAccountsModule.jsx"));
+const DeveloperAccountsHub = React.lazy(() => import("./DeveloperAccountsHub.jsx"));
+const FinancialAccountsModule = React.lazy(() => import("./FinancialAccountsModule.jsx"));
+const AdmissionFormPdfModal = React.lazy(() => import("./AdmissionFormPdfModal.jsx"));
+const BlankVoucherModule = React.lazy(() => import("./BlankVoucherModule.jsx"));
+const ThemeCustomizerPanel = React.lazy(() =>
+  import("./ThemeCustomizerPanel.jsx").then(m => ({ default: m.ThemeCustomizerPanel }))
+);
+const ThemeCustomizerModal = React.lazy(() =>
+  import("./ThemeCustomizerPanel.jsx").then(m => ({ default: m.ThemeCustomizerModal }))
+);
+
+function LazyModuleFallback({ compact = false }) {
+  return (
+    <div
+      style={{
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        gap: 10,
+        padding: compact ? "18px 14px" : "42px 16px",
+        color: "var(--muted, #475569)",
+        fontSize: 14,
+        fontWeight: 600,
+      }}
+    >
+      <span className="spin" style={{ width: 20, height: 20, borderWidth: 2 }} />
+      <span>লোড হচ্ছে…</span>
+    </div>
+  );
+}
 import { parseSpreadsheetFile, parseStudentsFromRows, parseTeachersFromRows, downloadBulkTemplate, exportStudentsFullInfoExcel } from "./bulkImportUtils.js";
 import { scanBirthCertificateLocally } from "./birthCertOcr.js";
 import {
@@ -51,7 +74,7 @@ import {
   buildTenFullInfoStudentsData,
   yearSnapshotNeeds2026TenFullInfoSeed
 } from "./studentSeedUtils.js";
-import { useElasticIndicator, useClipReveal } from "./motion";
+import { useElasticIndicator, useClipReveal, safeScrollElement, safeScrollWindowTop } from "./motion";
 import "./index.css";
 
 /* ছবি: এই ফাইলগুলো প্রজেক্টের public/assets/ ফোল্ডারে রাখুন
@@ -1662,10 +1685,22 @@ function buildFreshYearSnapshot(targetYear, baseData) {
   };
 }
 
+function safeLocalStorage() {
+  try {
+    if (typeof window !== "undefined" && window.localStorage) {
+      return window.localStorage;
+    }
+  } catch {
+    // Restricted WebViews / privacy modes throw SecurityError on localStorage access
+  }
+  return null;
+}
+
 function loadQuestionBankBackup() {
   try {
-    if (typeof window === "undefined" || !window.localStorage) return [];
-    const raw = window.localStorage.getItem(QUESTION_BANK_BACKUP_KEY);
+    const ls = safeLocalStorage();
+    if (!ls) return [];
+    const raw = ls.getItem(QUESTION_BANK_BACKUP_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? parsed : [];
@@ -1676,13 +1711,14 @@ function loadQuestionBankBackup() {
 
 function saveQuestionBankBackup(items) {
   try {
-    if (typeof window === "undefined" || !window.localStorage || !Array.isArray(items)) return;
+    const ls = safeLocalStorage();
+    if (!ls || !Array.isArray(items)) return;
     const compact = items.map(it =>
       it && typeof it.fileDataUrl === "string" && it.fileDataUrl.length > 350000
         ? { ...it, fileDataUrl: "" }
         : it
     );
-    window.localStorage.setItem(QUESTION_BANK_BACKUP_KEY, JSON.stringify(compact));
+    ls.setItem(QUESTION_BANK_BACKUP_KEY, JSON.stringify(compact));
   } catch {
     // Ignore storage quota errors (IndexedDB retains large binary blobs)
   }
@@ -1690,8 +1726,9 @@ function saveQuestionBankBackup(items) {
 
 function loadCircularsBackup() {
   try {
-    if (typeof window === "undefined" || !window.localStorage) return [];
-    const raw = window.localStorage.getItem(CIRCULARS_BACKUP_KEY);
+    const ls = safeLocalStorage();
+    if (!ls) return [];
+    const raw = ls.getItem(CIRCULARS_BACKUP_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? parsed : [];
@@ -1702,13 +1739,14 @@ function loadCircularsBackup() {
 
 function saveCircularsBackup(items) {
   try {
-    if (typeof window === "undefined" || !window.localStorage || !Array.isArray(items)) return;
+    const ls = safeLocalStorage();
+    if (!ls || !Array.isArray(items)) return;
     const compact = items.map(it =>
       it && typeof it.fileDataUrl === "string" && it.fileDataUrl.length > 350000
         ? { ...it, fileDataUrl: "" }
         : it
     );
-    window.localStorage.setItem(CIRCULARS_BACKUP_KEY, JSON.stringify(compact));
+    ls.setItem(CIRCULARS_BACKUP_KEY, JSON.stringify(compact));
   } catch {
     // Ignore storage quota errors (IndexedDB retains large binary blobs)
   }
@@ -1716,8 +1754,9 @@ function saveCircularsBackup(items) {
 
 function loadHomeworkBackup() {
   try {
-    if (typeof window === "undefined" || !window.localStorage) return [];
-    const raw = window.localStorage.getItem(HOMEWORK_BACKUP_KEY);
+    const ls = safeLocalStorage();
+    if (!ls) return [];
+    const raw = ls.getItem(HOMEWORK_BACKUP_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? parsed : [];
@@ -1728,13 +1767,14 @@ function loadHomeworkBackup() {
 
 function saveHomeworkBackup(items) {
   try {
-    if (typeof window === "undefined" || !window.localStorage || !Array.isArray(items)) return;
+    const ls = safeLocalStorage();
+    if (!ls || !Array.isArray(items)) return;
     const compact = items.map(it =>
       it && typeof it.fileDataUrl === "string" && it.fileDataUrl.length > 350000
         ? { ...it, fileDataUrl: "" }
         : it
     );
-    window.localStorage.setItem(HOMEWORK_BACKUP_KEY, JSON.stringify(compact));
+    ls.setItem(HOMEWORK_BACKUP_KEY, JSON.stringify(compact));
   } catch {
     // Ignore storage quota errors (IndexedDB retains large binary blobs)
   }
@@ -1742,8 +1782,9 @@ function saveHomeworkBackup(items) {
 
 function loadAchievementsBackup() {
   try {
-    if (typeof window === "undefined" || !window.localStorage) return [];
-    const raw = window.localStorage.getItem(ACHIEVEMENTS_BACKUP_KEY);
+    const ls = safeLocalStorage();
+    if (!ls) return [];
+    const raw = ls.getItem(ACHIEVEMENTS_BACKUP_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? parsed : [];
@@ -1754,8 +1795,9 @@ function loadAchievementsBackup() {
 
 function loadFinancialAccountsBackup() {
   try {
-    if (typeof window === "undefined" || !window.localStorage) return [];
-    const raw = window.localStorage.getItem(FIN_ACCOUNTS_BACKUP_KEY);
+    const ls = safeLocalStorage();
+    if (!ls) return [];
+    const raw = ls.getItem(FIN_ACCOUNTS_BACKUP_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? parsed : [];
@@ -1766,8 +1808,9 @@ function loadFinancialAccountsBackup() {
 
 function saveFinancialAccountsBackup(items) {
   try {
-    if (typeof window === "undefined" || !window.localStorage || !Array.isArray(items)) return;
-    window.localStorage.setItem(FIN_ACCOUNTS_BACKUP_KEY, JSON.stringify(items));
+    const ls = safeLocalStorage();
+    if (!ls || !Array.isArray(items)) return;
+    ls.setItem(FIN_ACCOUNTS_BACKUP_KEY, JSON.stringify(items));
   } catch {
     // Ignore storage quota errors
   }
@@ -1775,7 +1818,8 @@ function saveFinancialAccountsBackup(items) {
 
 function saveAchievementsBackup(items) {
   try {
-    if (typeof window === "undefined" || !window.localStorage || !Array.isArray(items)) return;
+    const ls = safeLocalStorage();
+    if (!ls || !Array.isArray(items)) return;
     const compact = items.map(it => {
       if (!it || !Array.isArray(it.photos)) return it;
       return {
@@ -1787,7 +1831,7 @@ function saveAchievementsBackup(items) {
         ),
       };
     });
-    window.localStorage.setItem(ACHIEVEMENTS_BACKUP_KEY, JSON.stringify(compact));
+    ls.setItem(ACHIEVEMENTS_BACKUP_KEY, JSON.stringify(compact));
   } catch {
     // Ignore storage quota errors (IndexedDB retains large binary blobs)
   }
@@ -1795,8 +1839,9 @@ function saveAchievementsBackup(items) {
 
 function loadRoutineSeatPlanBackup() {
   try {
-    if (typeof window === "undefined" || !window.localStorage) return null;
-    const raw = window.localStorage.getItem(ROUTINE_SEATPLAN_BACKUP_KEY);
+    const ls = safeLocalStorage();
+    if (!ls) return null;
+    const raw = ls.getItem(ROUTINE_SEATPLAN_BACKUP_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw);
     return parsed && typeof parsed === "object" ? parsed : null;
@@ -1807,7 +1852,8 @@ function loadRoutineSeatPlanBackup() {
 
 function saveRoutineSeatPlanBackup(stateObj) {
   try {
-    if (typeof window === "undefined" || !window.localStorage || !stateObj) return;
+    const ls = safeLocalStorage();
+    if (!ls || !stateObj) return;
     const prevBackup = loadRoutineSeatPlanBackup() || {};
     const byYear = prevBackup.byYear && typeof prevBackup.byYear === "object" ? { ...prevBackup.byYear } : {};
     const snaps = stateObj.yearSnapshots && typeof stateObj.yearSnapshots === "object" ? stateObj.yearSnapshots : {};
@@ -1822,7 +1868,7 @@ function saveRoutineSeatPlanBackup(stateObj) {
         byYear[yr] = entry;
       }
     }
-    window.localStorage.setItem(
+    ls.setItem(
       ROUTINE_SEATPLAN_BACKUP_KEY,
       JSON.stringify({
         activeYear: stateObj.activeYear || DEFAULT_ACTIVE_YEAR,
@@ -1838,8 +1884,9 @@ function saveRoutineSeatPlanBackup(stateObj) {
 function loadLocalYearArchive() {
   let parsed = null;
   try {
-    if (typeof window !== "undefined" && window.localStorage) {
-      const raw = window.localStorage.getItem(YEAR_ARCHIVE_STORAGE_KEY);
+    const ls = safeLocalStorage();
+    if (ls) {
+      const raw = ls.getItem(YEAR_ARCHIVE_STORAGE_KEY);
       if (raw) {
         const obj = JSON.parse(raw);
         if (obj && typeof obj === "object") parsed = obj;
@@ -1884,7 +1931,8 @@ function loadLocalYearArchive() {
     parsed.yearSnapshots = snaps;
   }
   try {
-    if (typeof window !== "undefined" && window.localStorage && window.localStorage.getItem("school_payments_cleared_v1") !== "done") {
+    const ls = safeLocalStorage();
+    if (ls && ls.getItem("school_payments_cleared_v1") !== "done") {
       if (parsed && parsed.yearSnapshots && typeof parsed.yearSnapshots === "object") {
         const cleanedSnaps = {};
         for (const [yr, snap] of Object.entries(parsed.yearSnapshots)) {
@@ -1917,9 +1965,9 @@ function loadLocalYearArchive() {
           };
         }
         parsed.yearSnapshots = cleanedSnaps;
-        window.localStorage.setItem(YEAR_ARCHIVE_STORAGE_KEY, JSON.stringify(parsed));
+        ls.setItem(YEAR_ARCHIVE_STORAGE_KEY, JSON.stringify(parsed));
       }
-      window.localStorage.setItem("school_payments_cleared_v1", "done");
+      ls.setItem("school_payments_cleared_v1", "done");
     }
   } catch {
     // Ignore one-time local payment cleanup error
@@ -1928,10 +1976,11 @@ function loadLocalYearArchive() {
 }
 
 function saveLocalYearArchive(stateObj) {
-  if (typeof window === "undefined" || !window.localStorage || !stateObj) return;
+  const ls = safeLocalStorage();
+  if (!ls || !stateObj) return;
   saveRoutineSeatPlanBackup(stateObj);
   const jsonTry = obj => {
-    window.localStorage.setItem(YEAR_ARCHIVE_STORAGE_KEY, JSON.stringify(obj));
+    ls.setItem(YEAR_ARCHIVE_STORAGE_KEY, JSON.stringify(obj));
   };
   try {
     jsonTry(stateObj);
@@ -2431,7 +2480,7 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, open
     clsManualScrollLockRef.current = Date.now() + 650;
     const maxLeft = Math.max(0, el.scrollWidth - el.clientWidth);
     const nextLeft = Math.min(maxLeft, Math.max(0, el.children[clsSlide].offsetLeft - 2));
-    el.scrollTo({ left: nextLeft, behavior: "smooth" });
+    safeScrollElement(el, { left: nextLeft, behavior: "smooth" });
   }, [clsSlide, page, data.classes.length]);
   const goToClassSlide = idx => {
     const total = data.classes.length;
@@ -2477,8 +2526,18 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, open
     { n: fmtNum(data.classes.length, lang), l: L("শ্রেণি", "Classes") },
     { n: fmtNum(data.books.reduce((a, b) => a + (+b.copies || 0), 0), lang), l: L("লাইব্রেরির বই", "Library Books") }
   ];
-  const navTo = p => { setPage(p); window.scrollTo({ top: 0, behavior: "smooth" }); };
-  const teacherScroll = dir => { if (tRef.current) tRef.current.scrollBy({ left: dir * 250, behavior: "smooth" }); };
+  const navTo = p => { setPage(p); safeScrollWindowTop(true); };
+  const teacherScroll = dir => {
+    const el = tRef.current;
+    if (!el) return;
+    try {
+      if (typeof el.scrollBy === "function") {
+        el.scrollBy({ left: dir * 250, behavior: "smooth" });
+        return;
+      }
+    } catch {}
+    el.scrollLeft += dir * 250;
+  };
 
   const NoticesBlock = ({ full }) => {
     const schoolList = data.notices || [];
@@ -2662,7 +2721,7 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, open
             <div className="t-track" ref={tRef}>
               {data.teachers.map(t => (
                 <div className="t-card clickable" key={t.id} onClick={() => setPublicTeacherId(t.id)} role="button" tabIndex={0} onKeyDown={e => { if (e.key === "Enter" || e.key === " ") setPublicTeacherId(t.id); }}>
-                  {t.photo ? <img src={t.photo} alt={t.name} /> : <div className="t-avatar">{t.name.trim().charAt(0)}</div>}
+                  {t.photo ? <img src={t.photo} alt={t.name || ""} /> : <div className="t-avatar">{String(t?.name || "").trim().charAt(0) || "T"}</div>}
                   <h3>{t.name}</h3>
                   <p style={{ color: "var(--brand)", fontWeight: 600 }}>{tSubject(t.subject, lang)}</p>
                   {t.classTeacherClass && <p style={{ fontSize: "12.5px" }}>{L("শ্রেণি শিক্ষক:", "Class Teacher:")} {tClass(t.classTeacherClass, lang)} ({tSection(t.classTeacherSection || "ক", lang)})</p>}
@@ -3254,7 +3313,7 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, open
           {data.teachers.map(t => (
             <div className="card teacher-grid-card" key={t.id} onClick={() => setPublicTeacherId(t.id)} role="button" tabIndex={0} onKeyDown={e => { if (e.key === "Enter" || e.key === " ") setPublicTeacherId(t.id); }}>
               <div style={{ display: "flex", gap: 12, alignItems: "center", marginBottom: 8 }}>
-                {t.photo ? <img src={t.photo} alt={t.name} className="stu-ava" style={{ borderRadius: "50%" }} /> : <div className="stu-ava" style={{ borderRadius: "50%" }}>{t.name.trim().charAt(0)}</div>}
+                {t.photo ? <img src={t.photo} alt={t.name || ""} className="stu-ava" style={{ borderRadius: "50%" }} /> : <div className="stu-ava" style={{ borderRadius: "50%" }}>{String(t?.name || "").trim().charAt(0) || "T"}</div>}
                 <div>
                   <h3 style={{ margin: "0 0 2px", fontSize: 16.5 }}>{t.name}</h3>
                   <div style={{ fontSize: "12.5px", color: "var(--muted)" }}>{tDesignation(t.designation || "সহকারী শিক্ষক", lang)}</div>
@@ -4872,14 +4931,16 @@ function AdmissionModal({ close, submit, showCost, costTypes, classList, classes
         </div>
       </form>
       {pdfPreviewOpen && (
-        <AdmissionFormPdfModal
-          admission={{ ...f, year: normalizeYearId(f.year), studentUserId: generatedUserId }}
-          settings={settings}
-          activeYear={f.year}
-          costTypes={costTypes}
-          showCost={showCost}
-          onClose={() => setPdfPreviewOpen(false)}
-        />
+        <Suspense fallback={<LazyModuleFallback compact />}>
+          <AdmissionFormPdfModal
+            admission={{ ...f, year: normalizeYearId(f.year), studentUserId: generatedUserId }}
+            settings={settings}
+            activeYear={f.year}
+            costTypes={costTypes}
+            showCost={showCost}
+            onClose={() => setPdfPreviewOpen(false)}
+          />
+        </Suspense>
       )}
     </div>
   );
@@ -8200,25 +8261,27 @@ function Console({
                 ))}
               </div>
 
-              <DeveloperAccountsHub
-                authToken={authToken}
-                user={user}
-                data={data}
-                setData={setData}
-                onSaveSettings={onSaveSettings}
-                staffAccounts={staffAccounts}
-                onStaffAccountsChange={onStaffAccountsChange}
-                onUpdateSession={onUpdateSession}
-                onOpenModule={nextMod => { setMod(nextMod); setSearch(""); }}
-                onEditStudentRecord={stu => {
-                  setEditStudent(stu);
-                  setShowStudentForm(true);
-                  setMod("students");
-                }}
-                onPhoto={onPhoto}
-                photoErr={photoErr}
-                toast={toast}
-              />
+              <Suspense fallback={<LazyModuleFallback />}>
+                <DeveloperAccountsHub
+                  authToken={authToken}
+                  user={user}
+                  data={data}
+                  setData={setData}
+                  onSaveSettings={onSaveSettings}
+                  staffAccounts={staffAccounts}
+                  onStaffAccountsChange={onStaffAccountsChange}
+                  onUpdateSession={onUpdateSession}
+                  onOpenModule={nextMod => { setMod(nextMod); setSearch(""); }}
+                  onEditStudentRecord={stu => {
+                    setEditStudent(stu);
+                    setShowStudentForm(true);
+                    setMod("students");
+                  }}
+                  onPhoto={onPhoto}
+                  photoErr={photoErr}
+                  toast={toast}
+                />
+              </Suspense>
 
               <div className="dev-section-card">
                 <div className="dev-section-head">
@@ -11979,68 +12042,74 @@ function Console({
         )}
 
         {mod === "routine" && (
-          <RoutineModule
-            data={data}
-            setData={setData}
-            isStudent={isStudent}
-            canEdit={canEditMod("routine")}
-            canDelete={canDeleteMod("routine")}
-            canApproveConsecutive={Boolean(isMaster || (user && (user.role === "master" || user.role === "admin")))}
-            settings={S}
-            activeYear={curYr}
-            allSchoolSubjectNames={allSchoolSubjectNames}
-            normalizeClassSections={normalizeClassSections}
-            normalizeSectionSubjects={normalizeSectionSubjects}
-            normalizeTeacherRecord={normalizeTeacherRecord}
-            teacherCoversSubject={teacherCoversSubject}
-            onAssignClassTeacher={(canEditMod("teachers") || canEditMod("classes")) ? assignClassTeacherSlot : undefined}
-            onNewTeacher={canEditMod("teachers") ? (() => { setEditTeacher(null); setTeacherPresetSubject(""); setTeacherForm(true); }) : undefined}
-            onEditTeacher={canEditMod("teachers") ? (t => { setEditTeacher(t); setTeacherPresetSubject(""); setTeacherForm(true); }) : undefined}
-            onOpenTeacherProfile={tid => setProfileTeacherId(tid)}
-            onDeleteTeacher={canDeleteMod("teachers") ? (tid => {
-              const next = (data.teachers || []).filter(x => x.id !== tid);
-              if (next.length === 0 && onTeachersCleared) onTeachersCleared();
-              patch({ teachers: next });
-              toast(L("শিক্ষকের তথ্য মুছে ফেলা হয়েছে", "Teacher deleted"));
-            }) : undefined}
-            toast={toast}
-          />
+          <Suspense fallback={<LazyModuleFallback />}>
+            <RoutineModule
+              data={data}
+              setData={setData}
+              isStudent={isStudent}
+              canEdit={canEditMod("routine")}
+              canDelete={canDeleteMod("routine")}
+              canApproveConsecutive={Boolean(isMaster || (user && (user.role === "master" || user.role === "admin")))}
+              settings={S}
+              activeYear={curYr}
+              allSchoolSubjectNames={allSchoolSubjectNames}
+              normalizeClassSections={normalizeClassSections}
+              normalizeSectionSubjects={normalizeSectionSubjects}
+              normalizeTeacherRecord={normalizeTeacherRecord}
+              teacherCoversSubject={teacherCoversSubject}
+              onAssignClassTeacher={(canEditMod("teachers") || canEditMod("classes")) ? assignClassTeacherSlot : undefined}
+              onNewTeacher={canEditMod("teachers") ? (() => { setEditTeacher(null); setTeacherPresetSubject(""); setTeacherForm(true); }) : undefined}
+              onEditTeacher={canEditMod("teachers") ? (t => { setEditTeacher(t); setTeacherPresetSubject(""); setTeacherForm(true); }) : undefined}
+              onOpenTeacherProfile={tid => setProfileTeacherId(tid)}
+              onDeleteTeacher={canDeleteMod("teachers") ? (tid => {
+                const next = (data.teachers || []).filter(x => x.id !== tid);
+                if (next.length === 0 && onTeachersCleared) onTeachersCleared();
+                patch({ teachers: next });
+                toast(L("শিক্ষকের তথ্য মুছে ফেলা হয়েছে", "Teacher deleted"));
+              }) : undefined}
+              toast={toast}
+            />
+          </Suspense>
         )}
 
         {mod === "exam-seat-plan" && (
-          <ExamSeatPlanModule
-            data={data}
-            setData={setData}
-            isStudent={isStudent}
-            canEdit={canEditMod("exam-seat-plan")}
-            canDelete={canDeleteMod("exam-seat-plan")}
-            settings={S}
-            activeYear={curYr}
-            allSchoolSubjectNames={allSchoolSubjectNames}
-            classOptions={classOptionsOf(data)}
-            normalizeClassSections={normalizeClassSections}
-            normalizeSectionSubjects={normalizeSectionSubjects}
-            toast={toast}
-          />
+          <Suspense fallback={<LazyModuleFallback />}>
+            <ExamSeatPlanModule
+              data={data}
+              setData={setData}
+              isStudent={isStudent}
+              canEdit={canEditMod("exam-seat-plan")}
+              canDelete={canDeleteMod("exam-seat-plan")}
+              settings={S}
+              activeYear={curYr}
+              allSchoolSubjectNames={allSchoolSubjectNames}
+              classOptions={classOptionsOf(data)}
+              normalizeClassSections={normalizeClassSections}
+              normalizeSectionSubjects={normalizeSectionSubjects}
+              toast={toast}
+            />
+          </Suspense>
         )}
 
         {mod === "question-bank" && !isStudent && (
-          <QuestionBankModule
-            data={data}
-            setData={setData}
-            user={user}
-            authToken={authToken}
-            isMaster={isMaster}
-            canEdit={canEditMod("question-bank")}
-            canDelete={canDeleteMod("question-bank")}
-            activeYear={curYr}
-            availableYears={yearList}
-            classOptions={classOptionsOf(data)}
-            allSchoolSubjectNames={allSchoolSubjectNames}
-            normalizeClassSections={normalizeClassSections}
-            normalizeSectionSubjects={normalizeSectionSubjects}
-            toast={toast}
-          />
+          <Suspense fallback={<LazyModuleFallback />}>
+            <QuestionBankModule
+              data={data}
+              setData={setData}
+              user={user}
+              authToken={authToken}
+              isMaster={isMaster}
+              canEdit={canEditMod("question-bank")}
+              canDelete={canDeleteMod("question-bank")}
+              activeYear={curYr}
+              availableYears={yearList}
+              classOptions={classOptionsOf(data)}
+              allSchoolSubjectNames={allSchoolSubjectNames}
+              normalizeClassSections={normalizeClassSections}
+              normalizeSectionSubjects={normalizeSectionSubjects}
+              toast={toast}
+            />
+          </Suspense>
         )}
 
         {mod === "library" && <div>
@@ -12222,14 +12291,16 @@ function Console({
         </div>}
 
         {mod === "staff-ids" && isMaster && (
-          <StaffAccountsModule
-            accounts={staffAccounts}
-            teachers={data.teachers || []}
-            employees={data.employees || []}
-            authToken={authToken}
-            onAccountsChange={onStaffAccountsChange}
-            toast={toast}
-          />
+          <Suspense fallback={<LazyModuleFallback />}>
+            <StaffAccountsModule
+              accounts={staffAccounts}
+              teachers={data.teachers || []}
+              employees={data.employees || []}
+              authToken={authToken}
+              onAccountsChange={onStaffAccountsChange}
+              toast={toast}
+            />
+          </Suspense>
         )}
 
         {mod === "departments" && <div>
@@ -12343,18 +12414,20 @@ function Console({
         </div>}
 
         {mod === "financial-accounts" && !isStudent && (
-          <FinancialAccountsModule
-            data={data}
-            setData={setData}
-            activeYear={curYr}
-            canEdit={canEditMod("financial-accounts")}
-            canDelete={canDeleteMod("financial-accounts")}
-            initialTab={finFocusTab}
-            onNavigateModule={targetMod => {
-              if (allowedSet.has(targetMod)) setMod(targetMod);
-            }}
-            toast={toast}
-          />
+          <Suspense fallback={<LazyModuleFallback />}>
+            <FinancialAccountsModule
+              data={data}
+              setData={setData}
+              activeYear={curYr}
+              canEdit={canEditMod("financial-accounts")}
+              canDelete={canDeleteMod("financial-accounts")}
+              initialTab={finFocusTab}
+              onNavigateModule={targetMod => {
+                if (allowedSet.has(targetMod)) setMod(targetMod);
+              }}
+              toast={toast}
+            />
+          </Suspense>
         )}
 
         {mod === "student-costs" && <div>
@@ -12448,11 +12521,13 @@ function Console({
         </div>}
 
         {mod === "blank-voucher" && !isStudent && (
-          <BlankVoucherModule
-            settings={S}
-            activeYear={curYr}
-            toast={toast}
-          />
+          <Suspense fallback={<LazyModuleFallback />}>
+            <BlankVoucherModule
+              settings={S}
+              activeYear={curYr}
+              toast={toast}
+            />
+          </Suspense>
         )}
 
         {mod === "office-docs" && <div>
@@ -12558,16 +12633,20 @@ function Console({
         </div>
       </main>
 
-      <ThemeCustomizerModal
-        open={themeStudioOpen}
-        onClose={() => setThemeStudioOpen(false)}
-        settings={S}
-        schoolName={S.name}
-        authToken={authToken}
-        canEdit={canEditSettings}
-        onSaveSettings={onSaveSettings}
-        toast={toast}
-      />
+      {themeStudioOpen && (
+        <Suspense fallback={<LazyModuleFallback compact />}>
+          <ThemeCustomizerModal
+            open={themeStudioOpen}
+            onClose={() => setThemeStudioOpen(false)}
+            settings={S}
+            schoolName={S.name}
+            authToken={authToken}
+            canEdit={canEditSettings}
+            onSaveSettings={onSaveSettings}
+            toast={toast}
+          />
+        </Suspense>
+      )}
 
       {viewAdm && (() => {
         const a = viewAdm;
@@ -13125,15 +13204,17 @@ function Console({
       )}
 
       {admFormPdfTarget && (
-        <AdmissionFormPdfModal
-          admission={admFormPdfTarget.admission}
-          settings={S}
-          activeYear={admFormPdfTarget.admission?.year || curYr}
-          costTypes={costTypes}
-          showCost={showCostAtAdmission}
-          initialBlank={Boolean(admFormPdfTarget.initialBlank)}
-          onClose={() => setAdmFormPdfTarget(null)}
-        />
+        <Suspense fallback={<LazyModuleFallback compact />}>
+          <AdmissionFormPdfModal
+            admission={admFormPdfTarget.admission}
+            settings={S}
+            activeYear={admFormPdfTarget.admission?.year || curYr}
+            costTypes={costTypes}
+            showCost={showCostAtAdmission}
+            initialBlank={Boolean(admFormPdfTarget.initialBlank)}
+            onClose={() => setAdmFormPdfTarget(null)}
+          />
+        </Suspense>
       )}
 
       {showStudentForm && !editStudent && (
@@ -14138,8 +14219,8 @@ function BulkImportModal({ type, classes, allSubjects, defaultClass, defaultSect
               : L("শিক্ষকের নাম (Name), কোড (Code), পদবি (Designation), বিষয় (Subject), যোগ্যতা (Qualification), মোবাইল (Phone), শ্রেণি শিক্ষক (Class Teacher), বেতন (Salary) কলাম ব্যবহার করুন।", "Name, Code, Designation, Subject, Qualification, Phone, Class Teacher, Salary columns.")}
           </div>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-            <button type="button" className="mini-btn" onClick={() => downloadBulkTemplate(type, "xlsx", targetClass, targetSection, targetSubject, curYr)}>{L("⬇ নমুনা Excel (.xlsx)", "⬇ Sample Excel (.xlsx)")}</button>
-            <button type="button" className="mini-btn" onClick={() => downloadBulkTemplate(type, "csv", targetClass, targetSection, targetSubject, curYr)}>{L("⬇ নমুনা CSV (.csv)", "⬇ Sample CSV (.csv)")}</button>
+            <button type="button" className="mini-btn" onClick={() => { downloadBulkTemplate(type, "xlsx", targetClass, targetSection, targetSubject, curYr).catch(() => {}); }}>{L("⬇ নমুনা Excel (.xlsx)", "⬇ Sample Excel (.xlsx)")}</button>
+            <button type="button" className="mini-btn" onClick={() => { downloadBulkTemplate(type, "csv", targetClass, targetSection, targetSubject, curYr).catch(() => {}); }}>{L("⬇ নমুনা CSV (.csv)", "⬇ Sample CSV (.csv)")}</button>
           </div>
         </div>
 
@@ -15499,7 +15580,10 @@ function TeacherIdCardModal({ teacher, settings, onUpdateTeacher, onUpdateSettin
 
   useEffect(() => {
     let active = true;
-    QRCode.toDataURL(qrPayload, { width: 240, margin: 1, errorCorrectionLevel: "M", color: { dark: "#123f24", light: "#ffffff" } })
+    import("qrcode")
+      .then(({ default: QRCode }) =>
+        QRCode.toDataURL(qrPayload, { width: 240, margin: 1, errorCorrectionLevel: "M", color: { dark: "#123f24", light: "#ffffff" } })
+      )
       .then(url => { if (active) setQrUrl(url); })
       .catch(() => {});
     return () => { active = false; };
@@ -16098,7 +16182,10 @@ function StudentIdCardModal({ student, settings, onUpdateStudent, onUpdateSettin
 
   useEffect(() => {
     let active = true;
-    QRCode.toDataURL(qrPayload, { width: 240, margin: 1, errorCorrectionLevel: "M", color: { dark: "#123f24", light: "#ffffff" } })
+    import("qrcode")
+      .then(({ default: QRCode }) =>
+        QRCode.toDataURL(qrPayload, { width: 240, margin: 1, errorCorrectionLevel: "M", color: { dark: "#123f24", light: "#ffffff" } })
+      )
       .then(url => { if (active) setQrUrl(url); })
       .catch(() => {});
     return () => { active = false; };
@@ -16341,26 +16428,30 @@ function FullInfoDownloadModal({
     ? (activeSingleEntry ? [activeSingleEntry] : [])
     : filteredEntries;
 
-  const handleExcelDownload = () => {
+  const handleExcelDownload = async () => {
     if (exportRecords.length === 0) {
       toast(L("ডাউনলোড করার মতো কোনো শিক্ষার্থী পাওয়া যায়নি", "No students found to export"), true);
       return;
     }
-    exportStudentsFullInfoExcel({
-      records: exportRecords,
-      mode: downloadMode,
-      schoolName: settings.name,
-      year: selectedYear,
-      clsFilter,
-      secFilter,
-      lang,
-      studentPasswords,
-    });
-    toast(
-      downloadMode === "single"
-        ? L(`${exportRecords[0].name}-এর ফুল তথ্য Excel (.xlsx) ডাউনলোড হয়েছে`, `Downloaded Excel (.xlsx) for ${exportRecords[0].name}`)
-        : L(`${fmtNum(exportRecords.length, "bn")} জন শিক্ষার্থীর ফুল তথ্য Excel (.xlsx) ডাউনলোড হয়েছে`, `Downloaded Excel (.xlsx) for ${exportRecords.length} students`)
-    );
+    try {
+      await exportStudentsFullInfoExcel({
+        records: exportRecords,
+        mode: downloadMode,
+        schoolName: settings.name,
+        year: selectedYear,
+        clsFilter,
+        secFilter,
+        lang,
+        studentPasswords,
+      });
+      toast(
+        downloadMode === "single"
+          ? L(`${exportRecords[0].name}-এর ফুল তথ্য Excel (.xlsx) ডাউনলোড হয়েছে`, `Downloaded Excel (.xlsx) for ${exportRecords[0].name}`)
+          : L(`${fmtNum(exportRecords.length, "bn")} জন শিক্ষার্থীর ফুল তথ্য Excel (.xlsx) ডাউনলোড হয়েছে`, `Downloaded Excel (.xlsx) for ${exportRecords.length} students`)
+      );
+    } catch {
+      toast(L("Excel ফাইল তৈরি করতে সমস্যা হয়েছে", "Failed to export Excel file"), true);
+    }
   };
 
   const handlePdfDownload = () => {
@@ -16693,7 +16784,10 @@ function QrAttendanceDevice({ data, attDate, setAttDate, onScanCode, autoPayload
       return;
     }
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+      const [{ default: jsQR }, stream] = await Promise.all([
+        import("jsqr"),
+        navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } }),
+      ]);
       streamRef.current = stream;
       setCamActive(true);
       setTimeout(() => {
@@ -16734,17 +16828,22 @@ function QrAttendanceDevice({ data, attDate, setAttDate, onScanCode, autoPayload
     const reader = new FileReader();
     reader.onload = () => {
       const img = new Image();
-      img.onload = () => {
-        const cv = document.createElement("canvas");
-        cv.width = img.width;
-        cv.height = img.height;
-        const ctx = cv.getContext("2d");
-        ctx.drawImage(img, 0, 0);
-        const imgData = ctx.getImageData(0, 0, cv.width, cv.height);
-        const decoded = jsQR(imgData.data, imgData.width, imgData.height);
-        if (decoded && decoded.data) {
-          handleDecoded(decoded.data);
-        } else {
+      img.onload = async () => {
+        try {
+          const { default: jsQR } = await import("jsqr");
+          const cv = document.createElement("canvas");
+          cv.width = img.width;
+          cv.height = img.height;
+          const ctx = cv.getContext("2d");
+          ctx.drawImage(img, 0, 0);
+          const imgData = ctx.getImageData(0, 0, cv.width, cv.height);
+          const decoded = jsQR(imgData.data, imgData.width, imgData.height);
+          if (decoded && decoded.data) {
+            handleDecoded(decoded.data);
+          } else {
+            toast(L("ছবির ভেতর বৈধ QR কোড পাওয়া যায়নি", "No valid QR code found in image"), true);
+          }
+        } catch {
           toast(L("ছবির ভেতর বৈধ QR কোড পাওয়া যায়নি", "No valid QR code found in image"), true);
         }
       };
@@ -17362,14 +17461,16 @@ function SettingsForm({ data, setData, activeYear, authToken = "", toast, onPhot
         </div>
       </div>
       <div className="card" style={{ marginBottom: 16 }}>
-        <ThemeCustomizerPanel
-          settings={data.settings}
-          schoolName={f.name || data.settings?.name || ""}
-          authToken={authToken}
-          canEdit={canEdit}
-          onSaveSettings={onSaveSettings}
-          toast={toast}
-        />
+        <Suspense fallback={<LazyModuleFallback compact />}>
+          <ThemeCustomizerPanel
+            settings={data.settings}
+            schoolName={f.name || data.settings?.name || ""}
+            authToken={authToken}
+            canEdit={canEdit}
+            onSaveSettings={onSaveSettings}
+            toast={toast}
+          />
+        </Suspense>
       </div>
       <div className="card" style={{ marginBottom: 16 }}>
         <h3 style={{ marginTop: 0 }}>{L("Supabase ডাটাবেস ও লাইভ সিঙ্ক", "Supabase Database & Live Sync")}</h3>
@@ -17778,106 +17879,129 @@ function snapshotOfData(d) {
 function AppInner() {
   const { L } = useLang();
   const [initialBoot] = useState(() => {
-    const loc = loadLocalYearArchive();
-    const qbLocal = loadQuestionBankBackup();
-    const circLocal = loadCircularsBackup();
-    const hwLocal = loadHomeworkBackup();
-    const achLocal = loadAchievementsBackup();
-    const finLocal = loadFinancialAccountsBackup();
-    const yr = normalizeYearId(loc?.activeYear || DEFAULT_ACTIVE_YEAR);
-    const av = sortYearList(loc?.availableYears);
-    const snaps = loc?.yearSnapshots && typeof loc.yearSnapshots === "object" ? { ...loc.yearSnapshots } : {};
-
-    // Ensure 2026 Students Full Info has 10 complete admission-aligned students in every section of every class
-    let didLocalSeed2026 = false;
     try {
-      const needOneTimeSeed = typeof window === "undefined" || !window.localStorage || window.localStorage.getItem(SEED_2026_FULL10_STORAGE_KEY) !== "done";
-      if (needOneTimeSeed) {
-        const snap2026 = snaps["2026"] && typeof snaps["2026"] === "object" ? snaps["2026"] : null;
-        if (snap2026 && yearSnapshotNeeds2026TenFullInfoSeed(snap2026, defaultClasses())) {
-          const cls2026 = Array.isArray(snap2026.classes) && snap2026.classes.length ? snap2026.classes : defaultClasses();
-          const costs2026 = Array.isArray(snap2026.costTypes) && snap2026.costTypes.length ? snap2026.costTypes : defaultCostTypes();
-          const upgraded2026 = buildTenFullInfoStudentsData({
-            classes: cls2026,
-            costTypes: costs2026,
-            existingStudents: snap2026.students,
-            existingAdmissions: snap2026.admissions,
-            existingStudentCosts: snap2026.studentCosts,
-            existingPaymentHistory: snap2026.paymentHistory,
-            targetYear: "2026",
-            perSectionTarget: 10,
-            useCapacity: false,
-            preserveOnlyComplete: true,
-          });
-          snaps["2026"] = {
-            ...snap2026,
-            classes: cls2026,
-            costTypes: costs2026,
-            students: upgraded2026.students,
-            admissions: upgraded2026.admissions,
-            studentCosts: upgraded2026.studentCosts,
-            paymentHistory: upgraded2026.paymentHistory,
-          };
-          didLocalSeed2026 = true;
-          if (typeof window !== "undefined" && window.localStorage) {
-            window.localStorage.setItem(SEED_2026_FULL10_STORAGE_KEY, "done");
-          }
-        } else if (snap2026 && !yearSnapshotNeeds2026TenFullInfoSeed(snap2026, defaultClasses())) {
-          if (typeof window !== "undefined" && window.localStorage) {
-            window.localStorage.setItem(SEED_2026_FULL10_STORAGE_KEY, "done");
+      const ls = safeLocalStorage();
+      const loc = loadLocalYearArchive();
+      const qbLocal = loadQuestionBankBackup();
+      const circLocal = loadCircularsBackup();
+      const hwLocal = loadHomeworkBackup();
+      const achLocal = loadAchievementsBackup();
+      const finLocal = loadFinancialAccountsBackup();
+      const yr = normalizeYearId(loc?.activeYear || DEFAULT_ACTIVE_YEAR);
+      const av = sortYearList(loc?.availableYears);
+      const snaps = loc?.yearSnapshots && typeof loc.yearSnapshots === "object" ? { ...loc.yearSnapshots } : {};
+
+      // Ensure 2026 Students Full Info has 10 complete admission-aligned students in every section of every class
+      let didLocalSeed2026 = false;
+      try {
+        const needOneTimeSeed = !ls || ls.getItem(SEED_2026_FULL10_STORAGE_KEY) !== "done";
+        if (needOneTimeSeed) {
+          const snap2026 = snaps["2026"] && typeof snaps["2026"] === "object" ? snaps["2026"] : null;
+          if (snap2026 && yearSnapshotNeeds2026TenFullInfoSeed(snap2026, defaultClasses())) {
+            const cls2026 = Array.isArray(snap2026.classes) && snap2026.classes.length ? snap2026.classes : defaultClasses();
+            const costs2026 = Array.isArray(snap2026.costTypes) && snap2026.costTypes.length ? snap2026.costTypes : defaultCostTypes();
+            const upgraded2026 = buildTenFullInfoStudentsData({
+              classes: cls2026,
+              costTypes: costs2026,
+              existingStudents: snap2026.students,
+              existingAdmissions: snap2026.admissions,
+              existingStudentCosts: snap2026.studentCosts,
+              existingPaymentHistory: snap2026.paymentHistory,
+              targetYear: "2026",
+              perSectionTarget: 10,
+              useCapacity: false,
+              preserveOnlyComplete: true,
+            });
+            snaps["2026"] = {
+              ...snap2026,
+              classes: cls2026,
+              costTypes: costs2026,
+              students: upgraded2026.students,
+              admissions: upgraded2026.admissions,
+              studentCosts: upgraded2026.studentCosts,
+              paymentHistory: upgraded2026.paymentHistory,
+            };
+            didLocalSeed2026 = true;
+            if (ls) ls.setItem(SEED_2026_FULL10_STORAGE_KEY, "done");
+          } else if (snap2026 && !yearSnapshotNeeds2026TenFullInfoSeed(snap2026, defaultClasses())) {
+            if (ls) ls.setItem(SEED_2026_FULL10_STORAGE_KEY, "done");
           }
         }
+      } catch {
+        // Ignore storage seed errors
       }
-    } catch {
-      // Ignore storage seed errors
-    }
 
-    if (didLocalSeed2026) {
-      saveLocalYearArchive({ activeYear: yr, availableYears: av, yearSnapshots: snaps });
-    }
+      if (didLocalSeed2026) {
+        saveLocalYearArchive({ activeYear: yr, availableYears: av, yearSnapshots: snaps });
+      }
 
-    if (snaps[yr]) {
-      const built = buildYearData(yr, snaps[yr], snaps[yr].settings, av, snaps);
+      if (snaps[yr]) {
+        const built = buildYearData(yr, snaps[yr], snaps[yr].settings, av, snaps);
+        return {
+          hasLocal: true,
+          yr,
+          av,
+          snaps,
+          initData: { ...built, questionBank: qbLocal, circulars: circLocal, homework: hwLocal, achievements: achLocal, financialAccounts: finLocal, recruitmentApplications: [] },
+        };
+      }
+      const base = emptyData(yr);
+      if (yr === "2026") {
+        snaps["2026"] = snapshotOfData(base);
+        try {
+          if (ls) ls.setItem(SEED_2026_FULL10_STORAGE_KEY, "done");
+        } catch {
+          // Ignore storage error
+        }
+      }
       return {
-        hasLocal: true,
+        hasLocal: Boolean(loc),
         yr,
         av,
         snaps,
-        initData: { ...built, questionBank: qbLocal, circulars: circLocal, homework: hwLocal, achievements: achLocal, financialAccounts: finLocal, recruitmentApplications: [] },
+        initData: {
+          ...base,
+          questionBank: qbLocal,
+          circulars: circLocal,
+          homework: hwLocal,
+          achievements: achLocal,
+          financialAccounts: finLocal,
+          recruitmentApplications: [],
+          settings: {
+            ...base.settings,
+            activeYear: yr,
+            availableYears: av,
+            yearSnapshots: snaps,
+          },
+        },
+      };
+    } catch {
+      const yr = DEFAULT_ACTIVE_YEAR;
+      const av = sortYearList([yr]);
+      const base = emptyData(yr);
+      const snaps = { [yr]: snapshotOfData(base) };
+      return {
+        hasLocal: false,
+        yr,
+        av,
+        snaps,
+        initData: {
+          ...base,
+          questionBank: [],
+          circulars: [],
+          homework: [],
+          achievements: [],
+          financialAccounts: [],
+          recruitmentApplications: [],
+          settings: {
+            ...base.settings,
+            activeYear: yr,
+            availableYears: av,
+            yearSnapshots: snaps,
+          },
+        },
       };
     }
-    const base = emptyData(yr);
-    if (yr === "2026") {
-      snaps["2026"] = snapshotOfData(base);
-      try {
-        if (typeof window !== "undefined" && window.localStorage) {
-          window.localStorage.setItem(SEED_2026_FULL10_STORAGE_KEY, "done");
-        }
-      } catch {
-        // Ignore storage error
-      }
-    }
-    return {
-      hasLocal: Boolean(loc),
-      yr,
-      av,
-      snaps,
-      initData: {
-        ...base,
-        questionBank: qbLocal,
-        circulars: circLocal,
-        homework: hwLocal,
-        achievements: achLocal,
-        financialAccounts: finLocal,
-        recruitmentApplications: [],
-        settings: {
-          ...base.settings,
-          activeYear: yr,
-          availableYears: av,
-          yearSnapshots: snaps,
-        },
-      },
-    };
   });
 
   const [activeYear, setActiveYear] = useState(initialBoot.yr);
@@ -18411,13 +18535,14 @@ function AppInner() {
       let preUpgrade2026Slice = null;
       if (isMasterReader) {
         try {
-          const needServerSeed2026 = typeof window === "undefined" || !window.localStorage || window.localStorage.getItem(SEED_2026_FULL10_SERVER_KEY) !== "done";
+          const lsSeed = safeLocalStorage();
+          const needServerSeed2026 = !lsSeed || lsSeed.getItem(SEED_2026_FULL10_SERVER_KEY) !== "done";
           const snap2026 = nextSnaps["2026"] || (curYr === "2026" ? serverFullSlice : null);
           const serverNeedsSeed = snap2026 && yearSnapshotNeeds2026TenFullInfoSeed(snap2026, serverFullSlice.classes || defaultClasses());
           if (snap2026 && !serverNeedsSeed) {
-            if (typeof window !== "undefined" && window.localStorage) {
-              window.localStorage.setItem(SEED_2026_FULL10_SERVER_KEY, "done");
-              window.localStorage.setItem(SEED_2026_FULL10_STORAGE_KEY, "done");
+            if (lsSeed) {
+              lsSeed.setItem(SEED_2026_FULL10_SERVER_KEY, "done");
+              lsSeed.setItem(SEED_2026_FULL10_STORAGE_KEY, "done");
             }
           } else if (needServerSeed2026 && snap2026 && serverNeedsSeed) {
             preUpgrade2026Slice = snap2026;
@@ -18760,9 +18885,10 @@ function AppInner() {
         if (pendingServerSeedMarkRef.current) {
           pendingServerSeedMarkRef.current = false;
           try {
-            if (typeof window !== "undefined" && window.localStorage) {
-              window.localStorage.setItem(SEED_2026_FULL10_SERVER_KEY, "done");
-              window.localStorage.setItem(SEED_2026_FULL10_STORAGE_KEY, "done");
+            const lsDone = safeLocalStorage();
+            if (lsDone) {
+              lsDone.setItem(SEED_2026_FULL10_SERVER_KEY, "done");
+              lsDone.setItem(SEED_2026_FULL10_STORAGE_KEY, "done");
             }
           } catch {
             // Ignore storage error
@@ -19943,15 +20069,17 @@ function AppInner() {
         </div>
       )}
       {admPdfModal && (
-        <AdmissionFormPdfModal
-          admission={admPdfModal.admission}
-          settings={data.settings}
-          activeYear={admPdfModal.admission?.year || activeYear}
-          costTypes={costTypesOf(data)}
-          showCost={data.settings.showYearlyCostAtAdmission !== false}
-          initialBlank={Boolean(admPdfModal.initialBlank)}
-          onClose={() => setAdmPdfModal(null)}
-        />
+        <Suspense fallback={<LazyModuleFallback compact />}>
+          <AdmissionFormPdfModal
+            admission={admPdfModal.admission}
+            settings={data.settings}
+            activeYear={admPdfModal.admission?.year || activeYear}
+            costTypes={costTypesOf(data)}
+            showCost={data.settings.showYearlyCostAtAdmission !== false}
+            initialBlank={Boolean(admPdfModal.initialBlank)}
+            onClose={() => setAdmPdfModal(null)}
+          />
+        </Suspense>
       )}
       {toastMsg && <div className={"toast" + (toastMsg.isErr ? " err" : "")}>{toastMsg.msg}</div>}
     </div>
