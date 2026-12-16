@@ -463,7 +463,18 @@ export function HomeworkPublicSection({
   onOpenConsoleHomework,
 }) {
   const { lang, L } = useLang();
-  const list = Array.isArray(homework) ? homework : [];
+  const hiddenClsSet = useMemo(() => {
+    const s = new Set();
+    (classes || []).forEach(c => {
+      if (c && c.hidden && c.name) s.add(String(c.name).trim().replace(/\s+/g, " "));
+    });
+    return s;
+  }, [classes]);
+  const visibleClasses = useMemo(() => (classes || []).filter(c => c && !c.hidden), [classes]);
+  const list = useMemo(
+    () => (Array.isArray(homework) ? homework : []).filter(h => h && !hiddenClsSet.has(String(h.cls || "").trim().replace(/\s+/g, " "))),
+    [homework, hiddenClsSet]
+  );
 
   const yearOptions = useMemo(() => {
     const set = new Set((availableYears || []).map(String));
@@ -486,7 +497,7 @@ export function HomeworkPublicSection({
   const classOptions = useMemo(() => {
     const seen = new Set();
     const out = [];
-    (classes || []).forEach(c => {
+    visibleClasses.forEach(c => {
       if (c?.name && !seen.has(c.name)) {
         seen.add(c.name);
         out.push(c.name);
@@ -499,7 +510,7 @@ export function HomeworkPublicSection({
       }
     });
     return out;
-  }, [classes, list]);
+  }, [visibleClasses, list]);
 
   const sectionOptions = useMemo(() => {
     const seen = new Set();
@@ -511,7 +522,7 @@ export function HomeworkPublicSection({
       out.push(clean);
     };
     if (selectedClass !== "all") {
-      const clsObj = (classes || []).find(c => c.name === selectedClass);
+      const clsObj = visibleClasses.find(c => c.name === selectedClass);
       if (clsObj && typeof normalizeClassSections === "function") {
         normalizeClassSections(clsObj).forEach(s => push(s?.name));
       }
@@ -519,7 +530,7 @@ export function HomeworkPublicSection({
         if (hw?.cls === selectedClass) push(hw.section);
       });
     } else {
-      (classes || []).forEach(c => {
+      visibleClasses.forEach(c => {
         if (typeof normalizeClassSections === "function") {
           normalizeClassSections(c).forEach(s => push(s?.name));
         }
@@ -527,7 +538,7 @@ export function HomeworkPublicSection({
       list.forEach(hw => push(hw?.section));
     }
     return out;
-  }, [selectedClass, classes, normalizeClassSections, list]);
+  }, [selectedClass, visibleClasses, normalizeClassSections, list]);
 
   useEffect(() => {
     if (selectedSection !== "all" && selectedSection !== "সব শাখা" && !sectionOptions.includes(selectedSection)) {
@@ -540,14 +551,14 @@ export function HomeworkPublicSection({
       collectSubjectsForSelection({
         clsName: selectedClass,
         secName: selectedSection,
-        classes,
+        classes: visibleClasses,
         allSchoolSubjectNames,
         normalizeClassSections,
         normalizeSectionSubjects,
         subjects,
         homeworkList: list,
       }),
-    [selectedClass, selectedSection, classes, allSchoolSubjectNames, normalizeClassSections, normalizeSectionSubjects, subjects, list]
+    [selectedClass, selectedSection, visibleClasses, allSchoolSubjectNames, normalizeClassSections, normalizeSectionSubjects, subjects, list]
   );
 
   useEffect(() => {
@@ -886,7 +897,18 @@ export default function HomeworkModule({
   const { lang, L } = useLang();
   const allowEdit = !isStudent && canEdit;
   const allowDelete = !isStudent && canDelete;
-  const homeworkList = Array.isArray(data?.homework) ? data.homework : [];
+  const hiddenClsSet = useMemo(() => {
+    const s = new Set();
+    (data?.classes || []).forEach(c => {
+      if (c && c.hidden && c.name) s.add(String(c.name).trim().replace(/\s+/g, " "));
+    });
+    return s;
+  }, [data?.classes]);
+  const visibleClasses = useMemo(() => (data?.classes || []).filter(c => c && !c.hidden), [data?.classes]);
+  const homeworkList = useMemo(
+    () => (Array.isArray(data?.homework) ? data.homework : []).filter(hw => hw && !hiddenClsSet.has(String(hw.cls || "").trim().replace(/\s+/g, " "))),
+    [data?.homework, hiddenClsSet]
+  );
   const schoolName = data?.settings?.name || "";
 
   const yearOptions = useMemo(() => {
@@ -899,9 +921,9 @@ export default function HomeworkModule({
   }, [availableYears, activeYear, homeworkList]);
 
   const clsList = useMemo(() => {
-    if (Array.isArray(classOptions) && classOptions.length > 0) return classOptions;
-    return (data?.classes || []).map(c => c.name).filter(Boolean);
-  }, [classOptions, data?.classes]);
+    if (Array.isArray(classOptions)) return classOptions;
+    return visibleClasses.map(c => c.name).filter(Boolean);
+  }, [classOptions, visibleClasses]);
 
   const [formYear, setFormYear] = useState(() => String(activeYear || yearOptions[0] || "2026"));
   const [formClass, setFormClass] = useState(() => clsList[0] || "প্লে");
@@ -928,12 +950,12 @@ export default function HomeworkModule({
   }, [activeYear]);
 
   const formSections = useMemo(() => {
-    const clsObj = (data?.classes || []).find(c => c.name === formClass);
+    const clsObj = visibleClasses.find(c => c.name === formClass);
     if (clsObj && typeof normalizeClassSections === "function") {
       return normalizeClassSections(clsObj).map(s => s.name).filter(Boolean);
     }
     return ["ক", "খ", "গ"];
-  }, [data?.classes, formClass, normalizeClassSections]);
+  }, [visibleClasses, formClass, normalizeClassSections]);
 
   useEffect(() => {
     if (formSection !== "সব শাখা" && !formSections.includes(formSection)) {
@@ -946,14 +968,14 @@ export default function HomeworkModule({
       collectSubjectsForSelection({
         clsName: formClass,
         secName: formSection === "সব শাখা" ? "all" : formSection,
-        classes: data?.classes,
+        classes: visibleClasses,
         allSchoolSubjectNames,
         normalizeClassSections,
         normalizeSectionSubjects,
         subjects: data?.subjects,
         homeworkList,
       }),
-    [formClass, formSection, data?.classes, data?.subjects, allSchoolSubjectNames, normalizeClassSections, normalizeSectionSubjects, homeworkList]
+    [formClass, formSection, visibleClasses, data?.subjects, allSchoolSubjectNames, normalizeClassSections, normalizeSectionSubjects, homeworkList]
   );
 
   useEffect(() => {
@@ -1115,7 +1137,7 @@ export default function HomeworkModule({
       out.push(clean);
     };
     if (filterClass !== "all") {
-      const clsObj = (data?.classes || []).find(c => c.name === filterClass);
+      const clsObj = visibleClasses.find(c => c.name === filterClass);
       if (clsObj && typeof normalizeClassSections === "function") {
         normalizeClassSections(clsObj).forEach(s => push(s.name));
       }
@@ -1124,7 +1146,7 @@ export default function HomeworkModule({
       if (filterClass === "all" || hw.cls === filterClass) push(hw.section);
     });
     return out;
-  }, [filterClass, data?.classes, normalizeClassSections, homeworkList]);
+  }, [filterClass, visibleClasses, normalizeClassSections, homeworkList]);
 
   const filterSubjectOptions = useMemo(() => {
     const set = new Set();

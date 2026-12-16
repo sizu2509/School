@@ -157,7 +157,18 @@ export default function QuestionBankModule({
 }) {
   const { lang, L } = useLang();
   const curActiveYr = normalizeYearId(activeYear || data?.activeYear || DEFAULT_ACTIVE_YEAR);
-  const questions = Array.isArray(data?.questionBank) ? data.questionBank : [];
+  const hiddenClsSet = useMemo(() => {
+    const s = new Set();
+    (data?.classes || []).forEach(c => {
+      if (c && c.hidden && c.name) s.add(String(c.name).trim().replace(/\s+/g, " "));
+    });
+    return s;
+  }, [data?.classes]);
+  const visibleClasses = useMemo(() => (data?.classes || []).filter(c => c && !c.hidden), [data?.classes]);
+  const questions = useMemo(
+    () => (Array.isArray(data?.questionBank) ? data.questionBank : []).filter(q => q && !hiddenClsSet.has(String(q.cls || "").trim().replace(/\s+/g, " "))),
+    [data?.questionBank, hiddenClsSet]
+  );
 
   const yearChoices = useMemo(() => {
     const extra = questions.map(q => q?.year).filter(Boolean);
@@ -222,7 +233,7 @@ export default function QuestionBankModule({
         list.push(clean);
       }
     };
-    const clsObj = (data?.classes || []).find(c => c.name === selClass);
+    const clsObj = visibleClasses.find(c => c.name === selClass);
     if (clsObj) {
       normalizeClassSections(clsObj).forEach(sec => {
         normalizeSectionSubjects(clsObj, sec, data?.subjects || []).forEach(sb => pushSub(sb.name));
@@ -247,7 +258,7 @@ export default function QuestionBankModule({
       }
     });
     return list;
-  }, [data?.classes, data?.subjects, selClass, selYear, selExamType, allSchoolSubjectNames, questions]);
+  }, [visibleClasses, data?.subjects, selClass, selYear, selExamType, allSchoolSubjectNames, questions]);
 
   const examLabel = examId => {
     const found = QB_EXAMS.find(ex => ex.id === examId);

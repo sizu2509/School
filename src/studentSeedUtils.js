@@ -572,6 +572,7 @@ export function buildTenFullInfoStudentsData({
 
 export function yearSnapshotNeeds2026TenFullInfoSeed(snap, classesFallback = []) {
   const s = snap && typeof snap === "object" ? snap : {};
+  if (s.seed2026Done === true || s._userModified2026 === true) return false;
   const clsList = Array.isArray(s.classes) && s.classes.length ? s.classes : classesFallback;
   if (!clsList || !clsList.length) return false;
 

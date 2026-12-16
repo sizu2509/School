@@ -61,6 +61,20 @@ import {
   copySubjectsToSnapshot
 } from "./yearPromotionUtils.js";
 import {
+  cascadeDeleteClassInYear,
+  cascadeDeleteSectionInYear,
+  cascadeDeleteSubjectInYear,
+  cascadeRenameSectionInYear,
+  cascadeRenameClassInYear,
+  cascadeDeleteStudentRecordsInYear,
+  cascadeRenameSubjectInYear,
+  isClassHidden,
+  getHiddenClassNameSet,
+  filterVisibleAcademicClasses,
+  filterVisibleAcademicStudents,
+  toggleClassHiddenInClasses
+} from "./classCascadeUtils.js";
+import {
   LangProvider, useLang, getAppLang, setAppLang, applyDocumentLang, L,
   fmtNum, fmtMoney, fmtDate, fmtShortDate, fmtTime, fmtOrdinal, fmtYear,
   normalizeYearId, BUILTIN_YEARS, DEFAULT_ACTIVE_YEAR,
@@ -357,7 +371,7 @@ function defaultBoardSubjects() {
   return list;
 }
 
-function buildClassRecord(id, name, sectionDetails, boardBooks, extraActivities) {
+function buildClassRecord(id, name, sectionDetails, boardBooks, extraActivities, extra = {}) {
   const cleanName = String(name || "").trim();
   const defSecs = defaultSectionNamesForClass(cleanName);
   const details = (sectionDetails || []).map((s, idx) => {
@@ -393,7 +407,8 @@ function buildClassRecord(id, name, sectionDetails, boardBooks, extraActivities)
     room: details.map(s => s.room).join(", "),
     capacity: details.reduce((sum, s) => sum + (+s.capacity || 0), 0),
     boardBooks: books,
-    extraActivities: activities
+    extraActivities: activities,
+    ...(extra && extra.hidden ? { hidden: true } : {})
   };
 }
 function defaultClasses() {
@@ -540,9 +555,15 @@ function normalizeSectionSubjects(c, sec, allSubjects) {
 function classTotalCapacity(c) {
   return normalizeClassSections(c).reduce((sum, sec) => sum + (+sec.capacity || 0), 0);
 }
-function classOptionsOf(data) {
-  const fromData = ((data && data.classes) || []).map(c => c.name).filter(Boolean);
-  return Array.from(new Set([...CLASS_NAMES, ...fromData]));
+function classOptionsOf(data, { includeHidden = false } = {}) {
+  if (data && Array.isArray(data.classes)) {
+    return Array.from(new Set(
+      data.classes
+        .filter(c => c && c.name && (includeHidden || !c.hidden))
+        .map(c => c.name)
+    ));
+  }
+  return [...CLASS_NAMES];
 }
 const taka = n => fmtMoney(n, getAppLang());
 const todayStr = (activeYear) => {
@@ -1171,10 +1192,14 @@ function collectSchoolCoreSubjects(data) {
     seen.add(clean);
     out.push(clean);
   };
+  const hiddenClsSet = getHiddenClassNameSet(data && data.classes);
   Object.values(DEFAULT_BOARD_BOOKS).flat().forEach(b => push(b.title));
   DEFAULT_EXTRA_ACTIVITIES.forEach(a => push(a));
-  ((data && data.subjects) || []).forEach(s => push(s && s.name));
-  ((data && data.classes) || []).forEach(c => {
+  ((data && data.subjects) || []).forEach(s => {
+    if (s && s.classes && s.classes !== "সব শ্রেণি" && hiddenClsSet.has(s.classes)) return;
+    push(s && s.name);
+  });
+  ((data && data.classes) || []).filter(c => c && !c.hidden).forEach(c => {
     normalizeClassSections(c).forEach(sec => {
       if (Array.isArray(sec.subjects)) sec.subjects.forEach(sb => push(sb && sb.name));
     });
@@ -1500,6 +1525,8 @@ function extractYearSnapshot(d) {
   YEAR_SCOPED_KEYS.forEach(k => {
     if (d && d[k] !== undefined) out[k] = d[k];
   });
+  if (d && d.seed2026Done) out.seed2026Done = true;
+  if (d && d._userModified2026) out._userModified2026 = true;
   return out;
 }
 
@@ -2473,25 +2500,27 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, open
     const t = setInterval(() => setSlide(p => (p + 1) % Math.max(1, heroSlides.length)), 4500);
     return () => clearInterval(t);
   }, [heroSlides.length]);
+  const landingVisibleClasses = useMemo(() => filterVisibleAcademicClasses(data.classes), [data.classes]);
+  const landingAcademicStudents = useMemo(() => filterVisibleAcademicStudents(data.students, data.classes), [data.students, data.classes]);
   useEffect(() => {
-    if (data.classes.length === 0) {
+    if (landingVisibleClasses.length === 0) {
       if (clsSlide !== 0) setClsSlide(0);
-    } else if (clsSlide >= data.classes.length) {
+    } else if (clsSlide >= landingVisibleClasses.length) {
       setClsSlide(0);
     }
-  }, [data.classes.length, clsSlide]);
+  }, [landingVisibleClasses.length, clsSlide]);
   useEffect(() => {
-    if (page !== "home" || data.classes.length <= 1 || clsPaused || clsHover || openLandingSec) return;
+    if (page !== "home" || landingVisibleClasses.length <= 1 || clsPaused || clsHover || openLandingSec) return;
     if (typeof window !== "undefined" && window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const timer = setInterval(() => {
       setClsSlide(prev => {
-        const total = data.classes.length;
+        const total = landingVisibleClasses.length;
         if (total <= 1) return 0;
         return (prev + 1) % total;
       });
     }, 5000);
     return () => clearInterval(timer);
-  }, [page, data.classes.length, clsPaused, clsHover, openLandingSec]);
+  }, [page, landingVisibleClasses.length, clsPaused, clsHover, openLandingSec]);
   useEffect(() => {
     if (page !== "home") return;
     if (clsTrackUserScrollRef.current) {
@@ -2504,16 +2533,16 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, open
     const maxLeft = Math.max(0, el.scrollWidth - el.clientWidth);
     const nextLeft = Math.min(maxLeft, Math.max(0, el.children[clsSlide].offsetLeft - 2));
     safeScrollElement(el, { left: nextLeft, behavior: "smooth" });
-  }, [clsSlide, page, data.classes.length]);
+  }, [clsSlide, page, landingVisibleClasses.length]);
   const goToClassSlide = idx => {
-    const total = data.classes.length;
+    const total = landingVisibleClasses.length;
     if (!total) return;
     const target = ((idx % total) + total) % total;
     clsTrackUserScrollRef.current = false;
     setClsSlide(target);
   };
   const stepClassSlide = dir => {
-    const total = data.classes.length;
+    const total = landingVisibleClasses.length;
     if (total <= 1) return;
     goToClassSlide(clsSlide + dir);
   };
@@ -2542,11 +2571,11 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, open
     : data.loans.filter(l => !l.returned).length;
   const totalStudentsCount = useServerCounts && typeof publicStats.studentCount === "number"
     ? publicStats.studentCount
-    : data.students.length;
+    : landingAcademicStudents.length;
   const stats = [
     { n: fmtNum(totalStudentsCount, lang), l: L("মোট শিক্ষার্থী", "Total Students") },
     { n: fmtNum(data.teachers.length, lang), l: L("শিক্ষকবৃন্দ", "Teachers") },
-    { n: fmtNum(data.classes.length, lang), l: L("শ্রেণি", "Classes") },
+    { n: fmtNum(landingVisibleClasses.length, lang), l: L("শ্রেণি", "Classes") },
     { n: fmtNum(data.books.reduce((a, b) => a + (+b.copies || 0), 0), lang), l: L("লাইব্রেরির বই", "Library Books") }
   ];
   const navTo = p => { setPage(p); safeScrollWindowTop(true); };
@@ -3003,10 +3032,10 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, open
                 <h2>{L("শ্রেণি ও বিষয়সমূহ (প্লে – দ্বাদশ)", "Classes & Subjects (Play – Class 12)")}</h2>
                 <p>{L("প্লে–অষ্টম: ক, খ, গ শাখা · নবম–দ্বাদশ: সাইন্স, ইকমার্স ও মানবিক শাখা · বোর্ড বই ও এক্সট্রা অ্যাকটিভিটিস", "Play–8: Sections A, B, C · 9–12: Science, Commerce & Humanities · Board Books & Extra Activities")}</p>
               </div>
-              {data.classes.length > 0 && (
+              {landingVisibleClasses.length > 0 && (
                 <div className="cls-head-controls">
                   <span className="cls-counter">
-                    {fmtNum(Math.min(clsSlide + 1, data.classes.length), lang)} / {fmtNum(data.classes.length, lang)}
+                    {fmtNum(Math.min(clsSlide + 1, landingVisibleClasses.length), lang)} / {fmtNum(landingVisibleClasses.length, lang)}
                   </span>
                   <button
                     type="button"
@@ -3032,12 +3061,12 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, open
                 </div>
               )}
             </div>
-            {data.classes.length === 0
+            {landingVisibleClasses.length === 0
               ? <div className="card empty"><b>{L("শ্রেণি তথ্য নেই", "No class records")}</b>{L("কনসোল থেকে শ্রেণি যোগ করলে এখানে দেখা যাবে।", "Add classes in console to show them here.")}</div>
               : (
                 <React.Fragment>
                   <div className="cls-jump-bar" ref={clsJumpRef} role="tablist" aria-label={L("শ্রেণি নির্বাচন", "Select class slide")}>
-                    {data.classes.map((c, idx) => (
+                    {landingVisibleClasses.map((c, idx) => (
                       <button
                         type="button"
                         key={c.id || idx}
@@ -3062,7 +3091,7 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, open
                       ref={clsTrackRef}
                       onScroll={handleClassTrackScroll}
                     >
-                      {data.classes.map((c, cIdx) => {
+                      {landingVisibleClasses.map((c, cIdx) => {
                         const secs = normalizeClassSections(c);
                         const books = normalizeBoardBooks(c);
                         const activities = normalizeExtraActivities(c);
@@ -3070,7 +3099,7 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, open
                         const totalCap = secs.reduce((a, s) => a + (+s.capacity || 0), 0);
                         const stuCount = useServerCounts && publicStats.classStudentCounts && publicStats.classStudentCounts[c.name] !== undefined
                           ? publicStats.classStudentCounts[c.name]
-                          : data.students.filter(x => x.cls === c.name).length;
+                          : landingAcademicStudents.filter(x => x.cls === c.name).length;
                         const bookGroups = isStream ? ["আবশ্যিক", "সাইন্স", "ইকমার্স", "মানবিক"] : ["সাধারণ"];
                         return (
                           <div className={`card cls-card${clsSlide === cIdx ? " active" : ""}`} key={c.id || cIdx}>
@@ -3229,7 +3258,7 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, open
                       aria-label={L("পরের শ্রেণি স্লাইড", "Next class slide")}
                     >›</button>
                     <div className="cls-slider-foot">
-                      {data.classes.map((c, idx) => (
+                      {landingVisibleClasses.map((c, idx) => (
                         <button
                           type="button"
                           key={c.id || idx}
@@ -3350,7 +3379,7 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, open
         <div className="wrap">
           <HomeworkPublicSection
             homework={data.homework || []}
-            classes={data.classes || []}
+            classes={landingVisibleClasses}
             subjects={data.subjects || []}
             availableYears={yrList}
             activeYear={curYr}
@@ -4345,12 +4374,12 @@ const BD_MONTHS = [
 function AdmissionModal({ close, submit, showCost, costTypes, classList, classes, activeYear, availableYears, settings = {}, initialClass = "", initialSection = "", isAdminNewStudent = false }) {
   const { lang, L } = useLang();
   const yrList = sortYearList(availableYears);
-  const opts = classList && classList.length ? classList : CLASS_NAMES;
+  const opts = Array.isArray(classList) ? classList : CLASS_NAMES;
   const sectionsFor = clsName => {
     const matched = (classes || []).find(c => c.name === clsName);
     return matched ? normalizeClassSections(matched).map(s => s.name) : defaultSectionNamesForClass(clsName);
   };
-  const initCls = (initialClass && initialClass !== "সব" && opts.includes(initialClass)) ? initialClass : (opts[0] || "প্লে");
+  const initCls = (initialClass && initialClass !== "সব" && opts.includes(initialClass)) ? initialClass : (opts[0] || "");
   const initSecs = sectionsFor(initCls);
   const initSec = (initialSection && initialSection !== "সব" && initSecs.includes(initialSection)) ? initialSection : (initSecs[0] || "");
   const [idSuffix, setIdSuffix] = useState(() => String(Math.floor(1000 + Math.random() * 9000)));
@@ -5320,7 +5349,7 @@ function ModalForm({ title, sub, close, onSubmit, children, submitLabel }) {
 
 function Console({
   data, setData, user, authToken, logout, goLanding, toast, initialSecKey, clearInitialSecKey,
-  syncStatus, onForceSync, onFlushSyncNow, onSaveSettings, onRefreshFromDb, onTeachersCleared,
+  syncStatus, onForceSync, onFlushSyncNow, onMarkYearStateDirty, onSaveSettings, onRefreshFromDb, onTeachersCleared,
   activeYear, availableYears, yearSnapshots, onChangeYear, onAddYear, onCarryForwardYear,
   onPromoteStudents, onCopyTeachersToYear, onCopySubjectsToYear, onAdminAddStudent,
   studentPasswords = {}, onUpdateStudentPassword,
@@ -5502,6 +5531,7 @@ function Console({
   const [classForm, setClassForm] = useState(false);
   const [editClass, setEditClass] = useState(null);
   const [sectionModal, setSectionModal] = useState(null);
+  const [cascadeConfirm, setCascadeConfirm] = useState(null);
   const [openSecKey, setOpenSecKey] = useState(() =>
     typeof initialSecKey === "string" && initialSecKey && !initialSecKey.startsWith("mod:") ? initialSecKey : null
   );
@@ -5726,6 +5756,9 @@ function Console({
   }, [curYr]);
 
   const S = data.settings;
+  const hiddenClassSet = useMemo(() => getHiddenClassNameSet(data.classes), [data.classes]);
+  const visibleAcademicClasses = useMemo(() => filterVisibleAcademicClasses(data.classes), [data.classes]);
+  const academicStudents = useMemo(() => filterVisibleAcademicStudents(data.students, data.classes), [data.students, data.classes]);
   const collected = data.students.reduce((a, x) => a + (+x.paid || 0), 0);
   const dues = data.students.reduce((a, x) => a + Math.max(0, (+x.payable || 0) - (+x.paid || 0)), 0);
   const admYearOf = a => {
@@ -5733,7 +5766,7 @@ function Console({
     if (a && a.date && /^\d{4}/.test(String(a.date))) return normalizeYearId(String(a.date).slice(0, 4));
     return curYr;
   };
-  const pendingAdm = (data.admissions || []).filter(a => a.status === "pending");
+  const pendingAdm = (data.admissions || []).filter(a => a.status === "pending" && !hiddenClassSet.has(a.cls));
   const pendingRecruitment = (data.recruitmentApplications || []).filter(r => r.status === "pending");
   const curYrPendingAdm = pendingAdm.filter(a => admYearOf(a) === curYr);
   const curYrApprovedAdm = (data.admissions || []).filter(a => a.status === "approved" && admYearOf(a) === curYr);
@@ -5765,6 +5798,197 @@ function Console({
     setEmpForm(false); setEditEmp(null);
   };
   const patch = p => setData(prev => ({ ...prev, ...p }));
+  const buildImpactSummaryLines = stats => {
+    if (!stats) return [];
+    const lines = [];
+    if (stats.sectionsCount > 0) lines.push(L(`শাখা: ${fmtNum(stats.sectionsCount, lang)}টি`, `Sections: ${stats.sectionsCount}`));
+    if (stats.subjectsCount > 0) lines.push(L(`শাখা/শ্রেণিভিত্তিক বিষয়: ${fmtNum(stats.subjectsCount, lang)}টি`, `Subjects: ${stats.subjectsCount}`));
+    if (stats.studentsCount > 0) lines.push(L(`শিক্ষার্থী ও ফি হিসাব: ${fmtNum(stats.studentsCount, lang)} জন`, `Students & Fee Ledgers: ${stats.studentsCount}`));
+    if (stats.admissionsCount > 0) lines.push(L(`ভর্তি আবেদন: ${fmtNum(stats.admissionsCount, lang)}টি`, `Admissions: ${stats.admissionsCount}`));
+    if (stats.attendanceCount > 0) lines.push(L(`হাজিরা রেকর্ড: ${fmtNum(stats.attendanceCount, lang)}টি`, `Attendance records: ${stats.attendanceCount}`));
+    if (stats.resultsCount > 0) lines.push(L(`পরীক্ষার ফলাফল/মার্কস: ${fmtNum(stats.resultsCount, lang)}টি`, `Result records: ${stats.resultsCount}`));
+    if (stats.routineSlotsCount > 0) lines.push(L(`ক্লাস রুটিন স্লট: ${fmtNum(stats.routineSlotsCount, lang)}টি`, `Class routine slots: ${stats.routineSlotsCount}`));
+    if (stats.seatPlanCount > 0) lines.push(L(`পরীক্ষার রুটিন ও সিট প্ল্যান: ${fmtNum(stats.seatPlanCount, lang)}টি`, `Exam routine & seat plans: ${stats.seatPlanCount}`));
+    if (stats.homeworkCount > 0) lines.push(L(`বাড়ির কাজ (হোমওয়ার্ক): ${fmtNum(stats.homeworkCount, lang)}টি`, `Homework items: ${stats.homeworkCount}`));
+    if (stats.questionBankCount > 0) lines.push(L(`প্রশ্নব্যাংক: ${fmtNum(stats.questionBankCount, lang)}টি`, `Question bank items: ${stats.questionBankCount}`));
+    if (stats.teachersCount > 0) lines.push(L(`শিক্ষক অ্যাসাইনমেন্ট সমন্বয়: ${fmtNum(stats.teachersCount, lang)} জন`, `Teacher assignments updated: ${stats.teachersCount}`));
+    return lines;
+  };
+  const syncFiltersAfterCascade = ({ removedClass, removedSection, removedSubjectId, nextClasses }) => {
+    const remainingClsNames = (Array.isArray(nextClasses) ? nextClasses : []).filter(c => c && !isClassHidden(c)).map(c => c.name).filter(Boolean);
+    if (removedClass && !removedSection) {
+      if (attClass === removedClass) {
+        setAttClass(remainingClsNames[0] || "");
+        setAttManualSec("সব");
+      }
+      if (studentClassFilter === removedClass) { setStudentClassFilter("সব"); setStudentSectionFilter("সব"); }
+      if (pendingClassFilter === removedClass) { setPendingClassFilter("সব"); setPendingSectionFilter("সব"); }
+      if (fullInfoClassFilter === removedClass) { setFullInfoClassFilter("সব"); setFullInfoSectionFilter("সব"); }
+      if (classBookFilter === removedClass) { setClassBookFilter("সব"); setClassBookSectionFilter("সব"); }
+      if (resClass === removedClass) { setResClass(""); setResSection(""); setResStudent(""); setMarks({}); setCtMarks({}); }
+      if (resSheetCls === removedClass) { setResSheetCls("সব"); setResSheetSec("সব"); }
+      if (attSheetCls === removedClass) { setAttSheetCls("সব"); setAttSheetSec("সব"); }
+      setOpenSecKey(null);
+      setSecSubDraft(null);
+    } else if (removedClass && removedSection) {
+      if (attClass === removedClass && attManualSec === removedSection) setAttManualSec("সব");
+      if (studentClassFilter === removedClass && studentSectionFilter === removedSection) setStudentSectionFilter("সব");
+      if (pendingClassFilter === removedClass && pendingSectionFilter === removedSection) setPendingSectionFilter("সব");
+      if (fullInfoClassFilter === removedClass && fullInfoSectionFilter === removedSection) setFullInfoSectionFilter("সব");
+      if (classBookFilter === removedClass && classBookSectionFilter === removedSection) setClassBookSectionFilter("সব");
+      if (resClass === removedClass && resSection === removedSection) { setResSection(""); setResStudent(""); setMarks({}); setCtMarks({}); }
+      if (resSheetCls === removedClass && resSheetSec === removedSection) setResSheetSec("সব");
+      if (attSheetCls === removedClass && attSheetSec === removedSection) setAttSheetSec("সব");
+      setOpenSecKey(null);
+      setSecSubDraft(null);
+    }
+    if (removedSubjectId) {
+      setSelectedSubjectIds(prev => prev.filter(id => id !== removedSubjectId));
+    }
+  };
+  const requestClassDelete = clsObj => {
+    if (!clsObj) return;
+    const preview = cascadeDeleteClassInYear(data, {
+      classId: clsObj.id,
+      className: clsObj.name,
+      activeYear: curYr,
+    });
+    setCascadeConfirm({
+      title: L(
+        `${fmtYear(curYr, lang)} শিক্ষাবর্ষ থেকে "${tClass(clsObj.name, lang)}" শ্রেণি মুছুন`,
+        `Delete Class "${tClass(clsObj.name, "en")}" from ${curYr}`
+      ),
+      subtitle: L(
+        `নিশ্চিত করলে শুধুমাত্র ${fmtYear(curYr, "bn")} শিক্ষাবর্ষের "${clsObj.name}" শ্রেণি ও এর সাথে সম্পর্কিত সকল শাখা, শিক্ষার্থী, হাজিরা, ফলাফল, রুটিন, ভর্তি ও অন্যান্য তথ্য ওয়েবসাইটের সব স্থান থেকে মুছে যাবে।`,
+        `Confirming will remove Class "${tClass(clsObj.name, "en")}" and all its linked data from everywhere exclusively for ${curYr}.`
+      ),
+      yearLabel: curYr,
+      impactLines: buildImpactSummaryLines(preview.stats),
+      onConfirm: () => {
+        let nextClsList = [];
+        setData(prev => {
+          const applied = cascadeDeleteClassInYear(prev, {
+            classId: clsObj.id,
+            className: clsObj.name,
+            activeYear: curYr,
+          });
+          nextClsList = applied.patchData.classes || [];
+          return { ...prev, ...applied.patchData };
+        });
+        syncFiltersAfterCascade({ removedClass: clsObj.name, nextClasses: nextClsList });
+        setSelectedSubjectIds([]);
+        if (onMarkYearStateDirty) onMarkYearStateDirty();
+        if (onFlushSyncNow) onFlushSyncNow();
+        toast(L(
+          `${fmtYear(curYr, "bn")} শিক্ষাবর্ষ থেকে "${clsObj.name}" শ্রেণি ও সম্পর্কিত সকল তথ্য মুছে ফেলা হয়েছে (অন্যান্য সাল অক্ষত আছে)`,
+          `Deleted Class "${tClass(clsObj.name, "en")}" & all relations in ${curYr} (other years untouched)`
+        ));
+      },
+    });
+  };
+  const requestSectionDelete = (clsObj, secObj) => {
+    if (!clsObj || !secObj) return;
+    const preview = cascadeDeleteSectionInYear(data, {
+      classId: clsObj.id,
+      className: clsObj.name,
+      sectionName: secObj.name,
+      activeYear: curYr,
+    });
+    setCascadeConfirm({
+      title: L(
+        `${fmtYear(curYr, lang)} থেকে "${tClass(clsObj.name, lang)} (${tSection(secObj.name, lang)})" শাখা মুছুন`,
+        `Delete Section "${tClass(clsObj.name, "en")} (${tSection(secObj.name, "en")})" from ${curYr}`
+      ),
+      subtitle: L(
+        `নিশ্চিত করলে শুধুমাত্র ${fmtYear(curYr, "bn")} শিক্ষাবর্ষের ${clsObj.name} শ্রেণির "${secObj.name}" শাখা ও এর সাথে যুক্ত সকল শিক্ষার্থী, ফলাফল, হাজিরা, রুটিন ও অন্যান্য তথ্য সব স্থান থেকে ডিলিট হবে।`,
+        `Confirming will delete Section "${tSection(secObj.name, "en")}" of Class ${tClass(clsObj.name, "en")} and all linked records exclusively for ${curYr}.`
+      ),
+      yearLabel: curYr,
+      impactLines: buildImpactSummaryLines(preview.stats),
+      onConfirm: () => {
+        setData(prev => {
+          const applied = cascadeDeleteSectionInYear(prev, {
+            classId: clsObj.id,
+            className: clsObj.name,
+            sectionName: secObj.name,
+            activeYear: curYr,
+          });
+          return { ...prev, ...applied.patchData };
+        });
+        syncFiltersAfterCascade({ removedClass: clsObj.name, removedSection: secObj.name });
+        if (onMarkYearStateDirty) onMarkYearStateDirty();
+        if (onFlushSyncNow) onFlushSyncNow();
+        toast(L(
+          `${fmtYear(curYr, "bn")} শিক্ষাবর্ষ থেকে ${clsObj.name} (${secObj.name} শাখা) ও সম্পর্কিত সকল তথ্য মুছে ফেলা হয়েছে (অন্যান্য সাল অক্ষত আছে)`,
+          `Deleted ${tClass(clsObj.name, "en")} (${tSection(secObj.name, "en")}) & linked relations in ${curYr}`
+        ));
+      },
+    });
+  };
+  const requestSubjectDelete = ({
+    subjectId = "",
+    subjectName = "",
+    clsScope = "সব শ্রেণি",
+    secScope = "সব শাখা",
+    groupScope = "",
+    fromSectionOnly = false,
+    explicitSectionSubjects = null,
+    secKeyToClear = "",
+  }) => {
+    const cleanSub = String(subjectName || "").trim();
+    if (!cleanSub) return;
+    const opts = {
+      subjectId,
+      subjectName: cleanSub,
+      clsScope,
+      secScope,
+      groupScope,
+      activeYear: curYr,
+      fromSectionOnly,
+      explicitSectionSubjects,
+    };
+    const preview = cascadeDeleteSubjectInYear(data, opts);
+    const scopeTextBn = `${clsScope === "সব শ্রেণি" ? "সকল শ্রেণি" : clsScope + " শ্রেণি"}${secScope && secScope !== "সব শাখা" ? " (" + secScope + " শাখা)" : ""}`;
+    const scopeTextEn = `${clsScope === "সব শ্রেণি" ? "All Classes" : tClass(clsScope, "en")}${secScope && secScope !== "সব শাখা" ? " (" + tSection(secScope, "en") + ")" : ""}`;
+    setCascadeConfirm({
+      title: L(
+        `${fmtYear(curYr, lang)} থেকে "${tSubject(cleanSub, lang)}" বিষয় মুছুন`,
+        `Delete Subject "${tSubject(cleanSub, "en")}" from ${curYr}`
+      ),
+      subtitle: L(
+        `নিশ্চিত করলে শুধুমাত্র ${fmtYear(curYr, "bn")} শিক্ষাবর্ষের ${scopeTextBn} থেকে "${cleanSub}" বিষয় ও এর সাথে সম্পর্কিত নম্বর/ফলাফল, রুটিন, পরীক্ষার রুটিন, বাড়ির কাজ, প্রশ্নব্যাংক ও শিক্ষক অ্যাসাইনমেন্ট সব স্থান থেকে মুছে যাবে।`,
+        `Confirming will remove "${tSubject(cleanSub, "en")}" and all its linked marks, routine, homework, question bank & teacher assignments from ${scopeTextEn} exclusively for ${curYr}.`
+      ),
+      yearLabel: curYr,
+      impactLines: buildImpactSummaryLines(preview.stats),
+      onConfirm: () => {
+        setData(prev => {
+          const applied = cascadeDeleteSubjectInYear(prev, opts);
+          return { ...prev, ...applied.patchData };
+        });
+        if (subjectId) setSelectedSubjectIds(prev => prev.filter(id => id !== subjectId));
+        if (secKeyToClear && secSubDraft && secSubDraft.key === secKeyToClear) setSecSubDraft(null);
+        setMarks(prev => {
+          if (!prev || !(cleanSub in prev)) return prev;
+          const next = { ...prev };
+          delete next[cleanSub];
+          return next;
+        });
+        setCtMarks(prev => {
+          if (!prev || !(cleanSub in prev)) return prev;
+          const next = { ...prev };
+          delete next[cleanSub];
+          return next;
+        });
+        if (onMarkYearStateDirty) onMarkYearStateDirty();
+        if (onFlushSyncNow) onFlushSyncNow();
+        toast(L(
+          `${fmtYear(curYr, "bn")} শিক্ষাবর্ষ থেকে "${cleanSub}" বিষয় ও সম্পর্কিত সকল তথ্য মুছে ফেলা হয়েছে`,
+          `Deleted subject "${tSubject(cleanSub, "en")}" & all relations in ${curYr}`
+        ));
+      },
+    });
+  };
   const allSchoolSubjectNames = useMemo(() => collectSchoolCoreSubjects(data), [data.subjects, data.classes, data.teachers]);
   const assignClassTeacherSlot = (teacherId, clsName, secName) => {
     const cleanSec = secName || "ক";
@@ -5858,22 +6082,22 @@ function Console({
   }, [data.students, studentCostMap, costTypes]);
   const yearlyPerStudent = costTypes.reduce((a, t) => a + (+t.amount || 0), 0);
   const totalClassSeats = useMemo(
-    () => (data.classes || []).reduce((sum, c) => sum + classTotalCapacity(c), 0),
-    [data.classes]
+    () => visibleAcademicClasses.reduce((sum, c) => sum + classTotalCapacity(c), 0),
+    [visibleAcademicClasses]
   );
   const hasVacantSeats = useMemo(() => {
     const counts = new Map();
-    (data.students || []).forEach(s => {
+    academicStudents.forEach(s => {
       const key = (s.cls || "") + "::" + (s.section || "");
       counts.set(key, (counts.get(key) || 0) + 1);
     });
-    return (data.classes || []).some(c =>
+    return visibleAcademicClasses.some(c =>
       normalizeClassSections(c).some(sec => (counts.get(c.name + "::" + sec.name) || 0) < (+sec.capacity || 0))
     );
-  }, [data.classes, data.students]);
+  }, [visibleAcademicClasses, academicStudents]);
   const fillVacantSeats = () => {
     const filled = fillClassesWithStudents(
-      data.classes,
+      visibleAcademicClasses,
       data.students,
       data.studentCosts,
       costTypes,
@@ -5888,6 +6112,7 @@ function Console({
       admissions: filled.admissions,
       paymentHistory: filled.paymentHistory,
     });
+    if (added > 0 && onMarkYearStateDirty) onMarkYearStateDirty();
     toast(added > 0 ? L(`সব শ্রেণির খালি আসনে ${fmtNum(added, "bn")} জন শিক্ষার্থী যোগ হয়েছে`, `Added ${added} students to vacant seats`) : L("সব শ্রেণির আসন ইতিমধ্যে পূর্ণ আছে", "All class seats are already full"));
   };
   const updateStudentCosts = (sid, list, extraHistoryEntries) => {
@@ -6414,11 +6639,16 @@ function Console({
 
   const deleteAdmission = (admId, linkedStuId = "") => {
     if (!admId && !linkedStuId) return;
+    setData(prev => {
+      const { patchData } = cascadeDeleteStudentRecordsInYear(prev, {
+        studentIds: linkedStuId ? [linkedStuId] : [],
+        admissionIds: admId ? [admId] : [],
+        activeYear: curYr,
+      });
+      return { ...prev, ...patchData };
+    });
+    if (onMarkYearStateDirty) onMarkYearStateDirty();
     if (onFlushSyncNow) onFlushSyncNow();
-    const nextAdmissions = admId ? (data.admissions || []).filter(x => x.id !== admId) : (data.admissions || []);
-    const nextStudents = linkedStuId ? (data.students || []).filter(s => s.id !== linkedStuId) : (data.students || []);
-    const nextCosts = linkedStuId ? (data.studentCosts || []).filter(c => c.studentId !== linkedStuId) : (data.studentCosts || []);
-    patch({ admissions: nextAdmissions, students: nextStudents, studentCosts: nextCosts });
     if (viewAdm && ((admId && viewAdm.id === admId) || (linkedStuId && (viewAdm.linkedStudentId === linkedStuId || viewAdm._studentId === linkedStuId)))) setViewAdm(null);
     if (editAdm && ((admId && editAdm.id === admId) || (linkedStuId && (editAdm.linkedStudentId === linkedStuId || editAdm._studentId === linkedStuId)))) setEditAdm(null);
     setConfirmDelAdmId(null);
@@ -6438,12 +6668,16 @@ function Console({
     });
     if (stuSet.size === 0 && admSet.size === 0) return;
     const deletedCount = Math.max(stuSet.size, admSet.size);
-    if (onFlushSyncNow) onFlushSyncNow();
-    patch({
-      admissions: (data.admissions || []).filter(a => !admSet.has(String(a.id)) && !(a.linkedStudentId && stuSet.has(String(a.linkedStudentId)))),
-      students: (data.students || []).filter(s => !stuSet.has(String(s.id)) && !(s.admissionId && admSet.has(String(s.admissionId)))),
-      studentCosts: (data.studentCosts || []).filter(c => !stuSet.has(String(c.studentId))),
+    setData(prev => {
+      const { patchData } = cascadeDeleteStudentRecordsInYear(prev, {
+        studentIds: Array.from(stuSet),
+        admissionIds: Array.from(admSet),
+        activeYear: curYr,
+      });
+      return { ...prev, ...patchData };
     });
+    if (onMarkYearStateDirty) onMarkYearStateDirty();
+    if (onFlushSyncNow) onFlushSyncNow();
     if (viewAdm && (admSet.has(String(viewAdm.id)) || stuSet.has(String(viewAdm._studentId || viewAdm.linkedStudentId || "")))) setViewAdm(null);
     if (editAdm && (admSet.has(String(editAdm.id)) || stuSet.has(String(editAdm._studentId || editAdm.linkedStudentId || "")))) setEditAdm(null);
     setSelectedFullInfoIds([]);
@@ -6492,7 +6726,19 @@ function Console({
     }
     setShowStudentForm(false); setEditStudent(null);
   };
-  const delStudent = id => patch({ students: data.students.filter(x => x.id !== id), studentCosts: (data.studentCosts || []).filter(c => c.studentId !== id) });
+  const delStudent = id => {
+    if (!id) return;
+    setData(prev => {
+      const { patchData } = cascadeDeleteStudentRecordsInYear(prev, {
+        studentIds: [id],
+        activeYear: curYr,
+      });
+      return { ...prev, ...patchData };
+    });
+    if (onMarkYearStateDirty) onMarkYearStateDirty();
+    if (onFlushSyncNow) onFlushSyncNow();
+    toast(L("শিক্ষার্থী ও সম্পর্কিত সকল রেকর্ড মুছে ফেলা হয়েছে", "Student and linked records deleted"));
+  };
   const importBulkStudents = (records, mode, targetClass, targetSection) => {
     const cleanRows = (records || []).filter(r => r && r.name && r.name.trim());
     if (cleanRows.length === 0) return;
@@ -6631,15 +6877,16 @@ function Console({
   };
   const studentSectionOptions = useMemo(() => {
     if (studentClassFilter === "সব") {
-      const fromData = data.students.map(x => x.section).filter(Boolean);
-      return Array.from(new Set([...SECTION_NAMES, ...GROUP_SECTION_NAMES, ...fromData]));
+      const fromClasses = visibleAcademicClasses.flatMap(c => normalizeClassSections(c).map(s => s.name)).filter(Boolean);
+      const fromData = academicStudents.map(x => x.section).filter(Boolean);
+      return Array.from(new Set([...fromClasses, ...fromData]));
     }
-    const matched = (data.classes || []).find(c => c.name === studentClassFilter);
-    const secs = matched ? normalizeClassSections(matched).map(s => s.name) : defaultSectionNamesForClass(studentClassFilter);
-    const fromData = data.students.filter(x => x.cls === studentClassFilter).map(x => x.section).filter(Boolean);
+    const matched = visibleAcademicClasses.find(c => c.name === studentClassFilter);
+    const secs = matched ? normalizeClassSections(matched).map(s => s.name) : [];
+    const fromData = academicStudents.filter(x => x.cls === studentClassFilter).map(x => x.section).filter(Boolean);
     return Array.from(new Set([...secs, ...fromData]));
-  }, [data.classes, data.students, studentClassFilter]);
-  const studentList = data.students.filter(x => {
+  }, [visibleAcademicClasses, academicStudents, studentClassFilter]);
+  const studentList = academicStudents.filter(x => {
     if (studentClassFilter !== "সব" && x.cls !== studentClassFilter) return false;
     if (studentSectionFilter !== "সব" && x.section !== studentSectionFilter) return false;
     if (!search) return true;
@@ -6655,7 +6902,7 @@ function Console({
 
   /* ----- হাজিরা ----- */
   const attKey = attDate + "|" + attClass;
-  const attStudents = data.students.filter(x => x.cls === attClass);
+  const attStudents = academicStudents.filter(x => x.cls === attClass);
   const attMap = attDraft && attDraft.key === attKey ? attDraft.map : (data.attendance[attKey] || {});
   const toggleAtt = id => {
     const cur = attMap[id] || "P";
@@ -6666,7 +6913,11 @@ function Console({
     patch({ attendance: { ...data.attendance, [attKey]: full } });
     setAttDraft(null); toast(L("হাজিরা সংরক্ষিত হয়েছে — ", "Attendance saved — ") + bnDate(attDate));
   };
-  const attHistory = Object.keys(data.attendance).sort().reverse();
+  const attHistory = Object.keys(data.attendance).filter(k => {
+    const sep = k.indexOf("|");
+    const cl = sep >= 0 ? k.slice(sep + 1) : "";
+    return !hiddenClassSet.has(cl);
+  }).sort().reverse();
 
   /* ----- ফলাফল (শ্রেণি পরীক্ষা নং, ষান্মাসিক, বার্ষিক + শ্রেণি % + মেধাক্রম + লিখিত/নৈর্ব্যক্তিক/প্রাক্টিকাল) ----- */
   const toBnOrdinal = n => fmtOrdinal(n, lang);
@@ -7013,20 +7264,20 @@ function Console({
   const resClassOptions = useMemo(() => classOptionsOf(data), [data.classes]);
   const resSectionOptions = useMemo(() => {
     if (!resClass) return [];
-    const matched = (data.classes || []).find(c => c.name === resClass);
-    const secs = matched ? normalizeClassSections(matched).map(s => s.name) : defaultSectionNamesForClass(resClass);
-    const fromStudents = data.students.filter(s => s.cls === resClass).map(s => s.section || "ক").filter(Boolean);
+    const matched = visibleAcademicClasses.find(c => c.name === resClass);
+    const secs = matched ? normalizeClassSections(matched).map(s => s.name) : [];
+    const fromStudents = academicStudents.filter(s => s.cls === resClass).map(s => s.section || "ক").filter(Boolean);
     return Array.from(new Set([...secs, ...fromStudents]));
-  }, [data.classes, data.students, resClass]);
+  }, [visibleAcademicClasses, academicStudents, resClass]);
   const resFilteredStudents = useMemo(() => {
     if (!resClass || !resSection) return [];
-    return data.students
+    return academicStudents
       .filter(x => x.cls === resClass && (resSection === "সব শাখা" || (x.section || "ক") === resSection))
       .sort((a, b) => (Number(a.roll) || 0) - (Number(b.roll) || 0));
-  }, [data.students, resClass, resSection]);
+  }, [academicStudents, resClass, resSection]);
   const resSelectedStudent = useMemo(
-    () => data.students.find(x => x.id === resStudent) || null,
-    [data.students, resStudent]
+    () => academicStudents.find(x => x.id === resStudent) || null,
+    [academicStudents, resStudent]
   );
   const resSubjectOptions = useMemo(() => {
     if (!resClass) return [];
@@ -7572,17 +7823,18 @@ function Console({
         : (resExamType === "annual" ? annualFinalSummaryOf(s.id, annualConfig) : halfYearlySummaryOf(s.id))
     );
     if (resSheetCls === "সব") {
-      const fromData = data.students
+      const fromClasses = visibleAcademicClasses.flatMap(c => normalizeClassSections(c).map(s => s.name)).filter(Boolean);
+      const fromData = academicStudents
         .filter(checkSummary)
         .map(s => s.section || "ক")
         .filter(Boolean);
-      return Array.from(new Set([...SECTION_NAMES, ...GROUP_SECTION_NAMES, ...fromData]));
+      return Array.from(new Set([...fromClasses, ...fromData]));
     }
-    const matched = (data.classes || []).find(c => c.name === resSheetCls);
-    const secs = matched ? normalizeClassSections(matched).map(s => s.name) : defaultSectionNamesForClass(resSheetCls);
-    const fromData = data.students.filter(s => s.cls === resSheetCls).map(s => s.section || "ক").filter(Boolean);
+    const matched = visibleAcademicClasses.find(c => c.name === resSheetCls);
+    const secs = matched ? normalizeClassSections(matched).map(s => s.name) : [];
+    const fromData = academicStudents.filter(s => s.cls === resSheetCls).map(s => s.section || "ক").filter(Boolean);
     return Array.from(new Set([...secs, ...fromData]));
-  }, [data.classes, data.students, data.results, resSheetCls, resExamType, ctNumberNormalized, annualConfig]);
+  }, [visibleAcademicClasses, academicStudents, data.results, resSheetCls, resExamType, ctNumberNormalized, annualConfig]);
 
   const sortExamSheetStudents = (list, summaryFn, sortMode) => {
     return [...list].sort((a, b) => {
@@ -7607,7 +7859,7 @@ function Console({
 
   const halfYearlySheetStudents = useMemo(() => {
     const q = resSheetQ.trim();
-    const filtered = data.students.filter(x => {
+    const filtered = academicStudents.filter(x => {
       if (!halfYearlySummaryOf(x.id)) return false;
       if (resSheetCls !== "সব" && x.cls !== resSheetCls) return false;
       if (resSheetSec !== "সব" && (x.section || "ক") !== resSheetSec) return false;
@@ -7615,11 +7867,11 @@ function Console({
       return x.name.includes(q) || String(x.roll).includes(q) || (x.cls || "").includes(q) || (x.section || "").includes(q);
     });
     return sortExamSheetStudents(filtered, halfYearlySummaryOf, resSheetSort);
-  }, [data.students, data.results, resSheetCls, resSheetSec, resSheetQ, resSheetSort]);
+  }, [academicStudents, data.results, resSheetCls, resSheetSec, resSheetQ, resSheetSort]);
 
   const annualSheetStudents = useMemo(() => {
     const q = resSheetQ.trim();
-    const filtered = data.students.filter(x => {
+    const filtered = academicStudents.filter(x => {
       if (!annualFinalSummaryOf(x.id, annualConfig)) return false;
       if (resSheetCls !== "সব" && x.cls !== resSheetCls) return false;
       if (resSheetSec !== "সব" && (x.section || "ক") !== resSheetSec) return false;
@@ -7627,11 +7879,11 @@ function Console({
       return x.name.includes(q) || String(x.roll).includes(q) || (x.cls || "").includes(q) || (x.section || "").includes(q);
     });
     return sortExamSheetStudents(filtered, sid => annualFinalSummaryOf(sid, annualConfig), resSheetSort);
-  }, [data.students, data.results, resSheetCls, resSheetSec, resSheetQ, resSheetSort, annualConfig]);
+  }, [academicStudents, data.results, resSheetCls, resSheetSec, resSheetQ, resSheetSort, annualConfig]);
 
   const ctSheetStudents = useMemo(() => {
     const q = resSheetQ.trim();
-    const filtered = data.students.filter(x => {
+    const filtered = academicStudents.filter(x => {
       if (!ctSummaryOf(x.id, ctNumberNormalized)) return false;
       if (resSheetCls !== "সব" && x.cls !== resSheetCls) return false;
       if (resSheetSec !== "সব" && (x.section || "ক") !== resSheetSec) return false;
@@ -7639,7 +7891,7 @@ function Console({
       return x.name.includes(q) || String(x.roll).includes(q) || (x.cls || "").includes(q) || (x.section || "").includes(q);
     });
     return sortExamSheetStudents(filtered, sid => ctSummaryOf(sid, ctNumberNormalized), "roll");
-  }, [data.students, data.results, resSheetCls, resSheetSec, resSheetQ, ctNumberNormalized]);
+  }, [academicStudents, data.results, resSheetCls, resSheetSec, resSheetQ, ctNumberNormalized]);
 
   const printResultSheet = () => {
     document.body.classList.add("printing-result-sheet");
@@ -8313,10 +8565,10 @@ function Console({
         {mod === "developer" && isDeveloper && (() => {
           const modMetaCount = id => {
             switch (id) {
-              case "students": return `${fmtNum(data.students.length, lang)} ${L("জন", "total")}`;
+              case "students": return `${fmtNum(academicStudents.length, lang)} ${L("জন", "total")}`;
               case "teachers": return `${fmtNum(data.teachers.length, lang)} ${L("জন", "total")}`;
-              case "classes": return `${fmtNum(data.classes.length, lang)} ${L("শ্রেণি", "classes")}`;
-              case "admissions": return pendingAdm.length > 0 ? `${fmtNum(pendingAdm.length, lang)} ${L("অপেক্ষমান", "pending")}` : `${fmtNum((data.admissions || []).length, lang)} ${L("টি", "items")}`;
+              case "classes": return `${fmtNum(visibleAcademicClasses.length, lang)} ${L("শ্রেণি", "classes")}`;
+              case "admissions": return pendingAdm.length > 0 ? `${fmtNum(pendingAdm.length, lang)} ${L("অপেক্ষমান", "pending")}` : `${fmtNum((data.admissions || []).filter(a => !hiddenClassSet.has(a.cls)).length, lang)} ${L("টি", "items")}`;
               case "fees": return taka(dues);
               case "financial-accounts": return `${fmtNum((data.financialAccounts || []).length, lang)} ${L("এন্ট্রি", "entries")}`;
               case "expenses": return taka(officeExpTotal);
@@ -8332,7 +8584,7 @@ function Console({
             }
           };
           const devTiles = [
-            { key: "stu", mod: "students", tone: "tone-emerald", icon: "🎓", label: L("মোট শিক্ষার্থী", "Students"), val: fmtNum(data.students.length, lang) },
+            { key: "stu", mod: "students", tone: "tone-emerald", icon: "🎓", label: L("মোট শিক্ষার্থী", "Students"), val: fmtNum(academicStudents.length, lang) },
             { key: "tch", mod: "teachers", tone: "tone-blue", icon: "👩‍🏫", label: L("শিক্ষক", "Teachers"), val: fmtNum(data.teachers.length, lang) },
             { key: "col", mod: "fees", tone: "tone-amber", icon: "💰", label: L("ফি আদায়", "Collected"), val: taka(collected) },
             { key: "due", mod: "fees", tone: "tone-rose", icon: "🧾", label: L("মোট বকেয়া", "Total Dues"), val: taka(dues) },
@@ -8981,17 +9233,18 @@ function Console({
           );
         })()}
         {mod === "dashboard" && !isStudent && (() => {
+          const visibleSubjectCount = (data.subjects || []).filter(sb => !sb?.classes || sb.classes === "সব শ্রেণি" || !hiddenClassSet.has(sb.classes)).length;
           const primaryTiles = [
-            { key: "stu", mod: "students", tone: "tone-emerald", icon: "🎓", label: L("মোট শিক্ষার্থী", "Students"), val: fmtNum(data.students.length, lang) },
+            { key: "stu", mod: "students", tone: "tone-emerald", icon: "🎓", label: L("মোট শিক্ষার্থী", "Students"), val: fmtNum(academicStudents.length, lang) },
             { key: "tch", mod: "teachers", tone: "tone-blue", icon: "👩‍🏫", label: L("শিক্ষক", "Teachers"), val: fmtNum(data.teachers.length, lang) },
             { key: "col", mod: "fees", tone: "tone-amber", icon: "💰", label: L("ফি আদায়", "Collected"), val: taka(collected) },
             { key: "due", mod: "fees", tone: "tone-rose", icon: "🧾", label: L("মোট বকেয়া", "Total Dues"), val: taka(dues) },
           ];
           const secondaryTiles = [
-            { key: "cls", mod: "classes", tone: "tone-teal", icon: "🏫", label: L("শ্রেণি", "Classes"), val: fmtNum(data.classes.length, lang) },
+            { key: "cls", mod: "classes", tone: "tone-teal", icon: "🏫", label: L("শ্রেণি", "Classes"), val: fmtNum(visibleAcademicClasses.length, lang) },
             (isMaster || allowedSet.has("employees"))
               ? { key: "emp", mod: "employees", tone: "tone-violet", icon: "🧑‍💼", label: L("অফিস কর্মী", "Office Staff"), val: fmtNum(data.employees.length, lang) }
-              : { key: "sub", mod: "classes", tone: "tone-violet", icon: "📚", label: L("বিষয়", "Subjects"), val: fmtNum(data.subjects.length, lang) },
+              : { key: "sub", mod: "classes", tone: "tone-violet", icon: "📚", label: L("বিষয়", "Subjects"), val: fmtNum(visibleSubjectCount, lang) },
             (isMaster || allowedSet.has("admissions"))
               ? { key: "adm", mod: "admissions", tone: "tone-orange", icon: "📝", label: L("ভর্তি আবেদন", "Admissions"), val: fmtNum(pendingAdm.length, lang) }
               : { key: "lib", mod: "library", tone: "tone-orange", icon: "📖", label: L("লাইব্রেরি বই", "Books"), val: fmtNum(data.books.reduce((a, b) => a + (+b.copies || 0), 0), lang) },
@@ -9002,12 +9255,12 @@ function Console({
 
           const classOrder = CLASS_NAMES;
           const countMap = new Map();
-          (data.classes || []).forEach(c => {
+          visibleAcademicClasses.forEach(c => {
             if (c && c.name && !countMap.has(c.name)) countMap.set(c.name, 0);
           });
-          (data.students || []).forEach(st => {
+          academicStudents.forEach(st => {
             const clsName = st && st.cls ? st.cls : "";
-            if (clsName) countMap.set(clsName, (countMap.get(clsName) || 0) + 1);
+            if (clsName && !hiddenClassSet.has(clsName)) countMap.set(clsName, (countMap.get(clsName) || 0) + 1);
           });
           const barRows = Array.from(countMap.entries())
             .sort((a, b) => {
@@ -9022,7 +9275,12 @@ function Console({
           const feePct = totalBillable > 0 ? Math.min(100, Math.round(((+collected || 0) / totalBillable) * 100)) : 0;
 
           const todayKeyPrefix = todayStr(curYr);
-          const todayAttKeys = Object.keys(data.attendance || {}).filter(k => k.startsWith(todayKeyPrefix));
+          const todayAttKeys = Object.keys(data.attendance || {}).filter(k => {
+            if (!k.startsWith(todayKeyPrefix)) return false;
+            const sep = k.indexOf("|");
+            const cl = sep >= 0 ? k.slice(sep + 1) : "";
+            return !hiddenClassSet.has(cl);
+          });
           let markedToday = 0;
           let presentToday = 0;
           todayAttKeys.forEach(k => {
@@ -9034,7 +9292,7 @@ function Console({
           });
           const attPct = markedToday > 0
             ? Math.min(100, Math.round((presentToday / markedToday) * 100))
-            : (data.classes.length > 0 ? Math.min(100, Math.round((todayAttKeys.length / data.classes.length) * 100)) : 0);
+            : (visibleAcademicClasses.length > 0 ? Math.min(100, Math.round((todayAttKeys.length / visibleAcademicClasses.length) * 100)) : 0);
 
           const ringRadius = 42;
           const ringCirc = Math.round(2 * Math.PI * ringRadius);
@@ -9159,7 +9417,7 @@ function Console({
                 <div className="dash-chart-card">
                   <div className="dash-chart-head">
                     <h3>📊 {L("শ্রেণিভিত্তিক শিক্ষার্থী", "Students by Class")}</h3>
-                    <span className="dash-chart-count">{fmtNum(data.students.length, lang)} {L("জন", "Students")}</span>
+                    <span className="dash-chart-count">{fmtNum(academicStudents.length, lang)} {L("জন", "Students")}</span>
                   </div>
                   {barRows.length === 0 ? (
                     <div className="empty" style={{ padding: "22px 10px" }}><b>{L("কোনো শ্রেণি তথ্য নেই", "No class records")}</b></div>
@@ -9228,7 +9486,7 @@ function Console({
                       <small>
                         {markedToday > 0
                           ? `${fmtNum(presentToday, lang)} / ${fmtNum(markedToday, lang)}`
-                          : `${fmtNum(todayAttKeys.length, lang)} / ${fmtNum(data.classes.length, lang)}`}
+                          : `${fmtNum(todayAttKeys.length, lang)} / ${fmtNum(visibleAcademicClasses.length, lang)}`}
                       </small>
                     </div>
                   </div>
@@ -9256,16 +9514,15 @@ function Console({
           const sectionsForCls = clsVal => {
             if (!clsVal || clsVal === "সব") {
               return Array.from(new Set([
-                ...SECTION_NAMES,
-                ...GROUP_SECTION_NAMES,
-                ...(data.admissions || []).map(x => x.section).filter(Boolean),
-                ...(data.students || []).map(x => x.section).filter(Boolean),
+                ...visibleAcademicClasses.flatMap(c => normalizeClassSections(c).map(s => s.name)),
+                ...(data.admissions || []).filter(x => !hiddenClassSet.has(x.cls)).map(x => x.section).filter(Boolean),
+                ...academicStudents.map(x => x.section).filter(Boolean),
               ]));
             }
-            const matched = (data.classes || []).find(c => c.name === clsVal);
-            const secs = matched ? normalizeClassSections(matched).map(s => s.name) : defaultSectionNamesForClass(clsVal);
-            const fromAdm = (data.admissions || []).filter(x => x.cls === clsVal).map(x => x.section).filter(Boolean);
-            const fromStu = (data.students || []).filter(x => x.cls === clsVal).map(x => x.section).filter(Boolean);
+            const matched = visibleAcademicClasses.find(c => c.name === clsVal);
+            const secs = matched ? normalizeClassSections(matched).map(s => s.name) : [];
+            const fromAdm = (data.admissions || []).filter(x => x.cls === clsVal && !hiddenClassSet.has(x.cls)).map(x => x.section).filter(Boolean);
+            const fromStu = academicStudents.filter(x => x.cls === clsVal).map(x => x.section).filter(Boolean);
             return Array.from(new Set([...secs, ...fromAdm, ...fromStu]));
           };
 
@@ -9283,7 +9540,7 @@ function Console({
               || (a.phone || "").toLowerCase().includes(q);
           });
 
-          const fullInfoEntries = buildFullInfoEntriesForDataset(data, curYr, data.admissions || []);
+          const fullInfoEntries = buildFullInfoEntriesForDataset(data, curYr, data.admissions || []).filter(e => !hiddenClassSet.has(e.cls));
           const fullInfoClsOpts = Array.from(new Set([...allClassOpts, ...fullInfoEntries.map(e => e.cls).filter(Boolean)]));
           const fullInfoSecOpts = sectionsForCls(fullInfoClassFilter);
           const filteredFullInfoEntries = fullInfoEntries.filter(e => {
@@ -9314,7 +9571,7 @@ function Console({
                   onClick={() => setStudentSheetTab("manage")}
                 >
                   <span>🎓 {L("শিক্ষার্থী ব্যবস্থাপনা", "Student Management")}</span>
-                  <span className="stu-tab-badge">{fmtNum(data.students.length, lang)}</span>
+                  <span className="stu-tab-badge">{fmtNum(academicStudents.length, lang)}</span>
                 </button>
                 <button
                   type="button"
@@ -9366,7 +9623,7 @@ function Console({
                 </select>
                 <input type="search" placeholder={L("নাম, রোল বা মোবাইল খুঁজুন…", "Search name, roll or phone…")} value={search} onChange={e => setSearch(e.target.value)} />
               </div>
-              {data.students.length === 0
+              {academicStudents.length === 0
                 ? <div className="card empty"><b>{L("কোনো শিক্ষার্থী নেই", "No Students Found")}</b>{L("“অনলাইনে আবেদনকৃত শিক্ষার্থী” থেকে আবেদন অ্যাপ্রুভ করুন অথবা “শিক্ষার্থীর ফুল তথ্য” থেকে নতুন শিক্ষার্থী যোগ করুন।", "Approve applications from 'Online Applied Students' or add students from 'Students Full Info'.")}</div>
                 : studentList.length === 0
                   ? <div className="card empty"><b>{L("কোনো শিক্ষার্থী পাওয়া যায়নি", "No Matching Students")}</b>{L("নির্বাচিত সাল, শ্রেণি, শাখা বা অনুসন্ধান পরিবর্তন করে দেখুন।", "Try changing year, class, section or search query.")}</div>
@@ -9412,7 +9669,7 @@ function Console({
             </>}
 
             {!isStudent && studentSheetTab === "promote" && (() => {
-              const allStudentsList = data.students || [];
+              const allStudentsList = academicStudents;
               const classOrderMap = new Map(allClassOpts.map((c, idx) => [c, idx]));
 
               const classifiedAll = allStudentsList.map(s => {
@@ -10525,7 +10782,7 @@ function Console({
           <h1>{L("শ্রেণি ও বিষয়", "Classes & Subjects")}</h1>
           {canEditMod("classes") && (
             <div className="toolbar"><span className="sp"></span>
-              {hasVacantSeats && <button className="btn btn-accent" onClick={fillVacantSeats}>{L(`সব শ্রেণির আসন ফুল করুন (${fmtNum(data.students.length, lang)}/${fmtNum(totalClassSeats, lang)})`, `Fill All Class Seats (${fmtNum(data.students.length, lang)}/${fmtNum(totalClassSeats, lang)})`)}</button>}
+              {hasVacantSeats && <button className="btn btn-accent" onClick={fillVacantSeats}>{L(`সব শ্রেণির আসন ফুল করুন (${fmtNum(academicStudents.length, lang)}/${fmtNum(totalClassSeats, lang)})`, `Fill All Class Seats (${fmtNum(academicStudents.length, lang)}/${fmtNum(totalClassSeats, lang)})`)}</button>}
               <button className="btn btn-ghost" onClick={() => { setEditSubject(null); setSubjectForm(true); }}>{L("+ বিষয় / বই / অ্যাকটিভিটিস যোগ", "+ Add Subject / Book / Activity")}</button>
               <button className="btn btn-brand" onClick={() => { setEditClass(null); setClassForm(true); }}>{L("+ শ্রেণি যোগ", "+ Add Class")}</button>
             </div>
@@ -10534,6 +10791,7 @@ function Console({
             <div className="card"><h3 style={{ marginTop: 0 }}>{L("শ্রেণিসমূহ", "Classes")}</h3>
               {data.classes.length === 0 && <p style={{ color: "var(--muted)" }}>{L("কোনো শ্রেণি নেই।", "No classes yet.")}</p>}
               {data.classes.map(c => {
+                const isHiddenCls = isClassHidden(c);
                 const secs = normalizeClassSections(c);
                 const books = normalizeBoardBooks(c);
                 const activities = normalizeExtraActivities(c);
@@ -10543,27 +10801,40 @@ function Console({
                 const bookGroups = isStream ? ["আবশ্যিক", "সাইন্স", "ইকমার্স", "মানবিক"] : ["সাধারণ"];
                 const deleteSectionAt = idx => {
                   const delSec = secs[idx];
-                  const nextSecs = secs.filter((_, i) => i !== idx);
-                  const nextCls = buildClassRecord(c.id, c.name, nextSecs, books, activities);
-                  const nextSubjects = delSec
-                    ? data.subjects.filter(sb => !(sb.classes === c.name && sb.section && sb.section !== "সব শাখা" && sb.section === delSec.name))
-                    : data.subjects;
-                  patch({
-                    classes: data.classes.map(x => x.id === c.id ? nextCls : x),
-                    subjects: nextSubjects
-                  });
-                  if (openSecKey && openSecKey.startsWith(c.id + "::")) {
-                    setOpenSecKey(null);
-                    setSecSubDraft(null);
-                  }
-                  toast(L("শাখা মুছে ফেলা হয়েছে", "Section deleted"));
+                  if (!delSec) return;
+                  requestSectionDelete(c, delSec);
                 };
                 const saveSectionSubjects = (secIdx, nextSubs, nextSubjectsList) => {
                   const nextSecs = secs.map((s, i) => i === secIdx ? { ...s, subjects: nextSubs } : s);
-                  const nextCls = buildClassRecord(c.id, c.name, nextSecs, books, activities);
+                  const nextCls = buildClassRecord(c.id, c.name, nextSecs, books, activities, { hidden: isHiddenCls });
                   const nextPatch = { classes: data.classes.map(x => x.id === c.id ? nextCls : x) };
                   if (Array.isArray(nextSubjectsList)) nextPatch.subjects = nextSubjectsList;
                   patch(nextPatch);
+                };
+                const toggleHideThisClass = () => {
+                  const nextHidden = !isHiddenCls;
+                  const { nextClasses: nextClassesList } = toggleClassHiddenInClasses(data.classes, c.id);
+                  setData(prev => ({
+                    ...prev,
+                    classes: toggleClassHiddenInClasses(prev.classes, c.id).nextClasses,
+                    ...(curYr === "2026" ? { seed2026Done: true, _userModified2026: true } : {}),
+                  }));
+                  if (nextHidden) {
+                    syncFiltersAfterCascade({ removedClass: c.name, nextClasses: nextClassesList });
+                  }
+                  if (onMarkYearStateDirty) onMarkYearStateDirty();
+                  if (onFlushSyncNow) onFlushSyncNow();
+                  toast(
+                    nextHidden
+                      ? L(
+                          `"${c.name}" শ্রেণি সকল অ্যাকাডেমিক অপশন থেকে হাইড করা হয়েছে — অফিস অ্যাক্টিভিটিস ও আর্থিক হিসাব অক্ষত আছে`,
+                          `Class "${tClass(c.name, "en")}" hidden from academic options — Office Activities & financial accounts remain intact`
+                        )
+                      : L(
+                          `"${c.name}" শ্রেণি পুনরায় অ্যাকাডেমিক অপশনে দেখানো হচ্ছে`,
+                          `Class "${tClass(c.name, "en")}" is now visible again in academic options`
+                        )
+                  );
                 };
                 const subjectSuggestions = Array.from(new Set([
                   ...data.subjects.filter(sb => sb.classes === c.name || sb.classes === "সব শ্রেণি").map(sb => sb.name),
@@ -10571,7 +10842,7 @@ function Console({
                   ...DEFAULT_EXTRA_ACTIVITIES
                 ].filter(Boolean)));
                 return (
-                  <div className="notice-item" key={c.id} style={{ alignItems: "flex-start" }}>
+                  <div className="notice-item" key={c.id} style={{ alignItems: "flex-start", ...(isHiddenCls ? { opacity: 0.84, borderColor: "var(--warn)", background: "var(--surface2)" } : {}) }}>
                     <div style={{ flex: 1 }}>
                       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8, flexWrap: "wrap" }}>
                         <h3 style={{ margin: 0 }}>
@@ -10582,11 +10853,29 @@ function Console({
                               `${(isStream ? "Group-based " : "")}${fmtNum(secs.length, lang)} sections · Seats ${fmtNum(totalCap, lang)} · ${fmtNum(stuCount, lang)} students`
                             )}
                           </span>
+                          {isHiddenCls && (
+                            <span className="pill pill-warn" style={{ marginLeft: 6 }}>
+                              🙈 {L("লুকানো (অ্যাকাডেমিক) · অফিস হিসাব সক্রিয়", "Hidden (Academic) · Office Accounts Active")}
+                            </span>
+                          )}
                         </h3>
                         <span style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
+                          {canEditMod("classes") && (
+                            <button
+                              type="button"
+                              className="mini-btn"
+                              style={isHiddenCls ? { background: "var(--brand-soft)", color: "var(--brand-dark)", borderColor: "var(--brand)" } : { background: "var(--accent-soft)", color: "var(--ink)", borderColor: "var(--warn)" }}
+                              onClick={toggleHideThisClass}
+                              title={isHiddenCls
+                                ? L("সকল অ্যাকাডেমিক অপশনে পুনরায় দেখান", "Unhide class in all academic modules")
+                                : L("সকল অ্যাকাডেমিক অপশন থেকে হাইড করুন (অফিস আর্থিক হিসাব থাকবে)", "Hide from academic modules (keep Office financial accounts)")}
+                            >
+                              {isHiddenCls ? L("👁 দেখান", "👁 Unhide") : L("🙈 হাইড", "🙈 Hide")}
+                            </button>
+                          )}
                           {canEditMod("classes") && <button className="mini-btn" onClick={() => setSectionModal({ clsId: c.id, idx: -1, initial: null })}>{L("+ শাখা যোগ", "+ Add Section")}</button>}
                           {canEditMod("classes") && <button className="mini-btn" onClick={() => { setEditClass(c); setClassForm(true); }}>{L("সম্পাদনা", "Edit")}</button>}
-                          {canDeleteMod("classes") && <button className="mini-btn red" onClick={() => patch({ classes: data.classes.filter(x => x.id !== c.id) })}>{L("মুছুন", "Delete")}</button>}
+                          {canDeleteMod("classes") && <button className="mini-btn red" onClick={() => requestClassDelete(c)}>{L("মুছুন", "Delete")}</button>}
                         </span>
                       </div>
                       <div style={{ display: "grid", gap: 6, marginTop: 8 }}>
@@ -10809,6 +11098,7 @@ function Console({
                                               if (!nm) return;
                                               const cd = secSubDraft.code.trim();
                                               const grp = secSubDraft.group || "সাধারণ";
+                                              const oldSubName = String(sub.name || "").trim();
                                               const nextSubs = secSubs.map((item, i) => i === subIdx ? {
                                                 ...item,
                                                 name: nm,
@@ -10821,7 +11111,30 @@ function Console({
                                                     ? { ...sb, name: nm, code: cd, group: grp }
                                                     : sb)
                                                 : null;
-                                              saveSectionSubjects(idx, nextSubs, nextSubjectsList);
+                                              const nextSecs = secs.map((s, i) => i === idx ? { ...s, subjects: nextSubs } : s);
+                                              const nextCls = buildClassRecord(c.id, c.name, nextSecs, books, activities, { hidden: isHiddenCls });
+                                              setData(prev => {
+                                                let working = {
+                                                  ...prev,
+                                                  classes: (prev.classes || []).map(x => x.id === c.id ? nextCls : x),
+                                                  ...(Array.isArray(nextSubjectsList) ? { subjects: nextSubjectsList } : {}),
+                                                  ...(curYr === "2026" ? { seed2026Done: true, _userModified2026: true } : {}),
+                                                };
+                                                if (oldSubName && nm && oldSubName !== nm) {
+                                                  working = {
+                                                    ...working,
+                                                    ...cascadeRenameSubjectInYear(working, {
+                                                      oldName: oldSubName,
+                                                      newName: nm,
+                                                      clsScope: c.name,
+                                                      secScope: sec.name,
+                                                      activeYear: curYr,
+                                                    }),
+                                                  };
+                                                }
+                                                return working;
+                                              });
+                                              if (onMarkYearStateDirty) onMarkYearStateDirty();
                                               setSecSubDraft(null);
                                               toast(L("শাখার বিষয় আপডেট হয়েছে", "Section subject updated"));
                                             }}
@@ -10919,13 +11232,16 @@ function Console({
                                                 className="mini-btn red"
                                                 onClick={() => {
                                                   const nextSubs = secSubs.filter((_, i) => i !== subIdx);
-                                                  const hasSecSpecific = data.subjects.some(sb => sb.id === sub.id && sb.classes === c.name && sb.section === sec.name);
-                                                  const nextSubjectsList = hasSecSpecific
-                                                    ? data.subjects.filter(sb => !(sb.id === sub.id && sb.classes === c.name && sb.section === sec.name))
-                                                    : null;
-                                                  saveSectionSubjects(idx, nextSubs, nextSubjectsList);
-                                                  if (secSubDraft && secSubDraft.key === secKey) setSecSubDraft(null);
-                                                  toast(L("শাখা থেকে বিষয় মুছে ফেলা হয়েছে", "Subject removed from section"));
+                                                  requestSubjectDelete({
+                                                    subjectId: sub.id || "",
+                                                    subjectName: sub.name,
+                                                    clsScope: c.name,
+                                                    secScope: sec.name,
+                                                    groupScope: sub.group || "",
+                                                    fromSectionOnly: true,
+                                                    explicitSectionSubjects: nextSubs,
+                                                    secKeyToClear: secKey,
+                                                  });
                                                 }}
                                               >{L("মুছুন", "Delete")}</button>
                                             )}
@@ -10984,9 +11300,9 @@ function Console({
                     <option value="সব">{L("সকল শাখা", "All Sections")}</option>
                     {Array.from(new Set([
                       ...((classBookFilter !== "সব"
-                        ? (data.classes.find(c => c.name === classBookFilter) ? normalizeClassSections(data.classes.find(c => c.name === classBookFilter)).map(s => s.name) : defaultSectionNamesForClass(classBookFilter))
-                        : data.classes.flatMap(c => normalizeClassSections(c).map(s => s.name)))),
-                      ...data.subjects.map(sb => sb.section).filter(s => s && s !== "সব শাখা")
+                        ? (visibleAcademicClasses.find(c => c.name === classBookFilter) ? normalizeClassSections(visibleAcademicClasses.find(c => c.name === classBookFilter)).map(s => s.name) : [])
+                        : visibleAcademicClasses.flatMap(c => normalizeClassSections(c).map(s => s.name)))),
+                      ...data.subjects.filter(sb => !sb.classes || sb.classes === "সব শ্রেণি" || !hiddenClassSet.has(sb.classes)).map(sb => sb.section).filter(s => s && s !== "সব শাখা")
                     ])).map(sn => <option key={sn} value={sn}>{tSection(sn, lang)}</option>)}
                   </select>
                   {canEditMod("classes") && <button className="mini-btn" onClick={() => { setEditSubject(null); setSubjectForm(true); }}>{L("+ যোগ", "+ Add")}</button>}
@@ -10994,6 +11310,7 @@ function Console({
               </div>
               {(() => {
                 const list = data.subjects.filter(sb => {
+                  if (sb.classes && sb.classes !== "সব শ্রেণি" && hiddenClassSet.has(sb.classes)) return false;
                   const matchCls = classBookFilter === "সব" || sb.classes === classBookFilter || sb.classes === "সব শ্রেণি";
                   const sbSec = sb.section || "সব শাখা";
                   const matchSec = classBookSectionFilter === "সব" || sbSec === classBookSectionFilter || sbSec === "সব শাখা";
@@ -11135,29 +11452,14 @@ function Console({
                                 <button
                                   className="mini-btn red"
                                   onClick={() => {
-                                    const nextSubjects = data.subjects.filter(x => x.id !== sb.id);
-                                    const sbSec = String(sb.section || "সব শাখা").trim();
-                                    const nextClasses = data.classes.map(c => {
-                                      if (sb.classes !== "সব শ্রেণি" && sb.classes !== c.name) return c;
-                                      let books = normalizeBoardBooks(c);
-                                      let acts = normalizeExtraActivities(c);
-                                      if (!sb.section || sbSec === "সব শাখা") {
-                                        books = books.filter(b => !(b.title === sb.name && (b.group || "সাধারণ") === (sb.group || "সাধারণ")));
-                                        if (sb.group === "এক্সট্রা অ্যাকটিভিটিস") acts = acts.filter(a => a !== sb.name);
-                                      }
-                                      const nextSecs = normalizeClassSections(c).map(sec => {
-                                        if (!Array.isArray(sec.subjects)) return sec;
-                                        if (sbSec !== "সব শাখা" && sec.name !== sbSec) return sec;
-                                        return {
-                                          ...sec,
-                                          subjects: sec.subjects.filter(item => !(item.id === sb.id || (item.name === sb.name && item.group === (sb.group || item.group))))
-                                        };
-                                      });
-                                      return buildClassRecord(c.id, c.name, nextSecs, books, acts);
+                                    requestSubjectDelete({
+                                      subjectId: sb.id,
+                                      subjectName: sb.name,
+                                      clsScope: sb.classes || "সব শ্রেণি",
+                                      secScope: sb.section || "সব শাখা",
+                                      groupScope: sb.group || "",
+                                      fromSectionOnly: false,
                                     });
-                                    patch({ subjects: nextSubjects, classes: nextClasses });
-                                    setSelectedSubjectIds(prev => prev.filter(id => id !== sb.id));
-                                    toast(L("বিষয় মুছে ফেলা হয়েছে", "Subject deleted"));
                                   }}
                                 >{L("মুছুন", "Delete")}</button>
                               )}
@@ -11173,7 +11475,7 @@ function Console({
         </div>}
 
         {mod === "attendance" && (() => {
-          const stuById = new Map((data.students || []).map(s => [s.id, s]));
+          const stuById = new Map(academicStudents.map(s => [s.id, s]));
           const allSheetRows = [];
           Object.entries(data.attendance || {}).forEach(([k, map]) => {
             const sep = k.indexOf("|");
@@ -11424,9 +11726,9 @@ function Console({
           const isCt = resExamType === "classtest";
           const isAnnual = resExamType === "annual";
           const isHalf = resExamType === "halfyearly";
-          const halfCount = data.students.filter(s => halfYearlySummaryOf(s.id)).length;
-          const annualCount = data.students.filter(s => annualFinalSummaryOf(s.id, annualConfig)).length;
-          const ctCount = data.students.filter(s => ctSummaryOf(s.id, ctNumberNormalized)).length;
+          const halfCount = academicStudents.filter(s => halfYearlySummaryOf(s.id)).length;
+          const annualCount = academicStudents.filter(s => annualFinalSummaryOf(s.id, annualConfig)).length;
+          const ctCount = academicStudents.filter(s => ctSummaryOf(s.id, ctNumberNormalized)).length;
           const activeList = isCt ? ctSheetStudents : (isAnnual ? annualSheetStudents : halfYearlySheetStudents);
           const activeMeritMap = isAnnual ? annualMeritMap : (isHalf ? halfYearlyMeritMap : null);
           const activeMarks = isCt ? ctMarks : marks;
@@ -12375,19 +12677,21 @@ function Console({
           </div>;
         })()}
 
-        {mod === "admissions" && <div>
+        {mod === "admissions" && (() => {
+          const visibleAdmissions = (data.admissions || []).filter(a => !hiddenClassSet.has(a.cls));
+          return <div>
           <h1>{L("ভর্তি আবেদন", "Admission Applications")}</h1>
           <div className="toolbar">
-            <span className="pill pill-info">{L("মোট আবেদন:", "Total Applications:")} {fmtNum(data.admissions.length, lang)}</span>
+            <span className="pill pill-info">{L("মোট আবেদন:", "Total Applications:")} {fmtNum(visibleAdmissions.length, lang)}</span>
             <span className="sp"></span>
             <button type="button" className="btn btn-brand btn-sm" onClick={() => setAdmFormPdfTarget({ admission: null, initialBlank: true })}>
               📄 {L("খালি ভর্তি ফরম PDF", "Blank Admission Form PDF")}
             </button>
           </div>
-          {data.admissions.length === 0
+          {visibleAdmissions.length === 0
             ? <div className="card empty"><b>{L("কোনো আবেদন নেই", "No Applications")}</b></div>
             : <div className="table-wrap"><table><thead><tr><th>{L("নাম", "Name")}</th><th>{L("শ্রেণি ও শাখা", "Class & Section")}</th><th>{L("অভিভাবক", "Guardian")}</th><th>{L("মোবাইল", "Phone")}</th><th>{L("অবস্থা", "Status")}</th><th>{L("অ্যাকশন", "Action")}</th></tr></thead><tbody>
-              {data.admissions.map(a => {
+              {visibleAdmissions.map(a => {
                 const stuPhoto = a.studentPhotoUrl || a.studentPhotoDataUrl || a.photo || "";
                 const hasCert = Boolean(a.birthCertificateUrl || a.birthCertificateDataUrl);
                 return (
@@ -12421,7 +12725,7 @@ function Console({
                 </tr>);
               })}
               </tbody></table></div>}
-        </div>}
+        </div>; })()}
 
         {mod === "recruitment" && !isStudent && (
           <RecruitmentAdminModule
@@ -12683,7 +12987,7 @@ function Console({
               <h3 style={{ marginTop: 0 }}>{L("শ্রেণি অনুযায়ী মোট হিসাব", "Class-Wise Summary")}</h3>
               {data.students.length === 0 ? <p style={{ color: "var(--muted)" }}>{L("শিক্ষার্থী নেই।", "No students.")}</p>
               : <div className="table-wrap"><table><thead><tr><th>{L("শ্রেণি", "Class")}</th><th>{L("শিক্ষার্থী", "Students")}</th><th>{L("মোট খরচ", "Total Cost")}</th><th>{L("আদায়", "Paid")}</th><th>{L("বকেয়া", "Due")}</th></tr></thead><tbody>
-                {classOptionsOf(data).map(cl => { const sts = data.students.filter(x => x.cls === cl); if (!sts.length) return null; const tt = sts.reduce((acc, x) => { const q = costTotalsOf(costsOf(x.id)); acc.total += q.total; acc.paid += q.paid; acc.due += q.due; return acc; }, { total: 0, paid: 0, due: 0 }); return (
+                {classOptionsOf(data, { includeHidden: true }).map(cl => { const sts = data.students.filter(x => x.cls === cl); if (!sts.length) return null; const tt = sts.reduce((acc, x) => { const q = costTotalsOf(costsOf(x.id)); acc.total += q.total; acc.paid += q.paid; acc.due += q.due; return acc; }, { total: 0, paid: 0, due: 0 }); return (
                   <tr key={cl}><td><b>{tClass(cl, lang)}</b></td><td>{fmtNum(sts.length, lang)} {L("জন", "")}</td><td>{taka(tt.total)}</td><td>{taka(tt.paid)}</td><td>{taka(tt.due)}</td></tr>); })}
                 </tbody></table></div>}
             </div>
@@ -13478,7 +13782,7 @@ function Console({
           showCost={showCostAtAdmission}
           costTypes={costTypes}
           classList={classOptionsOf(data)}
-          classes={data.classes}
+          classes={visibleAcademicClasses}
           activeYear={curYr}
           availableYears={yearList}
           initialClass={studentSheetTab === "full-info" ? fullInfoClassFilter : studentClassFilter}
@@ -13488,7 +13792,7 @@ function Console({
       {showStudentForm && editStudent && (
         <StudentForm
           initial={editStudent}
-          classes={data.classes}
+          classes={visibleAcademicClasses}
           close={() => { setShowStudentForm(false); setEditStudent(null); }}
           save={saveStudent}
           costTypes={costTypes}
@@ -13626,7 +13930,7 @@ function Console({
       {teacherForm && editTeacher && <TeacherForm
         initial={editTeacher}
         presetSubject={teacherPresetSubject}
-        classes={data.classes}
+        classes={visibleAcademicClasses}
         activeYear={curYr}
         allTeachers={(data.teachers || []).map(t => normalizeTeacherRecord(t, true))}
         allSubjectNames={allSchoolSubjectNames}
@@ -13654,7 +13958,7 @@ function Console({
       {bulkImportType && (
         <BulkImportModal
           type={bulkImportType}
-          classes={data.classes}
+          classes={visibleAcademicClasses}
           allSubjects={allSchoolSubjectNames}
           activeYear={curYr}
           defaultClass={bulkImportType === "students" ? (studentSheetTab === "full-info" ? fullInfoClassFilter : studentClassFilter) : teacherClassFilter}
@@ -13691,7 +13995,7 @@ function Console({
           <TeacherProfileModal
             teacher={tch}
             settings={S}
-            classes={data.classes}
+            classes={visibleAcademicClasses}
             activeYear={curYr}
             allTeachers={(data.teachers || []).map(t => normalizeTeacherRecord(t, true))}
             allSubjectNames={allSchoolSubjectNames}
@@ -13743,15 +14047,177 @@ function Console({
         );
       })()}
       {classForm && <ClassForm initial={editClass} close={() => { setClassForm(false); setEditClass(null); }}
-        save={rec => {
+        save={(rec, meta = {}) => {
           if (editClass) {
-            patch({ classes: data.classes.map(c => c.id === editClass.id ? { ...rec, id: editClass.id } : c) });
-            toast(L("শ্রেণির তথ্য আপডেট হয়েছে", "Class updated"));
+            const targetEditingCls = editClass;
+            const applyEditSave = () => {
+              setData(prev => {
+                let working = {
+                  ...prev,
+                  classes: (prev.classes || []).map(c => c.id === targetEditingCls.id ? { ...rec, id: targetEditingCls.id, ...(targetEditingCls.hidden ? { hidden: true } : {}) } : c),
+                };
+                if (targetEditingCls.name && rec.name && targetEditingCls.name !== rec.name) {
+                  working = {
+                    ...working,
+                    ...cascadeRenameClassInYear(working, {
+                      oldClassName: targetEditingCls.name,
+                      newClassName: rec.name,
+                      activeYear: curYr,
+                    }),
+                  };
+                }
+                const effClsName = rec.name || targetEditingCls.name;
+                for (const rn of (meta.renamedSections || [])) {
+                  working = {
+                    ...working,
+                    ...cascadeRenameSectionInYear(working, {
+                      className: effClsName,
+                      oldSectionName: rn.oldName,
+                      newSectionName: rn.newName,
+                      activeYear: curYr,
+                    }),
+                  };
+                }
+                for (const rmSecName of (meta.removedSections || [])) {
+                  const applied = cascadeDeleteSectionInYear(working, {
+                    classId: targetEditingCls.id,
+                    className: effClsName,
+                    sectionName: rmSecName,
+                    activeYear: curYr,
+                  });
+                  working = { ...working, ...applied.patchData };
+                }
+                for (const rmBook of (meta.removedBooks || [])) {
+                  const applied = cascadeDeleteSubjectInYear(working, {
+                    subjectName: rmBook.title,
+                    clsScope: effClsName,
+                    secScope: "সব শাখা",
+                    groupScope: rmBook.group || "",
+                    activeYear: curYr,
+                  });
+                  working = { ...working, ...applied.patchData };
+                }
+                for (const rmAct of (meta.removedActivities || [])) {
+                  const applied = cascadeDeleteSubjectInYear(working, {
+                    subjectName: rmAct,
+                    clsScope: effClsName,
+                    secScope: "সব শাখা",
+                    groupScope: "এক্সট্রা অ্যাকটিভিটিস",
+                    activeYear: curYr,
+                  });
+                  working = { ...working, ...applied.patchData };
+                }
+                return working;
+              });
+              (meta.removedSections || []).forEach(rmSecName => {
+                syncFiltersAfterCascade({
+                  removedClass: rec.name || targetEditingCls.name,
+                  removedSection: rmSecName,
+                });
+              });
+              if (targetEditingCls.name && rec.name && targetEditingCls.name !== rec.name) {
+                syncFiltersAfterCascade({
+                  removedClass: targetEditingCls.name,
+                  nextClasses: data.classes.map(c => c.id === targetEditingCls.id ? { ...rec, id: targetEditingCls.id, ...(targetEditingCls.hidden ? { hidden: true } : {}) } : c),
+                });
+              }
+              if (onMarkYearStateDirty) onMarkYearStateDirty();
+              if (onFlushSyncNow) onFlushSyncNow();
+              setClassForm(false);
+              setEditClass(null);
+              toast(L("শ্রেণির তথ্য ও সম্পর্কিত সকল রেকর্ড আপডেট হয়েছে", "Class & related records updated"));
+            };
+
+            const removedSecs = Array.isArray(meta.removedSections) ? meta.removedSections : [];
+            const removedBks = Array.isArray(meta.removedBooks) ? meta.removedBooks : [];
+            const removedActs = Array.isArray(meta.removedActivities) ? meta.removedActivities : [];
+            if (removedSecs.length > 0 || removedBks.length > 0 || removedActs.length > 0) {
+              let previewSim = { ...data };
+              const agg = {
+                studentsCount: 0,
+                subjectsCount: 0,
+                admissionsCount: 0,
+                attendanceCount: 0,
+                resultsCount: 0,
+                routineSlotsCount: 0,
+                seatPlanCount: 0,
+                homeworkCount: 0,
+                questionBankCount: 0,
+                teachersCount: 0,
+                sectionsCount: removedSecs.length,
+              };
+              const effClsName = rec.name || targetEditingCls.name;
+              for (const rmSecName of removedSecs) {
+                const res = cascadeDeleteSectionInYear(previewSim, {
+                  classId: targetEditingCls.id,
+                  className: effClsName,
+                  sectionName: rmSecName,
+                  activeYear: curYr,
+                });
+                previewSim = { ...previewSim, ...res.patchData };
+                agg.studentsCount += res.stats.studentsCount || 0;
+                agg.subjectsCount += res.stats.subjectsCount || 0;
+                agg.admissionsCount += res.stats.admissionsCount || 0;
+                agg.attendanceCount += res.stats.attendanceCount || 0;
+                agg.resultsCount += res.stats.resultsCount || 0;
+                agg.routineSlotsCount += res.stats.routineSlotsCount || 0;
+                agg.seatPlanCount += res.stats.seatPlanCount || 0;
+                agg.homeworkCount += res.stats.homeworkCount || 0;
+                agg.teachersCount += res.stats.teachersCount || 0;
+              }
+              for (const rmBook of removedBks) {
+                const res = cascadeDeleteSubjectInYear(previewSim, {
+                  subjectName: rmBook.title,
+                  clsScope: effClsName,
+                  secScope: "সব শাখা",
+                  groupScope: rmBook.group || "",
+                  activeYear: curYr,
+                });
+                previewSim = { ...previewSim, ...res.patchData };
+                agg.subjectsCount += 1;
+                agg.resultsCount += res.stats.resultsCount || 0;
+                agg.routineSlotsCount += res.stats.routineSlotsCount || 0;
+                agg.seatPlanCount += res.stats.seatPlanCount || 0;
+                agg.homeworkCount += res.stats.homeworkCount || 0;
+                agg.questionBankCount += res.stats.questionBankCount || 0;
+              }
+              for (const rmAct of removedActs) {
+                const res = cascadeDeleteSubjectInYear(previewSim, {
+                  subjectName: rmAct,
+                  clsScope: effClsName,
+                  secScope: "সব শাখা",
+                  groupScope: "এক্সট্রা অ্যাকটিভিটিস",
+                  activeYear: curYr,
+                });
+                previewSim = { ...previewSim, ...res.patchData };
+                agg.subjectsCount += 1;
+                agg.resultsCount += res.stats.resultsCount || 0;
+                agg.routineSlotsCount += res.stats.routineSlotsCount || 0;
+                agg.homeworkCount += res.stats.homeworkCount || 0;
+              }
+              setCascadeConfirm({
+                title: L(
+                  `${fmtYear(curYr, lang)} সালে "${tClass(targetEditingCls.name, lang)}" শ্রেণির পরিবর্তন নিশ্চিত করুন`,
+                  `Confirm Changes to "${tClass(targetEditingCls.name, "en")}" in ${curYr}`
+                ),
+                subtitle: L(
+                  `আপনি ${fmtYear(curYr, "bn")} শিক্ষাবর্ষে এই শ্রেণি থেকে ${removedSecs.length ? `শাখা (${removedSecs.join(", ")})` : ""}${removedSecs.length && (removedBks.length || removedActs.length) ? " ও " : ""}${removedBks.length || removedActs.length ? `${fmtNum(removedBks.length + removedActs.length, "bn")}টি বই/অ্যাকটিভিটি` : ""} বাদ দিচ্ছেন। সংরক্ষণ করলে শুধুমাত্র ${fmtYear(curYr, "bn")} সালের সম্পর্কিত সকল তথ্য মুছে যাবে।`,
+                  `You are removing ${removedSecs.length ? `section(s) (${removedSecs.join(", ")})` : ""} from this class in ${curYr}. Saving will delete their linked records exclusively for ${curYr}.`
+                ),
+                yearLabel: curYr,
+                impactLines: buildImpactSummaryLines(agg),
+                onConfirm: applyEditSave,
+              });
+              return;
+            }
+            applyEditSave();
           } else {
             patch({ classes: [...data.classes, { ...rec, id: uid() }] });
+            if (onMarkYearStateDirty) onMarkYearStateDirty();
             toast(L("নতুন শ্রেণি যোগ হয়েছে", "New class added"));
+            setClassForm(false);
+            setEditClass(null);
           }
-          setClassForm(false); setEditClass(null);
         }} />}
       {sectionModal && (() => {
         const targetCls = data.classes.find(c => c.id === sectionModal.clsId);
@@ -13767,11 +14233,26 @@ function Console({
               const nextSecs = sectionModal.idx >= 0
                 ? curSecs.map((s, i) => i === sectionModal.idx ? sec : s)
                 : [...curSecs, sec];
-              const nextCls = buildClassRecord(targetCls.id, targetCls.name, nextSecs, normalizeBoardBooks(targetCls), normalizeExtraActivities(targetCls));
-              const nextSubjects = (oldSec && oldSec.name !== sec.name)
-                ? data.subjects.map(sb => (sb.classes === targetCls.name && sb.section === oldSec.name) ? { ...sb, section: sec.name } : sb)
-                : data.subjects;
-              patch({ classes: data.classes.map(c => c.id === targetCls.id ? nextCls : c), subjects: nextSubjects });
+              const nextCls = buildClassRecord(targetCls.id, targetCls.name, nextSecs, normalizeBoardBooks(targetCls), normalizeExtraActivities(targetCls), { hidden: Boolean(targetCls.hidden) });
+              setData(prev => {
+                let working = {
+                  ...prev,
+                  classes: (prev.classes || []).map(c => c.id === targetCls.id ? nextCls : c),
+                };
+                if (oldSec && oldSec.name && sec.name && oldSec.name !== sec.name) {
+                  working = {
+                    ...working,
+                    ...cascadeRenameSectionInYear(working, {
+                      className: targetCls.name,
+                      oldSectionName: oldSec.name,
+                      newSectionName: sec.name,
+                      activeYear: curYr,
+                    }),
+                  };
+                }
+                return working;
+              });
+              if (onMarkYearStateDirty) onMarkYearStateDirty();
               toast(sectionModal.idx >= 0 ? L("শাখার তথ্য আপডেট হয়েছে", "Section updated") : L("নতুন শাখা যোগ হয়েছে", "New section added"));
               setSectionModal(null);
             }}
@@ -13782,7 +14263,7 @@ function Console({
         <SubjectForm
           initial={editSubject}
           classes={data.classes}
-          classList={classOptionsOf(data)}
+          classList={classOptionsOf(data, { includeHidden: true })}
           defaultClass={classBookFilter !== "সব" ? classBookFilter : "সব শ্রেণি"}
           defaultSection={classBookSectionFilter !== "সব" ? classBookSectionFilter : "সব শাখা"}
           defaultGroup={classBookTypeFilter === "এক্সট্রা অ্যাকটিভিটিস" ? "এক্সট্রা অ্যাকটিভিটিস" : "সাধারণ"}
@@ -13829,9 +14310,32 @@ function Console({
                   }
                   return { ...sec, subjects: nextList };
                 });
-                return buildClassRecord(c.id, c.name, nextSecs, books, acts);
+                return buildClassRecord(c.id, c.name, nextSecs, books, acts, { hidden: Boolean(c.hidden) });
               });
-              patch({ subjects: nextSubjects, classes: nextClasses });
+              const oldSubNm = String(editSubject.name || "").trim();
+              const newSubNm = String(updatedSb.name || "").trim();
+              setData(prev => {
+                let working = {
+                  ...prev,
+                  subjects: nextSubjects,
+                  classes: nextClasses,
+                  ...(curYr === "2026" ? { seed2026Done: true, _userModified2026: true } : {}),
+                };
+                if (oldSubNm && newSubNm && oldSubNm !== newSubNm) {
+                  working = {
+                    ...working,
+                    ...cascadeRenameSubjectInYear(working, {
+                      oldName: oldSubNm,
+                      newName: newSubNm,
+                      clsScope: updatedSb.classes || editSubject.classes || "সব শ্রেণি",
+                      secScope: updatedSb.section || "সব শাখা",
+                      activeYear: curYr,
+                    }),
+                  };
+                }
+                return working;
+              });
+              if (onMarkYearStateDirty) onMarkYearStateDirty();
               toast(L("বিষয়ের তথ্য আপডেট হয়েছে", "Subject updated"));
             } else {
               const newSb = { ...f, section: f.section || "সব শাখা", id: uid() };
@@ -13854,9 +14358,10 @@ function Console({
                     }]
                   };
                 });
-                return buildClassRecord(c.id, c.name, nextSecs, normalizeBoardBooks(c), normalizeExtraActivities(c));
+                return buildClassRecord(c.id, c.name, nextSecs, normalizeBoardBooks(c), normalizeExtraActivities(c), { hidden: Boolean(c.hidden) });
               });
               patch({ subjects: nextSubjects, classes: nextClasses });
+              if (onMarkYearStateDirty) onMarkYearStateDirty();
               toast(newSb.section && newSb.section !== "সব শাখা"
                 ? L(`${newSb.section} শাখায় যুক্ত হয়েছে`, `Added to Section ${tSection(newSb.section, "en")}`)
                 : L("তালিকায় যোগ হয়েছে", "Added to list"));
@@ -14189,6 +14694,54 @@ function Console({
           </form>
         </div>
       )}
+      {cascadeConfirm && (
+        <div className="modal-bg" style={{ zIndex: 1200 }} onClick={e => { if (e.target === e.currentTarget) setCascadeConfirm(null); }}>
+          <div className="modal" style={{ maxWidth: 520 }}>
+            <h2 style={{ margin: "0 0 6px", color: "var(--danger, #dc2626)" }}>⚠️ {cascadeConfirm.title}</h2>
+            <p className="sub" style={{ marginBottom: 12, lineHeight: 1.55 }}>{cascadeConfirm.subtitle}</p>
+            {Array.isArray(cascadeConfirm.impactLines) && cascadeConfirm.impactLines.length > 0 && (
+              <div style={{
+                background: "var(--surface2)",
+                border: "1px solid var(--line)",
+                borderRadius: 10,
+                padding: "10px 12px",
+                marginBottom: 12,
+                display: "grid",
+                gap: 4,
+              }}>
+                <div style={{ fontSize: 12.5, fontWeight: 700, color: "var(--ink)", marginBottom: 2 }}>
+                  {L(`শুধুমাত্র ${fmtYear(cascadeConfirm.yearLabel, "bn")} শিক্ষাবর্ষ থেকে যা যা মুছে যাবে:`, `Items to be deleted exclusively in ${cascadeConfirm.yearLabel}:`)}
+                </div>
+                {cascadeConfirm.impactLines.map((line, idx) => (
+                  <div key={idx} style={{ fontSize: 13, color: "var(--ink2)" }}>• {line}</div>
+                ))}
+              </div>
+            )}
+            <div className="note-box" style={{ marginBottom: 14, borderColor: "var(--brand)" }}>
+              <b>🛡️ {L("অন্যান্য সাল নিরাপদ:", "Other Academic Years Safe:")}</b>{" "}
+              {L(
+                `পূর্ববর্তী বা অন্যান্য সালের (যেমন ২০২৬) কোনো তথ্য পরিবর্তন বা ডিলিট হবে না।`,
+                `Records in other academic years (e.g., 2026) will remain completely untouched.`
+              )}
+            </div>
+            <div style={{ display: "flex", gap: 9, flexWrap: "wrap" }}>
+              <button
+                type="button"
+                className="btn"
+                style={{ flex: 1, background: "var(--danger, #dc2626)", color: "#fff", border: "none", fontWeight: 700 }}
+                onClick={() => {
+                  const fn = cascadeConfirm.onConfirm;
+                  setCascadeConfirm(null);
+                  if (typeof fn === "function") fn();
+                }}
+              >
+                {L("হ্যাঁ, নিশ্চিত মুছুন", "Yes, Confirm Delete")}
+              </button>
+              <button type="button" className="btn btn-ghost" onClick={() => setCascadeConfirm(null)}>{L("বাতিল", "Cancel")}</button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -14196,13 +14749,15 @@ function Console({
 /* ---------- ফর্মসমূহ ---------- */
 function StudentForm({ initial, classes, close, save, costTypes, showCost, existingCosts, onPhoto, photoErr }) {
   const { lang, L } = useLang();
-  const clsOpts = classOptionsOf({ classes });
+  const visibleClasses = useMemo(() => filterVisibleAcademicClasses(classes), [classes]);
+  const clsOpts = classOptionsOf({ classes: visibleClasses });
   const sectionsFor = clsName => {
-    const matched = (classes || []).find(c => c.name === clsName);
-    return matched ? normalizeClassSections(matched).map(s => s.name) : defaultSectionNamesForClass(clsName);
+    const matched = visibleClasses.find(c => c.name === clsName);
+    if (matched) return normalizeClassSections(matched).map(s => s.name);
+    return Array.isArray(classes) ? [] : defaultSectionNamesForClass(clsName);
   };
-  const initCls = (initial && initial.cls) || clsOpts[0] || "প্লে";
-  const [f, setF] = useState(initial || { name: "", cls: initCls, roll: "", section: sectionsFor(initCls)[0] || "ক", guardian: "", phone: "", photo: "", payable: 12000, paid: 0 });
+  const initCls = (initial && initial.cls) || clsOpts[0] || "";
+  const [f, setF] = useState(initial || { name: "", cls: initCls, roll: "", section: sectionsFor(initCls)[0] || "", guardian: "", phone: "", photo: "", payable: 12000, paid: 0 });
   const set = k => e => setF({ ...f, [k]: e.target.value });
   const secOpts = sectionsFor(f.cls);
   const onClassChange = e => {
@@ -14352,20 +14907,22 @@ function BulkImportModal({ type, classes, allSubjects, defaultClass, defaultSect
   const { lang, L } = useLang();
   const curYr = normalizeYearId(activeYear || DEFAULT_ACTIVE_YEAR);
   const isStudents = type === "students";
-  const classOpts = useMemo(() => classOptionsOf({ classes }), [classes]);
+  const visibleClasses = useMemo(() => filterVisibleAcademicClasses(classes), [classes]);
+  const classOpts = useMemo(() => classOptionsOf({ classes: visibleClasses }), [visibleClasses]);
   const subjectOpts = useMemo(() => Array.isArray(allSubjects) ? allSubjects.filter(Boolean) : [], [allSubjects]);
   const sectionsFor = clsName => {
     if (!clsName || clsName === "__AUTO__") return ["ক"];
-    const matched = (classes || []).find(c => c.name === clsName);
-    return matched ? normalizeClassSections(matched).map(s => s.name) : defaultSectionNamesForClass(clsName);
+    const matched = visibleClasses.find(c => c.name === clsName);
+    if (matched) return normalizeClassSections(matched).map(s => s.name);
+    return Array.isArray(classes) ? [] : defaultSectionNamesForClass(clsName);
   };
   const initCls = isStudents
-    ? ((defaultClass && defaultClass !== "সব" && classOpts.includes(defaultClass)) ? defaultClass : (classOpts[0] || "ষষ্ঠ"))
+    ? ((defaultClass && defaultClass !== "সব" && classOpts.includes(defaultClass)) ? defaultClass : (classOpts[0] || ""))
     : ((defaultClass && defaultClass !== "সব" && classOpts.includes(defaultClass)) ? defaultClass : "__AUTO__");
   const initSecOpts = sectionsFor(initCls);
   const initSec = (defaultSection && defaultSection !== "সব" && initSecOpts.includes(defaultSection))
     ? defaultSection
-    : (initSecOpts[0] || "ক");
+    : (initSecOpts[0] || "");
   const initSub = (!isStudents && defaultSubject && defaultSubject !== "সব" && subjectOpts.includes(defaultSubject))
     ? defaultSubject
     : "__AUTO__";
@@ -14599,8 +15156,10 @@ function BulkImportModal({ type, classes, allSubjects, defaultClass, defaultSect
 function ClassForm({ initial, close, save }) {
   const { lang, L } = useLang();
   const initSecs = initial
-    ? normalizeClassSections(initial)
+    ? normalizeClassSections(initial).map(s => ({ ...s, _origName: String(s.name || "").trim() }))
     : SECTION_NAMES.map((nm, i) => ({ name: nm, room: String(101 + i), capacity: 40 }));
+  const initBooks = useMemo(() => (initial ? normalizeBoardBooks(initial) : []), [initial]);
+  const initActs = useMemo(() => (initial ? normalizeExtraActivities(initial) : [...DEFAULT_EXTRA_ACTIVITIES]), [initial]);
   const formatBooksText = books => (books || []).map(b => (b.group && b.group !== "সাধারণ" ? b.group + ": " : "") + b.title).join("\n");
   const parseBooksText = (txt, clsName) => String(txt || "").split("\n").map(line => line.trim()).filter(Boolean).map(line => {
     const idx = line.indexOf(":");
@@ -14612,8 +15171,8 @@ function ClassForm({ initial, close, save }) {
 
   const [name, setName] = useState(initial ? initial.name : "");
   const [secs, setSecs] = useState(initSecs);
-  const [booksText, setBooksText] = useState(initial ? formatBooksText(normalizeBoardBooks(initial)) : "");
-  const [extraActs, setExtraActs] = useState(initial ? normalizeExtraActivities(initial) : [...DEFAULT_EXTRA_ACTIVITIES]);
+  const [booksText, setBooksText] = useState(initial ? formatBooksText(initBooks) : "");
+  const [extraActs, setExtraActs] = useState(initActs);
   const [newAct, setNewAct] = useState("");
   const updateSec = (idx, key, val) => setSecs(prev => prev.map((s, i) => i === idx ? { ...s, [key]: val } : s));
   const addSection = () => {
@@ -14652,9 +15211,42 @@ function ClassForm({ initial, close, save }) {
   };
   const totalSeats = secs.reduce((a, s) => a + (+s.capacity || 0), 0);
   const allActChoices = Array.from(new Set([...DEFAULT_EXTRA_ACTIVITIES, ...extraActs]));
+  const handleSubmit = () => {
+    if (!name.trim()) return;
+    const cleanBooks = parseBooksText(booksText, name);
+    const cleanSecs = secs.map(({ _origName, ...rest }) => rest);
+    const rec = buildClassRecord(initial ? initial.id : uid(), name, cleanSecs, cleanBooks, extraActs, { hidden: Boolean(initial?.hidden) });
+    const meta = {};
+    if (initial) {
+      const keptOrigSet = new Set(secs.map(s => s._origName).filter(Boolean));
+      const newSecNamesSet = new Set(secs.map(s => String(s.name || "").trim()).filter(Boolean));
+      const renamedSections = [];
+      secs.forEach(s => {
+        const curNm = String(s.name || "").trim();
+        if (s._origName && curNm && s._origName !== curNm) {
+          renamedSections.push({ oldName: s._origName, newName: curNm });
+        }
+      });
+      const renamedOldSet = new Set(renamedSections.map(r => r.oldName));
+      const removedSections = initSecs
+        .map(s => s._origName)
+        .filter(orig => orig && !keptOrigSet.has(orig) && !newSecNamesSet.has(orig) && !renamedOldSet.has(orig));
+      const nextBookKeys = new Set(cleanBooks.map(b => `${String(b.title || "").trim().toLowerCase()}::${String(b.group || "সাধারণ").trim()}`));
+      const removedBooks = initBooks.filter(
+        b => !nextBookKeys.has(`${String(b.title || "").trim().toLowerCase()}::${String(b.group || "সাধারণ").trim()}`)
+      );
+      const nextActSet = new Set(extraActs.map(a => String(a || "").trim().toLowerCase()));
+      const removedActivities = initActs.filter(a => !nextActSet.has(String(a || "").trim().toLowerCase()));
+      meta.renamedSections = renamedSections;
+      meta.removedSections = removedSections;
+      meta.removedBooks = removedBooks;
+      meta.removedActivities = removedActivities;
+    }
+    save(rec, meta);
+  };
   return (
     <ModalForm title={initial ? L("শ্রেণি, শাখা, বোর্ড বই ও এক্সট্রা অ্যাকটিভিটিস সম্পাদনা", "Edit Class, Sections, Board Books & Activities") : L("নতুন শ্রেণি যোগ", "Add New Class")} close={close}
-      onSubmit={() => { if (name.trim()) save(buildClassRecord(initial ? initial.id : uid(), name, secs, parseBooksText(booksText, name), extraActs)); }}>
+      onSubmit={handleSubmit}>
       <Field label={L("শ্রেণির নাম * (যেমন: প্লে, নার্সারি, প্রথম … দ্বাদশ)", "Class Name * (e.g. Play, Nursery, Class 1 … Class 12)")} full>
         <input list="bd-class-suggestions" value={name} onChange={e => onNameChange(e.target.value)} placeholder={L("শ্রেণির নাম লিখুন", "Enter class name")} required />
         <datalist id="bd-class-suggestions">
@@ -14819,10 +15411,11 @@ function SubjectForm({ initial, classes, classList, defaultClass, defaultSection
 }
 function TeacherForm({ initial, presetSubject, classes, activeYear, allTeachers, allSubjectNames, close, save, onPhoto, photoErr }) {
   const { lang, L } = useLang();
+  const visibleClasses = useMemo(() => filterVisibleAcademicClasses(classes), [classes]);
   const classOpts = useMemo(() => {
-    const names = (classes || []).map(c => c.name).filter(Boolean);
-    return names.length ? names : CLASS_NAMES;
-  }, [classes]);
+    if (Array.isArray(classes)) return visibleClasses.map(c => c.name).filter(Boolean);
+    return CLASS_NAMES;
+  }, [classes, visibleClasses]);
   const [f, setF] = useState(() => {
     if (initial) {
       const n = normalizeTeacherRecord(initial, true);
@@ -14906,10 +15499,11 @@ function TeacherForm({ initial, presetSubject, classes, activeYear, allTeachers,
   };
 
   const classTeacherSecOpts = useMemo(() => {
-    if (!f.classTeacherClass) return ["ক", "খ", "গ"];
-    const matched = (classes || []).find(c => c.name === f.classTeacherClass);
-    return matched ? normalizeClassSections(matched).map(s => s.name) : defaultSectionNamesForClass(f.classTeacherClass);
-  }, [f.classTeacherClass, classes]);
+    if (!f.classTeacherClass) return [];
+    const matched = visibleClasses.find(c => c.name === f.classTeacherClass);
+    if (matched) return normalizeClassSections(matched).map(s => s.name);
+    return Array.isArray(classes) ? [] : defaultSectionNamesForClass(f.classTeacherClass);
+  }, [f.classTeacherClass, classes, visibleClasses]);
 
   const conflictingClassTeacher = useMemo(() => {
     if (!f.classTeacherClass || !Array.isArray(allTeachers)) return null;
@@ -15228,16 +15822,18 @@ function TeacherProfileModal({ teacher, settings, classes, activeYear, allTeache
     setTeachClasses(Array.isArray(teacher.teachingClasses) ? teacher.teachingClasses : []);
   }, [teacher.id, teacher.classTeacherClass, teacher.classTeacherSection, teacher.subject, teacher.additionalSubjects, teacher.teachingClasses]);
 
+  const visibleClasses = useMemo(() => filterVisibleAcademicClasses(classes), [classes]);
   const classOpts = useMemo(() => {
-    const names = (classes || []).map(c => c.name).filter(Boolean);
-    return names.length ? names : CLASS_NAMES;
-  }, [classes]);
+    if (Array.isArray(classes)) return visibleClasses.map(c => c.name).filter(Boolean);
+    return CLASS_NAMES;
+  }, [classes, visibleClasses]);
 
   const ctSecOpts = useMemo(() => {
-    if (!ctCls) return ["ক", "খ", "গ"];
-    const matched = (classes || []).find(c => c.name === ctCls);
-    return matched ? normalizeClassSections(matched).map(s => s.name) : defaultSectionNamesForClass(ctCls);
-  }, [ctCls, classes]);
+    if (!ctCls) return [];
+    const matched = visibleClasses.find(c => c.name === ctCls);
+    if (matched) return normalizeClassSections(matched).map(s => s.name);
+    return Array.isArray(classes) ? [] : defaultSectionNamesForClass(ctCls);
+  }, [ctCls, classes, visibleClasses]);
 
   const ctConflict = useMemo(() => {
     if (!ctCls || !Array.isArray(allTeachers)) return null;
@@ -16644,9 +17240,10 @@ function FullInfoDownloadModal({
     return yearSnapshots[yr];
   }, [selectedYear, curYr, yearSnapshots, data]);
 
+  const hiddenClsSet = useMemo(() => getHiddenClassNameSet(targetDataset.classes), [targetDataset.classes]);
   const allEntries = useMemo(
-    () => buildFullInfoEntriesForDataset(targetDataset, selectedYear, data.admissions || []),
-    [targetDataset, selectedYear, data.admissions]
+    () => buildFullInfoEntriesForDataset(targetDataset, selectedYear, data.admissions || []).filter(e => !hiddenClsSet.has(e.cls)),
+    [targetDataset, selectedYear, data.admissions, hiddenClsSet]
   );
 
   const classOpts = useMemo(
@@ -16655,15 +17252,15 @@ function FullInfoDownloadModal({
   );
 
   const sectionOpts = useMemo(() => {
+    const visibleCls = filterVisibleAcademicClasses(targetDataset.classes);
     if (!clsFilter || clsFilter === "সব") {
       return Array.from(new Set([
-        ...SECTION_NAMES,
-        ...GROUP_SECTION_NAMES,
+        ...visibleCls.flatMap(c => normalizeClassSections(c).map(s => s.name)),
         ...allEntries.map(e => e.section).filter(Boolean),
       ]));
     }
-    const matched = (targetDataset.classes || []).find(c => c.name === clsFilter);
-    const base = matched ? normalizeClassSections(matched).map(s => s.name) : defaultSectionNamesForClass(clsFilter);
+    const matched = visibleCls.find(c => c.name === clsFilter);
+    const base = matched ? normalizeClassSections(matched).map(s => s.name) : (Array.isArray(targetDataset.classes) ? [] : defaultSectionNamesForClass(clsFilter));
     const fromEntries = allEntries.filter(e => e.cls === clsFilter).map(e => e.section).filter(Boolean);
     return Array.from(new Set([...base, ...fromEntries]));
   }, [targetDataset, allEntries, clsFilter]);
@@ -16963,7 +17560,8 @@ function QrAttendanceDevice({ data, attDate, setAttDate, onScanCode, autoPayload
   const [camActive, setCamActive] = useState(false);
   const [camError, setCamError] = useState("");
   const [manualCode, setManualCode] = useState("");
-  const [quickClass, setQuickClass] = useState(() => (classOptionsOf(data)[0] || "প্লে"));
+  const hiddenClsSet = useMemo(() => getHiddenClassNameSet(data.classes), [data.classes]);
+  const [quickClass, setQuickClass] = useState(() => (classOptionsOf(data)[0] || ""));
   const [quickStudentId, setQuickStudentId] = useState("");
   const [lastResult, setLastResult] = useState(null);
   const [scanLogs, setScanLogs] = useState([]);
@@ -16973,11 +17571,11 @@ function QrAttendanceDevice({ data, attDate, setAttDate, onScanCode, autoPayload
   const lastScanCooldownRef = useRef({ code: "", ts: 0 });
 
   const combinedLogs = useMemo(() => {
-    const stuById = new Map((data.students || []).map(s => [s.id, s]));
+    const stuById = new Map((data.students || []).filter(s => s && !hiddenClsSet.has(s.cls)).map(s => [s.id, s]));
     const persisted = [];
     const seen = new Set();
     for (const item of scanLogs) {
-      if (item && item.date === attDate && item.student && !seen.has(item.student.id)) {
+      if (item && item.date === attDate && item.student && !hiddenClsSet.has(item.student.cls) && !seen.has(item.student.id)) {
         seen.add(item.student.id);
         persisted.push(item);
       }
@@ -16998,7 +17596,7 @@ function QrAttendanceDevice({ data, attDate, setAttDate, onScanCode, autoPayload
       });
     });
     return persisted;
-  }, [scanLogs, data.attendance, data.attendanceTimes, data.students, attDate]);
+  }, [scanLogs, data.attendance, data.attendanceTimes, data.students, attDate, hiddenClsSet]);
 
   const handleDecoded = raw => {
     const code = String(raw || "").trim();
@@ -17179,7 +17777,7 @@ function QrAttendanceDevice({ data, attDate, setAttDate, onScanCode, autoPayload
             <select style={{ flex: 1, minWidth: 170 }} value={quickStudentId} onChange={e => setQuickStudentId(e.target.value)}>
               <option value="">— {L("শিক্ষার্থী বাছুন", "Select Student")} —</option>
               {(data.students || [])
-                .filter(s => s.cls === quickClass)
+                .filter(s => s && s.cls === quickClass && !hiddenClsSet.has(s.cls))
                 .slice()
                 .sort((a, b) => (+a.roll || 0) - (+b.roll || 0))
                 .map(s => (
@@ -17897,12 +18495,29 @@ function computeSliceDiff(prevSnap, nextSnap, omitDevKeys = false) {
     const prevAtt = prevSnap.attendance || {};
     const nextAtt = nextSnap.attendance || {};
     const changedAtt = {};
+    const removedAttIds = [];
     let attChanged = false;
     for (const k of Object.keys(nextAtt)) {
       if (prevAtt[k] !== nextAtt[k]) {
         changedAtt[k] = nextAtt[k];
         attChanged = true;
       }
+    }
+    for (const k of Object.keys(prevAtt)) {
+      const sep = k.indexOf("|");
+      if (sep <= 0) continue;
+      const dt = k.slice(0, sep);
+      const prevMap = prevAtt[k] || {};
+      const nextMap = nextAtt[k] || {};
+      for (const sid of Object.keys(prevMap)) {
+        if (!Object.prototype.hasOwnProperty.call(nextMap, sid)) {
+          removedAttIds.push(`${dt}|${sid}`);
+        }
+      }
+    }
+    if (removedAttIds.length > 0) {
+      removals.attendance = removedAttIds;
+      hasAny = true;
     }
     if (!attChanged && prevSnap.attendanceTimes !== nextSnap.attendanceTimes) {
       const prevT = prevSnap.attendanceTimes || {};
@@ -17933,6 +18548,7 @@ function computeSliceDiff(prevSnap, nextSnap, omitDevKeys = false) {
     const prevR = prevSnap.results || {};
     const nextR = nextSnap.results || {};
     const changedRes = {};
+    const removedResIds = [];
     let resChanged = false;
     for (const sid of Object.keys(nextR)) {
       if (sid.startsWith("ct|")) continue;
@@ -17941,8 +18557,30 @@ function computeSliceDiff(prevSnap, nextSnap, omitDevKeys = false) {
         resChanged = true;
       }
     }
+    for (const sid of Object.keys(prevR)) {
+      if (sid.startsWith("ct|")) continue;
+      if (!Object.prototype.hasOwnProperty.call(nextR, sid)) {
+        removedResIds.push(`res-${sid}`);
+      }
+    }
     if (resChanged) {
       changes.results = changedRes;
+      hasAny = true;
+    }
+    if (removedResIds.length > 0) {
+      removals.results = removedResIds;
+      hasAny = true;
+    }
+  }
+
+  if (prevSnap.studentFeePayments !== nextSnap.studentFeePayments && Array.isArray(nextSnap.studentFeePayments)) {
+    const prevFp = Array.isArray(prevSnap.studentFeePayments) ? prevSnap.studentFeePayments : [];
+    const nextFp = nextSnap.studentFeePayments;
+    const fpDiff =
+      prevFp.length !== nextFp.length ||
+      nextFp.some((item, idx) => item?.id !== prevFp[idx]?.id);
+    if (fpDiff) {
+      changes.studentFeePayments = nextFp;
       hasAny = true;
     }
   }
@@ -18127,6 +18765,8 @@ function buildCompactYearStateForSync(activeYr, availList, snapsMap) {
       books: Array.isArray(s.books) ? s.books : [],
       routes: Array.isArray(s.routes) ? s.routes : [],
       routine: s.routine || null,
+      ...(s.seed2026Done ? { seed2026Done: true } : {}),
+      ...(s._userModified2026 ? { _userModified2026: true } : {}),
     };
   }
   return {
@@ -18189,6 +18829,7 @@ function AppInner() {
               admissions: upgraded2026.admissions,
               studentCosts: upgraded2026.studentCosts,
               paymentHistory: upgraded2026.paymentHistory,
+              seed2026Done: true,
             };
             didLocalSeed2026 = true;
             if (ls) ls.setItem(SEED_2026_FULL10_STORAGE_KEY, "done");
@@ -18216,7 +18857,7 @@ function AppInner() {
       }
       const base = emptyData(yr);
       if (yr === "2026") {
-        snaps["2026"] = snapshotOfData(base);
+        snaps["2026"] = { ...snapshotOfData(base), seed2026Done: true };
         try {
           if (ls) ls.setItem(SEED_2026_FULL10_STORAGE_KEY, "done");
         } catch {
@@ -18306,9 +18947,11 @@ function AppInner() {
   const userClearedTeachersRef = useRef(false);
   const teachersAutoSeededRef = useRef(false);
   const pendingServerSeedMarkRef = useRef(false);
+  const pendingYearStateSyncRef = useRef(false);
   const syncTimerRef = useRef(null);
   const flushSyncRef = useRef(false);
   const isSyncingRef = useRef(false);
+  const syncQueueRef = useRef(Promise.resolve());
   const lastSyncErrorRef = useRef("");
   const lastSyncOfflineRef = useRef(false);
   const applyingServerSnapRef = useRef(false);
@@ -18478,8 +19121,8 @@ function AppInner() {
       const serverPublicSlice = {
         ...baseServerSnap,
         settings: mergedSettingsObj,
-        classes: Array.isArray(snapData.classes) && snapData.classes.length ? snapData.classes : (baseServerSnap.classes || prev.classes),
-        subjects: Array.isArray(snapData.subjects) && snapData.subjects.length ? snapData.subjects : (baseServerSnap.subjects || prev.subjects),
+        classes: Array.isArray(snapData.classes) ? snapData.classes : (Array.isArray(baseServerSnap.classes) ? baseServerSnap.classes : prev.classes),
+        subjects: Array.isArray(snapData.subjects) ? snapData.subjects : (Array.isArray(baseServerSnap.subjects) ? baseServerSnap.subjects : prev.subjects),
         teachers: nextTeachers,
         notices: Array.isArray(snapData.notices) ? snapData.notices : (baseServerSnap.notices || prev.notices),
         books: Array.isArray(snapData.books) ? snapData.books : (baseServerSnap.books || prev.books),
@@ -18761,8 +19404,8 @@ function AppInner() {
         : {
             ...baseServerSnap,
             settings: mergedSettingsObj,
-            classes: Array.isArray(snapData.classes) && snapData.classes.length ? snapData.classes : (Array.isArray(baseServerSnap.classes) ? baseServerSnap.classes : prev.classes),
-            subjects: Array.isArray(snapData.subjects) && snapData.subjects.length ? snapData.subjects : (Array.isArray(baseServerSnap.subjects) ? baseServerSnap.subjects : prev.subjects),
+            classes: Array.isArray(snapData.classes) ? snapData.classes : (Array.isArray(baseServerSnap.classes) ? baseServerSnap.classes : prev.classes),
+            subjects: Array.isArray(snapData.subjects) ? snapData.subjects : (Array.isArray(baseServerSnap.subjects) ? baseServerSnap.subjects : prev.subjects),
             teachers: nextTeachers,
             notices: Array.isArray(snapData.notices) ? snapData.notices : (baseServerSnap.notices || prev.notices),
             books: Array.isArray(snapData.books) ? snapData.books : (baseServerSnap.books || prev.books),
@@ -18837,6 +19480,7 @@ function AppInner() {
               admissions: upgraded2026.admissions,
               studentCosts: upgraded2026.studentCosts,
               paymentHistory: upgraded2026.paymentHistory,
+              seed2026Done: true,
             };
             didServerSeed2026 = true;
             pendingServerSeedMarkRef.current = true;
@@ -19128,69 +19772,75 @@ function AppInner() {
     }
   }, [authToken]);
 
-  const sendSyncPayload = async (changes, removals, nextRefSnapshot) => {
-    const token = authTokenRef.current;
-    if (!token || !userRef.current || userRef.current.role === "student") {
-      lastSyncErrorRef.current = L("অনুগ্রহ করে অ্যাডমিন হিসেবে লগইন করুন।", "Please log in as admin.");
-      return false;
-    }
-    isSyncingRef.current = true;
-    lastLocalWriteAtRef.current = Date.now();
-    lastSyncErrorRef.current = "";
-    setSyncStatus(prev => ({ ...prev, syncing: true }));
-    try {
-      const res = await fetch("/api/school/sync", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: "Bearer " + token,
-        },
-        body: JSON.stringify({ changes, removals }),
-      });
-      const json = await res.json().catch(() => ({}));
-      if (res.ok && json.ok) {
-        lastSyncedRef.current = nextRefSnapshot;
-        lastSyncOfflineRef.current = Boolean(json.offlineLocal);
-        if (pendingServerSeedMarkRef.current) {
-          pendingServerSeedMarkRef.current = false;
-          try {
-            const lsDone = safeLocalStorage();
-            if (lsDone) {
-              lsDone.setItem(SEED_2026_FULL10_SERVER_KEY, "done");
-              lsDone.setItem(SEED_2026_FULL10_STORAGE_KEY, "done");
+  const sendSyncPayload = (changes, removals, nextRefSnapshot) => {
+    const runSync = async () => {
+      const token = authTokenRef.current;
+      if (!token || !userRef.current || userRef.current.role === "student") {
+        lastSyncErrorRef.current = L("অনুগ্রহ করে অ্যাডমিন হিসেবে লগইন করুন।", "Please log in as admin.");
+        return false;
+      }
+      isSyncingRef.current = true;
+      lastLocalWriteAtRef.current = Date.now();
+      lastSyncErrorRef.current = "";
+      setSyncStatus(prev => ({ ...prev, syncing: true }));
+      try {
+        const res = await fetch("/api/school/sync", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: "Bearer " + token,
+          },
+          body: JSON.stringify({ changes, removals }),
+        });
+        const json = await res.json().catch(() => ({}));
+        if (res.ok && json.ok) {
+          lastSyncedRef.current = nextRefSnapshot;
+          lastSyncOfflineRef.current = Boolean(json.offlineLocal);
+          pendingYearStateSyncRef.current = false;
+          if (pendingServerSeedMarkRef.current) {
+            pendingServerSeedMarkRef.current = false;
+            try {
+              const lsDone = safeLocalStorage();
+              if (lsDone) {
+                lsDone.setItem(SEED_2026_FULL10_SERVER_KEY, "done");
+                lsDone.setItem(SEED_2026_FULL10_STORAGE_KEY, "done");
+              }
+            } catch {
+              // Ignore storage error
             }
-          } catch {
-            // Ignore storage error
           }
+          setSyncStatus(prev => ({
+            ...prev,
+            syncing: false,
+            schemaReady: json.offlineLocal ? prev.schemaReady : true,
+            lastSyncedAt: nowTimeBn(),
+            message: json.offlineLocal
+              ? L("সেটিংস লোকাল সার্ভারে সংরক্ষিত হয়েছে (Supabase সংযুক্ত নয়)।", "Settings saved to local server (Supabase offline).")
+              : L("সব পরিবর্তন স্বয়ংক্রিয়ভাবে Supabase-এ সংরক্ষিত হচ্ছে।", "All changes are automatically saved to Supabase."),
+          }));
+          return true;
         }
+        const errText = json.error || json.message || L("সার্ভারে ডেটা সংরক্ষণ ব্যর্থ হয়েছে", "Failed to save changes to server");
+        lastSyncErrorRef.current = errText;
         setSyncStatus(prev => ({
           ...prev,
           syncing: false,
-          schemaReady: json.offlineLocal ? prev.schemaReady : true,
-          lastSyncedAt: nowTimeBn(),
-          message: json.offlineLocal
-            ? L("সেটিংস লোকাল সার্ভারে সংরক্ষিত হয়েছে (Supabase সংযুক্ত নয়)।", "Settings saved to local server (Supabase offline).")
-            : L("সব পরিবর্তন স্বয়ংক্রিয়ভাবে Supabase-এ সংরক্ষিত হচ্ছে।", "All changes are automatically saved to Supabase."),
+          schemaReady: json.schemaReady !== undefined ? json.schemaReady : prev.schemaReady,
+          message: errText,
         }));
-        return true;
+        return false;
+      } catch {
+        lastSyncErrorRef.current = L("সার্ভারের সাথে সংযোগ বিচ্ছিন্ন হয়েছে।", "Could not connect to server.");
+        setSyncStatus(prev => ({ ...prev, syncing: false }));
+        return false;
+      } finally {
+        isSyncingRef.current = false;
+        lastLocalWriteAtRef.current = Date.now();
       }
-      const errText = json.error || json.message || L("সার্ভারে ডেটা সংরক্ষণ ব্যর্থ হয়েছে", "Failed to save changes to server");
-      lastSyncErrorRef.current = errText;
-      setSyncStatus(prev => ({
-        ...prev,
-        syncing: false,
-        schemaReady: json.schemaReady !== undefined ? json.schemaReady : prev.schemaReady,
-        message: errText,
-      }));
-      return false;
-    } catch {
-      lastSyncErrorRef.current = L("সার্ভারের সাথে সংযোগ বিচ্ছিন্ন হয়েছে।", "Could not connect to server.");
-      setSyncStatus(prev => ({ ...prev, syncing: false }));
-      return false;
-    } finally {
-      isSyncingRef.current = false;
-      lastLocalWriteAtRef.current = Date.now();
-    }
+    };
+    const queued = syncQueueRef.current.catch(() => false).then(runSync);
+    syncQueueRef.current = queued;
+    return queued;
   };
 
   const saveSettingsNow = async (nextSettingsInput, opts = {}) => {
@@ -19278,7 +19928,7 @@ function AppInner() {
     const isMaster = Boolean(user.isMasterAdmin || user.isSuper);
     const { changes, removals, hasAny } = computeSliceDiff(prevSnap, data, !isMaster);
     if (!hasAny) return;
-    if (pendingServerSeedMarkRef.current && !changes.yearState && isMaster) {
+    if ((pendingServerSeedMarkRef.current || pendingYearStateSyncRef.current) && !changes.yearState && isMaster) {
       const curYr = activeYearRef.current;
       const latestSnaps = {
         ...yearSnapshotsRef.current,
@@ -20237,6 +20887,7 @@ function AppInner() {
             syncStatus={syncStatus}
             onForceSync={forceFullSync}
             onFlushSyncNow={() => { flushSyncRef.current = true; }}
+            onMarkYearStateDirty={() => { pendingYearStateSyncRef.current = true; }}
             onSaveSettings={saveSettingsNow}
             onRefreshFromDb={refreshFromDb}
             onTeachersCleared={() => { userClearedTeachersRef.current = true; }}
@@ -20267,7 +20918,7 @@ function AppInner() {
             availableYears={availableYears}
             onChangeYear={switchYear} />}
       {loginOpen && <LoginModal close={() => setLoginOpen(false)} onLogin={onLogin} activeYear={activeYear} availableYears={availableYears} settings={data.settings} />}
-      {admissionOpen && <AdmissionModal close={() => setAdmissionOpen(false)} submit={submitAdmission} showCost={data.settings.showYearlyCostAtAdmission !== false} costTypes={costTypesOf(data)} classList={classOptionsOf(data)} classes={data.classes} activeYear={activeYear} availableYears={availableYears} settings={data.settings} />}
+      {admissionOpen && <AdmissionModal close={() => setAdmissionOpen(false)} submit={submitAdmission} showCost={data.settings.showYearlyCostAtAdmission !== false} costTypes={costTypesOf(data)} classList={classOptionsOf(data)} classes={filterVisibleAcademicClasses(data.classes)} activeYear={activeYear} availableYears={availableYears} settings={data.settings} />}
       {recruitmentOpen && (
         <RecruitmentPublicModal
           schoolName={data.settings?.name}

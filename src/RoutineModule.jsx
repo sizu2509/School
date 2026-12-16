@@ -1506,7 +1506,7 @@ export default function RoutineModule({
   );
   const teacherById = useMemo(() => new Map(allTeachers.map(t => [t.id, t])), [allTeachers]);
 
-  const schoolClasses = useMemo(() => data.classes || [], [data.classes]);
+  const schoolClasses = useMemo(() => (data.classes || []).filter(c => c && !c.hidden), [data.classes]);
   const allSchoolClassNames = useMemo(() => schoolClasses.map(c => c.name), [schoolClasses]);
   const isAllClassesSelected = cfg.selectedClasses === null;
   const selectedClassSet = useMemo(() => {
@@ -2709,7 +2709,7 @@ export default function RoutineModule({
                   const isAddingSub = subAddForTeacherId === t.id;
                   const delConfirm = confirmActionKey === `del:${t.id}`;
                   const clrConfirm = confirmActionKey === `clear:${t.id}`;
-                  const schoolClsNames = (data.classes || []).map(c => c.name);
+                  const schoolClsNames = schoolClasses.map(c => c.name);
                   const perClassMap = getTeacherClassAssignmentsMap(t, schoolClsNames);
                   const assignedClasses = Array.isArray(t.teachingClasses) ? t.teachingClasses : [];
                   const perClassEntries = Array.from(perClassMap.entries()).filter(([, info]) => info.subjects.length > 0);
@@ -3875,7 +3875,7 @@ export default function RoutineModule({
       {classAssignModal && teacherById.get(classAssignModal.teacherId) && (
         <ClassSubjectAssignModal
           teacher={teacherById.get(classAssignModal.teacherId)}
-          classes={data.classes || []}
+          classes={schoolClasses}
           allSchoolSubjectNames={allSchoolSubjectNames}
           normalizeClassSections={normalizeClassSections}
           normalizeSectionSubjects={normalizeSectionSubjects}
@@ -3890,7 +3890,7 @@ export default function RoutineModule({
         <AddRoutineTeacherModal
           allTeachers={allTeachers}
           excludedIds={routine.excludedTeacherIds || []}
-          classes={data.classes || []}
+          classes={schoolClasses}
           allSchoolSubjectNames={allSchoolSubjectNames}
           normalizeClassSections={normalizeClassSections}
           onSave={handleAddTeacherToRoutine}

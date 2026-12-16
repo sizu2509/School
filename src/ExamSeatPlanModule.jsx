@@ -273,6 +273,22 @@ export default function ExamSeatPlanModule({
   const [admitPerPage, setAdmitPerPage] = useState("2"); // 1 | 2
   const [singlePrintAdmitId, setSinglePrintAdmitId] = useState("");
 
+  const visibleClasses = useMemo(
+    () => (data?.classes || []).filter(c => c && !c.hidden),
+    [data?.classes]
+  );
+  const hiddenClsSet = useMemo(() => {
+    const s = new Set();
+    (data?.classes || []).forEach(c => {
+      if (c && c.hidden && c.name) s.add(String(c.name).trim().replace(/\s+/g, " "));
+    });
+    return s;
+  }, [data?.classes]);
+  const visibleStudents = useMemo(
+    () => (data?.students || []).filter(s => s && !hiddenClsSet.has(String(s.cls || "").trim().replace(/\s+/g, " "))),
+    [data?.students, hiddenClsSet]
+  );
+
   // Keep selCls valid when classes change
   useEffect(() => {
     if (classOptions.length > 0 && !classOptions.includes(selCls)) {
@@ -282,25 +298,25 @@ export default function ExamSeatPlanModule({
 
   // Sections for Routine Class & Selector Class
   const getSectionsForClass = clsName => {
-    const clsObj = (data?.classes || []).find(c => c.name === clsName);
+    const clsObj = visibleClasses.find(c => c.name === clsName);
     if (clsObj) {
       const secs = normalizeClassSections(clsObj).map(s => s.name).filter(Boolean);
       if (secs.length > 0) return secs;
     }
     const fromStu = Array.from(
-      new Set((data?.students || []).filter(s => s.cls === clsName).map(s => s.section).filter(Boolean))
+      new Set(visibleStudents.filter(s => s.cls === clsName).map(s => s.section).filter(Boolean))
     );
     return fromStu.length > 0 ? fromStu : ["ক"];
   };
 
-  const rtSections = useMemo(() => getSectionsForClass(rtCls), [rtCls, data?.classes, data?.students]);
-  const selSections = useMemo(() => getSectionsForClass(selCls), [selCls, data?.classes, data?.students]);
+  const rtSections = useMemo(() => getSectionsForClass(rtCls), [rtCls, visibleClasses, visibleStudents]);
+  const selSections = useMemo(() => getSectionsForClass(selCls), [selCls, visibleClasses, visibleStudents]);
   const admitSections = useMemo(() => {
     if (!admitCls || admitCls === "সব") {
       return Array.from(new Set(classOptions.flatMap(c => getSectionsForClass(c))));
     }
     return getSectionsForClass(admitCls);
-  }, [admitCls, classOptions, data?.classes, data?.students]);
+  }, [admitCls, classOptions, visibleClasses, visibleStudents]);
 
   useEffect(() => {
     if (admitCls !== "সব" && classOptions.length > 0 && !classOptions.includes(admitCls)) {
@@ -316,7 +332,7 @@ export default function ExamSeatPlanModule({
 
   // Helper: subjects configured for any class (+ school fallback)
   const getSubjectsForClass = (clsName, secFilter = "সব শাখা") => {
-    const clsObj = (data?.classes || []).find(c => c.name === clsName);
+    const clsObj = visibleClasses.find(c => c.name === clsName);
     const list = [];
     const seen = new Set();
     const pushName = nm => {
@@ -341,7 +357,7 @@ export default function ExamSeatPlanModule({
 
   const rtSubjects = useMemo(
     () => getSubjectsForClass(rtCls, rtSection),
-    [rtCls, rtSection, data?.classes, data?.subjects, allSchoolSubjectNames]
+    [rtCls, rtSection, visibleClasses, data?.subjects, allSchoolSubjectNames]
   );
 
   // Reset rtSection when class changes if current section isn't in new class
@@ -377,14 +393,14 @@ export default function ExamSeatPlanModule({
   // Live student map (to enrich allocations with latest photo/name/roll)
   const studentById = useMemo(() => {
     const map = new Map();
-    (data?.students || []).forEach(s => map.set(s.id, s));
+    visibleStudents.forEach(s => map.set(s.id, s));
     return map;
-  }, [data?.students]);
+  }, [visibleStudents]);
 
   // Students for Step 3 list
   const filteredStep3Students = useMemo(() => {
     const q = stuSearch.trim().toLowerCase();
-    return (data?.students || [])
+    return visibleStudents
       .filter(s => {
         if (selCls && s.cls !== selCls) return false;
         if (selSection && selSection !== "সব শাখা" && (s.section || "ক") !== selSection) return false;
@@ -403,12 +419,14 @@ export default function ExamSeatPlanModule({
         if (secCmp !== 0) return secCmp;
         return (+a.roll || 0) - (+b.roll || 0);
       });
-  }, [data?.students, selCls, selSection, stuSearch]);
+  }, [visibleStudents, selCls, selSection, stuSearch]);
 
-  // Current allocations normalized + joined with student photo/name
+  // Current allocations normalized + joined with student photo/name (excluding academically hidden classes)
   const allocations = useMemo(() => {
     const raw = Array.isArray(activePlan?.seatAllocations) ? activePlan.seatAllocations : [];
-    return raw.map(a => {
+    return raw
+      .filter(a => a && !hiddenClsSet.has(String(a.cls || "").trim().replace(/\s+/g, " ")))
+      .map(a => {
       const live = studentById.get(a.studentId);
       return {
         ...a,
@@ -1123,7 +1141,7 @@ export default function ExamSeatPlanModule({
   // Admit Card students filtered by Class, Section, Scope & Search
   const admitStudents = useMemo(() => {
     const q = admitSearch.trim().toLowerCase();
-    return (data?.students || [])
+    return visibleStudents
       .filter(s => {
         if (admitCls && admitCls !== "সব" && s.cls !== admitCls) return false;
         const sec = s.section || "ক";
@@ -1152,7 +1170,7 @@ export default function ExamSeatPlanModule({
         if (secCmp !== 0) return secCmp;
         return (+a.roll || 0) - (+b.roll || 0);
       });
-  }, [data?.students, admitCls, admitSec, admitScope, admitSearch, allocByStudentId, classOptions]);
+  }, [visibleStudents, admitCls, admitSec, admitScope, admitSearch, allocByStudentId, classOptions]);
 
   // Print & Download HTML helpers
   const triggerPrint = () => {
@@ -1379,7 +1397,7 @@ export default function ExamSeatPlanModule({
           <span>{L("সক্রিয় রুম সংখ্যা", "Active Rooms Assigned")}</span>
         </div>
         <div className="routine-kpi">
-          <b className="tabular-nums">{fmtNum(Math.max(0, (data?.students?.length || 0) - allocations.length), lang)}</b>
+          <b className="tabular-nums">{fmtNum(Math.max(0, visibleStudents.length - allocations.length), lang)}</b>
           <span>{L("বরাদ্দ বাকি শিক্ষার্থী", "Unassigned Students")}</span>
         </div>
       </div>

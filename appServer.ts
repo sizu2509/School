@@ -783,13 +783,38 @@ function buildAdminStudentPasswordsMap(
 
 interface LocalSchoolStore {
   settings?: Record<string, unknown>;
+  classes?: Record<string, unknown>[];
+  subjects?: Record<string, unknown>[];
+  teachers?: Record<string, unknown>[];
+  notices?: Record<string, unknown>[];
+  books?: Record<string, unknown>[];
+  routes?: Record<string, unknown>[];
+  costTypes?: Record<string, unknown>[];
   admissions: Record<string, unknown>[];
   students: Record<string, unknown>[];
   studentCosts: Record<string, unknown>[];
   paymentHistory: Record<string, unknown>[];
   financialAccounts?: Record<string, unknown>[];
+  attendance?: Record<string, unknown>;
+  attendanceTimes?: Record<string, unknown>;
   results: Record<string, unknown>;
+  loans?: Record<string, unknown>[];
+  departments?: Record<string, unknown>[];
+  employees?: Record<string, unknown>[];
+  officeAttendance?: Record<string, unknown>;
+  leaves?: Record<string, unknown>[];
+  payroll?: Record<string, unknown>[];
+  tasks?: Record<string, unknown>[];
+  expenses?: Record<string, unknown>[];
+  officeDocs?: Record<string, unknown>[];
+  media?: Record<string, unknown>[];
+  routine?: Record<string, unknown>;
+  homework?: Record<string, unknown>[];
+  questionBank?: Record<string, unknown>[];
+  circulars?: Record<string, unknown>[];
+  achievements?: Record<string, unknown>[];
   yearState?: Record<string, unknown>;
+  seed2026Done?: boolean;
 }
 
 function readLocalSchoolStore(): LocalSchoolStore {
@@ -901,6 +926,11 @@ async function ensureServer2026StudentsSeededOnce(): Promise<void> {
           ? { ...prevSnaps["2026"] }
           : {};
 
+      if (localStore.seed2026Done || base2026Snap.seed2026Done === true || base2026Snap._userModified2026 === true) {
+        server2026SeedDone = true;
+        return;
+      }
+
       let clsList = Array.isArray(base2026Snap.classes) ? base2026Snap.classes : [];
       let costTypeList = Array.isArray(base2026Snap.costTypes) ? base2026Snap.costTypes : [];
       if (!clsList.length) {
@@ -941,7 +971,13 @@ async function ensureServer2026StudentsSeededOnce(): Promise<void> {
 
         const needsSeed = Boolean(
           yearSnapshotNeeds2026TenFullInfoSeed(
-            { classes: clsList, students: existing2026Students, admissions: existing2026Admissions },
+            {
+              classes: clsList,
+              students: existing2026Students,
+              admissions: existing2026Admissions,
+              seed2026Done: Boolean(base2026Snap.seed2026Done),
+              _userModified2026: Boolean(base2026Snap._userModified2026),
+            },
             clsList
           )
         );
@@ -971,6 +1007,7 @@ async function ensureServer2026StudentsSeededOnce(): Promise<void> {
             admissions: upgraded.admissions,
             studentCosts: upgraded.studentCosts,
             paymentHistory: upgraded.paymentHistory,
+            seed2026Done: true,
           };
           localStore.yearState = {
             activeYear: activeYr,
@@ -986,6 +1023,10 @@ async function ensureServer2026StudentsSeededOnce(): Promise<void> {
             localStore.studentCosts = upgraded.studentCosts;
             localStore.paymentHistory = upgraded.paymentHistory;
           }
+          localStore.seed2026Done = true;
+          writeLocalSchoolStore(localStore);
+        } else {
+          localStore.seed2026Done = true;
           writeLocalSchoolStore(localStore);
         }
       }
@@ -1417,6 +1458,7 @@ const SYNC_SLICE_TO_MODULES: Record<string, string[]> = {
   students: ["students", "admissions", "fees", "student-costs"],
   studentCosts: ["student-costs", "students", "fees", "admissions"],
   paymentHistory: ["fees", "students", "student-costs"],
+  studentFeePayments: ["fees", "students", "student-costs"],
   teachers: ["teachers", "routine", "recruitment"],
   notices: ["notices"],
   circulars: ["circulars"],
@@ -2766,8 +2808,47 @@ export function createApiApp(): express.Express {
               devProf
             )
           : undefined;
+      const offlineHasData = Boolean(
+        Array.isArray(localStore.classes) ||
+        Array.isArray(localStore.subjects) ||
+        localStore.yearState
+      );
+      const offlineHiddenSet = new Set(
+        (Array.isArray(localStore.classes) ? localStore.classes : [])
+          .filter((c) => Boolean(c && (c as Record<string, unknown>).hidden))
+          .map((c) => String((c as Record<string, unknown>).name || "").trim().replace(/\s+/g, " "))
+          .filter(Boolean)
+      );
+      const offlineClassCounts: Record<string, number> = {};
+      let offlineVisibleStuCount = 0;
+      for (const s of (Array.isArray(localStore.students) ? localStore.students : [])) {
+        const cn = String((s as Record<string, unknown>)?.cls || "").trim().replace(/\s+/g, " ");
+        if (cn) offlineClassCounts[cn] = (offlineClassCounts[cn] || 0) + 1;
+        if (!cn || !offlineHiddenSet.has(cn)) offlineVisibleStuCount += 1;
+      }
+      const offlineData = offlineHasData
+        ? {
+            ...(offlineSettingsMerged ? { settings: offlineSettingsMerged } : {}),
+            ...(Array.isArray(localStore.classes) ? { classes: localStore.classes } : {}),
+            ...(Array.isArray(localStore.subjects) ? { subjects: localStore.subjects } : {}),
+            ...(Array.isArray(localStore.teachers) ? { teachers: localStore.teachers } : {}),
+            ...(Array.isArray(localStore.notices) ? { notices: localStore.notices } : {}),
+            ...(Array.isArray(localStore.books) ? { books: localStore.books } : {}),
+            ...(Array.isArray(localStore.routes) ? { routes: localStore.routes } : {}),
+            ...(Array.isArray(localStore.costTypes) ? { costTypes: localStore.costTypes } : {}),
+            ...(Array.isArray(localStore.media) ? { media: localStore.media } : {}),
+            ...(Array.isArray(localStore.homework) ? { homework: localStore.homework } : {}),
+            ...(Array.isArray(localStore.circulars) ? { circulars: localStore.circulars } : {}),
+            ...(Array.isArray(localStore.achievements) ? { achievements: localStore.achievements } : {}),
+            ...(localStore.routine ? { routine: localStore.routine } : {}),
+            ...(localStore.yearState ? { yearState: localStore.yearState } : {}),
+            studentCount: offlineVisibleStuCount,
+            classStudentCounts: offlineClassCounts,
+          }
+        : null;
       res.json({
         ...snap,
+        ...(offlineData ? { data: offlineData } : {}),
         ...(devProf ? { developerProfile: devProf } : {}),
         ...(leaderProf ? { leadershipProfiles: leaderProf } : {}),
         ...(siteBrand ? { siteBranding: siteBrand } : {}),
@@ -3731,6 +3812,31 @@ export function createApiApp(): express.Express {
         schemaReady: snap.schemaReady,
         data: {
           ...(mergedLocalSettings ? { settings: mergedLocalSettings } : {}),
+          ...(Array.isArray(localStore.classes) ? { classes: localStore.classes } : {}),
+          ...(Array.isArray(localStore.subjects) ? { subjects: localStore.subjects } : {}),
+          ...(Array.isArray(localStore.teachers) ? { teachers: localStore.teachers } : {}),
+          ...(Array.isArray(localStore.notices) ? { notices: localStore.notices } : {}),
+          ...(Array.isArray(localStore.books) ? { books: localStore.books } : {}),
+          ...(Array.isArray(localStore.routes) ? { routes: localStore.routes } : {}),
+          ...(Array.isArray(localStore.costTypes) ? { costTypes: localStore.costTypes } : {}),
+          ...(localStore.attendance ? { attendance: localStore.attendance } : {}),
+          ...(localStore.attendanceTimes ? { attendanceTimes: localStore.attendanceTimes } : {}),
+          ...(localStore.results && Object.keys(localStore.results).length ? { results: localStore.results } : {}),
+          ...(Array.isArray(localStore.loans) ? { loans: localStore.loans } : {}),
+          ...(Array.isArray(localStore.departments) ? { departments: localStore.departments } : {}),
+          ...(Array.isArray(localStore.employees) ? { employees: localStore.employees } : {}),
+          ...(localStore.officeAttendance ? { officeAttendance: localStore.officeAttendance } : {}),
+          ...(Array.isArray(localStore.leaves) ? { leaves: localStore.leaves } : {}),
+          ...(Array.isArray(localStore.payroll) ? { payroll: localStore.payroll } : {}),
+          ...(Array.isArray(localStore.tasks) ? { tasks: localStore.tasks } : {}),
+          ...(Array.isArray(localStore.expenses) ? { expenses: localStore.expenses } : {}),
+          ...(Array.isArray(localStore.officeDocs) ? { officeDocs: localStore.officeDocs } : {}),
+          ...(Array.isArray(localStore.media) ? { media: localStore.media } : {}),
+          ...(localStore.routine ? { routine: localStore.routine } : {}),
+          ...(Array.isArray(localStore.homework) ? { homework: localStore.homework } : {}),
+          ...(Array.isArray(localStore.questionBank) ? { questionBank: localStore.questionBank } : {}),
+          ...(Array.isArray(localStore.circulars) ? { circulars: localStore.circulars } : {}),
+          ...(Array.isArray(localStore.achievements) ? { achievements: localStore.achievements } : {}),
           admissions: allowAdmissionsLocal ? localStore.admissions : [],
           students: allowStudentsLocal ? localStore.students : [],
           studentCosts: allowFeesLocal ? localStore.studentCosts : [],
@@ -4173,6 +4279,86 @@ export function createApiApp(): express.Express {
           }
         }
       }
+      if (Array.isArray(removals.classes) && removals.classes.length) {
+        const remSet = new Set(removals.classes.map(String));
+        if (Array.isArray(localStore.classes)) {
+          localStore.classes = localStore.classes.filter((c) => !remSet.has(String(c?.id || "")));
+        }
+        localStore.seed2026Done = true;
+      }
+      if (Array.isArray(changes.classes)) {
+        localStore.classes = changes.classes as Record<string, unknown>[];
+      }
+      const mirrorLocalArraySlice = (
+        key:
+          | "subjects"
+          | "teachers"
+          | "notices"
+          | "books"
+          | "routes"
+          | "costTypes"
+          | "loans"
+          | "departments"
+          | "employees"
+          | "leaves"
+          | "payroll"
+          | "tasks"
+          | "expenses"
+          | "officeDocs"
+          | "media"
+          | "homework"
+          | "questionBank"
+          | "circulars"
+          | "achievements"
+      ) => {
+        const remIds = Array.isArray(removals[key]) ? removals[key].map(String) : [];
+        const inc = Array.isArray(changes[key]) ? (changes[key] as Record<string, unknown>[]) : null;
+        if (remIds.length && Array.isArray(localStore[key])) {
+          const remSet = new Set(remIds);
+          localStore[key] = (localStore[key] || []).filter((x) => !remSet.has(String(x?.id || "")));
+        }
+        if (inc) {
+          localStore[key] = inc;
+        }
+      };
+      for (const arrKey of [
+        "subjects",
+        "teachers",
+        "notices",
+        "books",
+        "routes",
+        "costTypes",
+        "loans",
+        "departments",
+        "employees",
+        "leaves",
+        "payroll",
+        "tasks",
+        "expenses",
+        "officeDocs",
+        "media",
+        "homework",
+        "questionBank",
+        "circulars",
+        "achievements",
+      ] as const) {
+        mirrorLocalArraySlice(arrKey);
+      }
+      if (changes.attendance && typeof changes.attendance === "object" && !Array.isArray(changes.attendance)) {
+        localStore.attendance = changes.attendance as Record<string, unknown>;
+      }
+      if (changes.attendanceTimes && typeof changes.attendanceTimes === "object" && !Array.isArray(changes.attendanceTimes)) {
+        localStore.attendanceTimes = changes.attendanceTimes as Record<string, unknown>;
+      }
+      if (changes.results && typeof changes.results === "object" && !Array.isArray(changes.results)) {
+        localStore.results = changes.results as Record<string, unknown>;
+      }
+      if (changes.officeAttendance && typeof changes.officeAttendance === "object" && !Array.isArray(changes.officeAttendance)) {
+        localStore.officeAttendance = changes.officeAttendance as Record<string, unknown>;
+      }
+      if (changes.routine && typeof changes.routine === "object" && !Array.isArray(changes.routine)) {
+        localStore.routine = changes.routine as Record<string, unknown>;
+      }
       if (isMasterUser && changes.yearState && typeof changes.yearState === "object") {
         const ys = changes.yearState as Record<string, unknown>;
         localStore.yearState = ys;
@@ -4181,12 +4367,30 @@ export function createApiApp(): express.Express {
           ys.yearSnapshots && typeof ys.yearSnapshots === "object"
             ? (ys.yearSnapshots as Record<string, Record<string, unknown>>)
             : {};
+        const snap2026 = snaps["2026"];
+        if (snap2026 && (snap2026.seed2026Done === true || snap2026._userModified2026 === true)) {
+          localStore.seed2026Done = true;
+        }
         const activeSnap = activeYr ? snaps[activeYr] : undefined;
         if (activeSnap?.settings && typeof activeSnap.settings === "object" && !Array.isArray(activeSnap.settings)) {
           localStore.settings = {
             ...(localStore.settings && typeof localStore.settings === "object" ? localStore.settings : {}),
             ...(activeSnap.settings as Record<string, unknown>),
           };
+        }
+        if (
+          activeSnap &&
+          Array.isArray(activeSnap.classes) &&
+          !Array.isArray(changes.classes)
+        ) {
+          localStore.classes = activeSnap.classes as Record<string, unknown>[];
+        }
+        if (
+          activeSnap &&
+          Array.isArray(activeSnap.subjects) &&
+          !Array.isArray(changes.subjects)
+        ) {
+          localStore.subjects = activeSnap.subjects as Record<string, unknown>[];
         }
         if (
           activeSnap &&
@@ -4223,6 +4427,24 @@ export function createApiApp(): express.Express {
           }
         }
         localStore.financialAccounts = nextFin;
+      }
+      if (Array.isArray(changes.studentFeePayments)) {
+        const allowDeleteFee = isMasterUser || Boolean(allowedDeleteSlices?.has("studentFeePayments"));
+        const prevPays = readJsonFile<StudentFeePaymentEntry[]>(STUDENT_FEE_PAYMENTS_FILE, []);
+        let nextPays = (changes.studentFeePayments as Record<string, unknown>[]).filter(
+          (x) => x && typeof x === "object" && x.id
+        ) as unknown as StudentFeePaymentEntry[];
+        if (!allowDeleteFee && Array.isArray(prevPays)) {
+          const nextIds = new Set(nextPays.map((x) => String(x.id)));
+          for (const prevItem of prevPays) {
+            const pid = String(prevItem?.id || "");
+            if (pid && !nextIds.has(pid)) {
+              nextPays.push(prevItem);
+              nextIds.add(pid);
+            }
+          }
+        }
+        writeJsonFile(STUDENT_FEE_PAYMENTS_FILE, nextPays);
       }
       writeLocalSchoolStore(localStore);
 

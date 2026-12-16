@@ -459,20 +459,14 @@ export async function loadPublicSnapshot() {
       };
     }
 
-    const classStudentCounts: Record<string, number> = {};
-    for (const s of stuClsRes.rows) {
-      const c = String(s.cls || "");
-      if (c) classStudentCounts[c] = (classStudentCounts[c] || 0) + 1;
-    }
-
-    const classes = assembleClassesFromDb(
+    const classesRaw = assembleClassesFromDb(
       classesRes.rows,
       sectionsRes.rows,
       boardBooksRes.rows,
       extraActsRes.rows
     );
 
-    const [teacherMetaMap, savedRoutine, savedYearState, savedExamSeatPlans, savedCirculars, savedHomework, savedAchievements, savedDevProfile, savedLeadershipProfiles, savedSiteBranding] = await Promise.all([
+    const [teacherMetaMap, savedRoutine, savedYearState, savedExamSeatPlans, savedCirculars, savedHomework, savedAchievements, savedDevProfile, savedLeadershipProfiles, savedSiteBranding, savedClassVis] = await Promise.all([
       loadTeacherMetaMapFromSupabase(client),
       loadRoutineFromSupabase(client),
       loadYearStateFromSupabase(client),
@@ -483,7 +477,31 @@ export async function loadPublicSnapshot() {
       loadDeveloperProfileFromSupabase(client),
       loadLeadershipProfilesFromSupabase(client),
       loadSiteBrandingFromSupabase(client),
+      loadClassVisibilityFromSupabase(client),
     ]);
+
+    const visById = savedClassVis?.byId || {};
+    const visByName = savedClassVis?.byName || {};
+    const classes = classesRaw.map((c) => {
+      const cid = String(c.id || "");
+      const cname = String(c.name || "").trim().replace(/\s+/g, " ");
+      const isHidden = Boolean(visById[cid] || (cname && visByName[cname]));
+      return isHidden ? { ...c, hidden: true } : c;
+    });
+    const hiddenClassNames = new Set(
+      classes
+        .filter((c) => Boolean((c as Record<string, unknown>).hidden))
+        .map((c) => String(c.name || "").trim().replace(/\s+/g, " "))
+        .filter(Boolean)
+    );
+
+    const classStudentCounts: Record<string, number> = {};
+    let visibleStudentCount = 0;
+    for (const s of stuClsRes.rows) {
+      const c = String(s.cls || "").trim().replace(/\s+/g, " ");
+      if (c) classStudentCounts[c] = (classStudentCounts[c] || 0) + 1;
+      if (!c || !hiddenClassNames.has(c)) visibleStudentCount += 1;
+    }
 
     const mappedSettings = mapSettingsFromDb(settingsRes.data as Record<string, unknown> | null);
     const mergedSettings = mappedSettings
@@ -563,7 +581,7 @@ export async function loadPublicSnapshot() {
         routine: savedRoutine,
         examSeatPlans: savedExamSeatPlans,
         yearState: sanitizePublicYearState(savedYearState),
-        studentCount: stuClsRes.rows.length,
+        studentCount: visibleStudentCount,
         classStudentCounts,
         issuedLoansCount: loansCountRes.count || 0,
       },
@@ -967,6 +985,8 @@ export async function loadFullSnapshot(includeOfficeSensitive: boolean) {
                 cat !== "__system_leadership_profiles__" &&
                 id !== "__site_branding_v1__" &&
                 cat !== "__system_site_branding__" &&
+                id !== "__class_visibility_v1__" &&
+                cat !== "__system_class_visibility__" &&
                 id !== "__seed_2026_full10_v1__" &&
                 cat !== "__system_seed__"
               );
@@ -1081,10 +1101,13 @@ export async function syncSlicesToSupabase(
       touchedTables.push("school_settings");
     }
 
-    // ২. শ্রেণি ও শাখা ও বোর্ড বই ও এক্সট্রা অ্যাকটিভিটিস
+    // ২. শ্রেণি ও শাখা ও বোর্ড বই ও এক্সট্রা অ্যাকটিভিটিস (+ একাডেমিক হাইড স্টেটাস)
     if (Array.isArray(removals.classes) && removals.classes.length) {
       await deleteIdsInChunks(client, "classes", removals.classes);
       touchedTables.push("classes");
+      if (!Array.isArray(changes.classes)) {
+        await removeClassesFromVisibilityInSupabase(client, removals.classes);
+      }
     }
     if (Array.isArray(changes.classes)) {
       const clsList = changes.classes as Record<string, unknown>[];
@@ -1172,6 +1195,7 @@ export async function syncSlicesToSupabase(
         await upsertInChunks(client, "board_books", bbRows);
         await upsertInChunks(client, "class_extra_activities", eaRows);
       }
+      await saveClassVisibilityFromClassesToSupabase(client, clsList);
       touchedTables.push("classes", "class_sections", "board_books", "class_extra_activities");
     }
 
@@ -1467,7 +1491,27 @@ export async function syncSlicesToSupabase(
 
     // ৯.৬ শিক্ষাবর্ষ ও মাল্টি-ইয়ার আর্কাইভ (শুধুমাত্র মাস্টার অ্যাডমিন/ডেভেলপার সম্পূর্ণ আর্কাইভ সেভ করতে পারবেন)
     if (options.isMaster && changes.yearState && typeof changes.yearState === "object") {
-      await saveYearStateToSupabase(client, changes.yearState as Record<string, unknown>);
+      const incomingYs = changes.yearState as Record<string, unknown>;
+      await saveYearStateToSupabase(client, incomingYs);
+      const snaps =
+        incomingYs.yearSnapshots && typeof incomingYs.yearSnapshots === "object"
+          ? (incomingYs.yearSnapshots as Record<string, Record<string, unknown>>)
+          : {};
+      const snap2026 = snaps["2026"];
+      if (snap2026 && (snap2026.seed2026Done === true || snap2026._userModified2026 === true)) {
+        await client.from("office_docs").upsert(
+          {
+            id: SEED_2026_MARKER_ID,
+            title: "2026 Full Info 10x Seed Marker",
+            category: "__system_seed__",
+            doc_date: now.slice(0, 10),
+            note: JSON.stringify({ seededAt: now, userModified: true }),
+            updated_at: now,
+          },
+          { onConflict: "id" }
+        );
+        seed2026CompletedInMem = true;
+      }
       touchedTables.push("office_docs");
     }
 
@@ -1698,6 +1742,10 @@ export async function syncSlicesToSupabase(
     }
 
     // ১০. হাজিরা ও ফলাফল
+    if (canDeleteSlice("attendance") && Array.isArray(removals.attendance) && removals.attendance.length) {
+      await deleteIdsInChunks(client, "attendance", removals.attendance);
+      touchedTables.push("attendance");
+    }
     if (changes.attendance && typeof changes.attendance === "object") {
       const attObj = changes.attendance as Record<string, Record<string, string>>;
       const timesObj = (changes.attendanceTimes && typeof changes.attendanceTimes === "object"
@@ -1725,6 +1773,10 @@ export async function syncSlicesToSupabase(
       touchedTables.push("attendance");
     }
 
+    if (canDeleteSlice("results") && Array.isArray(removals.results) && removals.results.length) {
+      await deleteIdsInChunks(client, "results", removals.results);
+      touchedTables.push("results");
+    }
     if (changes.results && typeof changes.results === "object") {
       const resObj = changes.results as Record<string, Record<string, unknown>>;
       const resRows = Object.entries(resObj).map(([sid, marks]) => ({
@@ -1735,6 +1787,24 @@ export async function syncSlicesToSupabase(
       }));
       await upsertInChunks(client, "results", resRows);
       touchedTables.push("results");
+    }
+
+    if (canEditSlice("studentFeePayments") && Array.isArray(changes.studentFeePayments)) {
+      const prevPays = await loadStudentFeePaymentsFromSupabase();
+      const nextPays = (changes.studentFeePayments as Record<string, unknown>[]).filter(
+        (x) => x && typeof x === "object" && x.id
+      );
+      if (!canDeleteSlice("studentFeePayments")) {
+        const nextIds = new Set(nextPays.map((x) => String(x.id)));
+        for (const p of prevPays) {
+          if (p && p.id && !nextIds.has(String(p.id))) {
+            nextPays.push(p as Record<string, unknown>);
+            nextIds.add(String(p.id));
+          }
+        }
+      }
+      await saveStudentFeePaymentsToSupabase(nextPays as StudentFeePaymentEntry[]);
+      touchedTables.push("office_docs");
     }
 
     // ১১. ভর্তি ও অফিস মডিউল (অনুমতি সাপেক্ষে)
@@ -1998,6 +2068,7 @@ export async function syncSlicesToSupabase(
           s !== "__staff_auth_v1__" &&
           s !== "__school_years_v1__" &&
           s !== "__school_financial_accounts_v1__" &&
+          s !== "__class_visibility_v1__" &&
           s !== "__seed_2026_full10_v1__"
         );
       });
@@ -2042,6 +2113,8 @@ export async function syncSlicesToSupabase(
             cat !== "__system_years__" &&
             id !== "__school_financial_accounts_v1__" &&
             cat !== "__system_financial_accounts__" &&
+            id !== "__class_visibility_v1__" &&
+            cat !== "__system_class_visibility__" &&
             id !== "__seed_2026_full10_v1__" &&
             cat !== "__system_seed__"
           );
@@ -3154,6 +3227,8 @@ function sanitizePublicYearState(
       routes: Array.isArray(snap.routes) ? snap.routes : [],
       costTypes: Array.isArray(snap.costTypes) ? snap.costTypes : [],
       routine: snap.routine || null,
+      ...(snap.seed2026Done === true ? { seed2026Done: true } : {}),
+      ...(snap._userModified2026 === true ? { _userModified2026: true } : {}),
     };
   }
   return {
@@ -3161,6 +3236,96 @@ function sanitizePublicYearState(
     availableYears: Array.isArray(raw.availableYears) ? raw.availableYears : [],
     yearSnapshots: publicSnaps,
   };
+}
+
+interface ClassVisibilityStore {
+  byId: Record<string, boolean>;
+  byName: Record<string, boolean>;
+}
+
+async function loadClassVisibilityFromSupabase(
+  client: SupabaseClient
+): Promise<ClassVisibilityStore> {
+  try {
+    const { data, error } = await client
+      .from("office_docs")
+      .select("id, category, note")
+      .eq("id", "__class_visibility_v1__")
+      .maybeSingle();
+    if (error || !data) return { byId: {}, byName: {} };
+    if (String(data.category || "") !== "__system_class_visibility__") return { byId: {}, byName: {} };
+    const parsed = JSON.parse(String(data.note || "{}")) as Record<string, unknown>;
+    return {
+      byId: parsed?.byId && typeof parsed.byId === "object" ? (parsed.byId as Record<string, boolean>) : {},
+      byName: parsed?.byName && typeof parsed.byName === "object" ? (parsed.byName as Record<string, boolean>) : {},
+    };
+  } catch {
+    return { byId: {}, byName: {} };
+  }
+}
+
+async function saveClassVisibilityFromClassesToSupabase(
+  client: SupabaseClient,
+  classesList: Record<string, unknown>[]
+): Promise<void> {
+  try {
+    const byId: Record<string, boolean> = {};
+    const byName: Record<string, boolean> = {};
+    for (const c of classesList) {
+      if (!c || !c.hidden) continue;
+      const cid = String(c.id || "").trim();
+      const cname = String(c.name || "").trim().replace(/\s+/g, " ");
+      if (cid) byId[cid] = true;
+      if (cname) byName[cname] = true;
+    }
+    const now = new Date().toISOString();
+    await client.from("office_docs").upsert(
+      {
+        id: "__class_visibility_v1__",
+        title: "Class Academic Visibility Map",
+        category: "__system_class_visibility__",
+        doc_date: now.slice(0, 10),
+        note: JSON.stringify({ byId, byName }),
+        updated_at: now,
+      },
+      { onConflict: "id" }
+    );
+  } catch {
+    // Non-fatal fallback
+  }
+}
+
+async function removeClassesFromVisibilityInSupabase(
+  client: SupabaseClient,
+  removedIds: string[]
+): Promise<void> {
+  try {
+    const cur = await loadClassVisibilityFromSupabase(client);
+    const nextById = { ...cur.byId };
+    let changed = false;
+    for (const rid of removedIds) {
+      const k = String(rid || "").trim();
+      if (k && nextById[k]) {
+        delete nextById[k];
+        changed = true;
+      }
+    }
+    if (!changed) return;
+    const now = new Date().toISOString();
+    await client.from("office_docs").upsert(
+      {
+        id: "__class_visibility_v1__",
+        title: "Class Academic Visibility Map",
+        category: "__system_class_visibility__",
+        doc_date: now.slice(0, 10),
+        note: JSON.stringify({ byId: nextById, byName: cur.byName }),
+        updated_at: now,
+      },
+      { onConflict: "id" }
+    );
+  } catch {
+    // Non-fatal
+  }
 }
 
 async function saveYearStateToSupabase(
@@ -4069,6 +4234,8 @@ export async function ensure2026TenFullInfoSeedInSupabase(): Promise<{
         classes: clsList,
         students: existing2026Students,
         admissions: existing2026Admissions,
+        seed2026Done: Boolean(base2026Snap.seed2026Done),
+        _userModified2026: Boolean(base2026Snap._userModified2026),
       };
 
       const needsSeed = Boolean(yearSnapshotNeeds2026TenFullInfoSeed(checkSnap, clsList));
