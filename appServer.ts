@@ -63,6 +63,11 @@ import {
   renameStudentUserIdInSupabase,
   broadcastSchoolUpdate,
   ensure2026TenFullInfoSeedInSupabase,
+  type SiteBillingControl,
+  DEFAULT_SITE_BILLING_CONTROL,
+  sanitizeSiteBillingControl,
+  loadSiteBillingControlFromSupabase,
+  saveSiteBillingControlToSupabase,
   type StudentAuthEntry,
   type StudentFeePaymentEntry,
   type RecruitmentEducationItem,
@@ -167,6 +172,7 @@ const DEVELOPER_PROFILE_FILE = path.join(AUTH_DATA_DIR, "developer-profile.json"
 const LEADERSHIP_PROFILES_FILE = path.join(AUTH_DATA_DIR, "leadership-profiles.json");
 const SITE_BRANDING_FILE = path.join(AUTH_DATA_DIR, "site-branding.json");
 const CREDENTIAL_VAULT_FILE = path.join(AUTH_DATA_DIR, "credential-vault.json");
+const SITE_BILLING_CONTROL_FILE = path.join(AUTH_DATA_DIR, "site-billing-control.json");
 
 interface ClaimedMaster {
   email: string;
@@ -1774,6 +1780,72 @@ function extractBearerToken(req: Request): string {
   return header.slice(7).trim();
 }
 
+async function resolveSiteBillingControl(): Promise<SiteBillingControl> {
+  if (getSupabaseConfig().configured) {
+    const dbCtrl = await loadSiteBillingControlFromSupabase();
+    if (dbCtrl) {
+      try {
+        writeJsonFile(SITE_BILLING_CONTROL_FILE, dbCtrl);
+      } catch {
+        // Ignore read-only FS
+      }
+      return dbCtrl;
+    }
+  }
+  const localCtrl = readJsonFile<Partial<SiteBillingControl>>(
+    SITE_BILLING_CONTROL_FILE,
+    DEFAULT_SITE_BILLING_CONTROL
+  );
+  return sanitizeSiteBillingControl(localCtrl, DEFAULT_SITE_BILLING_CONTROL);
+}
+
+async function persistSiteBillingControl(
+  input: Partial<SiteBillingControl>,
+  actorId = ""
+): Promise<SiteBillingControl> {
+  const current = await resolveSiteBillingControl();
+  const next: SiteBillingControl = sanitizeSiteBillingControl(
+    {
+      ...current,
+      ...input,
+      updatedAt: new Date().toISOString(),
+      updatedBy: actorId || current.updatedBy || "",
+    },
+    current
+  );
+  writeJsonFile(SITE_BILLING_CONTROL_FILE, next);
+  if (getSupabaseConfig().configured) {
+    await saveSiteBillingControlToSupabase(next);
+  }
+  broadcastSchoolUpdate("site-billing-control", ["settings"]);
+  return next;
+}
+
+async function getOptionalAuthUser(req: Request): Promise<TokenPayload | null> {
+  const token = extractBearerToken(req);
+  if (!token) return null;
+  const secret = await resolveSessionSecret();
+  return verifyToken(token, secret);
+}
+
+async function rejectIfSiteLocked(
+  req: Request,
+  res: Response,
+  existingUser?: TokenPayload | null
+): Promise<boolean> {
+  const ctrl = await resolveSiteBillingControl();
+  if (!ctrl.finalLock) return false;
+  const u = existingUser !== undefined ? existingUser : await getOptionalAuthUser(req);
+  if (u && u.role === "developer") return false;
+  res.status(403).json({
+    ok: false,
+    error: "SITE_LOCKED",
+    message:
+      "মাসিক মেইনটেইনেস বিল পরিশোধ করুন — বর্তমানে ওয়েবসাইটে নতুন তথ্য ইনপুট ও পরিবর্তন সাময়িকভাবে বন্ধ রয়েছে।",
+  });
+  return true;
+}
+
 async function requireAuth(req: AuthedRequest, res: Response, next: NextFunction) {
   const token = extractBearerToken(req);
   const secret = await resolveSessionSecret();
@@ -2767,11 +2839,12 @@ export function createApiApp(): express.Express {
         ensureServer2026StudentsSeededOnce(),
         new Promise<void>((resolve) => setTimeout(resolve, 1800)),
       ]);
-      const [snap, devProf, leaderProf, siteBrand] = await Promise.all([
+      const [snap, devProf, leaderProf, siteBrand, siteCtrl] = await Promise.all([
         loadPublicSnapshot(),
         resolveDeveloperProfile(),
         resolveLeadershipProfiles(),
         resolveSiteBranding(),
+        resolveSiteBillingControl(),
       ]);
       if (snap.ok && snap.data) {
         const d = snap.data as Record<string, unknown>;
@@ -2784,11 +2857,13 @@ export function createApiApp(): express.Express {
           ...(devProf ? { developerProfile: devProf } : {}),
           ...(leaderProf ? { leadershipProfiles: leaderProf } : {}),
           ...(siteBrand ? { siteBranding: siteBrand } : {}),
+          siteBillingControl: siteCtrl,
           data: {
             ...d,
             ...(devProf ? { developerProfile: devProf } : {}),
             ...(leaderProf ? { leadershipProfiles: leaderProf } : {}),
             ...(siteBrand ? { siteBranding: siteBrand } : {}),
+            siteBillingControl: siteCtrl,
             settings: mergeDeveloperProfileIntoSettings(withBrand, devProf),
           },
         });
@@ -2842,6 +2917,7 @@ export function createApiApp(): express.Express {
             ...(Array.isArray(localStore.achievements) ? { achievements: localStore.achievements } : {}),
             ...(localStore.routine ? { routine: localStore.routine } : {}),
             ...(localStore.yearState ? { yearState: localStore.yearState } : {}),
+            siteBillingControl: siteCtrl,
             studentCount: offlineVisibleStuCount,
             classStudentCounts: offlineClassCounts,
           }
@@ -2852,6 +2928,7 @@ export function createApiApp(): express.Express {
         ...(devProf ? { developerProfile: devProf } : {}),
         ...(leaderProf ? { leadershipProfiles: leaderProf } : {}),
         ...(siteBrand ? { siteBranding: siteBrand } : {}),
+        siteBillingControl: siteCtrl,
         ...(offlineSettingsMerged ? { settings: offlineSettingsMerged } : {}),
       });
     } catch {
@@ -3418,6 +3495,7 @@ export function createApiApp(): express.Express {
     "/api/school/admissions",
     express.json({ limit: "15mb" }),
     async (req: Request, res: Response) => {
+      if (await rejectIfSiteLocked(req, res)) return;
       const b = req.body || {};
       const name = typeof b.name === "string" ? b.name.trim() : "";
       const cls = typeof b.cls === "string" ? b.cls.trim() : "";
@@ -3569,6 +3647,7 @@ export function createApiApp(): express.Express {
       );
       const isMasterUser = isMasterAdminUser(u);
       const snap = await loadFullSnapshot(includeOfficeSensitive);
+      const siteCtrl = await resolveSiteBillingControl();
       if (snap.ok && snap.data) {
         if (isStudentUser) {
           const d = snap.data as Record<string, unknown>;
@@ -3586,8 +3665,10 @@ export function createApiApp(): express.Express {
           const { studentPasswords: _omitPasswords, ...safeData } = d;
           return res.json({
             ...snap,
+            siteBillingControl: siteCtrl,
             data: {
               ...safeData,
+              siteBillingControl: siteCtrl,
               settings: scrubSettingsForRestricted(safeData.settings),
               yearState: filterYearStateForUser(safeData.yearState, u),
               students: ownStudents,
@@ -3627,8 +3708,10 @@ export function createApiApp(): express.Express {
           );
           return res.json({
             ...snap,
+            siteBillingControl: siteCtrl,
             data: {
               ...d,
+              siteBillingControl: siteCtrl,
               settings: mergedSettings,
               ...(devProf ? { developerProfile: devProf } : {}),
               ...(leaderProf ? { leadershipProfiles: leaderProf } : {}),
@@ -3681,8 +3764,10 @@ export function createApiApp(): express.Express {
         ]);
         return res.json({
           ...snap,
+          siteBillingControl: siteCtrl,
           data: {
             ...safeStaffD,
+            siteBillingControl: siteCtrl,
             settings: mergeDeveloperProfileIntoSettings(
               mergeSiteBrandingIntoSettings(
                 mergeLeadershipIntoSettings(
@@ -3736,7 +3821,9 @@ export function createApiApp(): express.Express {
           ok: true,
           configured: snap.configured,
           schemaReady: snap.schemaReady,
+          siteBillingControl: siteCtrl,
           data: {
+            siteBillingControl: siteCtrl,
             students: sid ? localStore.students.filter((s) => String(s.id || "") === sid) : [],
             studentCosts: sid ? localStore.studentCosts.filter((c) => String(c.studentId || "") === sid) : [],
             paymentHistory: ownHist,
@@ -3810,7 +3897,9 @@ export function createApiApp(): express.Express {
         ok: true,
         configured: snap.configured,
         schemaReady: snap.schemaReady,
+        siteBillingControl: siteCtrl,
         data: {
+          siteBillingControl: siteCtrl,
           ...(mergedLocalSettings ? { settings: mergedLocalSettings } : {}),
           ...(Array.isArray(localStore.classes) ? { classes: localStore.classes } : {}),
           ...(Array.isArray(localStore.subjects) ? { subjects: localStore.subjects } : {}),
@@ -3862,6 +3951,7 @@ export function createApiApp(): express.Express {
     requireAuth,
     async (req: AuthedRequest, res: Response) => {
       const u = req.authUser!;
+      if (await rejectIfSiteLocked(req, res, u)) return;
       if (u.role === "student" || (!isMasterAdminUser(u) && !canEditAnyModule(u, ["students"]))) {
         return res.status(403).json({
           ok: false,
@@ -3930,6 +4020,7 @@ export function createApiApp(): express.Express {
     requireAuth,
     async (req: AuthedRequest, res: Response) => {
       const u = req.authUser!;
+      if (await rejectIfSiteLocked(req, res, u)) return;
       if (u.role === "student" || (!isMasterAdminUser(u) && !canEditAnyModule(u, ["students"]))) {
         return res.status(403).json({
           ok: false,
@@ -4037,6 +4128,7 @@ export function createApiApp(): express.Express {
     requireAuth,
     async (req: AuthedRequest, res: Response) => {
       const u = req.authUser!;
+      if (await rejectIfSiteLocked(req, res, u)) return;
       if (u.role === "student" || !isMasterAdminUser(u)) {
         return res.status(403).json({
           ok: false,
@@ -4064,6 +4156,7 @@ export function createApiApp(): express.Express {
     express.json({ limit: "15mb" }),
     async (req: AuthedRequest, res: Response) => {
       const u = req.authUser!;
+      if (await rejectIfSiteLocked(req, res, u)) return;
       if (u.role === "student") {
         return res.status(403).json({
           ok: false,
@@ -4593,6 +4686,7 @@ export function createApiApp(): express.Express {
     express.json({ limit: "15mb" }),
     async (req: AuthedRequest, res: Response) => {
       const u = req.authUser!;
+      if (await rejectIfSiteLocked(req, res, u)) return;
       if (u.role !== "student") {
         return res.status(403).json({
           ok: false,
@@ -4731,6 +4825,7 @@ export function createApiApp(): express.Express {
     requireAuth,
     async (req: AuthedRequest, res: Response) => {
       const u = req.authUser!;
+      if (await rejectIfSiteLocked(req, res, u)) return;
       if (u.role === "student" || !canEditAnyModule(u, ["fees", "students", "admissions", "student-costs"])) {
         return res.status(403).json({
           ok: false,
@@ -4787,6 +4882,7 @@ export function createApiApp(): express.Express {
     express.json({ limit: "15mb" }),
     async (req: AuthedRequest, res: Response) => {
       const u = req.authUser!;
+      if (await rejectIfSiteLocked(req, res, u)) return;
       if (u.role === "student" || !canEditAnyModule(u, ["fees", "students", "student-costs"])) {
         return res.status(403).json({
           ok: false,
@@ -4904,6 +5000,7 @@ export function createApiApp(): express.Express {
     express.json({ limit: "60mb" }),
     async (req: AuthedRequest, res: Response) => {
       const u = req.authUser!;
+      if (await rejectIfSiteLocked(req, res, u)) return;
       if (
         u.role === "student" ||
         !canEditAnyModule(u, [
@@ -4949,6 +5046,7 @@ export function createApiApp(): express.Express {
     express.json({ limit: "2mb" }),
     async (req: AuthedRequest, res: Response) => {
       const u = req.authUser!;
+      if (await rejectIfSiteLocked(req, res, u)) return;
       if (
         u.role === "student" ||
         !canEditAnyModule(u, ["media", "circulars", "homework", "achievements", "settings"])
@@ -4979,6 +5077,7 @@ export function createApiApp(): express.Express {
     requireAuth,
     async (req: AuthedRequest, res: Response) => {
       const u = req.authUser!;
+      if (await rejectIfSiteLocked(req, res, u)) return;
       if (
         u.role === "student" ||
         !canDeleteAnyModule(u, ["media", "circulars", "homework", "achievements", "question-bank"])
@@ -5004,6 +5103,7 @@ export function createApiApp(): express.Express {
     "/api/school/recruitment",
     express.json({ limit: "30mb" }),
     async (req: Request, res: Response) => {
+      if (await rejectIfSiteLocked(req, res)) return;
       const b = (req.body || {}) as Record<string, unknown>;
       const designation = typeof b.designation === "string" ? b.designation.trim().slice(0, 120) : "";
       const nameBn = typeof b.nameBn === "string" ? b.nameBn.trim().slice(0, 140) : "";
@@ -5174,6 +5274,7 @@ export function createApiApp(): express.Express {
     express.json({ limit: "30mb" }),
     async (req: AuthedRequest, res: Response) => {
       const u = req.authUser!;
+      if (await rejectIfSiteLocked(req, res, u)) return;
       if (!canEditAnyModule(u, ["recruitment"])) {
         return res.status(403).json({
           ok: false,
@@ -5374,6 +5475,7 @@ export function createApiApp(): express.Express {
     requireAuth,
     async (req: AuthedRequest, res: Response) => {
       const u = req.authUser!;
+      if (await rejectIfSiteLocked(req, res, u)) return;
       if (!canDeleteAnyModule(u, ["recruitment"])) {
         return res.status(403).json({
           ok: false,
@@ -5427,6 +5529,7 @@ export function createApiApp(): express.Express {
     express.json({ limit: "12mb" }),
     async (req: AuthedRequest, res: Response) => {
       const u = req.authUser!;
+      if (await rejectIfSiteLocked(req, res, u)) return;
       if (!isMasterAdminUser(u)) {
         return res.status(403).json({
           ok: false,
@@ -5528,6 +5631,7 @@ export function createApiApp(): express.Express {
 
   const handleUpdateStaffAccount = async (req: AuthedRequest, res: Response) => {
     const u = req.authUser!;
+    if (await rejectIfSiteLocked(req, res, u)) return;
     if (!isMasterAdminUser(u)) {
       return res.status(403).json({
         ok: false,
@@ -5702,6 +5806,7 @@ export function createApiApp(): express.Express {
     requireAuth,
     async (req: AuthedRequest, res: Response) => {
       const u = req.authUser!;
+      if (await rejectIfSiteLocked(req, res, u)) return;
       if (!isMasterAdminUser(u)) {
         return res.status(403).json({
           ok: false,
@@ -6112,6 +6217,7 @@ export function createApiApp(): express.Express {
     express.json({ limit: "3mb" }),
     async (req: AuthedRequest, res: Response) => {
       const u = req.authUser!;
+      if (await rejectIfSiteLocked(req, res, u)) return;
       if (u.role === "student" || (!isMasterAdminUser(u) && !canEditAnyModule(u, ["settings"]))) {
         return res.status(403).json({
           ok: false,
@@ -6129,6 +6235,7 @@ export function createApiApp(): express.Express {
     requireAuth,
     async (req: AuthedRequest, res: Response) => {
       const u = req.authUser!;
+      if (await rejectIfSiteLocked(req, res, u)) return;
       if (u.role === "student" || (!isMasterAdminUser(u) && !canEditAnyModule(u, ["settings"]))) {
         return res.status(403).json({
           ok: false,
@@ -6156,6 +6263,7 @@ export function createApiApp(): express.Express {
     express.json({ limit: "3mb" }),
     async (req: AuthedRequest, res: Response) => {
       const u = req.authUser!;
+      if (await rejectIfSiteLocked(req, res, u)) return;
       if (u.role === "student" || (!isMasterAdminUser(u) && !canEditAnyModule(u, ["settings"]))) {
         return res.status(403).json({
           ok: false,
@@ -6173,6 +6281,7 @@ export function createApiApp(): express.Express {
     requireAuth,
     async (req: AuthedRequest, res: Response) => {
       const u = req.authUser!;
+      if (await rejectIfSiteLocked(req, res, u)) return;
       if (u.role === "student" || (!isMasterAdminUser(u) && !canEditAnyModule(u, ["settings"]))) {
         return res.status(403).json({
           ok: false,
@@ -6217,6 +6326,7 @@ export function createApiApp(): express.Express {
     express.json({ limit: "256kb" }),
     async (req: AuthedRequest, res: Response) => {
       const u = req.authUser!;
+      if (await rejectIfSiteLocked(req, res, u)) return;
       if (u.role === "student" || (!isMasterAdminUser(u) && !canEditAnyModule(u, ["settings"]))) {
         return res.status(403).json({
           ok: false,
@@ -6239,6 +6349,7 @@ export function createApiApp(): express.Express {
     requireAuth,
     async (req: AuthedRequest, res: Response) => {
       const u = req.authUser!;
+      if (await rejectIfSiteLocked(req, res, u)) return;
       if (u.role === "student" || (!isMasterAdminUser(u) && !canEditAnyModule(u, ["settings"]))) {
         return res.status(403).json({
           ok: false,
@@ -6289,6 +6400,7 @@ export function createApiApp(): express.Express {
     express.json({ limit: "6mb" }),
     async (req: AuthedRequest, res: Response) => {
       const u = req.authUser!;
+      if (await rejectIfSiteLocked(req, res, u)) return;
       if (u.role === "student" || !isMasterAdminUser(u)) {
         return res.status(403).json({
           ok: false,
@@ -6323,6 +6435,7 @@ export function createApiApp(): express.Express {
     express.json({ limit: "256kb" }),
     async (req: AuthedRequest, res: Response) => {
       const u = req.authUser!;
+      if (await rejectIfSiteLocked(req, res, u)) return;
       if (u.role === "student" || !isMasterAdminUser(u)) {
         return res.status(403).json({
           ok: false,
@@ -6346,6 +6459,41 @@ export function createApiApp(): express.Express {
 
       const saved = await persistDeveloperProfile(nextProfile);
       return res.json({ ok: true, mode, profile: saved });
+    }
+  );
+
+  // ============================================================
+  // DEVELOPER WEBSITE ON/OFF & MAINTENANCE BILLING CONTROL
+  // ============================================================
+
+  app.get("/api/developer/site-control", async (_req: Request, res: Response) => {
+    const control = await resolveSiteBillingControl();
+    return res.json({ ok: true, control });
+  });
+
+  app.put(
+    "/api/developer/site-control",
+    requireAuth,
+    async (req: AuthedRequest, res: Response) => {
+      const u = req.authUser!;
+      if (u.role !== "developer") {
+        return res.status(403).json({
+          ok: false,
+          message: "ওয়েবসাইট অন/অফ ও বিলিং কন্ট্রোল শুধুমাত্র ডেভেলপার প্যানেলের জন্য সংরক্ষিত।",
+        });
+      }
+      const b = (req.body && typeof req.body === "object" ? req.body : {}) as Record<string, unknown>;
+      const current = await resolveSiteBillingControl();
+      const patch: Partial<SiteBillingControl> = {};
+      if (b.mode === "on") {
+        patch.billingNotice = false;
+        patch.finalLock = false;
+      } else {
+        if (typeof b.billingNotice === "boolean") patch.billingNotice = b.billingNotice;
+        if (typeof b.finalLock === "boolean") patch.finalLock = b.finalLock;
+      }
+      const control = await persistSiteBillingControl({ ...current, ...patch }, u.id);
+      return res.json({ ok: true, control });
     }
   );
 

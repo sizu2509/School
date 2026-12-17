@@ -432,6 +432,12 @@ export function parseTeachersFromRows(rows, availableClasses = [], options = {})
 }
 
 export async function downloadBulkTemplate(type, format = "xlsx", targetClass = "", targetSection = "", targetSubject = "", activeYear = "2026") {
+  if (typeof window !== "undefined" && window.__SCHOOL_SITE_LOCKED__) {
+    if (typeof window.__SCHOOL_SITE_LOCKED_NOTIFY__ === "function") {
+      window.__SCHOOL_SITE_LOCKED_NOTIFY__("download");
+    }
+    return;
+  }
   const XLSX = await import("xlsx");
   const isEn = getAppLang() === "en";
   const isStudents = type === "students";
@@ -510,6 +516,12 @@ export async function exportStudentsFullInfoExcel({
   lang = getAppLang(),
   studentPasswords = {},
 }) {
+  if (typeof window !== "undefined" && window.__SCHOOL_SITE_LOCKED__) {
+    if (typeof window.__SCHOOL_SITE_LOCKED_NOTIFY__ === "function") {
+      window.__SCHOOL_SITE_LOCKED_NOTIFY__("download");
+    }
+    return;
+  }
   const XLSX = await import("xlsx");
   const isEn = lang === "en";
   const yr = normalizeYearId(year || "2026");

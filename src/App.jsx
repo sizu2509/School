@@ -4118,7 +4118,7 @@ function LoginModal({ close, onLogin, activeYear, availableYears, settings = {} 
         />
 
         {lampOn && (
-        <form className="lamp-glass-card is-lit" onSubmit={submit}>
+        <form className="lamp-glass-card is-lit" onSubmit={submit} data-allow-when-locked="true">
           <div className="lamp-card-top">
             <div className="lamp-brand-lockup">
               <div className="lamp-brand-emblem">
@@ -5354,7 +5354,8 @@ function Console({
   onPromoteStudents, onCopyTeachersToYear, onCopySubjectsToYear, onAdminAddStudent,
   studentPasswords = {}, onUpdateStudentPassword,
   onUpdateRecruitmentApplication, onDeleteRecruitmentApplication, onFinalApproveRecruitmentApplication, onRefreshRecruitmentApplications,
-  staffAccounts = [], onStaffAccountsChange, onUpdateSession
+  staffAccounts = [], onStaffAccountsChange, onUpdateSession,
+  siteBillingControl = { billingNotice: false, finalLock: false }, onUpdateSiteBillingControl, siteControlBusy = false
 }) {
   const { lang, L } = useLang();
   const curYr = normalizeYearId(activeYear || data.activeYear || DEFAULT_ACTIVE_YEAR);
@@ -5418,8 +5419,23 @@ function Console({
     }
     return allowedSet.has(modId) ? "view_edit_delete" : null;
   };
-  const canEditMod = modId => isMaster || getModPerm(modId) === "view_edit" || getModPerm(modId) === "view_edit_delete";
-  const canDeleteMod = modId => isMaster || getModPerm(modId) === "view_edit_delete";
+  const isSiteReadOnly = Boolean(siteBillingControl?.finalLock && !isDeveloper);
+  const notifySiteWriteLocked = () => toast(
+    L(
+      "মাসিক মেইনটেইনেস বিল পরিশোধ করুন — বর্তমানে নতুন তথ্য ইনপুট ও পরিবর্তন বন্ধ রয়েছে।",
+      "Monthly maintenance bill pending — new data input and editing are locked."
+    ),
+    true
+  );
+  const notifySiteDownloadLocked = () => toast(
+    L(
+      "মাসিক মেইনটেইনেস বিল পরিশোধ করুন — বর্তমানে কোনো তথ্য ডাউনলোড বা প্রিন্ট করা বন্ধ রয়েছে।",
+      "Monthly maintenance bill pending — downloading and printing are locked."
+    ),
+    true
+  );
+  const canEditMod = modId => !isSiteReadOnly && (isMaster || getModPerm(modId) === "view_edit" || getModPerm(modId) === "view_edit_delete");
+  const canDeleteMod = modId => !isSiteReadOnly && (isMaster || getModPerm(modId) === "view_edit_delete");
   const visibleModules = useMemo(() => MODULES.filter(m => allowedSet.has(m.id)), [allowedSet]);
   const academicModules = useMemo(() => visibleModules.filter(m => !m.office), [visibleModules]);
   const officeModules = useMemo(() => visibleModules.filter(m => m.office), [visibleModules]);
@@ -6161,6 +6177,7 @@ function Console({
     setCostPayFor(null); setCostPayAmt(""); toast(L("খরচের জমা নেওয়া হয়েছে: ", "Cost payment recorded: ") + taka(actualPaid || amt));
   };
   const downloadCostSheet = st => {
+    if (isSiteReadOnly) { notifySiteDownloadLocked(); return; }
     const list = costsOf(st.id); const t = costTotalsOf(list);
     const rows = list.map(c => "<tr><td>" + tCostHead(c.name, lang) + "</td><td>" + taka(c.amount) + "</td><td>" + taka(c.paid) + "</td><td>" + taka(Math.max(0, (+c.amount || 0) - (+c.paid || 0))) + "</td></tr>").join("");
     const rawHtml = "<!doctype html><html lang='" + lang + "'><head><meta charset='utf-8'><title>বার্ষিক খরচের তালিকা</title><link href='https://fonts.maateen.me/solaiman-lipi/font.css' rel='stylesheet'><link href='https://fonts.maateen.me/kalpurush/font.css' rel='stylesheet'><style>body{font-family:'SutonnyOMJ','SolaimanLipi','Kalpurush','Noto Serif Bengali',sans-serif;padding:30px;color:#222}h1,h2,h3,th{font-weight:700}table{border-collapse:collapse;width:100%}td,th{border:1px solid #999;padding:8px}h1{text-align:center;margin-bottom:2px}p{text-align:center}</style></head><body><h1>" + S.name + "</h1><p>" + S.motto + "</p><h3>শিক্ষার্থীর বার্ষিক খরচের তালিকা (" + fmtYear(curYr, lang) + ")</h3><p style='text-align:left'>নাম: <b>" + st.name + "</b> · শ্রেণি: " + tClass(st.cls, lang) + " · রোল: " + fmtNum(st.roll, lang) + " · শাখা: " + tSection(st.section || "ক", lang) + "</p><table><tr><th>খরচের খাত</th><th>পরিমাণ</th><th>জমা</th><th>বকেয়া</th></tr>" + rows + "</table><p style='text-align:left'><b>মোট বার্ষিক খরচ: " + taka(t.total) + " · জমা: " + taka(t.paid) + " · বকেয়া: " + taka(t.due) + "</b></p></body></html>";
@@ -6239,6 +6256,7 @@ function Console({
   };
 
   const decideStudentFeePayment = async (p, decision) => {
+    if (isSiteReadOnly) { notifySiteWriteLocked(); return; }
     if (!p || !p.id || !authToken || decidingPaymentId) return;
     setDecidingPaymentId(p.id);
     try {
@@ -6365,6 +6383,7 @@ function Console({
   };
 
   const recordAdminFeePayment = async ({ studentObj = null, admissionObj = null, form, onSuccess }) => {
+    if (isSiteReadOnly) { notifySiteWriteLocked(); return false; }
     if (admPayBusy) return false;
     setAdmPayMsg({ status: "idle", text: "" });
     const amt = Math.round(Number(form?.amount || 0));
@@ -7894,6 +7913,7 @@ function Console({
   }, [academicStudents, data.results, resSheetCls, resSheetSec, resSheetQ, ctNumberNormalized]);
 
   const printResultSheet = () => {
+    if (isSiteReadOnly) { notifySiteDownloadLocked(); return; }
     document.body.classList.add("printing-result-sheet");
     setTimeout(() => {
       window.print();
@@ -7902,6 +7922,7 @@ function Console({
   };
 
   const downloadResult = (st, mode = "halfyearly", targetCtNo = ctNumberNormalized) => {
+    if (isSiteReadOnly) { notifySiteDownloadLocked(); return; }
     const isCt = mode === "classtest";
     const isAnnual = mode === "annual";
     const g = isCt
@@ -7989,18 +8010,21 @@ function Console({
 
   /* ----- ব্যাকআপ ----- */
   const downloadBackup = () => {
+    if (isSiteReadOnly) { notifySiteDownloadLocked(); return; }
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json;charset=utf-8" }));
     a.download = `school-backup-${curYr}.json`; document.body.appendChild(a); a.click(); a.remove();
     toast(L("ব্যাকআপ ডাউনলোড হচ্ছে", "Downloading backup"));
   };
   const importBackup = e => {
+    if (isSiteReadOnly) { if (e?.target) e.target.value = ""; notifySiteWriteLocked(); return; }
     const file = e.target.files[0]; if (!file) return;
     const r = new FileReader();
     r.onload = () => { try { const j = JSON.parse(r.result); if (j.settings && Array.isArray(j.students)) { setData({ ...emptyData(curYr), ...j, activeYear: curYr }); toast(L("ব্যাকআপ আপলোড হয়েছে", "Backup restored")); } else toast(L("ফাইলটি সঠিক ব্যাকআপ নয়", "Invalid backup file"), true); } catch (err) { toast(L("ফাইল পড়া যায়নি", "Could not read file"), true); } };
     r.readAsText(file); e.target.value = "";
   };
   const uploadPhotoUrlOrFallback = (dataUrl, mimeType, cb) => {
+    if (isSiteReadOnly) { notifySiteWriteLocked(); return; }
     if (!authToken) { setPhotoErr(""); cb(dataUrl); return; }
     fetch("/api/media/upload", {
       method: "POST",
@@ -8023,6 +8047,7 @@ function Console({
       .catch(() => { setPhotoErr(""); cb(dataUrl); });
   };
   const onPhoto = (e, cb, opts = {}) => {
+    if (isSiteReadOnly) { if (e?.target) e.target.value = ""; notifySiteWriteLocked(); return; }
     const file = e.target.files && e.target.files[0]; if (!file) return;
     if (file.size > 5 * 1024 * 1024) { setPhotoErr(L("ছবি ৫MB-এর বেশি — ছোট ছবি দিন।", "Image exceeds 5MB — please choose a smaller file.")); e.target.value = ""; return; }
     const isIco = /\.ico$/i.test(file.name || "") || /icon/i.test(file.type || "");
@@ -8561,6 +8586,39 @@ function Console({
             </div>
           </div>
         </div>
+        {(siteBillingControl?.billingNotice || siteBillingControl?.finalLock) && (
+          <div className={`billing-alert-banner${siteBillingControl?.finalLock ? " is-locked" : ""}`} role="alert">
+            <span className="billing-alert-ic" aria-hidden="true">
+              {siteBillingControl?.finalLock ? "🔒" : "💳"}
+            </span>
+            <div className="billing-alert-body">
+              <strong className="billing-alert-title">
+                {L("মাসিক মেইনটেইনেস বিল পরিশোধ করুন", "Please pay the monthly maintenance bill")}
+              </strong>
+              <p className="billing-alert-sub">
+                {siteBillingControl?.finalLock
+                  ? L(
+                      "ওয়েবসাইট খোলা আছে এবং সকল তথ্য দেখা যাবে; তবে নতুন তথ্য ইনপুট, পরিবর্তন এবং যেকোনো ডাউনলোড/প্রিন্ট সাময়িকভাবে বন্ধ রয়েছে।",
+                      "The website remains open to view all records, but new data entry, editing, and downloads/printing are currently locked."
+                    )
+                  : L(
+                      "ওয়েবসাইটের সকল কার্যক্রম স্বাভাবিক আছে — অনুগ্রহ করে নির্ধারিত মাসিক মেইনটেইনেস বিল পরিশোধ করুন।",
+                      "All website activities remain active — please settle the scheduled monthly maintenance bill."
+                    )}
+              </p>
+            </div>
+            {isDeveloper && (
+              <button
+                type="button"
+                className="btn btn-brand btn-sm"
+                onClick={() => setMod("developer")}
+                style={{ flexShrink: 0 }}
+              >
+                ⚡ {L("বিল কন্ট্রোল", "Billing Control")}
+              </button>
+            )}
+          </div>
+        )}
         <div className="main-stage" ref={mainStageRef}>
         {mod === "developer" && isDeveloper && (() => {
           const modMetaCount = id => {
@@ -8651,6 +8709,99 @@ function Console({
                   </button>
                   <button type="button" className="dash-head-btn" onClick={goLanding}>
                     🌐 {L("ওয়েবসাইট", "Public Site")}
+                  </button>
+                </div>
+              </div>
+
+              <div className={`dev-site-control-card${siteBillingControl?.finalLock ? " is-locked" : siteBillingControl?.billingNotice ? " is-notice" : ""}`}>
+                <div className="dev-section-head" style={{ marginBottom: 4 }}>
+                  <div>
+                    <h3 style={{ margin: 0 }}>
+                      🛡 {L("ওয়েবসাইট অন/অফ ও মাসিক মেইনটেইনেস বিল কন্ট্রোল", "Website ON/OFF & Monthly Maintenance Billing Control")}
+                    </h3>
+                    <p style={{ margin: "4px 0 0", fontSize: 12.5, color: "var(--muted)" }}>
+                      {L(
+                        "ওয়েবসাইট খোলা রেখেই অ্যাডমিন প্যানেলে বিল পরিশোধের বার্তা চালু করুন অথবা চূড়ান্ত বাটনে নতুন ইনপুট ও ডাউনলোড বন্ধ করুন।",
+                        "Keep the site viewable while showing a maintenance bill notice in Admin Panel, or activate the final read-only & no-download lock."
+                      )}
+                    </p>
+                  </div>
+                  <span
+                    className={`pill ${
+                      siteBillingControl?.finalLock
+                        ? "pill-bad"
+                        : siteBillingControl?.billingNotice
+                          ? "pill-warn"
+                          : "pill-ok"
+                    }`}
+                  >
+                    {siteBillingControl?.finalLock
+                      ? L("🔒 চূড়ান্ত রিড-অনলি লক (OFF)", "🔒 Final Read-Only Lock (OFF)")
+                      : siteBillingControl?.billingNotice
+                        ? L("💳 বিল নোটিশ চালু (সব সচল)", "💳 Billing Notice ON (All Active)")
+                        : L("🟢 ওয়েবসাইট সম্পূর্ণ সচল (ON)", "🟢 Website Fully Active (ON)")}
+                  </span>
+                </div>
+
+                <div className="dev-site-control-grid">
+                  <button
+                    type="button"
+                    disabled={siteControlBusy}
+                    className={`dev-site-opt-card${!siteBillingControl?.billingNotice && !siteBillingControl?.finalLock ? " on-green" : ""}`}
+                    onClick={() => onUpdateSiteBillingControl && onUpdateSiteBillingControl({ mode: "on" })}
+                  >
+                    <div className="dev-site-opt-top">
+                      <span>🟢 {L("ওয়েবসাইট অন (সম্পূর্ণ চালু)", "Website ON (Full Access)")}</span>
+                      <span className={`pill ${!siteBillingControl?.billingNotice && !siteBillingControl?.finalLock ? "pill-ok" : "pill-info"}`}>
+                        {!siteBillingControl?.billingNotice && !siteBillingControl?.finalLock ? L("চালু", "ON") : L("স্বাভাবিক করুন", "Restore")}
+                      </span>
+                    </div>
+                    <p className="dev-site-opt-desc">
+                      {L(
+                        "বিলের সতর্কবার্তা ও লক সম্পূর্ণ বন্ধ করে ওয়েবসাইটের সব ইনপুট, সেভ ও ডাউনলোড স্বাভাবিকভাবে চালু রাখবে।",
+                        "Clears all billing alerts and locks so every input, save, and download works normally."
+                      )}
+                    </p>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={siteControlBusy}
+                    className={`dev-site-opt-card${siteBillingControl?.billingNotice ? " on-amber" : ""}`}
+                    onClick={() => onUpdateSiteBillingControl && onUpdateSiteBillingControl({ billingNotice: !siteBillingControl?.billingNotice })}
+                  >
+                    <div className="dev-site-opt-top">
+                      <span>💳 {L("বিল পরিশোধের নির্দেশনা বাটন", "Billing Instruction Notice")}</span>
+                      <span className={`pill ${siteBillingControl?.billingNotice ? "pill-warn" : "pill-info"}`}>
+                        {siteBillingControl?.billingNotice ? L("সক্রিয় (ON)", "Active (ON)") : L("বন্ধ (OFF)", "Inactive")}
+                      </span>
+                    </div>
+                    <p className="dev-site-opt-desc">
+                      {L(
+                        "অন করলে অ্যাডমিন প্যানেলে \"মাসিক মেইনটেইনেস বিল পরিশোধ করুন\" দেখাবে, তবে ওয়েবসাইটের সব কার্যক্রম ও ডাউনলোড চালু থাকবে।",
+                        "Shows \"Pay monthly maintenance bill\" in Admin Panel while keeping all features, entry, and downloads active."
+                      )}
+                    </p>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={siteControlBusy}
+                    className={`dev-site-opt-card${siteBillingControl?.finalLock ? " on-red" : ""}`}
+                    onClick={() => onUpdateSiteBillingControl && onUpdateSiteBillingControl({ finalLock: !siteBillingControl?.finalLock })}
+                  >
+                    <div className="dev-site-opt-top">
+                      <span>🔒 {L("চূড়ান্ত বাটন (ইনপুট ও ডাউনলোড বন্ধ)", "Final Lock Button (View-Only)")}</span>
+                      <span className={`pill ${siteBillingControl?.finalLock ? "pill-bad" : "pill-info"}`}>
+                        {siteBillingControl?.finalLock ? L("সক্রিয় (LOCKED)", "Active (LOCKED)") : L("বন্ধ (OFF)", "Inactive")}
+                      </span>
+                    </div>
+                    <p className="dev-site-opt-desc">
+                      {L(
+                        "অন করলে ওয়েবসাইট খোলা থাকবে ও সব দেখা যাবে, বিল পরিশোধের বার্তা দেখাবে এবং নতুন তথ্য ইনপুট ও ডাউনলোড/প্রিন্ট বন্ধ থাকবে (ডেভেলপার বাদে)।",
+                        "Keeps website open for viewing, displays the billing alert, and blocks all new data inputs and downloads/prints (except Developer)."
+                      )}
+                    </p>
                   </button>
                 </div>
               </div>
@@ -8821,6 +8972,7 @@ function Console({
 
           const submitStudentFeeReceipt = async e => {
             e.preventDefault();
+            if (isSiteReadOnly) { notifySiteWriteLocked(); return; }
             if (stuPayBusy) return;
             setStuPayMsg({ status: "idle", text: "" });
             const amt = Math.round(Number(stuPayForm.amount || 0));
@@ -18924,6 +19076,8 @@ function AppInner() {
   const [authToken, setAuthToken] = useState("");
   const [studentPasswords, setStudentPasswords] = useState({});
   const [staffAccounts, setStaffAccounts] = useState([]);
+  const [siteBillingControl, setSiteBillingControl] = useState({ billingNotice: false, finalLock: false, updatedAt: "", updatedBy: "" });
+  const [siteControlBusy, setSiteControlBusy] = useState(false);
   const [loginOpen, setLoginOpen] = useState(false);
   const [admissionOpen, setAdmissionOpen] = useState(false);
   const [admPdfModal, setAdmPdfModal] = useState(null);
@@ -18969,12 +19123,122 @@ function AppInner() {
   authTokenRef.current = authToken;
   const userRef = useRef(user);
   userRef.current = user;
+  const isNonDevSiteLocked = Boolean(siteBillingControl?.finalLock && user?.role !== "developer");
+  const isNonDevSiteLockedRef = useRef(false);
+  isNonDevSiteLockedRef.current = isNonDevSiteLocked;
 
   const toast = (msg, isErr) => {
     setToastMsg({ msg, isErr: !!isErr });
     if (toastTimer.current) clearTimeout(toastTimer.current);
     toastTimer.current = setTimeout(() => setToastMsg(null), 3400);
   };
+
+  const notifySiteLockToast = (kind = "write") => {
+    toast(
+      kind === "download"
+        ? L(
+            "মাসিক মেইনটেইনেস বিল পরিশোধ করুন — বর্তমানে কোনো তথ্য ডাউনলোড বা প্রিন্ট করা বন্ধ রয়েছে।",
+            "Monthly maintenance bill pending — downloading and printing are locked."
+          )
+        : L(
+            "মাসিক মেইনটেইনেস বিল পরিশোধ করুন — বর্তমানে নতুন তথ্য ইনপুট ও পরিবর্তন বন্ধ রয়েছে।",
+            "Monthly maintenance bill pending — new data input and editing are locked."
+          ),
+      true
+    );
+  };
+  const notifySiteLockToastRef = useRef(notifySiteLockToast);
+  notifySiteLockToastRef.current = notifySiteLockToast;
+
+  const applyServerSiteControl = ctrl => {
+    if (!ctrl || typeof ctrl !== "object") return;
+    setSiteBillingControl({
+      billingNotice: Boolean(ctrl.billingNotice),
+      finalLock: Boolean(ctrl.finalLock),
+      updatedAt: String(ctrl.updatedAt || ""),
+      updatedBy: String(ctrl.updatedBy || ""),
+    });
+  };
+
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof document === "undefined") return;
+    window.__SCHOOL_SITE_LOCKED__ = isNonDevSiteLocked;
+    window.__SCHOOL_SITE_LOCKED_NOTIFY__ = kind => notifySiteLockToastRef.current(kind);
+    document.body.classList.toggle("site-read-only-locked", isNonDevSiteLocked);
+    if (!isNonDevSiteLocked) {
+      return () => {
+        window.__SCHOOL_SITE_LOCKED__ = false;
+        document.body.classList.remove("site-read-only-locked");
+      };
+    }
+
+    const origPrint = window.print ? window.print.bind(window) : null;
+    window.print = () => {
+      notifySiteLockToastRef.current("download");
+    };
+
+    const origAnchorClick = HTMLAnchorElement.prototype.click;
+    HTMLAnchorElement.prototype.click = function guardedAnchorClick() {
+      const hrefVal = String(this?.getAttribute?.("href") || "");
+      const isDownloadAnchor = Boolean(this?.hasAttribute?.("download")) || /^(blob:|data:)/i.test(hrefVal);
+      if (isDownloadAnchor) {
+        notifySiteLockToastRef.current("download");
+        return;
+      }
+      return origAnchorClick.apply(this, arguments);
+    };
+
+    const onCaptureClick = e => {
+      const target = e.target instanceof Element ? e.target : null;
+      if (!target) return;
+      const anchor = target.closest("a");
+      if (anchor) {
+        const hrefVal = String(anchor.getAttribute("href") || "");
+        if (anchor.hasAttribute("download") || /^(blob:|data:)/i.test(hrefVal)) {
+          e.preventDefault();
+          e.stopPropagation();
+          notifySiteLockToastRef.current("download");
+          return;
+        }
+      }
+      const fileInput = target.closest('input[type="file"]');
+      if (fileInput && !fileInput.closest('[data-allow-when-locked="true"]')) {
+        e.preventDefault();
+        e.stopPropagation();
+        notifySiteLockToastRef.current("write");
+      }
+    };
+
+    const onCaptureSubmit = e => {
+      const form = e.target instanceof HTMLFormElement ? e.target : null;
+      if (form && form.dataset && form.dataset.allowWhenLocked === "true") return;
+      e.preventDefault();
+      e.stopPropagation();
+      notifySiteLockToastRef.current("write");
+    };
+
+    const onCaptureKeydown = e => {
+      if ((e.ctrlKey || e.metaKey) && String(e.key || "").toLowerCase() === "p") {
+        e.preventDefault();
+        e.stopPropagation();
+        notifySiteLockToastRef.current("download");
+      }
+    };
+
+    document.addEventListener("click", onCaptureClick, true);
+    document.addEventListener("submit", onCaptureSubmit, true);
+    window.addEventListener("keydown", onCaptureKeydown, true);
+
+    return () => {
+      window.__SCHOOL_SITE_LOCKED__ = false;
+      document.body.classList.remove("site-read-only-locked");
+      if (origPrint) window.print = origPrint;
+      HTMLAnchorElement.prototype.click = origAnchorClick;
+      document.removeEventListener("click", onCaptureClick, true);
+      document.removeEventListener("submit", onCaptureSubmit, true);
+      window.removeEventListener("keydown", onCaptureKeydown, true);
+    };
+  }, [isNonDevSiteLocked]);
 
   useEffect(() => {
     if (typeof document === "undefined") return;
@@ -19053,6 +19317,9 @@ function AppInner() {
 
   const applyPublicSnapshot = snapData => {
     if (!snapData) return;
+    if (snapData.siteBillingControl) {
+      applyServerSiteControl(snapData.siteBillingControl);
+    }
     setPublicStats({
       fromServer: true,
       studentCount: Number(snapData.studentCount || 0),
@@ -19221,6 +19488,9 @@ function AppInner() {
 
   const applyFullSnapshot = snapData => {
     if (!snapData) return;
+    if (snapData.siteBillingControl) {
+      applyServerSiteControl(snapData.siteBillingControl);
+    }
     const isAdminReader = Boolean(userRef.current && userRef.current.role !== "student");
     const isMasterReader = Boolean(userRef.current && (userRef.current.isMasterAdmin || userRef.current.isSuper));
     const isRestrictedStaff = Boolean(userRef.current && userRef.current.via === "staff" && !isMasterReader);
@@ -19681,6 +19951,9 @@ function AppInner() {
       }
       if (token) {
         const boot = primaryRes;
+        if (boot?.siteBillingControl || boot?.data?.siteBillingControl) {
+          applyServerSiteControl(boot.siteBillingControl || boot.data.siteBillingControl);
+        }
         if (!showToast && !forceApply && (syncTimerRef.current !== null || isSyncingRef.current || Date.now() - lastLocalWriteAtRef.current < 8000)) {
           return;
         }
@@ -19698,6 +19971,9 @@ function AppInner() {
       const pub = token
         ? await fetchJsonWithTimeout("/api/school/public", {}, 10000).catch(() => null)
         : primaryRes;
+      if (pub?.siteBillingControl || pub?.data?.siteBillingControl) {
+        applyServerSiteControl(pub.siteBillingControl || pub.data.siteBillingControl);
+      }
       if (!showToast && !forceApply && (syncTimerRef.current !== null || isSyncingRef.current || Date.now() - lastLocalWriteAtRef.current < 8000)) {
         return;
       }
@@ -19749,7 +20025,20 @@ function AppInner() {
     let refreshTimer = null;
     try {
       es = new EventSource("/api/school/events");
-      es.addEventListener("db-updated", () => {
+      es.addEventListener("db-updated", evt => {
+        try {
+          const parsed = evt && evt.data ? JSON.parse(evt.data) : null;
+          if (parsed && parsed.action === "site-billing-control") {
+            fetchJsonWithTimeout("/api/developer/site-control", {}, 6000)
+              .then(res => {
+                if (res && res.ok && res.control) applyServerSiteControl(res.control);
+              })
+              .catch(() => {});
+            return;
+          }
+        } catch {
+          // Ignore non-JSON SSE payload
+        }
         if (syncTimerRef.current !== null || isSyncingRef.current || Date.now() - lastLocalWriteAtRef.current < 8000) return;
         if (refreshTimer) clearTimeout(refreshTimer);
         refreshTimer = setTimeout(() => {
@@ -19843,7 +20132,61 @@ function AppInner() {
     return queued;
   };
 
+  const updateSiteBillingControl = async patchBody => {
+    const token = authTokenRef.current;
+    if (!token || userRef.current?.role !== "developer") {
+      toast(L("শুধুমাত্র ডেভেলপার এই নিয়ন্ত্রণ পরিবর্তন করতে পারবেন।", "Only the Developer can update site billing controls."), true);
+      return false;
+    }
+    if (siteControlBusy) return false;
+    setSiteControlBusy(true);
+    try {
+      const res = await fetch("/api/developer/site-control", {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer " + token,
+        },
+        body: JSON.stringify(patchBody || {}),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.ok || !json.control) {
+        toast(json.message || L("ওয়েবসাইট কন্ট্রোল আপডেট করা যায়নি।", "Failed to update site control."), true);
+        return false;
+      }
+      applyServerSiteControl(json.control);
+      if (json.control.finalLock) {
+        toast(L("চূড়ান্ত লক সক্রিয় — ওয়েবসাইট খোলা ও দৃশ্যমান থাকবে, কিন্তু নতুন ইনপুট ও ডাউনলোড বন্ধ।", "Final Read-Only Lock active — site stays viewable, but new inputs & downloads are locked."));
+      } else if (json.control.billingNotice) {
+        toast(L("বিল পরিশোধের নির্দেশনা চালু — অ্যাডমিন প্যানেলে বার্তা দেখাবে (সব কার্যক্রম সচল)।", "Billing instruction notice ON — alert shown in Admin Panel (all features active)."));
+      } else {
+        toast(L("ওয়েবসাইট সম্পূর্ণ সচল (ON) করা হয়েছে!", "Website restored to full ON mode!"));
+      }
+      return true;
+    } catch {
+      toast(L("সার্ভারের সাথে সংযোগ ব্যর্থ হয়েছে।", "Could not connect to server."), true);
+      return false;
+    } finally {
+      setSiteControlBusy(false);
+    }
+  };
+
+  const guardedConsoleSetData = updater => {
+    if (isNonDevSiteLockedRef.current) {
+      notifySiteLockToastRef.current("write");
+      return;
+    }
+    setData(updater);
+  };
+
   const saveSettingsNow = async (nextSettingsInput, opts = {}) => {
+    if (isNonDevSiteLockedRef.current && !opts?.skipServerSync) {
+      notifySiteLockToastRef.current("write");
+      return {
+        ok: false,
+        error: L("মাসিক মেইনটেইনেস বিল পরিশোধ করুন — বর্তমানে নতুন তথ্য ইনপুট ও পরিবর্তন বন্ধ রয়েছে।", "Monthly maintenance bill pending — site is read-only."),
+      };
+    }
     const cur = dataRef.current;
     const curYr = activeYearRef.current;
     const isBrandingPatch = Boolean(opts?.brandingPatch);
@@ -20025,6 +20368,10 @@ function AppInner() {
   };
 
   const addYear = rawYr => {
+    if (isNonDevSiteLockedRef.current) {
+      notifySiteLockToastRef.current("write");
+      return false;
+    }
     const ascii = String(rawYr || "")
       .replace(/[০-৯]/g, ch => "0123456789"["০১২৩৪৫৬৭৮৯".indexOf(ch)])
       .trim();
@@ -20044,6 +20391,10 @@ function AppInner() {
   };
 
   const carryForwardYear = (fromRaw, toRaw) => {
+    if (isNonDevSiteLockedRef.current) {
+      notifySiteLockToastRef.current("write");
+      return;
+    }
     const fromYr = normalizeYearId(fromRaw);
     const toYr = normalizeYearId(toRaw || activeYearRef.current);
     if (!fromYr || !toYr || fromYr === toYr) {
@@ -20092,6 +20443,10 @@ function AppInner() {
   };
 
   const promoteStudentsToYear = async ({ sourceStudentIds, targetYearRaw, targetClass, targetSection, rollMode = "auto" }) => {
+    if (isNonDevSiteLockedRef.current) {
+      notifySiteLockToastRef.current("write");
+      return { ok: false };
+    }
     const targetYr = normalizeAsciiYear(targetYearRaw);
     const curYr = activeYearRef.current;
     const curData = dataRef.current;
@@ -20186,6 +20541,10 @@ function AppInner() {
   };
 
   const copyTeachersToYear = async ({ teacherIds, targetYearRaw }) => {
+    if (isNonDevSiteLockedRef.current) {
+      notifySiteLockToastRef.current("write");
+      return { ok: false };
+    }
     const targetYr = normalizeAsciiYear(targetYearRaw);
     const curYr = activeYearRef.current;
     const curData = dataRef.current;
@@ -20249,6 +20608,10 @@ function AppInner() {
   };
 
   const copySubjectsToYear = async ({ subjectIds, targetYearRaw }) => {
+    if (isNonDevSiteLockedRef.current) {
+      notifySiteLockToastRef.current("write");
+      return { ok: false };
+    }
     const targetYr = normalizeAsciiYear(targetYearRaw);
     const curYr = activeYearRef.current;
     const curData = dataRef.current;
@@ -20311,6 +20674,10 @@ function AppInner() {
   };
 
   const forceFullSync = async () => {
+    if (isNonDevSiteLockedRef.current) {
+      notifySiteLockToastRef.current("write");
+      return;
+    }
     if (!authTokenRef.current) {
       toast(L("সিঙ্ক করতে অনুগ্রহ করে অ্যাডমিন হিসেবে লগইন করুন", "Please log in as Admin to sync"), true);
       return;
@@ -20427,6 +20794,10 @@ function AppInner() {
   };
 
   const updateStudentPassword = async ({ studentUserId, newPassword, admissionId = "", linkedStudentId = "", name = "", cls = "", section = "", year = "2026" }) => {
+    if (isNonDevSiteLockedRef.current) {
+      notifySiteLockToastRef.current("write");
+      return { ok: false, message: L("মাসিক মেইনটেইনেস বিল পরিশোধ করুন — বর্তমানে নতুন তথ্য ইনপুট ও পরিবর্তন বন্ধ রয়েছে।", "Site is in read-only mode.") };
+    }
     if (!authTokenRef.current) return { ok: false, message: L("অনুগ্রহ করে পুনরায় লগইন করুন।", "Please log in again.") };
     try {
       const res = await fetch("/api/school/student-credentials", {
@@ -20452,6 +20823,10 @@ function AppInner() {
   };
 
   const submitAdmission = async f => {
+    if (isNonDevSiteLockedRef.current) {
+      notifySiteLockToastRef.current("write");
+      return false;
+    }
     const targetYr = normalizeYearId(f?.year || activeYearRef.current);
     const localId = uid();
     const {
@@ -20556,6 +20931,10 @@ function AppInner() {
   };
 
   const submitAdminStudent = async f => {
+    if (isNonDevSiteLockedRef.current) {
+      notifySiteLockToastRef.current("write");
+      return false;
+    }
     const targetYr = normalizeYearId(f?.year || activeYearRef.current);
     const localId = uid();
     const {
@@ -20723,6 +21102,10 @@ function AppInner() {
   };
 
   const updateRecruitmentApplication = async (id, body) => {
+    if (isNonDevSiteLockedRef.current) {
+      notifySiteLockToastRef.current("write");
+      return false;
+    }
     const token = authTokenRef.current;
     if (!token || !id) return false;
     try {
@@ -20751,6 +21134,10 @@ function AppInner() {
   };
 
   const deleteRecruitmentApplication = async id => {
+    if (isNonDevSiteLockedRef.current) {
+      notifySiteLockToastRef.current("write");
+      return false;
+    }
     const token = authTokenRef.current;
     if (!token || !id) return false;
     try {
@@ -20776,6 +21163,10 @@ function AppInner() {
   };
 
   const finalApproveRecruitmentApplication = async app => {
+    if (isNonDevSiteLockedRef.current) {
+      notifySiteLockToastRef.current("write");
+      return false;
+    }
     const token = authTokenRef.current;
     if (!token || !app || !app.id) return false;
     const isTeacher = isTeacherDesignation(app.designation);
@@ -20879,7 +21270,7 @@ function AppInner() {
     <div>
       <LiquidGlassBackdrop themeSettings={view === "landing" || !user ? data.settings : null} />
       {view === "console" && user && authToken
-        ? <Console data={data} setData={setData} user={user} authToken={authToken} toast={toast}
+        ? <Console data={data} setData={guardedConsoleSetData} user={user} authToken={authToken} toast={toast}
             initialSecKey={consoleInitSec}
             clearInitialSecKey={() => setConsoleInitSec(null)}
             goLanding={() => setView("landing")}
@@ -20909,6 +21300,9 @@ function AppInner() {
             onRefreshRecruitmentApplications={refreshRecruitmentApplications}
             staffAccounts={staffAccounts}
             onStaffAccountsChange={setStaffAccounts}
+            siteBillingControl={siteBillingControl}
+            onUpdateSiteBillingControl={updateSiteBillingControl}
+            siteControlBusy={siteControlBusy}
             onUpdateSession={(nextToken, nextUser) => {
               if (nextToken) setAuthToken(nextToken);
               if (nextUser) setUser(nextUser);

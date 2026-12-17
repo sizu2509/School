@@ -171,6 +171,10 @@ export default function AdmissionFormPdfModal({
   };
 
   const handleDownloadPdfFile = async () => {
+    if (typeof window !== "undefined" && window.__SCHOOL_SITE_LOCKED__) {
+      window.__SCHOOL_SITE_LOCKED_NOTIFY__?.("download");
+      return;
+    }
     if (downloading || !sheetRef.current) return;
     setDownloading(true);
     setDlFeedback({

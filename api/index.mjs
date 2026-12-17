@@ -517,6 +517,7 @@ function buildTenFullInfoStudentsData({
 }
 function yearSnapshotNeeds2026TenFullInfoSeed(snap, classesFallback = []) {
   const s = snap && typeof snap === "object" ? snap : {};
+  if (s.seed2026Done === true || s._userModified2026 === true) return false;
   const clsList = Array.isArray(s.classes) && s.classes.length ? s.classes : classesFallback;
   if (!clsList || !clsList.length) return false;
   const stus = Array.isArray(s.students) ? s.students : [];
@@ -751,7 +752,35 @@ function assembleClassesFromDb(classesRows, sectionRows, boardBookRows, extraAct
     };
   });
 }
+var ENCODED_LINK_MARKER = "\n__LINK__:";
+function sanitizeExternalLink(raw) {
+  if (typeof raw !== "string") return "";
+  const trimmed = raw.trim();
+  if (!/^https?:\/\//i.test(trimmed)) return "";
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === "http:" || parsed.protocol === "https:" ? parsed.toString().slice(0, 600) : "";
+  } catch {
+    return "";
+  }
+}
+function splitEncodedLink(rawText) {
+  const s = String(rawText || "");
+  const idx = s.lastIndexOf(ENCODED_LINK_MARKER);
+  if (idx < 0) return { text: s, linkUrl: "" };
+  const candidate = s.slice(idx + ENCODED_LINK_MARKER.length).trim();
+  const cleanLink = sanitizeExternalLink(candidate);
+  if (!cleanLink) return { text: s, linkUrl: "" };
+  return { text: s.slice(0, idx), linkUrl: cleanLink };
+}
+function joinEncodedLink(text, linkUrl, maxTextLen = 2e3) {
+  const base = String(text || "").slice(0, maxTextLen);
+  const cleanLink = sanitizeExternalLink(linkUrl);
+  return cleanLink ? `${base}${ENCODED_LINK_MARKER}${cleanLink}` : base;
+}
 function mapMediaFromDb(r) {
+  const { text, linkUrl } = splitEncodedLink(r.description);
+  const directLink = sanitizeExternalLink(r.link_url) || linkUrl;
   return {
     id: String(r.id || ""),
     title: String(r.title || ""),
@@ -759,7 +788,8 @@ function mapMediaFromDb(r) {
     category: String(r.category || "\u0997\u09CD\u09AF\u09BE\u09B2\u09BE\u09B0\u09BF"),
     fileUrl: String(r.file_url || ""),
     storagePath: String(r.storage_path || ""),
-    description: String(r.description || ""),
+    description: text,
+    ...directLink ? { linkUrl: directLink } : {},
     createdAt: String(r.created_at || "")
   };
 }
@@ -867,18 +897,13 @@ async function loadPublicSnapshot() {
         data: null
       };
     }
-    const classStudentCounts = {};
-    for (const s of stuClsRes.rows) {
-      const c = String(s.cls || "");
-      if (c) classStudentCounts[c] = (classStudentCounts[c] || 0) + 1;
-    }
-    const classes = assembleClassesFromDb(
+    const classesRaw = assembleClassesFromDb(
       classesRes.rows,
       sectionsRes.rows,
       boardBooksRes.rows,
       extraActsRes.rows
     );
-    const [teacherMetaMap, savedRoutine, savedYearState, savedExamSeatPlans, savedCirculars, savedHomework, savedAchievements, savedDevProfile, savedLeadershipProfiles, savedSiteBranding] = await Promise.all([
+    const [teacherMetaMap, savedRoutine, savedYearState, savedExamSeatPlans, savedCirculars, savedHomework, savedAchievements, savedDevProfile, savedLeadershipProfiles, savedSiteBranding, savedClassVis, savedSiteBillingControl] = await Promise.all([
       loadTeacherMetaMapFromSupabase(client),
       loadRoutineFromSupabase(client),
       loadYearStateFromSupabase(client),
@@ -888,8 +913,28 @@ async function loadPublicSnapshot() {
       loadAchievementsFromSupabase(client),
       loadDeveloperProfileFromSupabase(client),
       loadLeadershipProfilesFromSupabase(client),
-      loadSiteBrandingFromSupabase(client)
+      loadSiteBrandingFromSupabase(client),
+      loadClassVisibilityFromSupabase(client),
+      loadSiteBillingControlFromSupabase(client)
     ]);
+    const visById = savedClassVis?.byId || {};
+    const visByName = savedClassVis?.byName || {};
+    const classes = classesRaw.map((c) => {
+      const cid = String(c.id || "");
+      const cname = String(c.name || "").trim().replace(/\s+/g, " ");
+      const isHidden = Boolean(visById[cid] || cname && visByName[cname]);
+      return isHidden ? { ...c, hidden: true } : c;
+    });
+    const hiddenClassNames = new Set(
+      classes.filter((c) => Boolean(c.hidden)).map((c) => String(c.name || "").trim().replace(/\s+/g, " ")).filter(Boolean)
+    );
+    const classStudentCounts = {};
+    let visibleStudentCount = 0;
+    for (const s of stuClsRes.rows) {
+      const c = String(s.cls || "").trim().replace(/\s+/g, " ");
+      if (c) classStudentCounts[c] = (classStudentCounts[c] || 0) + 1;
+      if (!c || !hiddenClassNames.has(c)) visibleStudentCount += 1;
+    }
     const mappedSettings = mapSettingsFromDb(settingsRes.data);
     const mergedSettings = mappedSettings ? {
       ...mappedSettings,
@@ -912,6 +957,7 @@ async function loadPublicSnapshot() {
         ...savedDevProfile ? { developerProfile: savedDevProfile } : {},
         ...savedLeadershipProfiles ? { leadershipProfiles: savedLeadershipProfiles } : {},
         ...savedSiteBranding ? { siteBranding: savedSiteBranding } : {},
+        siteBillingControl: savedSiteBillingControl || { ...DEFAULT_SITE_BILLING_CONTROL },
         classes,
         subjects: subjectsRes.rows.map((r) => ({
           id: String(r.id || ""),
@@ -924,12 +970,17 @@ async function loadPublicSnapshot() {
         teachers: teachersRes.rows.map(
           (r) => mergeTeacherRow(r, teacherMetaMap[String(r.id || "")], false)
         ),
-        notices: noticesRes.rows.map((r) => ({
-          id: String(r.id || ""),
-          title: String(r.title || ""),
-          body: String(r.body || ""),
-          date: String(r.date || "")
-        })).sort((a, b) => String(b.date).localeCompare(String(a.date))),
+        notices: noticesRes.rows.map((r) => {
+          const { text, linkUrl } = splitEncodedLink(r.body);
+          const directLink = sanitizeExternalLink(r.link_url) || linkUrl;
+          return {
+            id: String(r.id || ""),
+            title: String(r.title || ""),
+            body: text,
+            date: String(r.date || ""),
+            ...directLink ? { linkUrl: directLink } : {}
+          };
+        }).sort((a, b) => String(b.date).localeCompare(String(a.date))),
         books: booksRes.rows.map((r) => ({
           id: String(r.id || ""),
           title: String(r.title || ""),
@@ -956,7 +1007,7 @@ async function loadPublicSnapshot() {
         routine: savedRoutine,
         examSeatPlans: savedExamSeatPlans,
         yearState: sanitizePublicYearState(savedYearState),
-        studentCount: stuClsRes.rows.length,
+        studentCount: visibleStudentCount,
         classStudentCounts,
         issuedLoansCount: loansCountRes.count || 0
       }
@@ -1271,7 +1322,7 @@ async function loadFullSnapshot(includeOfficeSensitive) {
           (r) => {
             const id = String(r.id || "");
             const cat = String(r.category || "");
-            return id !== "__master_auth_v1__" && cat !== "__system_auth__" && id !== "__teacher_profiles_v1__" && cat !== "__system_teacher_meta__" && id !== "__class_routine_v1__" && cat !== "__system_routine__" && id !== "__exam_seat_plans_v1__" && cat !== "__system_exam_seat_plans__" && id !== "__question_bank_v1__" && cat !== "__system_question_bank__" && id !== "__school_circulars_v1__" && cat !== "__system_circulars__" && id !== "__school_homework_v1__" && cat !== "__system_homework__" && id !== "__school_achievements_v1__" && cat !== "__system_achievements__" && id !== "__admission_details_v1__" && cat !== "__system_admission_details__" && id !== "__student_auth_v1__" && cat !== "__system_student_auth__" && id !== "__student_fee_payments_v1__" && cat !== "__system_student_fee_payments__" && id !== "__school_recruitment_v1__" && cat !== "__system_recruitment__" && id !== "__staff_auth_v1__" && cat !== "__system_staff_auth__" && id !== "__school_years_v1__" && cat !== "__system_years__" && id !== "__school_financial_accounts_v1__" && cat !== "__system_financial_accounts__" && id !== "__developer_profile_v1__" && cat !== "__system_developer_profile__" && id !== "__leadership_profiles_v1__" && cat !== "__system_leadership_profiles__" && id !== "__site_branding_v1__" && cat !== "__system_site_branding__" && id !== "__seed_2026_full10_v1__" && cat !== "__system_seed__";
+            return id !== "__master_auth_v1__" && cat !== "__system_auth__" && id !== "__teacher_profiles_v1__" && cat !== "__system_teacher_meta__" && id !== "__class_routine_v1__" && cat !== "__system_routine__" && id !== "__exam_seat_plans_v1__" && cat !== "__system_exam_seat_plans__" && id !== "__question_bank_v1__" && cat !== "__system_question_bank__" && id !== "__school_circulars_v1__" && cat !== "__system_circulars__" && id !== "__school_homework_v1__" && cat !== "__system_homework__" && id !== "__school_achievements_v1__" && cat !== "__system_achievements__" && id !== "__admission_details_v1__" && cat !== "__system_admission_details__" && id !== "__student_auth_v1__" && cat !== "__system_student_auth__" && id !== "__student_fee_payments_v1__" && cat !== "__system_student_fee_payments__" && id !== "__school_recruitment_v1__" && cat !== "__system_recruitment__" && id !== "__staff_auth_v1__" && cat !== "__system_staff_auth__" && id !== "__school_years_v1__" && cat !== "__system_years__" && id !== "__school_financial_accounts_v1__" && cat !== "__system_financial_accounts__" && id !== "__developer_profile_v1__" && cat !== "__system_developer_profile__" && id !== "__leadership_profiles_v1__" && cat !== "__system_leadership_profiles__" && id !== "__site_branding_v1__" && cat !== "__system_site_branding__" && id !== "__class_visibility_v1__" && cat !== "__system_class_visibility__" && id !== "__seed_2026_full10_v1__" && cat !== "__system_seed__";
           }
         ).map((r) => ({
           id: String(r.id || ""),
@@ -1361,6 +1412,9 @@ async function syncSlicesToSupabase(changes, removals, options) {
     if (Array.isArray(removals.classes) && removals.classes.length) {
       await deleteIdsInChunks(client, "classes", removals.classes);
       touchedTables.push("classes");
+      if (!Array.isArray(changes.classes)) {
+        await removeClassesFromVisibilityInSupabase(client, removals.classes);
+      }
     }
     if (Array.isArray(changes.classes)) {
       const clsList = changes.classes;
@@ -1437,6 +1491,7 @@ async function syncSlicesToSupabase(changes, removals, options) {
         await upsertInChunks(client, "board_books", bbRows);
         await upsertInChunks(client, "class_extra_activities", eaRows);
       }
+      await saveClassVisibilityFromClassesToSupabase(client, clsList);
       touchedTables.push("classes", "class_sections", "board_books", "class_extra_activities");
     }
     if (Array.isArray(removals.subjects) && removals.subjects.length) {
@@ -1605,7 +1660,7 @@ async function syncSlicesToSupabase(changes, removals, options) {
         changes.notices.map((r) => ({
           id: String(r.id || ""),
           title: String(r.title || ""),
-          body: String(r.body || ""),
+          body: joinEncodedLink(r.body, r.linkUrl, 4e3),
           date: String(r.date || ""),
           updated_at: now
         }))
@@ -1683,7 +1738,7 @@ async function syncSlicesToSupabase(changes, removals, options) {
           category: String(r.category || "\u0997\u09CD\u09AF\u09BE\u09B2\u09BE\u09B0\u09BF"),
           file_url: String(r.fileUrl || ""),
           storage_path: String(r.storagePath || ""),
-          description: String(r.description || ""),
+          description: joinEncodedLink(r.description, r.linkUrl, 400),
           updated_at: now
         }))
       );
@@ -1699,7 +1754,24 @@ async function syncSlicesToSupabase(changes, removals, options) {
       touchedTables.push("office_docs");
     }
     if (options.isMaster && changes.yearState && typeof changes.yearState === "object") {
-      await saveYearStateToSupabase(client, changes.yearState);
+      const incomingYs = changes.yearState;
+      await saveYearStateToSupabase(client, incomingYs);
+      const snaps = incomingYs.yearSnapshots && typeof incomingYs.yearSnapshots === "object" ? incomingYs.yearSnapshots : {};
+      const snap2026 = snaps["2026"];
+      if (snap2026 && (snap2026.seed2026Done === true || snap2026._userModified2026 === true)) {
+        await client.from("office_docs").upsert(
+          {
+            id: SEED_2026_MARKER_ID,
+            title: "2026 Full Info 10x Seed Marker",
+            category: "__system_seed__",
+            doc_date: now.slice(0, 10),
+            note: JSON.stringify({ seededAt: now, userModified: true }),
+            updated_at: now
+          },
+          { onConflict: "id" }
+        );
+        seed2026CompletedInMem = true;
+      }
       touchedTables.push("office_docs");
     }
     if (Array.isArray(changes.questionBank)) {
@@ -1900,6 +1972,10 @@ async function syncSlicesToSupabase(changes, removals, options) {
       );
       touchedTables.push("office_docs");
     }
+    if (canDeleteSlice("attendance") && Array.isArray(removals.attendance) && removals.attendance.length) {
+      await deleteIdsInChunks(client, "attendance", removals.attendance);
+      touchedTables.push("attendance");
+    }
     if (changes.attendance && typeof changes.attendance === "object") {
       const attObj = changes.attendance;
       const timesObj = changes.attendanceTimes && typeof changes.attendanceTimes === "object" ? changes.attendanceTimes : {};
@@ -1924,6 +2000,10 @@ async function syncSlicesToSupabase(changes, removals, options) {
       await upsertInChunks(client, "attendance", attRows);
       touchedTables.push("attendance");
     }
+    if (canDeleteSlice("results") && Array.isArray(removals.results) && removals.results.length) {
+      await deleteIdsInChunks(client, "results", removals.results);
+      touchedTables.push("results");
+    }
     if (changes.results && typeof changes.results === "object") {
       const resObj = changes.results;
       const resRows = Object.entries(resObj).map(([sid, marks]) => ({
@@ -1934,6 +2014,23 @@ async function syncSlicesToSupabase(changes, removals, options) {
       }));
       await upsertInChunks(client, "results", resRows);
       touchedTables.push("results");
+    }
+    if (canEditSlice("studentFeePayments") && Array.isArray(changes.studentFeePayments)) {
+      const prevPays = await loadStudentFeePaymentsFromSupabase();
+      const nextPays = changes.studentFeePayments.filter(
+        (x) => x && typeof x === "object" && x.id
+      );
+      if (!canDeleteSlice("studentFeePayments")) {
+        const nextIds = new Set(nextPays.map((x) => String(x.id)));
+        for (const p of prevPays) {
+          if (p && p.id && !nextIds.has(String(p.id))) {
+            nextPays.push(p);
+            nextIds.add(String(p.id));
+          }
+        }
+      }
+      await saveStudentFeePaymentsToSupabase(nextPays);
+      touchedTables.push("office_docs");
     }
     if (canDeleteSlice("admissions") && Array.isArray(removals.admissions) && removals.admissions.length) {
       await deleteIdsInChunks(client, "admissions", removals.admissions);
@@ -2172,7 +2269,7 @@ async function syncSlicesToSupabase(changes, removals, options) {
     if (canDeleteSlice("officeDocs") && Array.isArray(removals.officeDocs) && removals.officeDocs.length) {
       const safeIds = removals.officeDocs.filter((id) => {
         const s = String(id || "");
-        return s !== "__master_auth_v1__" && s !== "__teacher_profiles_v1__" && s !== "__class_routine_v1__" && s !== "__exam_seat_plans_v1__" && s !== "__question_bank_v1__" && s !== "__school_circulars_v1__" && s !== "__school_homework_v1__" && s !== "__school_achievements_v1__" && s !== "__admission_details_v1__" && s !== "__student_auth_v1__" && s !== "__student_fee_payments_v1__" && s !== "__school_recruitment_v1__" && s !== "__staff_auth_v1__" && s !== "__school_years_v1__" && s !== "__school_financial_accounts_v1__" && s !== "__seed_2026_full10_v1__";
+        return s !== "__master_auth_v1__" && s !== "__teacher_profiles_v1__" && s !== "__class_routine_v1__" && s !== "__exam_seat_plans_v1__" && s !== "__question_bank_v1__" && s !== "__school_circulars_v1__" && s !== "__school_homework_v1__" && s !== "__school_achievements_v1__" && s !== "__admission_details_v1__" && s !== "__student_auth_v1__" && s !== "__student_fee_payments_v1__" && s !== "__school_recruitment_v1__" && s !== "__staff_auth_v1__" && s !== "__school_years_v1__" && s !== "__school_financial_accounts_v1__" && s !== "__class_visibility_v1__" && s !== "__seed_2026_full10_v1__";
       });
       if (safeIds.length) {
         await deleteIdsInChunks(client, "office_docs", safeIds);
@@ -2184,7 +2281,7 @@ async function syncSlicesToSupabase(changes, removals, options) {
         (r) => {
           const id = String(r.id || "");
           const cat = String(r.category || "");
-          return id !== "__master_auth_v1__" && cat !== "__system_auth__" && id !== "__teacher_profiles_v1__" && cat !== "__system_teacher_meta__" && id !== "__class_routine_v1__" && cat !== "__system_routine__" && id !== "__exam_seat_plans_v1__" && cat !== "__system_exam_seat_plans__" && id !== "__question_bank_v1__" && cat !== "__system_question_bank__" && id !== "__school_circulars_v1__" && cat !== "__system_circulars__" && id !== "__school_homework_v1__" && cat !== "__system_homework__" && id !== "__school_achievements_v1__" && cat !== "__system_achievements__" && id !== "__admission_details_v1__" && cat !== "__system_admission_details__" && id !== "__student_auth_v1__" && cat !== "__system_student_auth__" && id !== "__student_fee_payments_v1__" && cat !== "__system_student_fee_payments__" && id !== "__school_recruitment_v1__" && cat !== "__system_recruitment__" && id !== "__staff_auth_v1__" && cat !== "__system_staff_auth__" && id !== "__school_years_v1__" && cat !== "__system_years__" && id !== "__school_financial_accounts_v1__" && cat !== "__system_financial_accounts__" && id !== "__seed_2026_full10_v1__" && cat !== "__system_seed__";
+          return id !== "__master_auth_v1__" && cat !== "__system_auth__" && id !== "__teacher_profiles_v1__" && cat !== "__system_teacher_meta__" && id !== "__class_routine_v1__" && cat !== "__system_routine__" && id !== "__exam_seat_plans_v1__" && cat !== "__system_exam_seat_plans__" && id !== "__question_bank_v1__" && cat !== "__system_question_bank__" && id !== "__school_circulars_v1__" && cat !== "__system_circulars__" && id !== "__school_homework_v1__" && cat !== "__system_homework__" && id !== "__school_achievements_v1__" && cat !== "__system_achievements__" && id !== "__admission_details_v1__" && cat !== "__system_admission_details__" && id !== "__student_auth_v1__" && cat !== "__system_student_auth__" && id !== "__student_fee_payments_v1__" && cat !== "__system_student_fee_payments__" && id !== "__school_recruitment_v1__" && cat !== "__system_recruitment__" && id !== "__staff_auth_v1__" && cat !== "__system_staff_auth__" && id !== "__school_years_v1__" && cat !== "__system_years__" && id !== "__school_financial_accounts_v1__" && cat !== "__system_financial_accounts__" && id !== "__class_visibility_v1__" && cat !== "__system_class_visibility__" && id !== "__seed_2026_full10_v1__" && cat !== "__system_seed__";
         }
       );
       await upsertInChunks(
@@ -2351,7 +2448,7 @@ async function uploadMediaToSupabase(params) {
       category: String(params.category || (info.type === "video" ? "\u0995\u09CD\u09AF\u09BE\u09AE\u09CD\u09AA\u09BE\u09B8 \u09AD\u09BF\u09A1\u09BF\u0993" : "\u0997\u09CD\u09AF\u09BE\u09B2\u09BE\u09B0\u09BF")).trim().slice(0, 60),
       file_url: publicUrl,
       storage_path: storagePath,
-      description: String(params.description || "").trim().slice(0, 400),
+      description: joinEncodedLink(String(params.description || "").trim().slice(0, 400), params.linkUrl, 400),
       created_at: now,
       updated_at: now
     };
@@ -2372,6 +2469,51 @@ async function uploadMediaToSupabase(params) {
     url: publicUrl,
     storagePath,
     mediaType: info.type,
+    mediaItem
+  };
+}
+async function addMediaLinkToSupabase(params) {
+  const client = getSupabaseClient();
+  if (!client) {
+    return { ok: false, status: 503, error: "Supabase \u0995\u09A8\u09AB\u09BF\u0997\u09BE\u09B0 \u0995\u09B0\u09BE \u09A8\u09C7\u0987\u0964" };
+  }
+  const cleanMediaUrl = sanitizeExternalLink(params.mediaUrl);
+  if (!cleanMediaUrl) {
+    return { ok: false, status: 400, error: "\u09B8\u09A0\u09BF\u0995 \u099B\u09AC\u09BF \u09AC\u09BE \u09AD\u09BF\u09A1\u09BF\u0993\u09B0 \u09B2\u09BF\u0982\u0995 \u09A6\u09BF\u09A8 (http:// \u09AC\u09BE https://)\u0964" };
+  }
+  const cleanLinkUrl = params.linkUrl ? sanitizeExternalLink(params.linkUrl) : "";
+  if (params.linkUrl && String(params.linkUrl).trim() && !cleanLinkUrl) {
+    return { ok: false, status: 400, error: "\u09B8\u09A0\u09BF\u0995 \u09B8\u0982\u09AF\u09C1\u0995\u09CD\u09A4 \u09B2\u09BF\u0982\u0995 \u09A6\u09BF\u09A8 (http:// \u09AC\u09BE https://)\u0964" };
+  }
+  const mediaType = params.mediaType === "video" ? "video" : "photo";
+  const now = (/* @__PURE__ */ new Date()).toISOString();
+  const id = `med-${Date.now()}-${crypto.randomUUID().slice(0, 6)}`;
+  const row = {
+    id,
+    title: String(params.title || (mediaType === "video" ? "\u0995\u09CD\u09AF\u09BE\u09AE\u09CD\u09AA\u09BE\u09B8 \u09AD\u09BF\u09A1\u09BF\u0993" : "\u0995\u09CD\u09AF\u09BE\u09AE\u09CD\u09AA\u09BE\u09B8\u09C7\u09B0 \u099B\u09AC\u09BF")).trim().slice(0, 140),
+    media_type: mediaType,
+    category: String(params.category || (mediaType === "video" ? "\u0995\u09CD\u09AF\u09BE\u09AE\u09CD\u09AA\u09BE\u09B8 \u09AD\u09BF\u09A1\u09BF\u0993" : "\u0997\u09CD\u09AF\u09BE\u09B2\u09BE\u09B0\u09BF")).trim().slice(0, 60),
+    file_url: cleanMediaUrl,
+    storage_path: "",
+    description: joinEncodedLink(String(params.description || "").trim().slice(0, 400), cleanLinkUrl || "", 400),
+    created_at: now,
+    updated_at: now
+  };
+  const { error: dbErr } = await client.from("school_media").insert(row);
+  if (dbErr) {
+    return {
+      ok: false,
+      status: 500,
+      error: isSchemaMissingError(dbErr) ? "school_media \u099F\u09C7\u09AC\u09BF\u09B2 \u098F\u0996\u09A8\u0993 \u09A4\u09C8\u09B0\u09BF \u09B9\u09AF\u09BC\u09A8\u09BF\u0964" : String(dbErr.message || "\u09AE\u09BF\u09A1\u09BF\u09AF\u09BC\u09BE \u09B2\u09BF\u0982\u0995 \u09B8\u0982\u09B0\u0995\u09CD\u09B7\u09A3 \u09AC\u09CD\u09AF\u09B0\u09CD\u09A5 \u09B9\u09AF\u09BC\u09C7\u099B\u09C7\u0964")
+    };
+  }
+  const mediaItem = mapMediaFromDb(row);
+  broadcastSchoolUpdate("media", ["school_media"]);
+  return {
+    ok: true,
+    status: 200,
+    url: cleanMediaUrl,
+    mediaType,
     mediaItem
   };
 }
@@ -2958,7 +3100,9 @@ function sanitizePublicYearState(raw) {
       books: Array.isArray(snap.books) ? snap.books : [],
       routes: Array.isArray(snap.routes) ? snap.routes : [],
       costTypes: Array.isArray(snap.costTypes) ? snap.costTypes : [],
-      routine: snap.routine || null
+      routine: snap.routine || null,
+      ...snap.seed2026Done === true ? { seed2026Done: true } : {},
+      ...snap._userModified2026 === true ? { _userModified2026: true } : {}
     };
   }
   return {
@@ -2966,6 +3110,74 @@ function sanitizePublicYearState(raw) {
     availableYears: Array.isArray(raw.availableYears) ? raw.availableYears : [],
     yearSnapshots: publicSnaps
   };
+}
+async function loadClassVisibilityFromSupabase(client) {
+  try {
+    const { data, error } = await client.from("office_docs").select("id, category, note").eq("id", "__class_visibility_v1__").maybeSingle();
+    if (error || !data) return { byId: {}, byName: {} };
+    if (String(data.category || "") !== "__system_class_visibility__") return { byId: {}, byName: {} };
+    const parsed = JSON.parse(String(data.note || "{}"));
+    return {
+      byId: parsed?.byId && typeof parsed.byId === "object" ? parsed.byId : {},
+      byName: parsed?.byName && typeof parsed.byName === "object" ? parsed.byName : {}
+    };
+  } catch {
+    return { byId: {}, byName: {} };
+  }
+}
+async function saveClassVisibilityFromClassesToSupabase(client, classesList) {
+  try {
+    const byId = {};
+    const byName = {};
+    for (const c of classesList) {
+      if (!c || !c.hidden) continue;
+      const cid = String(c.id || "").trim();
+      const cname = String(c.name || "").trim().replace(/\s+/g, " ");
+      if (cid) byId[cid] = true;
+      if (cname) byName[cname] = true;
+    }
+    const now = (/* @__PURE__ */ new Date()).toISOString();
+    await client.from("office_docs").upsert(
+      {
+        id: "__class_visibility_v1__",
+        title: "Class Academic Visibility Map",
+        category: "__system_class_visibility__",
+        doc_date: now.slice(0, 10),
+        note: JSON.stringify({ byId, byName }),
+        updated_at: now
+      },
+      { onConflict: "id" }
+    );
+  } catch {
+  }
+}
+async function removeClassesFromVisibilityInSupabase(client, removedIds) {
+  try {
+    const cur = await loadClassVisibilityFromSupabase(client);
+    const nextById = { ...cur.byId };
+    let changed = false;
+    for (const rid of removedIds) {
+      const k = String(rid || "").trim();
+      if (k && nextById[k]) {
+        delete nextById[k];
+        changed = true;
+      }
+    }
+    if (!changed) return;
+    const now = (/* @__PURE__ */ new Date()).toISOString();
+    await client.from("office_docs").upsert(
+      {
+        id: "__class_visibility_v1__",
+        title: "Class Academic Visibility Map",
+        category: "__system_class_visibility__",
+        doc_date: now.slice(0, 10),
+        note: JSON.stringify({ byId: nextById, byName: cur.byName }),
+        updated_at: now
+      },
+      { onConflict: "id" }
+    );
+  } catch {
+  }
 }
 async function saveYearStateToSupabase(client, yearStateObj) {
   const now = (/* @__PURE__ */ new Date()).toISOString();
@@ -3547,7 +3759,9 @@ async function ensure2026TenFullInfoSeedInSupabase() {
       const checkSnap = {
         classes: clsList,
         students: existing2026Students,
-        admissions: existing2026Admissions
+        admissions: existing2026Admissions,
+        seed2026Done: Boolean(base2026Snap.seed2026Done),
+        _userModified2026: Boolean(base2026Snap._userModified2026)
       };
       const needsSeed = Boolean(yearSnapshotNeeds2026TenFullInfoSeed(checkSnap, clsList));
       const now = (/* @__PURE__ */ new Date()).toISOString();
@@ -4090,6 +4304,63 @@ async function renameStudentUserIdInSupabase(oldUserId, newUserId, admissionId) 
   } catch {
   }
 }
+var DEFAULT_SITE_BILLING_CONTROL = {
+  billingNotice: false,
+  finalLock: false,
+  updatedAt: "",
+  updatedBy: ""
+};
+function sanitizeSiteBillingControl(raw, fallbackBase) {
+  const src = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
+  const fb = fallbackBase && typeof fallbackBase === "object" ? fallbackBase : DEFAULT_SITE_BILLING_CONTROL;
+  return {
+    billingNotice: "billingNotice" in src ? Boolean(src.billingNotice) : Boolean(fb.billingNotice),
+    finalLock: "finalLock" in src ? Boolean(src.finalLock) : Boolean(fb.finalLock),
+    updatedAt: typeof src.updatedAt === "string" ? src.updatedAt.trim().slice(0, 64) : String(fb.updatedAt || ""),
+    updatedBy: typeof src.updatedBy === "string" ? src.updatedBy.trim().slice(0, 160) : String(fb.updatedBy || "")
+  };
+}
+async function loadSiteBillingControlFromSupabase(clientArg) {
+  const client = clientArg || getSupabaseClient();
+  if (!client) return null;
+  try {
+    const { data, error } = await client.from("office_docs").select("id, category, note").eq("id", "__site_billing_control_v1__").maybeSingle();
+    if (error || !data || String(data.category || "") !== "__system_site_billing_control__") {
+      return null;
+    }
+    const parsed = JSON.parse(String(data.note || "null"));
+    if (!parsed || typeof parsed !== "object") return null;
+    const rawCtrl = parsed.control && typeof parsed.control === "object" ? parsed.control : parsed;
+    return sanitizeSiteBillingControl(rawCtrl, DEFAULT_SITE_BILLING_CONTROL);
+  } catch {
+    return null;
+  }
+}
+async function saveSiteBillingControlToSupabase(control, clientArg) {
+  const client = clientArg || getSupabaseClient();
+  if (!client) return false;
+  try {
+    const now = (/* @__PURE__ */ new Date()).toISOString();
+    const clean = sanitizeSiteBillingControl({
+      ...control,
+      updatedAt: control.updatedAt || now
+    });
+    const { error } = await client.from("office_docs").upsert(
+      {
+        id: "__site_billing_control_v1__",
+        title: "Developer Website Billing & Read-Only Lock Control",
+        category: "__system_site_billing_control__",
+        doc_date: now.slice(0, 10),
+        note: JSON.stringify({ configured: true, updatedAt: now, control: clean }),
+        updated_at: now
+      },
+      { onConflict: "id" }
+    );
+    return !error;
+  } catch {
+    return false;
+  }
+}
 
 // appServer.ts
 loadDotEnvFile(path.resolve(process.cwd(), ".env"));
@@ -4170,6 +4441,7 @@ var DEVELOPER_PROFILE_FILE = path.join(AUTH_DATA_DIR, "developer-profile.json");
 var LEADERSHIP_PROFILES_FILE = path.join(AUTH_DATA_DIR, "leadership-profiles.json");
 var SITE_BRANDING_FILE = path.join(AUTH_DATA_DIR, "site-branding.json");
 var CREDENTIAL_VAULT_FILE = path.join(AUTH_DATA_DIR, "credential-vault.json");
+var SITE_BILLING_CONTROL_FILE = path.join(AUTH_DATA_DIR, "site-billing-control.json");
 function readAuthStore() {
   try {
     if (!fs2.existsSync(AUTH_STORE_FILE)) return {};
@@ -4666,6 +4938,10 @@ async function ensureServer2026StudentsSeededOnce() {
       const availYears = Array.isArray(ys.availableYears) ? ys.availableYears : ["2024", "2025", "2026", "2027", "2028"];
       const prevSnaps = ys.yearSnapshots && typeof ys.yearSnapshots === "object" ? { ...ys.yearSnapshots } : {};
       const base2026Snap = prevSnaps["2026"] && typeof prevSnaps["2026"] === "object" ? { ...prevSnaps["2026"] } : {};
+      if (localStore.seed2026Done || base2026Snap.seed2026Done === true || base2026Snap._userModified2026 === true) {
+        server2026SeedDone = true;
+        return;
+      }
       let clsList = Array.isArray(base2026Snap.classes) ? base2026Snap.classes : [];
       let costTypeList = Array.isArray(base2026Snap.costTypes) ? base2026Snap.costTypes : [];
       if (!clsList.length) {
@@ -4686,7 +4962,13 @@ async function ensureServer2026StudentsSeededOnce() {
         const existing2026History = Array.isArray(base2026Snap.paymentHistory) && base2026Snap.paymentHistory.length ? base2026Snap.paymentHistory : activeYr === "2026" ? localStore.paymentHistory : [];
         const needsSeed = Boolean(
           yearSnapshotNeeds2026TenFullInfoSeed(
-            { classes: clsList, students: existing2026Students, admissions: existing2026Admissions },
+            {
+              classes: clsList,
+              students: existing2026Students,
+              admissions: existing2026Admissions,
+              seed2026Done: Boolean(base2026Snap.seed2026Done),
+              _userModified2026: Boolean(base2026Snap._userModified2026)
+            },
             clsList
           )
         );
@@ -4710,7 +4992,8 @@ async function ensureServer2026StudentsSeededOnce() {
             students: upgraded.students,
             admissions: upgraded.admissions,
             studentCosts: upgraded.studentCosts,
-            paymentHistory: upgraded.paymentHistory
+            paymentHistory: upgraded.paymentHistory,
+            seed2026Done: true
           };
           localStore.yearState = {
             activeYear: activeYr,
@@ -4726,6 +5009,10 @@ async function ensureServer2026StudentsSeededOnce() {
             localStore.studentCosts = upgraded.studentCosts;
             localStore.paymentHistory = upgraded.paymentHistory;
           }
+          localStore.seed2026Done = true;
+          writeLocalSchoolStore(localStore);
+        } else {
+          localStore.seed2026Done = true;
           writeLocalSchoolStore(localStore);
         }
       }
@@ -5059,6 +5346,7 @@ var SYNC_SLICE_TO_MODULES = {
   students: ["students", "admissions", "fees", "student-costs"],
   studentCosts: ["student-costs", "students", "fees", "admissions"],
   paymentHistory: ["fees", "students", "student-costs"],
+  studentFeePayments: ["fees", "students", "student-costs"],
   teachers: ["teachers", "routine", "recruitment"],
   notices: ["notices"],
   circulars: ["circulars"],
@@ -5333,6 +5621,59 @@ function extractBearerToken(req) {
   const header = req.headers.authorization || "";
   if (!header.startsWith("Bearer ")) return "";
   return header.slice(7).trim();
+}
+async function resolveSiteBillingControl() {
+  if (getSupabaseConfig().configured) {
+    const dbCtrl = await loadSiteBillingControlFromSupabase();
+    if (dbCtrl) {
+      try {
+        writeJsonFile(SITE_BILLING_CONTROL_FILE, dbCtrl);
+      } catch {
+      }
+      return dbCtrl;
+    }
+  }
+  const localCtrl = readJsonFile(
+    SITE_BILLING_CONTROL_FILE,
+    DEFAULT_SITE_BILLING_CONTROL
+  );
+  return sanitizeSiteBillingControl(localCtrl, DEFAULT_SITE_BILLING_CONTROL);
+}
+async function persistSiteBillingControl(input, actorId = "") {
+  const current = await resolveSiteBillingControl();
+  const next = sanitizeSiteBillingControl(
+    {
+      ...current,
+      ...input,
+      updatedAt: (/* @__PURE__ */ new Date()).toISOString(),
+      updatedBy: actorId || current.updatedBy || ""
+    },
+    current
+  );
+  writeJsonFile(SITE_BILLING_CONTROL_FILE, next);
+  if (getSupabaseConfig().configured) {
+    await saveSiteBillingControlToSupabase(next);
+  }
+  broadcastSchoolUpdate("site-billing-control", ["settings"]);
+  return next;
+}
+async function getOptionalAuthUser(req) {
+  const token = extractBearerToken(req);
+  if (!token) return null;
+  const secret = await resolveSessionSecret();
+  return verifyToken(token, secret);
+}
+async function rejectIfSiteLocked(req, res, existingUser) {
+  const ctrl = await resolveSiteBillingControl();
+  if (!ctrl.finalLock) return false;
+  const u = existingUser !== void 0 ? existingUser : await getOptionalAuthUser(req);
+  if (u && u.role === "developer") return false;
+  res.status(403).json({
+    ok: false,
+    error: "SITE_LOCKED",
+    message: "\u09AE\u09BE\u09B8\u09BF\u0995 \u09AE\u09C7\u0987\u09A8\u099F\u09C7\u0987\u09A8\u09C7\u09B8 \u09AC\u09BF\u09B2 \u09AA\u09B0\u09BF\u09B6\u09CB\u09A7 \u0995\u09B0\u09C1\u09A8 \u2014 \u09AC\u09B0\u09CD\u09A4\u09AE\u09BE\u09A8\u09C7 \u0993\u09AF\u09BC\u09C7\u09AC\u09B8\u09BE\u0987\u099F\u09C7 \u09A8\u09A4\u09C1\u09A8 \u09A4\u09A5\u09CD\u09AF \u0987\u09A8\u09AA\u09C1\u099F \u0993 \u09AA\u09B0\u09BF\u09AC\u09B0\u09CD\u09A4\u09A8 \u09B8\u09BE\u09AE\u09AF\u09BC\u09BF\u0995\u09AD\u09BE\u09AC\u09C7 \u09AC\u09A8\u09CD\u09A7 \u09B0\u09AF\u09BC\u09C7\u099B\u09C7\u0964"
+  });
+  return true;
 }
 async function requireAuth(req, res, next) {
   const token = extractBearerToken(req);
@@ -6191,11 +6532,12 @@ function createApiApp() {
         ensureServer2026StudentsSeededOnce(),
         new Promise((resolve) => setTimeout(resolve, 1800))
       ]);
-      const [snap, devProf, leaderProf, siteBrand] = await Promise.all([
+      const [snap, devProf, leaderProf, siteBrand, siteCtrl] = await Promise.all([
         loadPublicSnapshot(),
         resolveDeveloperProfile(),
         resolveLeadershipProfiles(),
-        resolveSiteBranding()
+        resolveSiteBranding(),
+        resolveSiteBillingControl()
       ]);
       if (snap.ok && snap.data) {
         const d = snap.data;
@@ -6208,11 +6550,13 @@ function createApiApp() {
           ...devProf ? { developerProfile: devProf } : {},
           ...leaderProf ? { leadershipProfiles: leaderProf } : {},
           ...siteBrand ? { siteBranding: siteBrand } : {},
+          siteBillingControl: siteCtrl,
           data: {
             ...d,
             ...devProf ? { developerProfile: devProf } : {},
             ...leaderProf ? { leadershipProfiles: leaderProf } : {},
             ...siteBrand ? { siteBranding: siteBrand } : {},
+            siteBillingControl: siteCtrl,
             settings: mergeDeveloperProfileIntoSettings(withBrand, devProf)
           }
         });
@@ -6226,11 +6570,45 @@ function createApiApp() {
         ),
         devProf
       ) : void 0;
+      const offlineHasData = Boolean(
+        Array.isArray(localStore.classes) || Array.isArray(localStore.subjects) || localStore.yearState
+      );
+      const offlineHiddenSet = new Set(
+        (Array.isArray(localStore.classes) ? localStore.classes : []).filter((c) => Boolean(c && c.hidden)).map((c) => String(c.name || "").trim().replace(/\s+/g, " ")).filter(Boolean)
+      );
+      const offlineClassCounts = {};
+      let offlineVisibleStuCount = 0;
+      for (const s of Array.isArray(localStore.students) ? localStore.students : []) {
+        const cn = String(s?.cls || "").trim().replace(/\s+/g, " ");
+        if (cn) offlineClassCounts[cn] = (offlineClassCounts[cn] || 0) + 1;
+        if (!cn || !offlineHiddenSet.has(cn)) offlineVisibleStuCount += 1;
+      }
+      const offlineData = offlineHasData ? {
+        ...offlineSettingsMerged ? { settings: offlineSettingsMerged } : {},
+        ...Array.isArray(localStore.classes) ? { classes: localStore.classes } : {},
+        ...Array.isArray(localStore.subjects) ? { subjects: localStore.subjects } : {},
+        ...Array.isArray(localStore.teachers) ? { teachers: localStore.teachers } : {},
+        ...Array.isArray(localStore.notices) ? { notices: localStore.notices } : {},
+        ...Array.isArray(localStore.books) ? { books: localStore.books } : {},
+        ...Array.isArray(localStore.routes) ? { routes: localStore.routes } : {},
+        ...Array.isArray(localStore.costTypes) ? { costTypes: localStore.costTypes } : {},
+        ...Array.isArray(localStore.media) ? { media: localStore.media } : {},
+        ...Array.isArray(localStore.homework) ? { homework: localStore.homework } : {},
+        ...Array.isArray(localStore.circulars) ? { circulars: localStore.circulars } : {},
+        ...Array.isArray(localStore.achievements) ? { achievements: localStore.achievements } : {},
+        ...localStore.routine ? { routine: localStore.routine } : {},
+        ...localStore.yearState ? { yearState: localStore.yearState } : {},
+        siteBillingControl: siteCtrl,
+        studentCount: offlineVisibleStuCount,
+        classStudentCounts: offlineClassCounts
+      } : null;
       res.json({
         ...snap,
+        ...offlineData ? { data: offlineData } : {},
         ...devProf ? { developerProfile: devProf } : {},
         ...leaderProf ? { leadershipProfiles: leaderProf } : {},
         ...siteBrand ? { siteBranding: siteBrand } : {},
+        siteBillingControl: siteCtrl,
         ...offlineSettingsMerged ? { settings: offlineSettingsMerged } : {}
       });
     } catch {
@@ -6667,6 +7045,7 @@ function createApiApp() {
     "/api/school/admissions",
     express.json({ limit: "15mb" }),
     async (req, res) => {
+      if (await rejectIfSiteLocked(req, res)) return;
       const b = req.body || {};
       const name = typeof b.name === "string" ? b.name.trim() : "";
       const cls = typeof b.cls === "string" ? b.cls.trim() : "";
@@ -6784,6 +7163,7 @@ function createApiApp() {
       );
       const isMasterUser = isMasterAdminUser(u);
       const snap = await loadFullSnapshot(includeOfficeSensitive);
+      const siteCtrl = await resolveSiteBillingControl();
       if (snap.ok && snap.data) {
         if (isStudentUser) {
           const d = snap.data;
@@ -6801,8 +7181,10 @@ function createApiApp() {
           const { studentPasswords: _omitPasswords, ...safeData } = d;
           return res.json({
             ...snap,
+            siteBillingControl: siteCtrl,
             data: {
               ...safeData,
+              siteBillingControl: siteCtrl,
               settings: scrubSettingsForRestricted(safeData.settings),
               yearState: filterYearStateForUser(safeData.yearState, u),
               students: ownStudents,
@@ -6842,8 +7224,10 @@ function createApiApp() {
           );
           return res.json({
             ...snap,
+            siteBillingControl: siteCtrl,
             data: {
               ...d,
+              siteBillingControl: siteCtrl,
               settings: mergedSettings,
               ...devProf2 ? { developerProfile: devProf2 } : {},
               ...leaderProf2 ? { leadershipProfiles: leaderProf2 } : {},
@@ -6892,8 +7276,10 @@ function createApiApp() {
         ]);
         return res.json({
           ...snap,
+          siteBillingControl: siteCtrl,
           data: {
             ...safeStaffD,
+            siteBillingControl: siteCtrl,
             settings: mergeDeveloperProfileIntoSettings(
               mergeSiteBrandingIntoSettings(
                 mergeLeadershipIntoSettings(
@@ -6943,7 +7329,9 @@ function createApiApp() {
           ok: true,
           configured: snap.configured,
           schemaReady: snap.schemaReady,
+          siteBillingControl: siteCtrl,
           data: {
+            siteBillingControl: siteCtrl,
             students: sid ? localStore.students.filter((s) => String(s.id || "") === sid) : [],
             studentCosts: sid ? localStore.studentCosts.filter((c) => String(c.studentId || "") === sid) : [],
             paymentHistory: ownHist,
@@ -7008,8 +7396,35 @@ function createApiApp() {
         ok: true,
         configured: snap.configured,
         schemaReady: snap.schemaReady,
+        siteBillingControl: siteCtrl,
         data: {
+          siteBillingControl: siteCtrl,
           ...mergedLocalSettings ? { settings: mergedLocalSettings } : {},
+          ...Array.isArray(localStore.classes) ? { classes: localStore.classes } : {},
+          ...Array.isArray(localStore.subjects) ? { subjects: localStore.subjects } : {},
+          ...Array.isArray(localStore.teachers) ? { teachers: localStore.teachers } : {},
+          ...Array.isArray(localStore.notices) ? { notices: localStore.notices } : {},
+          ...Array.isArray(localStore.books) ? { books: localStore.books } : {},
+          ...Array.isArray(localStore.routes) ? { routes: localStore.routes } : {},
+          ...Array.isArray(localStore.costTypes) ? { costTypes: localStore.costTypes } : {},
+          ...localStore.attendance ? { attendance: localStore.attendance } : {},
+          ...localStore.attendanceTimes ? { attendanceTimes: localStore.attendanceTimes } : {},
+          ...localStore.results && Object.keys(localStore.results).length ? { results: localStore.results } : {},
+          ...Array.isArray(localStore.loans) ? { loans: localStore.loans } : {},
+          ...Array.isArray(localStore.departments) ? { departments: localStore.departments } : {},
+          ...Array.isArray(localStore.employees) ? { employees: localStore.employees } : {},
+          ...localStore.officeAttendance ? { officeAttendance: localStore.officeAttendance } : {},
+          ...Array.isArray(localStore.leaves) ? { leaves: localStore.leaves } : {},
+          ...Array.isArray(localStore.payroll) ? { payroll: localStore.payroll } : {},
+          ...Array.isArray(localStore.tasks) ? { tasks: localStore.tasks } : {},
+          ...Array.isArray(localStore.expenses) ? { expenses: localStore.expenses } : {},
+          ...Array.isArray(localStore.officeDocs) ? { officeDocs: localStore.officeDocs } : {},
+          ...Array.isArray(localStore.media) ? { media: localStore.media } : {},
+          ...localStore.routine ? { routine: localStore.routine } : {},
+          ...Array.isArray(localStore.homework) ? { homework: localStore.homework } : {},
+          ...Array.isArray(localStore.questionBank) ? { questionBank: localStore.questionBank } : {},
+          ...Array.isArray(localStore.circulars) ? { circulars: localStore.circulars } : {},
+          ...Array.isArray(localStore.achievements) ? { achievements: localStore.achievements } : {},
           admissions: allowAdmissionsLocal ? localStore.admissions : [],
           students: allowStudentsLocal ? localStore.students : [],
           studentCosts: allowFeesLocal ? localStore.studentCosts : [],
@@ -7032,6 +7447,7 @@ function createApiApp() {
     requireAuth,
     async (req, res) => {
       const u = req.authUser;
+      if (await rejectIfSiteLocked(req, res, u)) return;
       if (u.role === "student" || !isMasterAdminUser(u) && !canEditAnyModule(u, ["students"])) {
         return res.status(403).json({
           ok: false,
@@ -7085,6 +7501,7 @@ function createApiApp() {
     requireAuth,
     async (req, res) => {
       const u = req.authUser;
+      if (await rejectIfSiteLocked(req, res, u)) return;
       if (u.role === "student" || !isMasterAdminUser(u) && !canEditAnyModule(u, ["students"])) {
         return res.status(403).json({
           ok: false,
@@ -7173,6 +7590,7 @@ function createApiApp() {
     requireAuth,
     async (req, res) => {
       const u = req.authUser;
+      if (await rejectIfSiteLocked(req, res, u)) return;
       if (u.role === "student" || !isMasterAdminUser(u)) {
         return res.status(403).json({
           ok: false,
@@ -7198,6 +7616,7 @@ function createApiApp() {
     express.json({ limit: "15mb" }),
     async (req, res) => {
       const u = req.authUser;
+      if (await rejectIfSiteLocked(req, res, u)) return;
       if (u.role === "student") {
         return res.status(403).json({
           ok: false,
@@ -7388,17 +7807,86 @@ function createApiApp() {
           }
         }
       }
+      if (Array.isArray(removals.classes) && removals.classes.length) {
+        const remSet = new Set(removals.classes.map(String));
+        if (Array.isArray(localStore.classes)) {
+          localStore.classes = localStore.classes.filter((c) => !remSet.has(String(c?.id || "")));
+        }
+        localStore.seed2026Done = true;
+      }
+      if (Array.isArray(changes.classes)) {
+        localStore.classes = changes.classes;
+      }
+      const mirrorLocalArraySlice = (key) => {
+        const remIds = Array.isArray(removals[key]) ? removals[key].map(String) : [];
+        const inc = Array.isArray(changes[key]) ? changes[key] : null;
+        if (remIds.length && Array.isArray(localStore[key])) {
+          const remSet = new Set(remIds);
+          localStore[key] = (localStore[key] || []).filter((x) => !remSet.has(String(x?.id || "")));
+        }
+        if (inc) {
+          localStore[key] = inc;
+        }
+      };
+      for (const arrKey of [
+        "subjects",
+        "teachers",
+        "notices",
+        "books",
+        "routes",
+        "costTypes",
+        "loans",
+        "departments",
+        "employees",
+        "leaves",
+        "payroll",
+        "tasks",
+        "expenses",
+        "officeDocs",
+        "media",
+        "homework",
+        "questionBank",
+        "circulars",
+        "achievements"
+      ]) {
+        mirrorLocalArraySlice(arrKey);
+      }
+      if (changes.attendance && typeof changes.attendance === "object" && !Array.isArray(changes.attendance)) {
+        localStore.attendance = changes.attendance;
+      }
+      if (changes.attendanceTimes && typeof changes.attendanceTimes === "object" && !Array.isArray(changes.attendanceTimes)) {
+        localStore.attendanceTimes = changes.attendanceTimes;
+      }
+      if (changes.results && typeof changes.results === "object" && !Array.isArray(changes.results)) {
+        localStore.results = changes.results;
+      }
+      if (changes.officeAttendance && typeof changes.officeAttendance === "object" && !Array.isArray(changes.officeAttendance)) {
+        localStore.officeAttendance = changes.officeAttendance;
+      }
+      if (changes.routine && typeof changes.routine === "object" && !Array.isArray(changes.routine)) {
+        localStore.routine = changes.routine;
+      }
       if (isMasterUser && changes.yearState && typeof changes.yearState === "object") {
         const ys = changes.yearState;
         localStore.yearState = ys;
         const activeYr = String(ys.activeYear || "").trim();
         const snaps = ys.yearSnapshots && typeof ys.yearSnapshots === "object" ? ys.yearSnapshots : {};
+        const snap2026 = snaps["2026"];
+        if (snap2026 && (snap2026.seed2026Done === true || snap2026._userModified2026 === true)) {
+          localStore.seed2026Done = true;
+        }
         const activeSnap = activeYr ? snaps[activeYr] : void 0;
         if (activeSnap?.settings && typeof activeSnap.settings === "object" && !Array.isArray(activeSnap.settings)) {
           localStore.settings = {
             ...localStore.settings && typeof localStore.settings === "object" ? localStore.settings : {},
             ...activeSnap.settings
           };
+        }
+        if (activeSnap && Array.isArray(activeSnap.classes) && !Array.isArray(changes.classes)) {
+          localStore.classes = activeSnap.classes;
+        }
+        if (activeSnap && Array.isArray(activeSnap.subjects) && !Array.isArray(changes.subjects)) {
+          localStore.subjects = activeSnap.subjects;
         }
         if (activeSnap && Array.isArray(activeSnap.paymentHistory) && activeSnap.paymentHistory.length === 0 && !Array.isArray(changes.paymentHistory)) {
           localStore.paymentHistory = [];
@@ -7425,6 +7913,24 @@ function createApiApp() {
           }
         }
         localStore.financialAccounts = nextFin;
+      }
+      if (Array.isArray(changes.studentFeePayments)) {
+        const allowDeleteFee = isMasterUser || Boolean(allowedDeleteSlices?.has("studentFeePayments"));
+        const prevPays = readJsonFile(STUDENT_FEE_PAYMENTS_FILE, []);
+        let nextPays = changes.studentFeePayments.filter(
+          (x) => x && typeof x === "object" && x.id
+        );
+        if (!allowDeleteFee && Array.isArray(prevPays)) {
+          const nextIds = new Set(nextPays.map((x) => String(x.id)));
+          for (const prevItem of prevPays) {
+            const pid = String(prevItem?.id || "");
+            if (pid && !nextIds.has(pid)) {
+              nextPays.push(prevItem);
+              nextIds.add(pid);
+            }
+          }
+        }
+        writeJsonFile(STUDENT_FEE_PAYMENTS_FILE, nextPays);
       }
       writeLocalSchoolStore(localStore);
       const sbCfg = getSupabaseConfig();
@@ -7538,6 +8044,7 @@ function createApiApp() {
     express.json({ limit: "15mb" }),
     async (req, res) => {
       const u = req.authUser;
+      if (await rejectIfSiteLocked(req, res, u)) return;
       if (u.role !== "student") {
         return res.status(403).json({
           ok: false,
@@ -7654,6 +8161,7 @@ function createApiApp() {
     requireAuth,
     async (req, res) => {
       const u = req.authUser;
+      if (await rejectIfSiteLocked(req, res, u)) return;
       if (u.role === "student" || !canEditAnyModule(u, ["fees", "students", "admissions", "student-costs"])) {
         return res.status(403).json({
           ok: false,
@@ -7705,6 +8213,7 @@ function createApiApp() {
     express.json({ limit: "15mb" }),
     async (req, res) => {
       const u = req.authUser;
+      if (await rejectIfSiteLocked(req, res, u)) return;
       if (u.role === "student" || !canEditAnyModule(u, ["fees", "students", "student-costs"])) {
         return res.status(403).json({
           ok: false,
@@ -7800,6 +8309,7 @@ function createApiApp() {
     express.json({ limit: "60mb" }),
     async (req, res) => {
       const u = req.authUser;
+      if (await rejectIfSiteLocked(req, res, u)) return;
       if (u.role === "student" || !canEditAnyModule(u, [
         "media",
         "circulars",
@@ -7826,7 +8336,36 @@ function createApiApp() {
         title: typeof b.title === "string" ? b.title : void 0,
         category: typeof b.category === "string" ? b.category : void 0,
         description: typeof b.description === "string" ? b.description : void 0,
+        linkUrl: typeof b.linkUrl === "string" ? b.linkUrl : void 0,
         saveToGallery: b.saveToGallery !== false
+      });
+      if (!result.ok) {
+        return res.status(result.status || 500).json(result);
+      }
+      return res.json(result);
+    }
+  );
+  app2.post(
+    "/api/media/link",
+    requireAuth,
+    express.json({ limit: "2mb" }),
+    async (req, res) => {
+      const u = req.authUser;
+      if (await rejectIfSiteLocked(req, res, u)) return;
+      if (u.role === "student" || !canEditAnyModule(u, ["media", "circulars", "homework", "achievements", "settings"])) {
+        return res.status(403).json({
+          ok: false,
+          message: "\u09AE\u09BF\u09A1\u09BF\u09AF\u09BC\u09BE \u09B2\u09BF\u0982\u0995 \u09AF\u09CB\u0997 \u0995\u09B0\u09BE\u09B0 \u0985\u09A8\u09C1\u09AE\u09A4\u09BF \u09A8\u09C7\u0987\u0964"
+        });
+      }
+      const b = req.body || {};
+      const result = await addMediaLinkToSupabase({
+        mediaUrl: typeof b.mediaUrl === "string" ? b.mediaUrl : "",
+        mediaType: typeof b.mediaType === "string" ? b.mediaType : "photo",
+        title: typeof b.title === "string" ? b.title : void 0,
+        category: typeof b.category === "string" ? b.category : void 0,
+        description: typeof b.description === "string" ? b.description : void 0,
+        linkUrl: typeof b.linkUrl === "string" ? b.linkUrl : void 0
       });
       if (!result.ok) {
         return res.status(result.status || 500).json(result);
@@ -7839,6 +8378,7 @@ function createApiApp() {
     requireAuth,
     async (req, res) => {
       const u = req.authUser;
+      if (await rejectIfSiteLocked(req, res, u)) return;
       if (u.role === "student" || !canDeleteAnyModule(u, ["media", "circulars", "homework", "achievements", "question-bank"])) {
         return res.status(403).json({
           ok: false,
@@ -7856,6 +8396,7 @@ function createApiApp() {
     "/api/school/recruitment",
     express.json({ limit: "30mb" }),
     async (req, res) => {
+      if (await rejectIfSiteLocked(req, res)) return;
       const b = req.body || {};
       const designation = typeof b.designation === "string" ? b.designation.trim().slice(0, 120) : "";
       const nameBn = typeof b.nameBn === "string" ? b.nameBn.trim().slice(0, 140) : "";
@@ -8014,6 +8555,7 @@ function createApiApp() {
     express.json({ limit: "30mb" }),
     async (req, res) => {
       const u = req.authUser;
+      if (await rejectIfSiteLocked(req, res, u)) return;
       if (!canEditAnyModule(u, ["recruitment"])) {
         return res.status(403).json({
           ok: false,
@@ -8156,6 +8698,7 @@ function createApiApp() {
     requireAuth,
     async (req, res) => {
       const u = req.authUser;
+      if (await rejectIfSiteLocked(req, res, u)) return;
       if (!canDeleteAnyModule(u, ["recruitment"])) {
         return res.status(403).json({
           ok: false,
@@ -8202,6 +8745,7 @@ function createApiApp() {
     express.json({ limit: "12mb" }),
     async (req, res) => {
       const u = req.authUser;
+      if (await rejectIfSiteLocked(req, res, u)) return;
       if (!isMasterAdminUser(u)) {
         return res.status(403).json({
           ok: false,
@@ -8296,6 +8840,7 @@ function createApiApp() {
   );
   const handleUpdateStaffAccount = async (req, res) => {
     const u = req.authUser;
+    if (await rejectIfSiteLocked(req, res, u)) return;
     if (!isMasterAdminUser(u)) {
       return res.status(403).json({
         ok: false,
@@ -8443,6 +8988,7 @@ function createApiApp() {
     requireAuth,
     async (req, res) => {
       const u = req.authUser;
+      if (await rejectIfSiteLocked(req, res, u)) return;
       if (!isMasterAdminUser(u)) {
         return res.status(403).json({
           ok: false,
@@ -8800,6 +9346,7 @@ function createApiApp() {
     express.json({ limit: "3mb" }),
     async (req, res) => {
       const u = req.authUser;
+      if (await rejectIfSiteLocked(req, res, u)) return;
       if (u.role === "student" || !isMasterAdminUser(u) && !canEditAnyModule(u, ["settings"])) {
         return res.status(403).json({
           ok: false,
@@ -8816,6 +9363,7 @@ function createApiApp() {
     requireAuth,
     async (req, res) => {
       const u = req.authUser;
+      if (await rejectIfSiteLocked(req, res, u)) return;
       if (u.role === "student" || !isMasterAdminUser(u) && !canEditAnyModule(u, ["settings"])) {
         return res.status(403).json({
           ok: false,
@@ -8837,6 +9385,7 @@ function createApiApp() {
     express.json({ limit: "3mb" }),
     async (req, res) => {
       const u = req.authUser;
+      if (await rejectIfSiteLocked(req, res, u)) return;
       if (u.role === "student" || !isMasterAdminUser(u) && !canEditAnyModule(u, ["settings"])) {
         return res.status(403).json({
           ok: false,
@@ -8853,6 +9402,7 @@ function createApiApp() {
     requireAuth,
     async (req, res) => {
       const u = req.authUser;
+      if (await rejectIfSiteLocked(req, res, u)) return;
       if (u.role === "student" || !isMasterAdminUser(u) && !canEditAnyModule(u, ["settings"])) {
         return res.status(403).json({
           ok: false,
@@ -8889,6 +9439,7 @@ function createApiApp() {
     express.json({ limit: "256kb" }),
     async (req, res) => {
       const u = req.authUser;
+      if (await rejectIfSiteLocked(req, res, u)) return;
       if (u.role === "student" || !isMasterAdminUser(u) && !canEditAnyModule(u, ["settings"])) {
         return res.status(403).json({
           ok: false,
@@ -8910,6 +9461,7 @@ function createApiApp() {
     requireAuth,
     async (req, res) => {
       const u = req.authUser;
+      if (await rejectIfSiteLocked(req, res, u)) return;
       if (u.role === "student" || !isMasterAdminUser(u) && !canEditAnyModule(u, ["settings"])) {
         return res.status(403).json({
           ok: false,
@@ -8954,6 +9506,7 @@ function createApiApp() {
     express.json({ limit: "6mb" }),
     async (req, res) => {
       const u = req.authUser;
+      if (await rejectIfSiteLocked(req, res, u)) return;
       if (u.role === "student" || !isMasterAdminUser(u)) {
         return res.status(403).json({
           ok: false,
@@ -8980,6 +9533,7 @@ function createApiApp() {
     express.json({ limit: "256kb" }),
     async (req, res) => {
       const u = req.authUser;
+      if (await rejectIfSiteLocked(req, res, u)) return;
       if (u.role === "student" || !isMasterAdminUser(u)) {
         return res.status(403).json({
           ok: false,
@@ -9001,6 +9555,35 @@ function createApiApp() {
       }
       const saved = await persistDeveloperProfile(nextProfile);
       return res.json({ ok: true, mode, profile: saved });
+    }
+  );
+  app2.get("/api/developer/site-control", async (_req, res) => {
+    const control = await resolveSiteBillingControl();
+    return res.json({ ok: true, control });
+  });
+  app2.put(
+    "/api/developer/site-control",
+    requireAuth,
+    async (req, res) => {
+      const u = req.authUser;
+      if (u.role !== "developer") {
+        return res.status(403).json({
+          ok: false,
+          message: "\u0993\u09AF\u09BC\u09C7\u09AC\u09B8\u09BE\u0987\u099F \u0985\u09A8/\u0985\u09AB \u0993 \u09AC\u09BF\u09B2\u09BF\u0982 \u0995\u09A8\u09CD\u099F\u09CD\u09B0\u09CB\u09B2 \u09B6\u09C1\u09A7\u09C1\u09AE\u09BE\u09A4\u09CD\u09B0 \u09A1\u09C7\u09AD\u09C7\u09B2\u09AA\u09BE\u09B0 \u09AA\u09CD\u09AF\u09BE\u09A8\u09C7\u09B2\u09C7\u09B0 \u099C\u09A8\u09CD\u09AF \u09B8\u0982\u09B0\u0995\u09CD\u09B7\u09BF\u09A4\u0964"
+        });
+      }
+      const b = req.body && typeof req.body === "object" ? req.body : {};
+      const current = await resolveSiteBillingControl();
+      const patch = {};
+      if (b.mode === "on") {
+        patch.billingNotice = false;
+        patch.finalLock = false;
+      } else {
+        if (typeof b.billingNotice === "boolean") patch.billingNotice = b.billingNotice;
+        if (typeof b.finalLock === "boolean") patch.finalLock = b.finalLock;
+      }
+      const control = await persistSiteBillingControl({ ...current, ...patch }, u.id);
+      return res.json({ ok: true, control });
     }
   );
   app2.get("/api/school/events", (_req, res) => {

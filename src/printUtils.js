@@ -8,6 +8,12 @@ export async function printIsolatedElement(sourceEl, {
   maxSinglePageHeightPx = 0,
   setupClone,
 } = {}) {
+  if (typeof window !== "undefined" && window.__SCHOOL_SITE_LOCKED__) {
+    if (typeof window.__SCHOOL_SITE_LOCKED_NOTIFY__ === "function") {
+      window.__SCHOOL_SITE_LOCKED_NOTIFY__("download");
+    }
+    return;
+  }
   if (!sourceEl || typeof document === "undefined") return;
 
   if (document.fonts && document.fonts.ready) {

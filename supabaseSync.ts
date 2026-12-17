@@ -466,7 +466,7 @@ export async function loadPublicSnapshot() {
       extraActsRes.rows
     );
 
-    const [teacherMetaMap, savedRoutine, savedYearState, savedExamSeatPlans, savedCirculars, savedHomework, savedAchievements, savedDevProfile, savedLeadershipProfiles, savedSiteBranding, savedClassVis] = await Promise.all([
+    const [teacherMetaMap, savedRoutine, savedYearState, savedExamSeatPlans, savedCirculars, savedHomework, savedAchievements, savedDevProfile, savedLeadershipProfiles, savedSiteBranding, savedClassVis, savedSiteBillingControl] = await Promise.all([
       loadTeacherMetaMapFromSupabase(client),
       loadRoutineFromSupabase(client),
       loadYearStateFromSupabase(client),
@@ -478,6 +478,7 @@ export async function loadPublicSnapshot() {
       loadLeadershipProfilesFromSupabase(client),
       loadSiteBrandingFromSupabase(client),
       loadClassVisibilityFromSupabase(client),
+      loadSiteBillingControlFromSupabase(client),
     ]);
 
     const visById = savedClassVis?.byId || {};
@@ -530,6 +531,7 @@ export async function loadPublicSnapshot() {
         ...(savedDevProfile ? { developerProfile: savedDevProfile } : {}),
         ...(savedLeadershipProfiles ? { leadershipProfiles: savedLeadershipProfiles } : {}),
         ...(savedSiteBranding ? { siteBranding: savedSiteBranding } : {}),
+        siteBillingControl: savedSiteBillingControl || { ...DEFAULT_SITE_BILLING_CONTROL },
         classes,
         subjects: subjectsRes.rows.map((r) => ({
           id: String(r.id || ""),
@@ -4932,6 +4934,100 @@ export async function renameStudentUserIdInSupabase(
     // Non-fatal
   }
 }
+
+export interface SiteBillingControl {
+  billingNotice: boolean;
+  finalLock: boolean;
+  updatedAt: string;
+  updatedBy: string;
+}
+
+export const DEFAULT_SITE_BILLING_CONTROL: SiteBillingControl = {
+  billingNotice: false,
+  finalLock: false,
+  updatedAt: "",
+  updatedBy: "",
+};
+
+export function sanitizeSiteBillingControl(
+  raw: unknown,
+  fallbackBase?: Partial<SiteBillingControl> | null
+): SiteBillingControl {
+  const src = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
+  const fb =
+    fallbackBase && typeof fallbackBase === "object"
+      ? fallbackBase
+      : DEFAULT_SITE_BILLING_CONTROL;
+  return {
+    billingNotice: "billingNotice" in src ? Boolean(src.billingNotice) : Boolean(fb.billingNotice),
+    finalLock: "finalLock" in src ? Boolean(src.finalLock) : Boolean(fb.finalLock),
+    updatedAt:
+      typeof src.updatedAt === "string"
+        ? src.updatedAt.trim().slice(0, 64)
+        : String(fb.updatedAt || ""),
+    updatedBy:
+      typeof src.updatedBy === "string"
+        ? src.updatedBy.trim().slice(0, 160)
+        : String(fb.updatedBy || ""),
+  };
+}
+
+export async function loadSiteBillingControlFromSupabase(
+  clientArg?: SupabaseClient | null
+): Promise<SiteBillingControl | null> {
+  const client = clientArg || getSupabaseClient();
+  if (!client) return null;
+  try {
+    const { data, error } = await client
+      .from("office_docs")
+      .select("id, category, note")
+      .eq("id", "__site_billing_control_v1__")
+      .maybeSingle();
+    if (error || !data || String(data.category || "") !== "__system_site_billing_control__") {
+      return null;
+    }
+    const parsed = JSON.parse(String(data.note || "null"));
+    if (!parsed || typeof parsed !== "object") return null;
+    const rawCtrl =
+      (parsed as Record<string, unknown>).control &&
+      typeof (parsed as Record<string, unknown>).control === "object"
+        ? ((parsed as Record<string, unknown>).control as Record<string, unknown>)
+        : (parsed as Record<string, unknown>);
+    return sanitizeSiteBillingControl(rawCtrl, DEFAULT_SITE_BILLING_CONTROL);
+  } catch {
+    return null;
+  }
+}
+
+export async function saveSiteBillingControlToSupabase(
+  control: Partial<SiteBillingControl>,
+  clientArg?: SupabaseClient | null
+): Promise<boolean> {
+  const client = clientArg || getSupabaseClient();
+  if (!client) return false;
+  try {
+    const now = new Date().toISOString();
+    const clean = sanitizeSiteBillingControl({
+      ...control,
+      updatedAt: control.updatedAt || now,
+    });
+    const { error } = await client.from("office_docs").upsert(
+      {
+        id: "__site_billing_control_v1__",
+        title: "Developer Website Billing & Read-Only Lock Control",
+        category: "__system_site_billing_control__",
+        doc_date: now.slice(0, 10),
+        note: JSON.stringify({ configured: true, updatedAt: now, control: clean }),
+        updated_at: now,
+      },
+      { onConflict: "id" }
+    );
+    return !error;
+  } catch {
+    return false;
+  }
+}
+
 
 
 

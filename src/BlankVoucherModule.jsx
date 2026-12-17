@@ -288,6 +288,10 @@ export default function BlankVoucherModule({ settings = {}, activeYear, toast })
       : `${activePreset.partyBn} (${activePreset.partyEn})`;
 
   const handleDownloadPdf = async () => {
+    if (typeof window !== "undefined" && window.__SCHOOL_SITE_LOCKED__) {
+      window.__SCHOOL_SITE_LOCKED_NOTIFY__?.("download");
+      return;
+    }
     if (downloading || !a4SheetRef.current) return;
     setDownloading(true);
     setDlFeedback({
