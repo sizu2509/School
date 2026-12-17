@@ -1506,7 +1506,10 @@ export default function RoutineModule({
   );
   const teacherById = useMemo(() => new Map(allTeachers.map(t => [t.id, t])), [allTeachers]);
 
-  const schoolClasses = useMemo(() => (data.classes || []).filter(c => c && !c.hidden), [data.classes]);
+  const schoolClasses = useMemo(
+    () => (data.classes || []).filter(c => c && !c.hidden && !(Array.isArray(c.sectionDetails) && c.sectionDetails.length > 0 && c.sectionDetails.every(s => s && s.hidden))),
+    [data.classes]
+  );
   const allSchoolClassNames = useMemo(() => schoolClasses.map(c => c.name), [schoolClasses]);
   const isAllClassesSelected = cfg.selectedClasses === null;
   const selectedClassSet = useMemo(() => {

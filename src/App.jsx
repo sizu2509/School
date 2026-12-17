@@ -69,10 +69,14 @@ import {
   cascadeDeleteStudentRecordsInYear,
   cascadeRenameSubjectInYear,
   isClassHidden,
+  isSectionHidden,
   getHiddenClassNameSet,
+  getHiddenSectionKeySet,
+  isAcademicRecordHidden,
   filterVisibleAcademicClasses,
   filterVisibleAcademicStudents,
-  toggleClassHiddenInClasses
+  toggleClassHiddenInClasses,
+  toggleSectionHiddenInClasses
 } from "./classCascadeUtils.js";
 import {
   LangProvider, useLang, getAppLang, setAppLang, applyDocumentLang, L,
@@ -378,7 +382,8 @@ function buildClassRecord(id, name, sectionDetails, boardBooks, extraActivities,
     const rec = {
       name: (s.name || defSecs[idx] || String(idx + 1)).trim(),
       room: String(s.room || "—").trim(),
-      capacity: +s.capacity || 0
+      capacity: +s.capacity || 0,
+      ...(s.hidden ? { hidden: true } : {})
     };
     if (Array.isArray(s.subjects)) {
       rec.subjects = s.subjects.map((sub, subIdx) => ({
@@ -423,19 +428,24 @@ function defaultClasses() {
     return buildClassRecord("cls-" + (idx + 1), spec.name, details, DEFAULT_BOARD_BOOKS[spec.name], DEFAULT_EXTRA_ACTIVITIES);
   });
 }
-function normalizeClassSections(c) {
+function normalizeClassSections(c, { includeHidden = false } = {}) {
   const defSecs = defaultSectionNamesForClass(c && c.name);
   if (c && Array.isArray(c.sectionDetails)) {
-    return c.sectionDetails.map((sec, idx) => {
+    const mapped = c.sectionDetails.map((sec, idx) => {
       const item = {
         name: sec.name || defSecs[idx] || toBnNum(idx + 1),
         room: sec.room || "—",
-        capacity: +sec.capacity || 0
+        capacity: +sec.capacity || 0,
+        ...(sec.hidden ? { hidden: true } : {})
       };
       if (Array.isArray(sec.subjects)) item.subjects = sec.subjects;
       return item;
     });
+    if (includeHidden) return mapped;
+    if (c.hidden) return [];
+    return mapped.filter(sec => !sec.hidden);
   }
+  if (!includeHidden && c && c.hidden) return [];
   const names = String((c && c.sections) || defSecs.join(", ")).split(",").map(s => s.trim()).filter(Boolean);
   const rooms = String((c && c.room) || "").split(",").map(s => s.trim()).filter(Boolean);
   const totalCap = +(c && c.capacity) || 0;
@@ -1193,10 +1203,11 @@ function collectSchoolCoreSubjects(data) {
     out.push(clean);
   };
   const hiddenClsSet = getHiddenClassNameSet(data && data.classes);
+  const hiddenSecSet = getHiddenSectionKeySet(data && data.classes);
   Object.values(DEFAULT_BOARD_BOOKS).flat().forEach(b => push(b.title));
   DEFAULT_EXTRA_ACTIVITIES.forEach(a => push(a));
   ((data && data.subjects) || []).forEach(s => {
-    if (s && s.classes && s.classes !== "সব শ্রেণি" && hiddenClsSet.has(s.classes)) return;
+    if (s && isAcademicRecordHidden(hiddenClsSet, hiddenSecSet, s.classes === "সব শ্রেণি" ? "" : s.classes, s.section)) return;
     push(s && s.name);
   });
   ((data && data.classes) || []).filter(c => c && !c.hidden).forEach(c => {
@@ -5773,6 +5784,7 @@ function Console({
 
   const S = data.settings;
   const hiddenClassSet = useMemo(() => getHiddenClassNameSet(data.classes), [data.classes]);
+  const hiddenSectionSet = useMemo(() => getHiddenSectionKeySet(data.classes), [data.classes]);
   const visibleAcademicClasses = useMemo(() => filterVisibleAcademicClasses(data.classes), [data.classes]);
   const academicStudents = useMemo(() => filterVisibleAcademicStudents(data.students, data.classes), [data.students, data.classes]);
   const collected = data.students.reduce((a, x) => a + (+x.paid || 0), 0);
@@ -5782,7 +5794,7 @@ function Console({
     if (a && a.date && /^\d{4}/.test(String(a.date))) return normalizeYearId(String(a.date).slice(0, 4));
     return curYr;
   };
-  const pendingAdm = (data.admissions || []).filter(a => a.status === "pending" && !hiddenClassSet.has(a.cls));
+  const pendingAdm = (data.admissions || []).filter(a => a.status === "pending" && !isAcademicRecordHidden(hiddenClassSet, hiddenSectionSet, a.cls, a.section));
   const pendingRecruitment = (data.recruitmentApplications || []).filter(r => r.status === "pending");
   const curYrPendingAdm = pendingAdm.filter(a => admYearOf(a) === curYr);
   const curYrApprovedAdm = (data.admissions || []).filter(a => a.status === "approved" && admYearOf(a) === curYr);
@@ -7216,7 +7228,7 @@ function Console({
 
   const buildMeritMap = (summaryFn) => {
     const byClass = new Map();
-    (data.students || []).forEach(st => {
+    academicStudents.forEach(st => {
       const sum = summaryFn(st.id);
       if (!sum) return;
       const clsKey = st.cls || "অন্যান্য";
@@ -7277,8 +7289,8 @@ function Console({
     });
     return merit;
   };
-  const halfYearlyMeritMap = useMemo(() => buildMeritMap(halfYearlySummaryOf), [data.students, data.results]);
-  const annualMeritMap = useMemo(() => buildMeritMap(sid => annualFinalSummaryOf(sid, annualConfig)), [data.students, data.results, annualConfig]);
+  const halfYearlyMeritMap = useMemo(() => buildMeritMap(halfYearlySummaryOf), [academicStudents, data.results]);
+  const annualMeritMap = useMemo(() => buildMeritMap(sid => annualFinalSummaryOf(sid, annualConfig)), [academicStudents, data.results, annualConfig]);
 
   const resClassOptions = useMemo(() => classOptionsOf(data), [data.classes]);
   const resSectionOptions = useMemo(() => {
@@ -8626,7 +8638,7 @@ function Console({
               case "students": return `${fmtNum(academicStudents.length, lang)} ${L("জন", "total")}`;
               case "teachers": return `${fmtNum(data.teachers.length, lang)} ${L("জন", "total")}`;
               case "classes": return `${fmtNum(visibleAcademicClasses.length, lang)} ${L("শ্রেণি", "classes")}`;
-              case "admissions": return pendingAdm.length > 0 ? `${fmtNum(pendingAdm.length, lang)} ${L("অপেক্ষমান", "pending")}` : `${fmtNum((data.admissions || []).filter(a => !hiddenClassSet.has(a.cls)).length, lang)} ${L("টি", "items")}`;
+              case "admissions": return pendingAdm.length > 0 ? `${fmtNum(pendingAdm.length, lang)} ${L("অপেক্ষমান", "pending")}` : `${fmtNum((data.admissions || []).filter(a => !isAcademicRecordHidden(hiddenClassSet, hiddenSectionSet, a.cls, a.section)).length, lang)} ${L("টি", "items")}`;
               case "fees": return taka(dues);
               case "financial-accounts": return `${fmtNum((data.financialAccounts || []).length, lang)} ${L("এন্ট্রি", "entries")}`;
               case "expenses": return taka(officeExpTotal);
@@ -9385,7 +9397,7 @@ function Console({
           );
         })()}
         {mod === "dashboard" && !isStudent && (() => {
-          const visibleSubjectCount = (data.subjects || []).filter(sb => !sb?.classes || sb.classes === "সব শ্রেণি" || !hiddenClassSet.has(sb.classes)).length;
+          const visibleSubjectCount = (data.subjects || []).filter(sb => !isAcademicRecordHidden(hiddenClassSet, hiddenSectionSet, sb?.classes === "সব শ্রেণি" ? "" : sb?.classes, sb?.section)).length;
           const primaryTiles = [
             { key: "stu", mod: "students", tone: "tone-emerald", icon: "🎓", label: L("মোট শিক্ষার্থী", "Students"), val: fmtNum(academicStudents.length, lang) },
             { key: "tch", mod: "teachers", tone: "tone-blue", icon: "👩‍🏫", label: L("শিক্ষক", "Teachers"), val: fmtNum(data.teachers.length, lang) },
@@ -9433,11 +9445,17 @@ function Console({
             const cl = sep >= 0 ? k.slice(sep + 1) : "";
             return !hiddenClassSet.has(cl);
           });
+          const hiddenStuIdSet = new Set(
+            (data.students || [])
+              .filter(s => s && isAcademicRecordHidden(hiddenClassSet, hiddenSectionSet, s.cls, s.section || "ক"))
+              .map(s => s.id)
+          );
           let markedToday = 0;
           let presentToday = 0;
           todayAttKeys.forEach(k => {
             const rec = (data.attendance && data.attendance[k]) || {};
-            Object.values(rec).forEach(st => {
+            Object.entries(rec).forEach(([sid, st]) => {
+              if (hiddenStuIdSet.has(sid)) return;
               if (st === "P" || st === "A") markedToday += 1;
               if (st === "P") presentToday += 1;
             });
@@ -9667,13 +9685,13 @@ function Console({
             if (!clsVal || clsVal === "সব") {
               return Array.from(new Set([
                 ...visibleAcademicClasses.flatMap(c => normalizeClassSections(c).map(s => s.name)),
-                ...(data.admissions || []).filter(x => !hiddenClassSet.has(x.cls)).map(x => x.section).filter(Boolean),
+                ...(data.admissions || []).filter(x => !isAcademicRecordHidden(hiddenClassSet, hiddenSectionSet, x.cls, x.section)).map(x => x.section).filter(Boolean),
                 ...academicStudents.map(x => x.section).filter(Boolean),
               ]));
             }
             const matched = visibleAcademicClasses.find(c => c.name === clsVal);
             const secs = matched ? normalizeClassSections(matched).map(s => s.name) : [];
-            const fromAdm = (data.admissions || []).filter(x => x.cls === clsVal && !hiddenClassSet.has(x.cls)).map(x => x.section).filter(Boolean);
+            const fromAdm = (data.admissions || []).filter(x => x.cls === clsVal && !isAcademicRecordHidden(hiddenClassSet, hiddenSectionSet, x.cls, x.section)).map(x => x.section).filter(Boolean);
             const fromStu = academicStudents.filter(x => x.cls === clsVal).map(x => x.section).filter(Boolean);
             return Array.from(new Set([...secs, ...fromAdm, ...fromStu]));
           };
@@ -9692,7 +9710,7 @@ function Console({
               || (a.phone || "").toLowerCase().includes(q);
           });
 
-          const fullInfoEntries = buildFullInfoEntriesForDataset(data, curYr, data.admissions || []).filter(e => !hiddenClassSet.has(e.cls));
+          const fullInfoEntries = buildFullInfoEntriesForDataset(data, curYr, data.admissions || []).filter(e => !isAcademicRecordHidden(hiddenClassSet, hiddenSectionSet, e.cls, e.section));
           const fullInfoClsOpts = Array.from(new Set([...allClassOpts, ...fullInfoEntries.map(e => e.cls).filter(Boolean)]));
           const fullInfoSecOpts = sectionsForCls(fullInfoClassFilter);
           const filteredFullInfoEntries = fullInfoEntries.filter(e => {
@@ -10944,7 +10962,8 @@ function Console({
               {data.classes.length === 0 && <p style={{ color: "var(--muted)" }}>{L("কোনো শ্রেণি নেই।", "No classes yet.")}</p>}
               {data.classes.map(c => {
                 const isHiddenCls = isClassHidden(c);
-                const secs = normalizeClassSections(c);
+                const secs = normalizeClassSections(c, { includeHidden: true });
+                const hiddenSecCount = secs.filter(s => isSectionHidden(s)).length;
                 const books = normalizeBoardBooks(c);
                 const activities = normalizeExtraActivities(c);
                 const isStream = isGroupClass(c.name) || secs.some(s => GROUP_SECTION_NAMES.includes(s.name));
@@ -10988,6 +11007,36 @@ function Console({
                         )
                   );
                 };
+                const toggleHideThisSection = secIdx => {
+                  const targetSec = secs[secIdx];
+                  if (!targetSec) return;
+                  const result = toggleSectionHiddenInClasses(data.classes, c.id, secIdx);
+                  setData(prev => ({
+                    ...prev,
+                    classes: toggleSectionHiddenInClasses(prev.classes, c.id, secIdx).nextClasses,
+                    ...(curYr === "2026" ? { seed2026Done: true, _userModified2026: true } : {}),
+                  }));
+                  if (result.nextHidden) {
+                    syncFiltersAfterCascade({
+                      removedClass: c.name,
+                      removedSection: targetSec.name,
+                      nextClasses: result.nextClasses,
+                    });
+                  }
+                  if (onMarkYearStateDirty) onMarkYearStateDirty();
+                  if (onFlushSyncNow) onFlushSyncNow();
+                  toast(
+                    result.nextHidden
+                      ? L(
+                          `"${c.name} (${targetSec.name})" শাখা সকল অ্যাকাডেমিক অপশন ও ওয়েবসাইট থেকে হাইড করা হয়েছে — অফিস অ্যাক্টিভিটিস ও আর্থিক হিসাব সম্পূর্ণ সক্রিয় আছে`,
+                          `Section "${tClass(c.name, "en")} (${tSection(targetSec.name, "en")})" hidden from academic options & website — Office Activities & financial accounts remain active`
+                        )
+                      : L(
+                          `"${c.name} (${targetSec.name})" শাখা পুনরায় অ্যাকাডেমিক অপশনে ও ওয়েবসাইটে দেখানো হচ্ছে`,
+                          `Section "${tClass(c.name, "en")} (${tSection(targetSec.name, "en")})" is now visible again in academic options & website`
+                        )
+                  );
+                };
                 const subjectSuggestions = Array.from(new Set([
                   ...data.subjects.filter(sb => sb.classes === c.name || sb.classes === "সব শ্রেণি").map(sb => sb.name),
                   ...books.map(b => b.title),
@@ -11005,11 +11054,15 @@ function Console({
                               `${(isStream ? "Group-based " : "")}${fmtNum(secs.length, lang)} sections · Seats ${fmtNum(totalCap, lang)} · ${fmtNum(stuCount, lang)} students`
                             )}
                           </span>
-                          {isHiddenCls && (
+                          {isHiddenCls ? (
                             <span className="pill pill-warn" style={{ marginLeft: 6 }}>
                               🙈 {L("লুকানো (অ্যাকাডেমিক) · অফিস হিসাব সক্রিয়", "Hidden (Academic) · Office Accounts Active")}
                             </span>
-                          )}
+                          ) : hiddenSecCount > 0 ? (
+                            <span className="pill pill-warn" style={{ marginLeft: 6 }}>
+                              🙈 {L(`${fmtNum(hiddenSecCount, lang)}টি শাখা লুকানো · অফিস হিসাব সক্রিয়`, `${fmtNum(hiddenSecCount, lang)} section(s) hidden · Office Active`)}
+                            </span>
+                          ) : null}
                         </h3>
                         <span style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
                           {canEditMod("classes") && (
@@ -11035,6 +11088,7 @@ function Console({
                         {secs.map((sec, idx) => {
                           const secKey = c.id + "::" + idx;
                           const isExpanded = openSecKey === secKey;
+                          const isHiddenSec = isSectionHidden(sec);
                           const secSubs = normalizeSectionSubjects(c, sec, data.subjects);
                           const acadSubs = secSubs.filter(sub => sub.group !== "এক্সট্রা অ্যাকটিভিটিস");
                           const actSubs = secSubs.filter(sub => sub.group === "এক্সট্রা অ্যাকটিভিটিস");
@@ -11060,7 +11114,8 @@ function Console({
                           return (
                             <div key={idx} data-sec-key={secKey} style={{
                               borderRadius: 7, background: "var(--surface2)",
-                              border: isExpanded ? "2px solid var(--brand)" : "1px solid var(--line)"
+                              opacity: isHiddenSec ? 0.82 : 1,
+                              border: isExpanded ? "2px solid var(--brand)" : (isHiddenSec ? "1.5px solid var(--warn)" : "1px solid var(--line)")
                             }}>
                               <div
                                 role="button"
@@ -11082,6 +11137,11 @@ function Console({
                                 <span style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
                                   <b>{isExpanded ? "▾ " : "▸ "}{isStream ? L("বিভাগ: ", "Group: ") : L("শাখা ", "Section ")}{tSection(sec.name, lang)}</b>
                                   <span>— {L("রুম নং", "Room")}: {fmtNum(sec.room, lang)} · {L("আসন সংখ্যা", "Seats")}: {fmtNum(sec.capacity, lang)}</span>
+                                  {isHiddenSec && (
+                                    <span className="pill pill-warn" style={{ fontSize: "11px" }}>
+                                      🙈 {L("লুকানো (অ্যাকাডেমিক)", "Hidden (Academic)")}
+                                    </span>
+                                  )}
                                   <button
                                     type="button"
                                     onClick={e => { e.stopPropagation(); toggleExpand(); }}
@@ -11115,6 +11175,19 @@ function Console({
                                       ))}
                                     </select>
                                   </span>
+                                  {canEditMod("classes") && (
+                                    <button
+                                      type="button"
+                                      className="mini-btn"
+                                      style={isHiddenSec ? { background: "var(--brand-soft)", color: "var(--brand-dark)", borderColor: "var(--brand)" } : { background: "var(--accent-soft)", color: "var(--ink)", borderColor: "var(--warn)" }}
+                                      onClick={() => toggleHideThisSection(idx)}
+                                      title={isHiddenSec
+                                        ? L("এই শাখাটি পুনরায় সকল অ্যাকাডেমিক অপশন ও ওয়েবসাইটে দেখান", "Unhide section in all academic options & website")
+                                        : L("এই শাখাটি সকল অ্যাকাডেমিক অপশন ও ওয়েবসাইট থেকে হাইড করুন (অফিস আর্থিক হিসাব থাকবে)", "Hide section from academic options & website (keep Office financial accounts)")}
+                                    >
+                                      {isHiddenSec ? L("👁 দেখান", "👁 Unhide") : L("🙈 হাইড", "🙈 Hide")}
+                                    </button>
+                                  )}
                                   {canEditMod("classes") && <button type="button" className="mini-btn" onClick={() => setSectionModal({ clsId: c.id, idx, initial: sec })}>{L("সম্পাদনা", "Edit")}</button>}
                                   {canDeleteMod("classes") && <button type="button" className="mini-btn red" onClick={() => deleteSectionAt(idx)}>{L("মুছুন", "Delete")}</button>}
                                 </span>
@@ -11454,7 +11527,7 @@ function Console({
                       ...((classBookFilter !== "সব"
                         ? (visibleAcademicClasses.find(c => c.name === classBookFilter) ? normalizeClassSections(visibleAcademicClasses.find(c => c.name === classBookFilter)).map(s => s.name) : [])
                         : visibleAcademicClasses.flatMap(c => normalizeClassSections(c).map(s => s.name)))),
-                      ...data.subjects.filter(sb => !sb.classes || sb.classes === "সব শ্রেণি" || !hiddenClassSet.has(sb.classes)).map(sb => sb.section).filter(s => s && s !== "সব শাখা")
+                      ...data.subjects.filter(sb => !isAcademicRecordHidden(hiddenClassSet, hiddenSectionSet, sb.classes === "সব শ্রেণি" ? "" : sb.classes, sb.section)).map(sb => sb.section).filter(s => s && s !== "সব শাখা")
                     ])).map(sn => <option key={sn} value={sn}>{tSection(sn, lang)}</option>)}
                   </select>
                   {canEditMod("classes") && <button className="mini-btn" onClick={() => { setEditSubject(null); setSubjectForm(true); }}>{L("+ যোগ", "+ Add")}</button>}
@@ -11462,7 +11535,7 @@ function Console({
               </div>
               {(() => {
                 const list = data.subjects.filter(sb => {
-                  if (sb.classes && sb.classes !== "সব শ্রেণি" && hiddenClassSet.has(sb.classes)) return false;
+                  if (isAcademicRecordHidden(hiddenClassSet, hiddenSectionSet, sb.classes === "সব শ্রেণি" ? "" : sb.classes, sb.section)) return false;
                   const matchCls = classBookFilter === "সব" || sb.classes === classBookFilter || sb.classes === "সব শ্রেণি";
                   const sbSec = sb.section || "সব শাখা";
                   const matchSec = classBookSectionFilter === "সব" || sbSec === classBookSectionFilter || sbSec === "সব শাখা";
@@ -12089,7 +12162,7 @@ function Console({
                     <select value={resClass} onChange={e => onChangeResClass(e.target.value)}>
                       <option value="">{L("— শ্রেণি নির্বাচন করুন —", "— Select Class —")}</option>
                       {resClassOptions.map(cName => {
-                        const cnt = data.students.filter(s => s.cls === cName).length;
+                        const cnt = academicStudents.filter(s => s.cls === cName).length;
                         return <option key={cName} value={cName}>{tClass(cName, lang)} ({L(`${fmtNum(cnt, lang)} জন`, `${fmtNum(cnt, lang)} students`)})</option>;
                       })}
                     </select>
@@ -12100,10 +12173,10 @@ function Console({
                     <select value={resSection} onChange={e => onChangeResSection(e.target.value)} disabled={!resClass}>
                       <option value="">{resClass ? L("— শাখা নির্বাচন করুন —", "— Select Section —") : L("আগে শ্রেণি নির্বাচন করুন", "Select class first")}</option>
                       {resClass && resSectionOptions.map(secName => {
-                        const cnt = data.students.filter(s => s.cls === resClass && (s.section || "ক") === secName).length;
+                        const cnt = academicStudents.filter(s => s.cls === resClass && (s.section || "ক") === secName).length;
                         return <option key={secName} value={secName}>{tSection(secName, lang)} ({L(`${fmtNum(cnt, lang)} জন`, `${fmtNum(cnt, lang)} students`)})</option>;
                       })}
-                      {resClass && resSectionOptions.length > 1 && <option value="সব শাখা">{L(`সব শাখা (${fmtNum(data.students.filter(s => s.cls === resClass).length, lang)} জন)`, `All Sections (${fmtNum(data.students.filter(s => s.cls === resClass).length, lang)} students)`)}</option>}
+                      {resClass && resSectionOptions.length > 1 && <option value="সব শাখা">{L(`সব শাখা (${fmtNum(academicStudents.filter(s => s.cls === resClass).length, lang)} জন)`, `All Sections (${fmtNum(academicStudents.filter(s => s.cls === resClass).length, lang)} students)`)}</option>}
                     </select>
                   </div>
 
@@ -12830,7 +12903,7 @@ function Console({
         })()}
 
         {mod === "admissions" && (() => {
-          const visibleAdmissions = (data.admissions || []).filter(a => !hiddenClassSet.has(a.cls));
+          const visibleAdmissions = (data.admissions || []).filter(a => !isAcademicRecordHidden(hiddenClassSet, hiddenSectionSet, a.cls, a.section));
           return <div>
           <h1>{L("ভর্তি আবেদন", "Admission Applications")}</h1>
           <div className="toolbar">
@@ -14380,7 +14453,7 @@ function Console({
             initial={sectionModal.initial}
             close={() => setSectionModal(null)}
             save={sec => {
-              const curSecs = normalizeClassSections(targetCls);
+              const curSecs = normalizeClassSections(targetCls, { includeHidden: true });
               const oldSec = sectionModal.idx >= 0 ? curSecs[sectionModal.idx] : null;
               const nextSecs = sectionModal.idx >= 0
                 ? curSecs.map((s, i) => i === sectionModal.idx ? sec : s)
@@ -14440,7 +14513,7 @@ function Console({
                     books = [...books, { title: updatedSb.name, group: updatedSb.group || "সাধারণ" }];
                   }
                 }
-                const nextSecs = normalizeClassSections(c).map(sec => {
+                const nextSecs = normalizeClassSections(c, { includeHidden: true }).map(sec => {
                   if (!Array.isArray(sec.subjects)) return sec;
                   const oldApplied = subjectAppliesToSection(editSubject, c.name, sec.name);
                   const newApplied = subjectAppliesToSection(updatedSb, c.name, sec.name);
@@ -14494,7 +14567,7 @@ function Console({
               const nextSubjects = [...data.subjects, newSb];
               const nextClasses = data.classes.map(c => {
                 if (newSb.classes !== "সব শ্রেণি" && newSb.classes !== c.name) return c;
-                const nextSecs = normalizeClassSections(c).map(sec => {
+                const nextSecs = normalizeClassSections(c, { includeHidden: true }).map(sec => {
                   if (!Array.isArray(sec.subjects)) return sec;
                   if (!subjectAppliesToSection(newSb, c.name, sec.name)) return sec;
                   const already = sec.subjects.some(item => item.name === newSb.name && item.group === newSb.group);
@@ -15308,7 +15381,7 @@ function BulkImportModal({ type, classes, allSubjects, defaultClass, defaultSect
 function ClassForm({ initial, close, save }) {
   const { lang, L } = useLang();
   const initSecs = initial
-    ? normalizeClassSections(initial).map(s => ({ ...s, _origName: String(s.name || "").trim() }))
+    ? normalizeClassSections(initial, { includeHidden: true }).map(s => ({ ...s, _origName: String(s.name || "").trim() }))
     : SECTION_NAMES.map((nm, i) => ({ name: nm, room: String(101 + i), capacity: 40 }));
   const initBooks = useMemo(() => (initial ? normalizeBoardBooks(initial) : []), [initial]);
   const initActs = useMemo(() => (initial ? normalizeExtraActivities(initial) : [...DEFAULT_EXTRA_ACTIVITIES]), [initial]);
@@ -15340,6 +15413,7 @@ function ClassForm({ initial, close, save }) {
       capacity: (prev[i] && prev[i].capacity != null) ? prev[i].capacity : 40
     };
     if (prev[i] && Array.isArray(prev[i].subjects)) item.subjects = prev[i].subjects;
+    if (prev[i] && prev[i].hidden) item.hidden = true;
     return item;
   }));
   const toggleAct = act => setExtraActs(prev => prev.includes(act) ? prev.filter(x => x !== act) : [...prev, act]);
@@ -17393,9 +17467,10 @@ function FullInfoDownloadModal({
   }, [selectedYear, curYr, yearSnapshots, data]);
 
   const hiddenClsSet = useMemo(() => getHiddenClassNameSet(targetDataset.classes), [targetDataset.classes]);
+  const hiddenSecSet = useMemo(() => getHiddenSectionKeySet(targetDataset.classes), [targetDataset.classes]);
   const allEntries = useMemo(
-    () => buildFullInfoEntriesForDataset(targetDataset, selectedYear, data.admissions || []).filter(e => !hiddenClsSet.has(e.cls)),
-    [targetDataset, selectedYear, data.admissions, hiddenClsSet]
+    () => buildFullInfoEntriesForDataset(targetDataset, selectedYear, data.admissions || []).filter(e => !isAcademicRecordHidden(hiddenClsSet, hiddenSecSet, e.cls, e.section)),
+    [targetDataset, selectedYear, data.admissions, hiddenClsSet, hiddenSecSet]
   );
 
   const classOpts = useMemo(
@@ -17713,6 +17788,7 @@ function QrAttendanceDevice({ data, attDate, setAttDate, onScanCode, autoPayload
   const [camError, setCamError] = useState("");
   const [manualCode, setManualCode] = useState("");
   const hiddenClsSet = useMemo(() => getHiddenClassNameSet(data.classes), [data.classes]);
+  const hiddenSecSet = useMemo(() => getHiddenSectionKeySet(data.classes), [data.classes]);
   const [quickClass, setQuickClass] = useState(() => (classOptionsOf(data)[0] || ""));
   const [quickStudentId, setQuickStudentId] = useState("");
   const [lastResult, setLastResult] = useState(null);
@@ -17723,11 +17799,11 @@ function QrAttendanceDevice({ data, attDate, setAttDate, onScanCode, autoPayload
   const lastScanCooldownRef = useRef({ code: "", ts: 0 });
 
   const combinedLogs = useMemo(() => {
-    const stuById = new Map((data.students || []).filter(s => s && !hiddenClsSet.has(s.cls)).map(s => [s.id, s]));
+    const stuById = new Map((data.students || []).filter(s => s && !isAcademicRecordHidden(hiddenClsSet, hiddenSecSet, s.cls, s.section || "ক")).map(s => [s.id, s]));
     const persisted = [];
     const seen = new Set();
     for (const item of scanLogs) {
-      if (item && item.date === attDate && item.student && !hiddenClsSet.has(item.student.cls) && !seen.has(item.student.id)) {
+      if (item && item.date === attDate && item.student && !isAcademicRecordHidden(hiddenClsSet, hiddenSecSet, item.student.cls, item.student.section || "ক") && !seen.has(item.student.id)) {
         seen.add(item.student.id);
         persisted.push(item);
       }
@@ -17748,7 +17824,7 @@ function QrAttendanceDevice({ data, attDate, setAttDate, onScanCode, autoPayload
       });
     });
     return persisted;
-  }, [scanLogs, data.attendance, data.attendanceTimes, data.students, attDate, hiddenClsSet]);
+  }, [scanLogs, data.attendance, data.attendanceTimes, data.students, attDate, hiddenClsSet, hiddenSecSet]);
 
   const handleDecoded = raw => {
     const code = String(raw || "").trim();
@@ -17929,7 +18005,7 @@ function QrAttendanceDevice({ data, attDate, setAttDate, onScanCode, autoPayload
             <select style={{ flex: 1, minWidth: 170 }} value={quickStudentId} onChange={e => setQuickStudentId(e.target.value)}>
               <option value="">— {L("শিক্ষার্থী বাছুন", "Select Student")} —</option>
               {(data.students || [])
-                .filter(s => s && s.cls === quickClass && !hiddenClsSet.has(s.cls))
+                .filter(s => s && s.cls === quickClass && !isAcademicRecordHidden(hiddenClsSet, hiddenSecSet, s.cls, s.section || "ক"))
                 .slice()
                 .sort((a, b) => (+a.roll || 0) - (+b.roll || 0))
                 .map(s => (

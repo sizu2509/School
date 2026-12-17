@@ -2888,18 +2888,34 @@ export function createApiApp(): express.Express {
         Array.isArray(localStore.subjects) ||
         localStore.yearState
       );
-      const offlineHiddenSet = new Set(
-        (Array.isArray(localStore.classes) ? localStore.classes : [])
-          .filter((c) => Boolean(c && (c as Record<string, unknown>).hidden))
-          .map((c) => String((c as Record<string, unknown>).name || "").trim().replace(/\s+/g, " "))
-          .filter(Boolean)
-      );
+      const offlineHiddenSet = new Set<string>();
+      const offlineHiddenSecSet = new Set<string>();
+      for (const c of (Array.isArray(localStore.classes) ? localStore.classes : [])) {
+        if (!c || typeof c !== "object") continue;
+        const cr = c as Record<string, unknown>;
+        const cname = String(cr.name || "").trim().replace(/\s+/g, " ");
+        if (!cname) continue;
+        const sd = Array.isArray(cr.sectionDetails) ? (cr.sectionDetails as Record<string, unknown>[]) : [];
+        const allSecsHidden = sd.length > 0 && sd.every((sec) => Boolean(sec && sec.hidden));
+        if (Boolean(cr.hidden) || allSecsHidden) {
+          offlineHiddenSet.add(cname);
+        }
+        for (const sec of sd) {
+          const sn = String(sec?.name || "").trim().replace(/\s+/g, " ");
+          if (sn && (offlineHiddenSet.has(cname) || Boolean(sec?.hidden))) {
+            offlineHiddenSecSet.add(`${cname}::${sn}`);
+          }
+        }
+      }
       const offlineClassCounts: Record<string, number> = {};
       let offlineVisibleStuCount = 0;
       for (const s of (Array.isArray(localStore.students) ? localStore.students : [])) {
-        const cn = String((s as Record<string, unknown>)?.cls || "").trim().replace(/\s+/g, " ");
+        const sr = (s || {}) as Record<string, unknown>;
+        const cn = String(sr.cls || "").trim().replace(/\s+/g, " ");
+        const sn = String(sr.section || "ক").trim().replace(/\s+/g, " ") || "ক";
+        if (cn && (offlineHiddenSet.has(cn) || offlineHiddenSecSet.has(`${cn}::${sn}`))) continue;
         if (cn) offlineClassCounts[cn] = (offlineClassCounts[cn] || 0) + 1;
-        if (!cn || !offlineHiddenSet.has(cn)) offlineVisibleStuCount += 1;
+        offlineVisibleStuCount += 1;
       }
       const offlineData = offlineHasData
         ? {

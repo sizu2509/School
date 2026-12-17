@@ -433,6 +433,7 @@ function defaultSectionsForClassRecord(c) {
     return c.sectionDetails.map((s, idx) => ({
       name: String((s && s.name) || (idx + 1)).trim(),
       capacity: +((s && s.capacity) || 0),
+      ...(s && s.hidden ? { hidden: true } : {}),
     }));
   }
   const clsName = String((c && c.name) || "").trim();
@@ -523,10 +524,12 @@ export function buildTenFullInfoStudentsData({
   let seq = keptStudents.length;
 
   (classes || []).forEach((clsRec, cIdx) => {
+    if (!clsRec || clsRec.hidden) return;
     const clsName = clsRec.name;
     const secs = defaultSectionsForClassRecord(clsRec);
 
     secs.forEach((sec, sIdx) => {
+      if (!sec || sec.hidden) return;
       const targetCount = useCapacity ? Math.max(perSectionTarget, +sec.capacity || 0) : perSectionTarget;
       const inSec = keptStudents.filter(s => s.cls === clsName && (s.section || "ক") === sec.name);
       const usedRolls = new Set(inSec.map(s => +s.roll || 0).filter(r => r > 0));

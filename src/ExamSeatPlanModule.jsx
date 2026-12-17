@@ -274,19 +274,34 @@ export default function ExamSeatPlanModule({
   const [singlePrintAdmitId, setSinglePrintAdmitId] = useState("");
 
   const visibleClasses = useMemo(
-    () => (data?.classes || []).filter(c => c && !c.hidden),
+    () => (data?.classes || []).filter(c => c && !c.hidden && !(Array.isArray(c.sectionDetails) && c.sectionDetails.length > 0 && c.sectionDetails.every(s => s && s.hidden))),
     [data?.classes]
   );
-  const hiddenClsSet = useMemo(() => {
-    const s = new Set();
+  const { hiddenClsSet, hiddenSecSet } = useMemo(() => {
+    const clsSet = new Set();
+    const secSet = new Set();
+    const norm = v => String(v || "").trim().replace(/\s+/g, " ");
     (data?.classes || []).forEach(c => {
-      if (c && c.hidden && c.name) s.add(String(c.name).trim().replace(/\s+/g, " "));
+      if (!c || !c.name) return;
+      const cn = norm(c.name);
+      const sd = Array.isArray(c.sectionDetails) ? c.sectionDetails : [];
+      const allSecsHidden = sd.length > 0 && sd.every(s => s && s.hidden);
+      if (c.hidden || allSecsHidden) clsSet.add(cn);
+      sd.forEach(s => {
+        const sn = norm(s?.name);
+        if (sn && (c.hidden || (s && s.hidden))) secSet.add(`${cn}::${sn}`);
+      });
     });
-    return s;
+    return { hiddenClsSet: clsSet, hiddenSecSet: secSet };
   }, [data?.classes]);
   const visibleStudents = useMemo(
-    () => (data?.students || []).filter(s => s && !hiddenClsSet.has(String(s.cls || "").trim().replace(/\s+/g, " "))),
-    [data?.students, hiddenClsSet]
+    () => (data?.students || []).filter(s => {
+      if (!s) return false;
+      const cn = String(s.cls || "").trim().replace(/\s+/g, " ");
+      const sn = String(s.section || "ক").trim().replace(/\s+/g, " ") || "ক";
+      return !hiddenClsSet.has(cn) && !hiddenSecSet.has(`${cn}::${sn}`);
+    }),
+    [data?.students, hiddenClsSet, hiddenSecSet]
   );
 
   // Keep selCls valid when classes change
@@ -421,11 +436,16 @@ export default function ExamSeatPlanModule({
       });
   }, [visibleStudents, selCls, selSection, stuSearch]);
 
-  // Current allocations normalized + joined with student photo/name (excluding academically hidden classes)
+  // Current allocations normalized + joined with student photo/name (excluding academically hidden classes & sections)
   const allocations = useMemo(() => {
     const raw = Array.isArray(activePlan?.seatAllocations) ? activePlan.seatAllocations : [];
     return raw
-      .filter(a => a && !hiddenClsSet.has(String(a.cls || "").trim().replace(/\s+/g, " ")))
+      .filter(a => {
+        if (!a) return false;
+        const cn = String(a.cls || "").trim().replace(/\s+/g, " ");
+        const sn = String(a.section || "ক").trim().replace(/\s+/g, " ") || "ক";
+        return !hiddenClsSet.has(cn) && !hiddenSecSet.has(`${cn}::${sn}`);
+      })
       .map(a => {
       const live = studentById.get(a.studentId);
       return {
@@ -439,7 +459,7 @@ export default function ExamSeatPlanModule({
         phone: live ? live.phone : (a.phone || ""),
       };
     });
-  }, [activePlan?.seatAllocations, studentById]);
+  }, [activePlan?.seatAllocations, studentById, hiddenClsSet, hiddenSecSet]);
 
   const allocByStudentId = useMemo(() => {
     const map = new Map();
@@ -476,6 +496,14 @@ export default function ExamSeatPlanModule({
   const routineItems = useMemo(() => {
     const raw = Array.isArray(activePlan?.routineItems) ? activePlan.routineItems : [];
     return raw
+      .filter(it => {
+        if (!it) return false;
+        const cn = String(it.cls || "").trim().replace(/\s+/g, " ");
+        const sn = String(it.section || "").trim().replace(/\s+/g, " ");
+        if (hiddenClsSet.has(cn)) return false;
+        if (sn && sn !== "সব শাখা" && sn !== "সব বিভাগ" && hiddenSecSet.has(`${cn}::${sn}`)) return false;
+        return true;
+      })
       .slice()
       .sort((a, b) => {
         const dCmp = String(a.date || "").localeCompare(String(b.date || ""));
@@ -484,7 +512,7 @@ export default function ExamSeatPlanModule({
         if (tCmp !== 0) return tCmp;
         return String(a.cls || "").localeCompare(String(b.cls || ""), "bn");
       });
-  }, [activePlan?.routineItems]);
+  }, [activePlan?.routineItems, hiddenClsSet, hiddenSecSet]);
 
   // Non-holiday exam entries (for Attendance Sheets)
   const examRoutineItems = useMemo(

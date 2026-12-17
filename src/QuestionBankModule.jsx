@@ -157,17 +157,37 @@ export default function QuestionBankModule({
 }) {
   const { lang, L } = useLang();
   const curActiveYr = normalizeYearId(activeYear || data?.activeYear || DEFAULT_ACTIVE_YEAR);
-  const hiddenClsSet = useMemo(() => {
-    const s = new Set();
+  const { hiddenClsSet, hiddenSecSet } = useMemo(() => {
+    const clsSet = new Set();
+    const secSet = new Set();
+    const norm = v => String(v || "").trim().replace(/\s+/g, " ");
     (data?.classes || []).forEach(c => {
-      if (c && c.hidden && c.name) s.add(String(c.name).trim().replace(/\s+/g, " "));
+      if (!c || !c.name) return;
+      const cn = norm(c.name);
+      const sd = Array.isArray(c.sectionDetails) ? c.sectionDetails : [];
+      const allSecsHidden = sd.length > 0 && sd.every(s => s && s.hidden);
+      if (c.hidden || allSecsHidden) clsSet.add(cn);
+      sd.forEach(s => {
+        const sn = norm(s?.name);
+        if (sn && (c.hidden || (s && s.hidden))) secSet.add(`${cn}::${sn}`);
+      });
     });
-    return s;
+    return { hiddenClsSet: clsSet, hiddenSecSet: secSet };
   }, [data?.classes]);
-  const visibleClasses = useMemo(() => (data?.classes || []).filter(c => c && !c.hidden), [data?.classes]);
+  const visibleClasses = useMemo(
+    () => (data?.classes || []).filter(c => c && !c.hidden && !(Array.isArray(c.sectionDetails) && c.sectionDetails.length > 0 && c.sectionDetails.every(s => s && s.hidden))),
+    [data?.classes]
+  );
   const questions = useMemo(
-    () => (Array.isArray(data?.questionBank) ? data.questionBank : []).filter(q => q && !hiddenClsSet.has(String(q.cls || "").trim().replace(/\s+/g, " "))),
-    [data?.questionBank, hiddenClsSet]
+    () => (Array.isArray(data?.questionBank) ? data.questionBank : []).filter(q => {
+      if (!q) return false;
+      const cn = String(q.cls || "").trim().replace(/\s+/g, " ");
+      const sn = String(q.section || "").trim().replace(/\s+/g, " ");
+      if (hiddenClsSet.has(cn)) return false;
+      if (sn && sn !== "সব শাখা" && sn !== "সব বিভাগ" && hiddenSecSet.has(`${cn}::${sn}`)) return false;
+      return true;
+    }),
+    [data?.questionBank, hiddenClsSet, hiddenSecSet]
   );
 
   const yearChoices = useMemo(() => {

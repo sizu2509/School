@@ -463,17 +463,37 @@ export function HomeworkPublicSection({
   onOpenConsoleHomework,
 }) {
   const { lang, L } = useLang();
-  const hiddenClsSet = useMemo(() => {
-    const s = new Set();
+  const { hiddenClsSet, hiddenSecSet } = useMemo(() => {
+    const clsSet = new Set();
+    const secSet = new Set();
+    const norm = v => String(v || "").trim().replace(/\s+/g, " ");
     (classes || []).forEach(c => {
-      if (c && c.hidden && c.name) s.add(String(c.name).trim().replace(/\s+/g, " "));
+      if (!c || !c.name) return;
+      const cn = norm(c.name);
+      const sd = Array.isArray(c.sectionDetails) ? c.sectionDetails : [];
+      const allSecsHidden = sd.length > 0 && sd.every(s => s && s.hidden);
+      if (c.hidden || allSecsHidden) clsSet.add(cn);
+      sd.forEach(s => {
+        const sn = norm(s?.name);
+        if (sn && (c.hidden || (s && s.hidden))) secSet.add(`${cn}::${sn}`);
+      });
     });
-    return s;
+    return { hiddenClsSet: clsSet, hiddenSecSet: secSet };
   }, [classes]);
-  const visibleClasses = useMemo(() => (classes || []).filter(c => c && !c.hidden), [classes]);
+  const visibleClasses = useMemo(
+    () => (classes || []).filter(c => c && !c.hidden && !(Array.isArray(c.sectionDetails) && c.sectionDetails.length > 0 && c.sectionDetails.every(s => s && s.hidden))),
+    [classes]
+  );
   const list = useMemo(
-    () => (Array.isArray(homework) ? homework : []).filter(h => h && !hiddenClsSet.has(String(h.cls || "").trim().replace(/\s+/g, " "))),
-    [homework, hiddenClsSet]
+    () => (Array.isArray(homework) ? homework : []).filter(h => {
+      if (!h) return false;
+      const cn = String(h.cls || "").trim().replace(/\s+/g, " ");
+      const sn = String(h.section || "").trim().replace(/\s+/g, " ");
+      if (hiddenClsSet.has(cn)) return false;
+      if (sn && sn !== "সব শাখা" && sn !== "সব বিভাগ" && hiddenSecSet.has(`${cn}::${sn}`)) return false;
+      return true;
+    }),
+    [homework, hiddenClsSet, hiddenSecSet]
   );
 
   const yearOptions = useMemo(() => {
@@ -897,17 +917,37 @@ export default function HomeworkModule({
   const { lang, L } = useLang();
   const allowEdit = !isStudent && canEdit;
   const allowDelete = !isStudent && canDelete;
-  const hiddenClsSet = useMemo(() => {
-    const s = new Set();
+  const { hiddenClsSet, hiddenSecSet } = useMemo(() => {
+    const clsSet = new Set();
+    const secSet = new Set();
+    const norm = v => String(v || "").trim().replace(/\s+/g, " ");
     (data?.classes || []).forEach(c => {
-      if (c && c.hidden && c.name) s.add(String(c.name).trim().replace(/\s+/g, " "));
+      if (!c || !c.name) return;
+      const cn = norm(c.name);
+      const sd = Array.isArray(c.sectionDetails) ? c.sectionDetails : [];
+      const allSecsHidden = sd.length > 0 && sd.every(s => s && s.hidden);
+      if (c.hidden || allSecsHidden) clsSet.add(cn);
+      sd.forEach(s => {
+        const sn = norm(s?.name);
+        if (sn && (c.hidden || (s && s.hidden))) secSet.add(`${cn}::${sn}`);
+      });
     });
-    return s;
+    return { hiddenClsSet: clsSet, hiddenSecSet: secSet };
   }, [data?.classes]);
-  const visibleClasses = useMemo(() => (data?.classes || []).filter(c => c && !c.hidden), [data?.classes]);
+  const visibleClasses = useMemo(
+    () => (data?.classes || []).filter(c => c && !c.hidden && !(Array.isArray(c.sectionDetails) && c.sectionDetails.length > 0 && c.sectionDetails.every(s => s && s.hidden))),
+    [data?.classes]
+  );
   const homeworkList = useMemo(
-    () => (Array.isArray(data?.homework) ? data.homework : []).filter(hw => hw && !hiddenClsSet.has(String(hw.cls || "").trim().replace(/\s+/g, " "))),
-    [data?.homework, hiddenClsSet]
+    () => (Array.isArray(data?.homework) ? data.homework : []).filter(hw => {
+      if (!hw) return false;
+      const cn = String(hw.cls || "").trim().replace(/\s+/g, " ");
+      const sn = String(hw.section || "").trim().replace(/\s+/g, " ");
+      if (hiddenClsSet.has(cn)) return false;
+      if (sn && sn !== "সব শাখা" && sn !== "সব বিভাগ" && hiddenSecSet.has(`${cn}::${sn}`)) return false;
+      return true;
+    }),
+    [data?.homework, hiddenClsSet, hiddenSecSet]
   );
   const schoolName = data?.settings?.name || "";
 

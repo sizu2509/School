@@ -436,7 +436,7 @@ export async function loadPublicSnapshot() {
       fetchAllRows(client, "cost_types", "*", "id"),
       client.from("school_media").select("*").order("created_at", { ascending: false }),
       client.from("book_loans").select("id", { count: "exact" }).eq("returned", false).limit(1),
-      fetchAllRows<{ id: string; cls: string }>(client, "students", "id, cls", "id"),
+      fetchAllRows<{ id: string; cls: string; section?: string }>(client, "students", "id, cls, section", "id"),
     ]);
 
     const possibleErr =
@@ -483,25 +483,62 @@ export async function loadPublicSnapshot() {
 
     const visById = savedClassVis?.byId || {};
     const visByName = savedClassVis?.byName || {};
+    const secById = savedClassVis?.secById || {};
+    const secByName = savedClassVis?.secByName || {};
     const classes = classesRaw.map((c) => {
       const cid = String(c.id || "");
       const cname = String(c.name || "").trim().replace(/\s+/g, " ");
       const isHidden = Boolean(visById[cid] || (cname && visByName[cname]));
-      return isHidden ? { ...c, hidden: true } : c;
+      const hiddenSecNames = new Set(
+        [...(Array.isArray(secById[cid]) ? secById[cid] : []), ...(cname && Array.isArray(secByName[cname]) ? secByName[cname] : [])]
+          .map((x) => String(x || "").trim().replace(/\s+/g, " "))
+          .filter(Boolean)
+      );
+      const rawSecs = Array.isArray(c.sectionDetails) ? (c.sectionDetails as Record<string, unknown>[]) : [];
+      const mergedSecs = hiddenSecNames.size > 0
+        ? rawSecs.map((sec) => {
+            const sn = String(sec?.name || "").trim().replace(/\s+/g, " ");
+            return sn && hiddenSecNames.has(sn) ? { ...sec, hidden: true } : sec;
+          })
+        : rawSecs;
+      return {
+        ...c,
+        ...(Array.isArray(c.sectionDetails) ? { sectionDetails: mergedSecs } : {}),
+        ...(isHidden ? { hidden: true } : {}),
+      };
     });
     const hiddenClassNames = new Set(
       classes
-        .filter((c) => Boolean((c as Record<string, unknown>).hidden))
+        .filter((c) => {
+          if (Boolean((c as Record<string, unknown>).hidden)) return true;
+          const sd = Array.isArray(c.sectionDetails) ? (c.sectionDetails as Record<string, unknown>[]) : [];
+          return sd.length > 0 && sd.every((s) => Boolean(s && s.hidden));
+        })
         .map((c) => String(c.name || "").trim().replace(/\s+/g, " "))
         .filter(Boolean)
     );
+    const hiddenSectionKeys = new Set<string>();
+    for (const c of classes) {
+      const cname = String(c.name || "").trim().replace(/\s+/g, " ");
+      if (!cname) continue;
+      const sd = Array.isArray(c.sectionDetails) ? (c.sectionDetails as Record<string, unknown>[]) : [];
+      for (const s of sd) {
+        const sn = String(s?.name || "").trim().replace(/\s+/g, " ");
+        if (sn && (hiddenClassNames.has(cname) || Boolean(s?.hidden))) {
+          hiddenSectionKeys.add(`${cname}::${sn}`);
+        }
+      }
+    }
 
     const classStudentCounts: Record<string, number> = {};
     let visibleStudentCount = 0;
     for (const s of stuClsRes.rows) {
       const c = String(s.cls || "").trim().replace(/\s+/g, " ");
+      const sec = String(s.section || "ক").trim().replace(/\s+/g, " ") || "ক";
+      const isHidden = Boolean(c && (hiddenClassNames.has(c) || hiddenSectionKeys.has(`${c}::${sec}`)));
+      if (isHidden) continue;
       if (c) classStudentCounts[c] = (classStudentCounts[c] || 0) + 1;
-      if (!c || !hiddenClassNames.has(c)) visibleStudentCount += 1;
+      visibleStudentCount += 1;
     }
 
     const mappedSettings = mapSettingsFromDb(settingsRes.data as Record<string, unknown> | null);
@@ -3243,6 +3280,22 @@ function sanitizePublicYearState(
 interface ClassVisibilityStore {
   byId: Record<string, boolean>;
   byName: Record<string, boolean>;
+  secById: Record<string, string[]>;
+  secByName: Record<string, string[]>;
+}
+
+function normalizeSectionVisMap(raw: unknown): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  if (!raw || typeof raw !== "object") return out;
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    const key = String(k || "").trim();
+    if (!key || !Array.isArray(v)) continue;
+    const cleaned = Array.from(
+      new Set(v.map((item) => String(item || "").trim().replace(/\s+/g, " ")).filter(Boolean))
+    );
+    if (cleaned.length > 0) out[key] = cleaned;
+  }
+  return out;
 }
 
 async function loadClassVisibilityFromSupabase(
@@ -3254,15 +3307,19 @@ async function loadClassVisibilityFromSupabase(
       .select("id, category, note")
       .eq("id", "__class_visibility_v1__")
       .maybeSingle();
-    if (error || !data) return { byId: {}, byName: {} };
-    if (String(data.category || "") !== "__system_class_visibility__") return { byId: {}, byName: {} };
+    if (error || !data) return { byId: {}, byName: {}, secById: {}, secByName: {} };
+    if (String(data.category || "") !== "__system_class_visibility__") {
+      return { byId: {}, byName: {}, secById: {}, secByName: {} };
+    }
     const parsed = JSON.parse(String(data.note || "{}")) as Record<string, unknown>;
     return {
       byId: parsed?.byId && typeof parsed.byId === "object" ? (parsed.byId as Record<string, boolean>) : {},
       byName: parsed?.byName && typeof parsed.byName === "object" ? (parsed.byName as Record<string, boolean>) : {},
+      secById: normalizeSectionVisMap(parsed?.secById),
+      secByName: normalizeSectionVisMap(parsed?.secByName),
     };
   } catch {
-    return { byId: {}, byName: {} };
+    return { byId: {}, byName: {}, secById: {}, secByName: {} };
   }
 }
 
@@ -3273,12 +3330,29 @@ async function saveClassVisibilityFromClassesToSupabase(
   try {
     const byId: Record<string, boolean> = {};
     const byName: Record<string, boolean> = {};
+    const secById: Record<string, string[]> = {};
+    const secByName: Record<string, string[]> = {};
     for (const c of classesList) {
-      if (!c || !c.hidden) continue;
+      if (!c) continue;
       const cid = String(c.id || "").trim();
       const cname = String(c.name || "").trim().replace(/\s+/g, " ");
-      if (cid) byId[cid] = true;
-      if (cname) byName[cname] = true;
+      if (c.hidden) {
+        if (cid) byId[cid] = true;
+        if (cname) byName[cname] = true;
+      }
+      const secs = Array.isArray(c.sectionDetails) ? (c.sectionDetails as Record<string, unknown>[]) : [];
+      const hiddenSecNames = Array.from(
+        new Set(
+          secs
+            .filter((s) => Boolean(s && s.hidden))
+            .map((s) => String(s?.name || "").trim().replace(/\s+/g, " "))
+            .filter(Boolean)
+        )
+      );
+      if (hiddenSecNames.length > 0) {
+        if (cid) secById[cid] = hiddenSecNames;
+        if (cname) secByName[cname] = hiddenSecNames;
+      }
     }
     const now = new Date().toISOString();
     await client.from("office_docs").upsert(
@@ -3287,7 +3361,7 @@ async function saveClassVisibilityFromClassesToSupabase(
         title: "Class Academic Visibility Map",
         category: "__system_class_visibility__",
         doc_date: now.slice(0, 10),
-        note: JSON.stringify({ byId, byName }),
+        note: JSON.stringify({ byId, byName, secById, secByName }),
         updated_at: now,
       },
       { onConflict: "id" }
@@ -3304,11 +3378,16 @@ async function removeClassesFromVisibilityInSupabase(
   try {
     const cur = await loadClassVisibilityFromSupabase(client);
     const nextById = { ...cur.byId };
+    const nextSecById = { ...cur.secById };
     let changed = false;
     for (const rid of removedIds) {
       const k = String(rid || "").trim();
       if (k && nextById[k]) {
         delete nextById[k];
+        changed = true;
+      }
+      if (k && nextSecById[k]) {
+        delete nextSecById[k];
         changed = true;
       }
     }
@@ -3320,7 +3399,7 @@ async function removeClassesFromVisibilityInSupabase(
         title: "Class Academic Visibility Map",
         category: "__system_class_visibility__",
         doc_date: now.slice(0, 10),
-        note: JSON.stringify({ byId: nextById, byName: cur.byName }),
+        note: JSON.stringify({ byId: nextById, byName: cur.byName, secById: nextSecById, secByName: cur.secByName }),
         updated_at: now,
       },
       { onConflict: "id" }

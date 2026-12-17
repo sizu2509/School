@@ -1536,31 +1536,74 @@ export function cascadeRenameClassInYear(prevData, { oldClassName, newClassName,
 
 /**
  * অ্যাকাডেমিক হাইড / আনহাইড হেল্পারসমূহ:
- * হাইড করা শ্রেণি শুধুমাত্র অ্যাকাডেমিক অপশন (ড্যাশবোর্ড অ্যাকাডেমিক, শিক্ষার্থী, ভর্তি, হাজিরা, ফলাফল, রুটিন, সিট প্ল্যান, বাড়ির কাজ, প্রশ্নব্যাংক, ল্যান্ডিং পেজ) থেকে লুকানো থাকে,
+ * হাইড করা শ্রেণি বা নির্দিষ্ট শাখা শুধুমাত্র অ্যাকাডেমিক অপশন (ড্যাশবোর্ড অ্যাকাডেমিক, শিক্ষার্থী, ভর্তি, হাজিরা, ফলাফল, রুটিন, সিট প্ল্যান, বাড়ির কাজ, প্রশ্নব্যাংক, ল্যান্ডিং পেজ) থেকে লুকানো থাকে,
  * কিন্তু "Classes & Subjects" (দেখানোর/হাইড টগলের জন্য) ও সকল আর্থিক/অফিস কার্যক্রম ("Office Activities", ফি, ব্যয়, অ্যাকাউন্টস ইত্যাদি)-এ সম্পূর্ণ বিদ্যমান থাকে।
  */
 export function isClassHidden(clsObj) {
   return Boolean(clsObj && clsObj.hidden);
 }
 
+export function isSectionHidden(secObj) {
+  return Boolean(secObj && secObj.hidden);
+}
+
 export function getHiddenClassNameSet(classes) {
   const set = new Set();
   for (const c of (Array.isArray(classes) ? classes : [])) {
-    if (c && c.hidden && cleanStr(c.name)) {
+    if (!c || !cleanStr(c.name)) continue;
+    const allSecsHidden = Array.isArray(c.sectionDetails) && c.sectionDetails.length > 0 && c.sectionDetails.every(s => s && s.hidden);
+    if (c.hidden || allSecsHidden) {
       set.add(cleanStr(c.name));
     }
   }
   return set;
 }
 
+export function getHiddenSectionKeySet(classes) {
+  const set = new Set();
+  for (const c of (Array.isArray(classes) ? classes : [])) {
+    const cn = cleanStr(c && c.name);
+    if (!cn) continue;
+    const secs = getSectionsArray(c);
+    for (const s of secs) {
+      const sn = cleanStr(s && s.name);
+      if (!sn) continue;
+      if (c.hidden || (s && s.hidden)) {
+        set.add(`${cn}::${sn}`);
+      }
+    }
+  }
+  return set;
+}
+
+export function isAcademicRecordHidden(hiddenClassSet, hiddenSectionSet, clsName, secName) {
+  const cn = cleanStr(clsName);
+  if (!cn) return false;
+  if (hiddenClassSet && hiddenClassSet.has(cn)) return true;
+  const sn = cleanStr(secName);
+  if (sn && sn !== "সব শাখা" && sn !== "সব বিভাগ" && sn !== "সব" && hiddenSectionSet && hiddenSectionSet.has(`${cn}::${sn}`)) {
+    return true;
+  }
+  return false;
+}
+
 export function filterVisibleAcademicClasses(classes) {
-  return (Array.isArray(classes) ? classes : []).filter(c => c && !c.hidden);
+  return (Array.isArray(classes) ? classes : []).filter(c => {
+    if (!c || c.hidden) return false;
+    if (Array.isArray(c.sectionDetails) && c.sectionDetails.length > 0 && c.sectionDetails.every(s => s && s.hidden)) {
+      return false;
+    }
+    return true;
+  });
 }
 
 export function filterVisibleAcademicStudents(students, classes) {
-  const hiddenSet = getHiddenClassNameSet(classes);
-  if (hiddenSet.size === 0) return Array.isArray(students) ? students : [];
-  return (Array.isArray(students) ? students : []).filter(s => s && !hiddenSet.has(cleanStr(s.cls)));
+  const hiddenClsSet = getHiddenClassNameSet(classes);
+  const hiddenSecSet = getHiddenSectionKeySet(classes);
+  if (hiddenClsSet.size === 0 && hiddenSecSet.size === 0) return Array.isArray(students) ? students : [];
+  return (Array.isArray(students) ? students : []).filter(
+    s => s && !isAcademicRecordHidden(hiddenClsSet, hiddenSecSet, s.cls, s.section || "ক")
+  );
 }
 
 export function toggleClassHiddenInClasses(classes, classId) {
@@ -1571,6 +1614,35 @@ export function toggleClassHiddenInClasses(classes, classId) {
     return toggledClass;
   });
   return { nextClasses, toggledClass };
+}
+
+export function toggleSectionHiddenInClasses(classes, classId, secIdxOrName) {
+  let toggledClass = null;
+  let toggledSection = null;
+  let nextHidden = false;
+  const nextClasses = (Array.isArray(classes) ? classes : []).map(c => {
+    if (!c || c.id !== classId) return c;
+    const secs = getSectionsArray(c);
+    const targetIdx = typeof secIdxOrName === "number"
+      ? secIdxOrName
+      : secs.findIndex(s => cleanStr(s && s.name) === cleanStr(secIdxOrName));
+    if (targetIdx < 0 || targetIdx >= secs.length) return c;
+    const nextSecs = secs.map((s, i) => {
+      if (i !== targetIdx) return s;
+      nextHidden = !Boolean(s && s.hidden);
+      const copy = { ...s };
+      if (nextHidden) {
+        copy.hidden = true;
+      } else {
+        delete copy.hidden;
+      }
+      toggledSection = copy;
+      return copy;
+    });
+    toggledClass = rebuildClassFromSections(c, nextSecs);
+    return toggledClass;
+  });
+  return { nextClasses, toggledClass, toggledSection, nextHidden };
 }
 
 function isResultKeyForStudentSet(rk, stuIdSet) {

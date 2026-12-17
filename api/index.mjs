@@ -403,7 +403,8 @@ function defaultSectionsForClassRecord(c) {
   if (c && Array.isArray(c.sectionDetails) && c.sectionDetails.length > 0) {
     return c.sectionDetails.map((s, idx) => ({
       name: String(s && s.name || idx + 1).trim(),
-      capacity: +(s && s.capacity || 0)
+      capacity: +(s && s.capacity || 0),
+      ...s && s.hidden ? { hidden: true } : {}
     }));
   }
   const clsName = String(c && c.name || "").trim();
@@ -474,9 +475,11 @@ function buildTenFullInfoStudentsData({
   ]);
   let seq = keptStudents.length;
   (classes || []).forEach((clsRec, cIdx) => {
+    if (!clsRec || clsRec.hidden) return;
     const clsName = clsRec.name;
     const secs = defaultSectionsForClassRecord(clsRec);
     secs.forEach((sec, sIdx) => {
+      if (!sec || sec.hidden) return;
       const targetCount = useCapacity ? Math.max(perSectionTarget, +sec.capacity || 0) : perSectionTarget;
       const inSec = keptStudents.filter((s) => s.cls === clsName && (s.section || "\u0995") === sec.name);
       const usedRolls = new Set(inSec.map((s) => +s.roll || 0).filter((r) => r > 0));
@@ -885,7 +888,7 @@ async function loadPublicSnapshot() {
       fetchAllRows(client, "cost_types", "*", "id"),
       client.from("school_media").select("*").order("created_at", { ascending: false }),
       client.from("book_loans").select("id", { count: "exact" }).eq("returned", false).limit(1),
-      fetchAllRows(client, "students", "id, cls", "id")
+      fetchAllRows(client, "students", "id, cls, section", "id")
     ]);
     const possibleErr = settingsRes.error || classesRes.error || sectionsRes.error || subjectsRes.error || teachersRes.error || noticesRes.error || mediaRes.error || stuClsRes.error;
     if (possibleErr) {
@@ -919,21 +922,54 @@ async function loadPublicSnapshot() {
     ]);
     const visById = savedClassVis?.byId || {};
     const visByName = savedClassVis?.byName || {};
+    const secById = savedClassVis?.secById || {};
+    const secByName = savedClassVis?.secByName || {};
     const classes = classesRaw.map((c) => {
       const cid = String(c.id || "");
       const cname = String(c.name || "").trim().replace(/\s+/g, " ");
       const isHidden = Boolean(visById[cid] || cname && visByName[cname]);
-      return isHidden ? { ...c, hidden: true } : c;
+      const hiddenSecNames = new Set(
+        [...Array.isArray(secById[cid]) ? secById[cid] : [], ...cname && Array.isArray(secByName[cname]) ? secByName[cname] : []].map((x) => String(x || "").trim().replace(/\s+/g, " ")).filter(Boolean)
+      );
+      const rawSecs = Array.isArray(c.sectionDetails) ? c.sectionDetails : [];
+      const mergedSecs = hiddenSecNames.size > 0 ? rawSecs.map((sec) => {
+        const sn = String(sec?.name || "").trim().replace(/\s+/g, " ");
+        return sn && hiddenSecNames.has(sn) ? { ...sec, hidden: true } : sec;
+      }) : rawSecs;
+      return {
+        ...c,
+        ...Array.isArray(c.sectionDetails) ? { sectionDetails: mergedSecs } : {},
+        ...isHidden ? { hidden: true } : {}
+      };
     });
     const hiddenClassNames = new Set(
-      classes.filter((c) => Boolean(c.hidden)).map((c) => String(c.name || "").trim().replace(/\s+/g, " ")).filter(Boolean)
+      classes.filter((c) => {
+        if (Boolean(c.hidden)) return true;
+        const sd = Array.isArray(c.sectionDetails) ? c.sectionDetails : [];
+        return sd.length > 0 && sd.every((s) => Boolean(s && s.hidden));
+      }).map((c) => String(c.name || "").trim().replace(/\s+/g, " ")).filter(Boolean)
     );
+    const hiddenSectionKeys = /* @__PURE__ */ new Set();
+    for (const c of classes) {
+      const cname = String(c.name || "").trim().replace(/\s+/g, " ");
+      if (!cname) continue;
+      const sd = Array.isArray(c.sectionDetails) ? c.sectionDetails : [];
+      for (const s of sd) {
+        const sn = String(s?.name || "").trim().replace(/\s+/g, " ");
+        if (sn && (hiddenClassNames.has(cname) || Boolean(s?.hidden))) {
+          hiddenSectionKeys.add(`${cname}::${sn}`);
+        }
+      }
+    }
     const classStudentCounts = {};
     let visibleStudentCount = 0;
     for (const s of stuClsRes.rows) {
       const c = String(s.cls || "").trim().replace(/\s+/g, " ");
+      const sec = String(s.section || "\u0995").trim().replace(/\s+/g, " ") || "\u0995";
+      const isHidden = Boolean(c && (hiddenClassNames.has(c) || hiddenSectionKeys.has(`${c}::${sec}`)));
+      if (isHidden) continue;
       if (c) classStudentCounts[c] = (classStudentCounts[c] || 0) + 1;
-      if (!c || !hiddenClassNames.has(c)) visibleStudentCount += 1;
+      visibleStudentCount += 1;
     }
     const mappedSettings = mapSettingsFromDb(settingsRes.data);
     const mergedSettings = mappedSettings ? {
@@ -3111,30 +3147,61 @@ function sanitizePublicYearState(raw) {
     yearSnapshots: publicSnaps
   };
 }
+function normalizeSectionVisMap(raw) {
+  const out = {};
+  if (!raw || typeof raw !== "object") return out;
+  for (const [k, v] of Object.entries(raw)) {
+    const key = String(k || "").trim();
+    if (!key || !Array.isArray(v)) continue;
+    const cleaned = Array.from(
+      new Set(v.map((item) => String(item || "").trim().replace(/\s+/g, " ")).filter(Boolean))
+    );
+    if (cleaned.length > 0) out[key] = cleaned;
+  }
+  return out;
+}
 async function loadClassVisibilityFromSupabase(client) {
   try {
     const { data, error } = await client.from("office_docs").select("id, category, note").eq("id", "__class_visibility_v1__").maybeSingle();
-    if (error || !data) return { byId: {}, byName: {} };
-    if (String(data.category || "") !== "__system_class_visibility__") return { byId: {}, byName: {} };
+    if (error || !data) return { byId: {}, byName: {}, secById: {}, secByName: {} };
+    if (String(data.category || "") !== "__system_class_visibility__") {
+      return { byId: {}, byName: {}, secById: {}, secByName: {} };
+    }
     const parsed = JSON.parse(String(data.note || "{}"));
     return {
       byId: parsed?.byId && typeof parsed.byId === "object" ? parsed.byId : {},
-      byName: parsed?.byName && typeof parsed.byName === "object" ? parsed.byName : {}
+      byName: parsed?.byName && typeof parsed.byName === "object" ? parsed.byName : {},
+      secById: normalizeSectionVisMap(parsed?.secById),
+      secByName: normalizeSectionVisMap(parsed?.secByName)
     };
   } catch {
-    return { byId: {}, byName: {} };
+    return { byId: {}, byName: {}, secById: {}, secByName: {} };
   }
 }
 async function saveClassVisibilityFromClassesToSupabase(client, classesList) {
   try {
     const byId = {};
     const byName = {};
+    const secById = {};
+    const secByName = {};
     for (const c of classesList) {
-      if (!c || !c.hidden) continue;
+      if (!c) continue;
       const cid = String(c.id || "").trim();
       const cname = String(c.name || "").trim().replace(/\s+/g, " ");
-      if (cid) byId[cid] = true;
-      if (cname) byName[cname] = true;
+      if (c.hidden) {
+        if (cid) byId[cid] = true;
+        if (cname) byName[cname] = true;
+      }
+      const secs = Array.isArray(c.sectionDetails) ? c.sectionDetails : [];
+      const hiddenSecNames = Array.from(
+        new Set(
+          secs.filter((s) => Boolean(s && s.hidden)).map((s) => String(s?.name || "").trim().replace(/\s+/g, " ")).filter(Boolean)
+        )
+      );
+      if (hiddenSecNames.length > 0) {
+        if (cid) secById[cid] = hiddenSecNames;
+        if (cname) secByName[cname] = hiddenSecNames;
+      }
     }
     const now = (/* @__PURE__ */ new Date()).toISOString();
     await client.from("office_docs").upsert(
@@ -3143,7 +3210,7 @@ async function saveClassVisibilityFromClassesToSupabase(client, classesList) {
         title: "Class Academic Visibility Map",
         category: "__system_class_visibility__",
         doc_date: now.slice(0, 10),
-        note: JSON.stringify({ byId, byName }),
+        note: JSON.stringify({ byId, byName, secById, secByName }),
         updated_at: now
       },
       { onConflict: "id" }
@@ -3155,11 +3222,16 @@ async function removeClassesFromVisibilityInSupabase(client, removedIds) {
   try {
     const cur = await loadClassVisibilityFromSupabase(client);
     const nextById = { ...cur.byId };
+    const nextSecById = { ...cur.secById };
     let changed = false;
     for (const rid of removedIds) {
       const k = String(rid || "").trim();
       if (k && nextById[k]) {
         delete nextById[k];
+        changed = true;
+      }
+      if (k && nextSecById[k]) {
+        delete nextSecById[k];
         changed = true;
       }
     }
@@ -3171,7 +3243,7 @@ async function removeClassesFromVisibilityInSupabase(client, removedIds) {
         title: "Class Academic Visibility Map",
         category: "__system_class_visibility__",
         doc_date: now.slice(0, 10),
-        note: JSON.stringify({ byId: nextById, byName: cur.byName }),
+        note: JSON.stringify({ byId: nextById, byName: cur.byName, secById: nextSecById, secByName: cur.secByName }),
         updated_at: now
       },
       { onConflict: "id" }
@@ -6573,15 +6645,34 @@ function createApiApp() {
       const offlineHasData = Boolean(
         Array.isArray(localStore.classes) || Array.isArray(localStore.subjects) || localStore.yearState
       );
-      const offlineHiddenSet = new Set(
-        (Array.isArray(localStore.classes) ? localStore.classes : []).filter((c) => Boolean(c && c.hidden)).map((c) => String(c.name || "").trim().replace(/\s+/g, " ")).filter(Boolean)
-      );
+      const offlineHiddenSet = /* @__PURE__ */ new Set();
+      const offlineHiddenSecSet = /* @__PURE__ */ new Set();
+      for (const c of Array.isArray(localStore.classes) ? localStore.classes : []) {
+        if (!c || typeof c !== "object") continue;
+        const cr = c;
+        const cname = String(cr.name || "").trim().replace(/\s+/g, " ");
+        if (!cname) continue;
+        const sd = Array.isArray(cr.sectionDetails) ? cr.sectionDetails : [];
+        const allSecsHidden = sd.length > 0 && sd.every((sec) => Boolean(sec && sec.hidden));
+        if (Boolean(cr.hidden) || allSecsHidden) {
+          offlineHiddenSet.add(cname);
+        }
+        for (const sec of sd) {
+          const sn = String(sec?.name || "").trim().replace(/\s+/g, " ");
+          if (sn && (offlineHiddenSet.has(cname) || Boolean(sec?.hidden))) {
+            offlineHiddenSecSet.add(`${cname}::${sn}`);
+          }
+        }
+      }
       const offlineClassCounts = {};
       let offlineVisibleStuCount = 0;
       for (const s of Array.isArray(localStore.students) ? localStore.students : []) {
-        const cn = String(s?.cls || "").trim().replace(/\s+/g, " ");
+        const sr = s || {};
+        const cn = String(sr.cls || "").trim().replace(/\s+/g, " ");
+        const sn = String(sr.section || "\u0995").trim().replace(/\s+/g, " ") || "\u0995";
+        if (cn && (offlineHiddenSet.has(cn) || offlineHiddenSecSet.has(`${cn}::${sn}`))) continue;
         if (cn) offlineClassCounts[cn] = (offlineClassCounts[cn] || 0) + 1;
-        if (!cn || !offlineHiddenSet.has(cn)) offlineVisibleStuCount += 1;
+        offlineVisibleStuCount += 1;
       }
       const offlineData = offlineHasData ? {
         ...offlineSettingsMerged ? { settings: offlineSettingsMerged } : {},
