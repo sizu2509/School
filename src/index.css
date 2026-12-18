@@ -1729,6 +1729,23 @@ code.inline{font-family:var(--mono);background:var(--surface2);padding:1px 6px;b
 /* ---------- অনলাইন ভর্তি পেমেন্ট, শিক্ষার্থী আইডি ও শিক্ষার্থী পোর্টাল ---------- */
 .adm-pay-card{border:1px solid var(--glass-border);border-top:3px solid var(--brand);border-radius:14px;padding:13px 14px;background:var(--surface);backdrop-filter:blur(16px);box-shadow:var(--glass-highlight);display:grid;gap:10px}
 .adm-pay-methods{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.adm-pay-methods.adm-pay-methods-4{grid-template-columns:repeat(4,minmax(0,1fr))}
+.adm-modal-clean{padding:20px 22px}
+.adm-modal-topbar{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding-bottom:12px;margin-bottom:14px;border-bottom:1px solid var(--line)}
+.adm-clean-grid{gap:12px}
+.adm-top-selects{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;padding:12px;border-radius:12px;background:var(--surface2);border:1px solid var(--line)}
+.adm-fee-details{margin-bottom:14px;border:1px solid var(--line);border-radius:12px;background:var(--surface2);padding:9px 13px}
+.adm-fee-details summary{display:flex;justify-content:space-between;align-items:center;gap:10px;cursor:pointer;font-size:13.5px;font-weight:700;color:var(--brand-dark);list-style:none}
+.adm-fee-details summary::-webkit-details-marker{display:none}
+.adm-fee-list{display:grid;gap:6px;margin-top:10px;padding-top:9px;border-top:1px dashed var(--line)}
+.adm-fee-row{display:flex;justify-content:space-between;gap:10px;font-size:13px;color:var(--ink2)}
+.adm-inline-photo-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.adm-photo-preview-sm{width:38px;height:42px;object-fit:cover;border-radius:7px;border:1.5px solid var(--brand);background:#fff;flex:none}
+.adm-modal-footer{display:flex;gap:10px;margin-top:16px;padding-top:14px;border-top:1px solid var(--line);flex-wrap:wrap}
+@media (max-width:640px){
+  .adm-top-selects{grid-template-columns:1fr}
+  .adm-pay-methods.adm-pay-methods-4{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
 .adm-pay-method-btn{display:flex;align-items:center;justify-content:center;gap:6px;padding:9px 10px;border-radius:10px;border:1px solid var(--line);background:var(--surface2);color:var(--ink2);font-weight:700;font-size:13.5px;cursor:pointer;transition:all .16s}
 .adm-pay-method-btn:hover{border-color:var(--brand);color:var(--brand-dark)}
 .adm-pay-method-btn.on{background:linear-gradient(135deg,#2563eb,#0ea5e9);color:#fff;border-color:transparent;box-shadow:0 4px 12px rgba(37,99,235,.26)}

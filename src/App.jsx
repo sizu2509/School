@@ -4399,10 +4399,10 @@ function readAndCompressImage(file, maxSide, quality) {
 const compressImageFile = readAndCompressImage;
 
 const FEE_PAYMENT_METHODS = [
-  { id: "নগদ", bn: "নগদ (Nagad)", en: "Nagad" },
-  { id: "বিকাশ", bn: "বিকাশ (bKash)", en: "bKash" },
-  { id: "ব্যাংক", bn: "ব্যাংক (Bank)", en: "Bank" },
-  { id: "সরাসরি", bn: "সরাসরি (Cash / Office)", en: "Direct / Cash" },
+  { id: "নগদ", bn: "নগদ", en: "Nagad" },
+  { id: "বিকাশ", bn: "বিকাশ", en: "bKash" },
+  { id: "ব্যাংক", bn: "ব্যাংক", en: "Bank" },
+  { id: "সরাসরি", bn: "সরাসরি", en: "Cash" },
 ];
 
 const BD_MONTHS = [
@@ -4519,7 +4519,7 @@ function AdmissionModal({ close, submit, showCost, costTypes, classList, classes
     if (!imageDataUrl) return;
     setScanState({
       status: "loading",
-      message: L("জন্ম নিবন্ধন সনদ স্ক্যান করা হচ্ছে… অনুগ্রহ করে অপেক্ষা করুন।", "Scanning birth certificate… please wait."),
+      message: L("জন্ম নিবন্ধন স্ক্যান হচ্ছে…", "Scanning birth certificate…"),
     });
     let serverErrMsg = "";
     try {
@@ -4533,7 +4533,7 @@ function AdmissionModal({ close, submit, showCost, costTypes, classList, classes
         applyScannedFields(json.fields);
         setScanState({
           status: "ok",
-          message: L("জন্ম নিবন্ধনের লাল দাগকৃত সকল তথ্য স্বয়ংক্রিয়ভাবে পূরণ হয়েছে — প্রয়োজনে যেকোনো ঘর সংশোধন করতে পারবেন।", "Birth certificate fields scanned and auto-filled below — you can review or edit any field."),
+          message: L("তথ্য স্বয়ংক্রিয়ভাবে পূরণ হয়েছে — প্রয়োজনে সংশোধন করুন।", "Auto-filled from birth certificate — review if needed."),
         });
         return;
       }
@@ -4545,14 +4545,14 @@ function AdmissionModal({ close, submit, showCost, costTypes, classList, classes
     try {
       setScanState({
         status: "loading",
-        message: L("জন্ম নিবন্ধন সনদ পড়া হচ্ছে… কয়েক সেকেন্ড অপেক্ষা করুন।", "Reading birth certificate via OCR… please wait a few seconds."),
+        message: L("তথ্য পড়া হচ্ছে…", "Reading document…"),
       });
       const localRes = await scanBirthCertificateLocally(imageDataUrl);
       if (localRes && localRes.ok && localRes.fields) {
         applyScannedFields(localRes.fields);
         setScanState({
           status: "ok",
-          message: L("জন্ম নিবন্ধনের তথ্য স্বয়ংক্রিয়ভাবে স্ক্যান করে ফর্মে বসানো হয়েছে — অনুগ্রহ করে যাচাই ও প্রয়োজনে সংশোধন করুন।", "Birth certificate scanned and auto-filled below — please review or edit any field if needed."),
+          message: L("তথ্য স্বয়ংক্রিয়ভাবে পূরণ হয়েছে — প্রয়োজনে সংশোধন করুন।", "Auto-filled from birth certificate — review if needed."),
         });
         return;
       }
@@ -4562,7 +4562,7 @@ function AdmissionModal({ close, submit, showCost, costTypes, classList, classes
 
     setScanState({
       status: "err",
-      message: serverErrMsg || L("জন্ম নিবন্ধন সঠিকভাবে স্ক্যান করা যায়নি — পরিষ্কার ছবি আপলোড করুন অথবা নিচের ঘরগুলো হাতে পূরণ করুন।", "Could not scan birth certificate clearly — please upload a clearer image or fill fields manually."),
+      message: serverErrMsg || L("স্ক্যান সফল হয়নি — স্পষ্ট ছবি দিন অথবা নিজে পূরণ করুন।", "Could not read clearly — try a clearer photo or fill manually."),
     });
   };
 
@@ -4687,45 +4687,61 @@ function AdmissionModal({ close, submit, showCost, costTypes, classList, classes
 
   return (
     <div className="modal-bg" onClick={e => { if (e.target === e.currentTarget) close(); }}>
-      <form className="modal wide" onSubmit={onSubmit}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-          <h2 style={{ margin: 0 }}>{L("অনলাইন ভর্তির আবেদন", "Online Admission Application")}</h2>
+      <form className="modal wide adm-modal-clean" onSubmit={onSubmit}>
+        <div className="adm-modal-topbar">
+          <div>
+            <h2 style={{ margin: 0 }}>{L("অনলাইন ভর্তি আবেদন", "Online Admission")}</h2>
+          </div>
           <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setPdfPreviewOpen(true)}>
-              📄 {L("ফরম PDF", "Form PDF")}
-            </button>
             <LangSwitch compact />
             <button type="button" className="btn btn-ghost btn-sm" onClick={close}>{L("বন্ধ করুন", "Close")}</button>
           </div>
         </div>
-        <p className="sub">{L("সাল নির্বাচন করে জন্ম নিবন্ধনের ছবি আপলোড করলে তথ্য স্বয়ংক্রিয়ভাবে পূরণ হবে; এরপর শিক্ষার্থীর ছবি ও প্রয়োজনীয় তথ্য দিয়ে জমা দিন।", "Select the Academic Year, upload the Birth Certificate JPG/image to auto-fill details, attach student photo, and submit.")}</p>
+
         {showCost && costTypes && costTypes.length > 0 && (
-          <div className="note-box" style={{ marginTop: 0 }}>
-            <b>{L("ভর্তি থেকে পুরো বছরের খরচের তালিকা", "Full-Year Fee & Cost Breakdown")}</b>
-            {costTypes.map(t => <div key={t.id} style={{ display: "flex", justifyContent: "space-between", gap: 10 }}><span>{tCostHead(t.name, lang)}</span><b>{taka(t.amount)}</b></div>)}
-            <div style={{ display: "flex", justifyContent: "space-between", gap: 10, borderTop: "1px solid var(--line)", marginTop: 6, paddingTop: 6 }}><span><b>{L("মোট বার্ষিক খরচ", "Total Annual Cost")}</b></span><b>{taka(costTypes.reduce((a, t) => a + (+t.amount || 0), 0))}</b></div>
-          </div>
+          <details className="adm-fee-details">
+            <summary>
+              <span>💰 {L("বার্ষিক ফি ও খরচের বিবরণ", "Fee & Cost Breakdown")}</span>
+              <b>{taka(costTypes.reduce((a, t) => a + (+t.amount || 0), 0))}</b>
+            </summary>
+            <div className="adm-fee-list">
+              {costTypes.map(t => (
+                <div key={t.id} className="adm-fee-row">
+                  <span>{tCostHead(t.name, lang)}</span>
+                  <b>{taka(t.amount)}</b>
+                </div>
+              ))}
+            </div>
+          </details>
         )}
-        <div className="form-grid">
-          <div className="full" style={{ padding: "8px 10px", borderRadius: 8, background: "var(--brand-soft)", border: "1px solid var(--line)" }}>
-            <label style={{ color: "var(--brand-dark)", fontWeight: 700, display: "flex", alignItems: "center", gap: 6 }}>
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2" /><line x1="16" y1="2" x2="16" y2="6" /><line x1="8" y1="2" x2="8" y2="6" /><line x1="3" y1="10" x2="21" y2="10" /></svg>
-              <span>{L("ধাপ ১: ভর্তির সাল / শিক্ষাবর্ষ *", "Step 1: Admission Year *")}</span>
-            </label>
-            <select value={f.year} onChange={set("year")}>
-              {yrList.map(y => <option key={y} value={y}>{L(`শিক্ষাবর্ষ ${fmtYear(y, lang)}`, `Academic Year ${fmtYear(y, lang)}`)}</option>)}
-            </select>
+
+        <div className="form-grid adm-clean-grid">
+          <div className="full adm-top-selects">
+            <div>
+              <label>{L("শিক্ষাবর্ষ *", "Academic Year *")}</label>
+              <select value={f.year} onChange={set("year")}>
+                {yrList.map(y => <option key={y} value={y}>{fmtYear(y, lang)}</option>)}
+              </select>
+            </div>
+            <div>
+              <label>{L("ভর্তিচ্ছু শ্রেণি *", "Class *")}</label>
+              <select value={f.cls} onChange={onClassChange}>
+                {opts.map(c => <option key={c} value={c}>{tClass(c, lang)}</option>)}
+              </select>
+            </div>
+            <div>
+              <label>{isGroupClass(f.cls) ? L("বিভাগ / শাখা", "Stream / Section") : L("শাখা", "Section")}</label>
+              <select value={f.section} onChange={set("section")}>
+                {secOpts.length
+                  ? secOpts.map(s => <option key={s} value={s}>{tSection(s, lang)}</option>)
+                  : <option value="">{L("প্রযোজ্য নয়", "None")}</option>}
+              </select>
+            </div>
           </div>
 
           <div className="full adm-upload-card">
             <div className="adm-upload-head">
-              <div>
-                <h3>
-                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2" /><circle cx="8" cy="12" r="2.2" /><line x1="13" y1="10" x2="19" y2="10" /><line x1="13" y1="14" x2="18" y2="14" /></svg>
-                  <span>{L("ধাপ ২: জন্ম নিবন্ধন সনদ (JPG / ছবি) আপলোড ও অটো-স্ক্যান", "Step 2: Upload Birth Certificate (JPG / Image) for Auto-Fill")}</span>
-                </h3>
-                <p>{L("জন্ম নিবন্ধনের স্পষ্ট ছবি আপলোড করলে জন্ম তারিখ, লিঙ্গ, নাম, মাতা ও পিতার নাম, জাতীয়তা, জন্মস্থান ও ঠিকানা স্বয়ংক্রিয়ভাবে পূরণ হবে।", "Upload a clear Birth Certificate photo to auto-fill Date of Birth, Sex, Name, Mother & Father Names, Nationality, Place of Birth, and Address.")}</p>
-              </div>
+              <h3>📄 {L("জন্ম নিবন্ধন আপলোড (অটো-পূরণ)", "Birth Certificate (Auto-Fill)")}</h3>
             </div>
             <div className="adm-upload-row">
               <input
@@ -4738,7 +4754,7 @@ function AdmissionModal({ close, submit, showCost, costTypes, classList, classes
                 <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                   <img
                     src={f.birthCertificateDataUrl}
-                    alt={L("জন্ম নিবন্ধন প্রিভিউ", "Birth Certificate Preview")}
+                    alt={L("জন্ম নিবন্ধন", "Birth Certificate")}
                     className="adm-cert-preview"
                   />
                   {scanImagePayload && (
@@ -4770,61 +4786,98 @@ function AdmissionModal({ close, submit, showCost, costTypes, classList, classes
             )}
           </div>
 
-          <div className="adm-sec-title">{L("জন্ম নিবন্ধন অনুযায়ী শিক্ষার্থীর তথ্য", "Student Details (from Birth Certificate)")}</div>
+          <div className="adm-sec-title">{L("শিক্ষার্থীর তথ্য", "Student Details")}</div>
 
           <div>
-            <label>{L("নাম (বাংলা — জন্ম নিবন্ধন অনুযায়ী) *", "Student Name (Bangla — Birth Certificate) *")}</label>
+            <label>{L("নাম (বাংলা — জন্ম নিবন্ধন) *", "Name (Bangla — Birth Cert) *")}</label>
             <input value={f.name} onChange={set("name")} required placeholder={L("যেমন: মোঃ সিরাজুল ইসলাম", "e.g. মোঃ সিরাজুল ইসলাম")} />
           </div>
           <div>
-            <label>{L("শিক্ষার্থীর নাম (ইংরেজি)", "Name (English)")}</label>
-            <input value={f.nameEn} onChange={set("nameEn")} placeholder="e.g. MD SIRAJUL ISLAM" />
+            <label>{L("নাম (ইংরেজি)", "Name (English)")}</label>
+            <input value={f.nameEn} onChange={set("nameEn")} placeholder="MD SIRAJUL ISLAM" />
           </div>
 
           <div>
-            <label>{L("জন্ম তারিখ (Date of Birth)", "Date of Birth")}</label>
+            <label>{L("জন্ম তারিখ", "Date of Birth")}</label>
             <input type="date" value={f.dob} onChange={set("dob")} />
           </div>
           <div>
-            <label>{L("লিঙ্গ (Sex)", "Sex")}</label>
+            <label>{L("লিঙ্গ", "Gender")}</label>
             <select value={f.gender} onChange={set("gender")}>
-              <option value="">{L("— নির্বাচন করুন —", "— Select —")}</option>
-              <option value="Male">{L("পুরুষ (Male)", "Male")}</option>
-              <option value="Female">{L("মহিলা (Female)", "Female")}</option>
-              <option value="Other">{L("অন্যান্য (Other)", "Other")}</option>
+              <option value="">{L("নির্বাচন করুন", "Select")}</option>
+              <option value="Male">{L("পুরুষ", "Male")}</option>
+              <option value="Female">{L("মহিলা", "Female")}</option>
+              <option value="Other">{L("অন্যান্য", "Other")}</option>
             </select>
           </div>
 
           <div>
-            <label>{L("মাতার নাম (বাংলা)", "Mother's Name (Bangla)")}</label>
-            <input value={f.motherName} onChange={set("motherName")} placeholder={L("যেমন: রেজেদা বেগম", "e.g. রেজেদা বেগম")} />
-          </div>
-          <div>
-            <label>{L("মাতার নাম (ইংরেজি)", "Mother (English)")}</label>
-            <input value={f.motherNameEn} onChange={set("motherNameEn")} placeholder="e.g. RAZEDA BEGUM" />
-          </div>
-
-          <div className="full">
-            <label>{L("জাতীয়তা (Nationality)", "Nationality")}</label>
-            <input value={f.nationality} onChange={set("nationality")} placeholder={L("যেমন: বাংলাদেশী (Bangladeshi)", "e.g. Bangladeshi")} />
-          </div>
-
-          <div>
             <label>{L("পিতার নাম (বাংলা)", "Father's Name (Bangla)")}</label>
-            <input value={f.fatherName} onChange={set("fatherName")} placeholder={L("যেমন: মো: সোলায়মান আলী", "e.g. মো: সোলায়মান আলী")} />
+            <input value={f.fatherName} onChange={set("fatherName")} placeholder={L("পিতার বাংলা নাম", "Father's Bangla name")} />
           </div>
           <div>
-            <label>{L("পিতার নাম (ইংরেজি)", "Father (English)")}</label>
-            <input value={f.fatherNameEn} onChange={set("fatherNameEn")} placeholder="e.g. MD SOLAIMAN ALI" />
+            <label>{L("পিতার নাম (ইংরেজি)", "Father's Name (English)")}</label>
+            <input value={f.fatherNameEn} onChange={set("fatherNameEn")} placeholder="MD SOLAIMAN ALI" />
+          </div>
+
+          <div>
+            <label>{L("মাতার নাম (বাংলা)", "Mother's Name (Bangla)")}</label>
+            <input value={f.motherName} onChange={set("motherName")} placeholder={L("মাতার বাংলা নাম", "Mother's Bangla name")} />
+          </div>
+          <div>
+            <label>{L("মাতার নাম (ইংরেজি)", "Mother's Name (English)")}</label>
+            <input value={f.motherNameEn} onChange={set("motherNameEn")} placeholder="RAZEDA BEGUM" />
           </div>
 
           <div>
             <label>{L("জন্মস্থান (বাংলা)", "Place of Birth (Bangla)")}</label>
-            <input value={f.birthPlace} onChange={set("birthPlace")} placeholder={L("যেমন: নওগাঁ, বাংলাদেশ", "e.g. নওগাঁ, বাংলাদেশ")} />
+            <input value={f.birthPlace} onChange={set("birthPlace")} placeholder={L("জেলা / বাংলাদেশ", "District / Bangladesh")} />
           </div>
           <div>
             <label>{L("জন্মস্থান (ইংরেজি)", "Place of Birth (English)")}</label>
-            <input value={f.birthPlaceEn} onChange={set("birthPlaceEn")} placeholder="e.g. Naogaon, Bangladesh" />
+            <input value={f.birthPlaceEn} onChange={set("birthPlaceEn")} placeholder="Naogaon, Bangladesh" />
+          </div>
+
+          <div>
+            <label>{L("জাতীয়তা", "Nationality")}</label>
+            <input value={f.nationality} onChange={set("nationality")} placeholder={L("বাংলাদেশী", "Bangladeshi")} />
+          </div>
+          <div>
+            <label>{L("মোবাইল নম্বর", "Mobile Number")}</label>
+            <input value={f.phone} onChange={set("phone")} placeholder="01XXXXXXXXX" />
+          </div>
+
+          <div>
+            <label>{L("অভিভাবকের নাম", "Guardian Name")}</label>
+            <input value={f.guardian} onChange={set("guardian")} placeholder={L("অভিভাবকের নাম", "Guardian name")} />
+          </div>
+          <div>
+            <label>{L("শিক্ষার্থীর ছবি", "Student Photo")}</label>
+            <div className="adm-inline-photo-row">
+              <input
+                type="file"
+                accept="image/*"
+                onChange={onStudentPhotoChange}
+                style={{ flex: "1 1 160px", minWidth: 0, maxWidth: "100%" }}
+              />
+              {f.studentPhotoDataUrl && (
+                <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                  <img
+                    src={f.studentPhotoDataUrl}
+                    alt={L("শিক্ষার্থীর ছবি", "Student Photo")}
+                    className="adm-photo-preview-sm"
+                  />
+                  <button
+                    type="button"
+                    className="mini-btn red"
+                    onClick={() => setF(prev => ({ ...prev, studentPhotoDataUrl: "" }))}
+                  >
+                    ✕
+                  </button>
+                </div>
+              )}
+            </div>
+            {photoStatus && <div className="adm-scan-msg err" style={{ marginTop: 6 }}>{photoStatus}</div>}
           </div>
 
           <div className="full">
@@ -4833,23 +4886,20 @@ function AdmissionModal({ close, submit, showCost, costTypes, classList, classes
               value={f.presentAddress}
               onChange={e => {
                 const val = e.target.value;
-                setF(prev => {
-                  const addrWasSynced = !prev.address || prev.address === prev.presentAddress;
-                  return {
-                    ...prev,
-                    presentAddress: val,
-                    ...(sameAsPresent ? { permanentAddressEn: val } : {}),
-                    ...(addrWasSynced ? { address: val } : {}),
-                  };
-                });
+                setF(prev => ({
+                  ...prev,
+                  presentAddress: val,
+                  ...(sameAsPresent ? { permanentAddressEn: val } : {}),
+                  address: val,
+                }));
               }}
-              placeholder="Village, Post, Upazila, District"
+              placeholder={L("গ্রাম, ডাকঘর, উপজেলা, জেলা", "Village, Post, Upazila, District")}
             />
           </div>
           <div className="full">
             <div className="adm-addr-head">
               <label htmlFor="adm-perm-addr-en" style={{ marginBottom: 0 }}>
-                {L("স্থায়ী ঠিকানা (ইংরেজি)", "Permanent Address (English)")}
+                {L("স্থায়ী ঠিকানা", "Permanent Address")}
               </label>
               <label className="adm-check-label">
                 <input
@@ -4866,7 +4916,7 @@ function AdmissionModal({ close, submit, showCost, costTypes, classList, classes
                     }
                   }}
                 />
-                <span>{L("বর্তমান ঠিকানার সাথে একই", "Same as Present Address")}</span>
+                <span>{L("একই ঠিকানা", "Same as present")}</span>
               </label>
             </div>
             <input
@@ -4877,118 +4927,65 @@ function AdmissionModal({ close, submit, showCost, costTypes, classList, classes
                 if (sameAsPresent) setSameAsPresent(false);
                 setF(prev => ({ ...prev, permanentAddressEn: val }));
               }}
-              placeholder="Village, Post, Upazila, District"
+              placeholder={L("গ্রাম, ডাকঘর, উপজেলা, জেলা", "Village, Post, Upazila, District")}
             />
-          </div>
-
-          <div className="adm-sec-title">{L("ভর্তি ও যোগাযোগের তথ্য (পূর্বের সকল অপশন)", "Admission & Contact Information")}</div>
-
-          <div><label>{L("ভর্তিচ্ছু শ্রেণি", "Target Class")}</label>
-            <select value={f.cls} onChange={onClassChange}>{opts.map(c => <option key={c} value={c}>{tClass(c, lang)}</option>)}</select></div>
-          <div><label>{isGroupClass(f.cls) ? L("বিভাগ / শাখা", "Stream / Section") : L("শাখা", "Section")}</label>
-            <select value={f.section} onChange={set("section")}>{secOpts.length ? secOpts.map(s => <option key={s} value={s}>{tSection(s, lang)}</option>) : <option value="">{L("— কোনো শাখা নেই —", "— No Section —")}</option>}</select></div>
-          <div><label>{L("অভিভাবকের নাম", "Guardian Name")}</label><input value={f.guardian} onChange={set("guardian")} /></div>
-          <div><label>{L("মোবাইল নম্বর", "Phone Number")}</label><input value={f.phone} onChange={set("phone")} /></div>
-          <div className="full"><label>{L("ঠিকানা", "Address")}</label><input value={f.address} onChange={set("address")} /></div>
-
-          <div className="full adm-upload-card" style={{ background: "var(--surface2)" }}>
-            <div className="adm-upload-head">
-              <div>
-                <h3>
-                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" /><circle cx="12" cy="13" r="4" /></svg>
-                  <span>{L("শিক্ষার্থীর ছবি আপলোড (পাসপোর্ট সাইজ ছবি)", "Upload Student Photo (Passport Size)")}</span>
-                </h3>
-                <p>{L("শিক্ষার্থীর স্পষ্ট রঙিন ছবি (JPG / PNG) আপলোড করুন — ভর্তি অনুমোদনের পর শিক্ষার্থীর প্রোফাইল ও আইডি কার্ডে যুক্ত হবে।", "Upload a clear student photo (JPG / PNG) — automatically saved to the student's profile and ID card upon approval.")}</p>
-              </div>
-            </div>
-            <div className="adm-upload-row">
-              <input
-                type="file"
-                accept="image/*"
-                onChange={onStudentPhotoChange}
-                style={{ flex: "1 1 210px", minWidth: 0, maxWidth: "100%" }}
-              />
-              {f.studentPhotoDataUrl && (
-                <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                  <img
-                    src={f.studentPhotoDataUrl}
-                    alt={L("শিক্ষার্থীর ছবি", "Student Photo")}
-                    className="adm-photo-preview"
-                  />
-                  <button
-                    type="button"
-                    className="mini-btn red"
-                    onClick={() => setF(prev => ({ ...prev, studentPhotoDataUrl: "" }))}
-                  >
-                    {L("ছবি সরান", "Remove Photo")}
-                  </button>
-                </div>
-              )}
-            </div>
-            {photoStatus && <div className="adm-scan-msg err">{photoStatus}</div>}
           </div>
 
           <div className="full adm-pay-card">
             <div className="adm-upload-head">
-              <div>
-                <h3>💳 {L("ধাপ ৩: ভর্তি ফি পেমেন্ট ও মানি রিসিট আপলোড", "Step 3: Admission Payment & Money Receipt Upload")}</h3>
-                <p>{L("নগদ, বিকাশ, ব্যাংক অথবা সরাসরি অফিসে ফি পরিশোধ করে পেমেন্ট রিসিটের ছবি আপলোড করুন।", "Select Nagad, bKash, Bank, or Direct Cash and upload your payment money receipt image.")}</p>
-              </div>
+              <h3>💳 {L("ভর্তি ফি পেমেন্ট", "Admission Payment")}</h3>
             </div>
-            <div>
-              <label>{L("পেমেন্টের মাধ্যম নির্বাচন করুন *", "Payment Method *")}</label>
-              <div className="adm-pay-methods">
-                {FEE_PAYMENT_METHODS.map(pm => (
-                  <button
-                    key={pm.id}
-                    type="button"
-                    className={`adm-pay-method-btn ${f.paymentMethod === pm.id ? "on" : ""}`}
-                    onClick={() => setF(prev => ({ ...prev, paymentMethod: pm.id }))}
-                  >
-                    <span>{lang === "en" ? pm.en : pm.bn}</span>
-                  </button>
-                ))}
-              </div>
+            <div className="adm-pay-methods adm-pay-methods-4">
+              {FEE_PAYMENT_METHODS.map(pm => (
+                <button
+                  key={pm.id}
+                  type="button"
+                  className={`adm-pay-method-btn ${f.paymentMethod === pm.id ? "on" : ""}`}
+                  onClick={() => setF(prev => ({ ...prev, paymentMethod: pm.id }))}
+                >
+                  <span>{lang === "en" ? pm.en : pm.bn}</span>
+                </button>
+              ))}
             </div>
             <div className="form-grid" style={{ gap: 10 }}>
               <div>
                 <label>
                   {(f.paymentMethod === "ব্যাংক" || f.paymentMethod === "ব্যাংক অ্যাকাউন্ট")
-                    ? L("ব্যাংকের নাম ও অ্যাকাউন্ট নম্বর", "Bank Name & Account No.")
+                    ? L("ব্যাংক অ্যাকাউন্ট", "Bank & Account No.")
                     : f.paymentMethod === "সরাসরি"
-                    ? L("গ্রহণকারীর নাম / অফিস রিসিট নং", "Receiver Name / Counter")
-                    : L(`${f.paymentMethod} নম্বর / অ্যাকাউন্ট`, `${f.paymentMethod} Account Number`)}
+                    ? L("রিসিট / গ্রহণকারী", "Counter / Receiver")
+                    : L(`${f.paymentMethod} নম্বর`, `${f.paymentMethod} Number`)}
                 </label>
                 <input
                   value={f.paymentAccount}
                   onChange={set("paymentAccount")}
                   placeholder={(f.paymentMethod === "ব্যাংক" || f.paymentMethod === "ব্যাংক অ্যাকাউন্ট")
-                    ? L("যেমন: সোনালী ব্যাংক · 1234567890", "e.g. Sonali Bank · 1234567890")
+                    ? L("ব্যাংকের নাম ও অ্যাকাউন্ট", "Bank & Account")
                     : f.paymentMethod === "সরাসরি"
-                    ? L("যেমন: অফিস ক্যাশিয়ার", "e.g. Office Cashier")
+                    ? L("অফিস ক্যাশিয়ার", "Office Counter")
                     : "01XXXXXXXXX"}
                 />
               </div>
               <div>
-                <label>{L("ট্রানজেকশন আইডি / রিসিট নম্বর", "Transaction ID / Receipt No.")}</label>
+                <label>{L("ট্রানজেকশন আইডি", "Transaction ID")}</label>
                 <input
                   value={f.paymentTxId}
                   onChange={set("paymentTxId")}
-                  placeholder={L("যেমন: TXN89A21BC", "e.g. TXN89A21BC")}
+                  placeholder="TXN89A21BC"
                 />
               </div>
               <div>
-                <label>{L("পরিশোধিত টাকার পরিমাণ (৳)", "Paid Amount (৳)")}</label>
+                <label>{L("টাকার পরিমাণ (৳)", "Amount (৳)")}</label>
                 <input
                   type="number"
                   min="0"
                   value={f.paymentAmount}
                   onChange={set("paymentAmount")}
-                  placeholder={L("যেমন: 1500", "e.g. 1500")}
+                  placeholder="1500"
                 />
               </div>
               <div>
-                <label>{L("পেমেন্ট মানি রিসিট আপলোড (JPG / PNG)", "Upload Payment Receipt (JPG / PNG)")}</label>
+                <label>{L("মানি রিসিট ছবি", "Receipt Image")}</label>
                 <input
                   type="file"
                   accept="image/jpeg,image/jpg,image/png,image/webp"
@@ -5004,7 +5001,7 @@ function AdmissionModal({ close, submit, showCost, costTypes, classList, classes
                   className="mini-btn red"
                   onClick={() => setF(prev => ({ ...prev, paymentReceiptDataUrl: "" }))}
                 >
-                  {L("রিসিট সরান", "Remove Receipt")}
+                  {L("সরান", "Remove")}
                 </button>
               </div>
             )}
@@ -5013,34 +5010,31 @@ function AdmissionModal({ close, submit, showCost, costTypes, classList, classes
 
           <div className="full adm-pay-card" style={{ background: "var(--surface2)" }}>
             <div className="adm-upload-head">
-              <div>
-                <h3>🔐 {L("ধাপ ৪: শিক্ষার্থী লগইন ইউজার আইডি ও পাসওয়ার্ড সেট করুন", "Step 4: Student Login ID & Self-Set Password")}</h3>
-                <p>{L("শ্রেণি ও শাখা অনুযায়ী আপনার ইউজার আইডি স্বয়ংক্রিয়ভাবে তৈরি হয়েছে। আবেদন অ্যাডমিন অ্যাপ্রুভ করার পর এই আইডি ও পাসওয়ার্ড দিয়ে প্রোফাইল ও বকেয়া দেখতে পারবেন।", "Your User ID is automatically generated from your Class & Section. After Admin approval, sign in with this ID and password to view your profile and pay dues.")}</p>
-              </div>
+              <h3>🔐 {L("শিক্ষার্থী লগইন তথ্য", "Student Login")}</h3>
             </div>
             <div className="stu-id-box">
               <div>
                 <small style={{ display: "block", fontSize: 11.5, color: "var(--muted)", fontWeight: 700 }}>
-                  {L(`শ্রেণি (${tClass(f.cls, lang)}) ও শাখা (${tSection(f.section || "ক", lang)}) ভিত্তিক ইউজার আইডি`, `Class & Section Student User ID`)}
+                  {L("ইউজার আইডি", "User ID")}
                 </small>
                 <span className="stu-id-code">{generatedUserId}</span>
               </div>
               <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                 <button type="button" className="mini-btn" onClick={copyUserId}>
-                  {idCopied ? L("✓ কপি হয়েছে", "✓ Copied") : L("কপি করুন", "Copy ID")}
+                  {idCopied ? L("✓ কপি", "✓ Copied") : L("কপি", "Copy")}
                 </button>
                 <button
                   type="button"
                   className="mini-btn"
                   onClick={() => setIdSuffix(String(Math.floor(1000 + Math.random() * 9000)))}
                 >
-                  ↻ {L("নতুন কোড", "New Code")}
+                  ↻ {L("পরিবর্তন", "New")}
                 </button>
               </div>
             </div>
             <div className="form-grid" style={{ gap: 10 }}>
               <div>
-                <label>{L("নিজের পাসওয়ার্ড দিন * (কমপক্ষে ৪ অক্ষর)", "Create Password * (min 4 chars)")}</label>
+                <label>{L("পাসওয়ার্ড * (কমপক্ষে ৪ অক্ষর)", "Password * (min 4 chars)")}</label>
                 <input
                   type={showPass ? "text" : "password"}
                   value={f.studentPassword}
@@ -5048,7 +5042,7 @@ function AdmissionModal({ close, submit, showCost, costTypes, classList, classes
                   required
                   minLength={4}
                   autoComplete="new-password"
-                  placeholder={L("আপনার পছন্দের পাসওয়ার্ড লিখুন", "Enter your password")}
+                  placeholder={L("পাসওয়ার্ড দিন", "Enter password")}
                 />
               </div>
               <div>
@@ -5060,25 +5054,24 @@ function AdmissionModal({ close, submit, showCost, costTypes, classList, classes
                   required
                   minLength={4}
                   autoComplete="new-password"
-                  placeholder={L("পাসওয়ার্ডটি আবার লিখুন", "Re-enter password")}
+                  placeholder={L("আবার লিখুন", "Re-enter password")}
                 />
               </div>
             </div>
             <label className="adm-check-label" style={{ width: "fit-content" }}>
               <input type="checkbox" checked={showPass} onChange={e => setShowPass(e.target.checked)} />
-              <span>{L("পাসওয়ার্ড দেখুন", "Show Password")}</span>
+              <span>{L("পাসওয়ার্ড দেখুন", "Show password")}</span>
             </label>
           </div>
         </div>
         {formErr && <div role="alert" className="adm-scan-msg err" style={{ marginTop: 12 }}>{formErr}</div>}
-        <div style={{ display: "flex", gap: 9, marginTop: 16, flexWrap: "wrap" }}>
+        <div className="adm-modal-footer">
           <button type="submit" className="btn btn-brand" style={{ flex: 1 }} disabled={submitting || scanState.status === "loading"}>
             {submitting ? L("জমা হচ্ছে…", "Submitting…") : L("আবেদন জমা দিন", "Submit Application")}
           </button>
           <button type="button" className="btn btn-ghost" onClick={() => setPdfPreviewOpen(true)}>
-            📄 {L("ফরম PDF ডাউনলোড", "Download Form PDF")}
+            📄 {L("ফরম PDF", "Form PDF")}
           </button>
-          <button type="button" className="btn btn-ghost" onClick={close}>{L("বন্ধ করুন", "Close")}</button>
         </div>
       </form>
       {pdfPreviewOpen && (
