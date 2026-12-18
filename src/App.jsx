@@ -14,6 +14,18 @@ import {
   isTransportExpenseRow,
 } from "./themeUtils.js";
 import { createDefaultRoutineData, normalizeRoutineState } from "./routineUtils.js";
+import {
+  extractMonthIndicesFromPayment,
+  normalizeSingleMonthBn,
+  stripMonthSuffixFromHead,
+  formatLedgerHeadWithMonth,
+  isTuitionCostItem,
+  isTuitionPaymentItem,
+  applyPaymentToStudentCosts,
+  reconcileStudentCostsForLedger,
+  reversePaymentFromStudentCosts,
+  computeMonthlyTuitionBreakdown,
+} from "./feeHistoryUtils.js";
 
 const RoutineModule = React.lazy(() => import("./RoutineModule.jsx"));
 const ExamSeatPlanModule = React.lazy(() => import("./ExamSeatPlanModule.jsx"));
@@ -589,19 +601,16 @@ const nowTimeBn = () => fmtTime(new Date(), getAppLang());
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 const BN_MONTHS = ["জানুয়ারি", "ফেব্রুয়ারি", "মার্চ", "এপ্রিল", "মে", "জুন", "জুলাই", "আগস্ট", "সেপ্টেম্বর", "অক্টোবর", "নভেম্বর", "ডিসেম্বর"];
 
-function resolveHistoryReceiptUrl(histItem, feeReceipts = []) {
-  if (!histItem || typeof histItem !== "object") return "";
-  if (typeof histItem.receiptUrl === "string" && histItem.receiptUrl.trim()) {
-    return histItem.receiptUrl.trim();
-  }
+function resolveLinkedFeeReceipt(histItem, feeReceipts = []) {
+  if (!histItem || typeof histItem !== "object") return null;
   const receipts = (Array.isArray(feeReceipts) ? feeReceipts : []).filter(
-    p => p && typeof p.receiptUrl === "string" && p.receiptUrl.trim() && p.status !== "rejected"
+    p => p && p.status !== "rejected"
   );
-  if (!receipts.length) return "";
+  if (!receipts.length) return null;
   const hPid = String(histItem.paymentId || "").trim();
   if (hPid) {
     const byPid = receipts.find(p => String(p.id || "") === hPid);
-    if (byPid) return byPid.receiptUrl.trim();
+    if (byPid) return byPid;
   }
   const hSid = String(histItem.studentId || "").trim();
   const hAmt = Math.round(Number(histItem.amount || 0));
@@ -619,58 +628,73 @@ function resolveHistoryReceiptUrl(histItem, feeReceipts = []) {
     const pHead = String(p.feeHead || "").trim();
     return Boolean(hDate && pDate && hDate === pDate && hHead && pHead && (hHead === pHead || hHead.startsWith(pHead)));
   });
-  if (byTxOrHeadDate) return byTxOrHeadDate.receiptUrl.trim();
+  if (byTxOrHeadDate) return byTxOrHeadDate;
 
-  const byDateAmt = receipts.find(p => {
+  return receipts.find(p => {
     const pSid = String(p.studentId || "").trim();
     if (hSid && pSid && pSid !== hSid) return false;
     if (Math.round(Number(p.amount || 0)) !== hAmt) return false;
     const pDate = String(p.paymentDate || p.submittedAt || "").slice(0, 10);
     return Boolean(hDate && pDate && hDate === pDate);
-  });
-  return byDateAmt ? byDateAmt.receiptUrl.trim() : "";
+  }) || null;
+}
+
+function resolveHistoryReceiptUrl(histItem, feeReceipts = []) {
+  if (!histItem || typeof histItem !== "object") return "";
+  if (typeof histItem.receiptUrl === "string" && histItem.receiptUrl.trim()) {
+    return histItem.receiptUrl.trim();
+  }
+  const linked = resolveLinkedFeeReceipt(histItem, feeReceipts);
+  return linked && typeof linked.receiptUrl === "string" ? linked.receiptUrl.trim() : "";
 }
 
 function computeStudentHistory(student, costs, paymentHistory, attendanceObj, attendanceTimes, feeReceipts = []) {
   const curLang = getAppLang();
-  const list = costs || [];
-  const totals = costTotalsOf(list);
-  const tuitionItem = list.find(c => c.costTypeId === "ct-tuition" || (c.name || "").includes("টিউশন"));
-  const tuitionTotal = tuitionItem ? (+tuitionItem.amount || 0) : totals.total;
-  const tuitionPaid = tuitionItem ? (+tuitionItem.paid || 0) : totals.paid;
-  const tuitionDue = Math.max(0, tuitionTotal - tuitionPaid);
-  const monthlyFee = tuitionTotal > 0 ? Math.round(tuitionTotal / 12) : 0;
-
-  let remTuitionPaid = tuitionPaid;
-  const months = BN_MONTHS.map((mName, idx) => {
-    const target = idx === 11
-      ? Math.max(0, tuitionTotal - monthlyFee * 11)
-      : monthlyFee;
-    const paidHere = Math.min(target, remTuitionPaid);
-    remTuitionPaid = Math.max(0, remTuitionPaid - paidHere);
-    const dueHere = Math.max(0, target - paidHere);
-    const status = target === 0 ? "paid" : dueHere <= 0 ? "paid" : paidHere > 0 ? "partial" : "due";
-    return { index: idx + 1, name: tMonthName(idx, curLang), rawName: mName, target, paid: paidHere, due: dueHere, status };
-  });
-
-  const paidFullMonths = months.filter(m => m.status === "paid").length;
-  const partialMonths = months.filter(m => m.status === "partial").length;
-  const dueMonthsCount = months.filter(m => m.due > 0).length;
-
   const explicitLedger = (paymentHistory || [])
-    .filter(p => p.studentId === student.id)
+    .filter(p => p && p.studentId === student.id)
     .slice()
     .sort((a, b) => ((b.date || "") + (b.time || "")).localeCompare((a.date || "") + (a.time || "")))
     .map(p => {
-      const resolvedUrl = resolveHistoryReceiptUrl(p, feeReceipts);
-      return resolvedUrl && resolvedUrl !== p.receiptUrl ? { ...p, receiptUrl: resolvedUrl } : p;
+      const linked = resolveLinkedFeeReceipt(p, feeReceipts);
+      const resolvedUrl = (typeof p.receiptUrl === "string" && p.receiptUrl.trim())
+        ? p.receiptUrl.trim()
+        : (linked && typeof linked.receiptUrl === "string" ? linked.receiptUrl.trim() : "");
+      const hasMonth = extractMonthIndicesFromPayment(p).length > 0;
+      const fallbackMonth = !hasMonth && linked?.month ? linked.month : p.month;
+      return {
+        ...p,
+        ...(resolvedUrl && resolvedUrl !== p.receiptUrl ? { receiptUrl: resolvedUrl } : {}),
+        ...(fallbackMonth && !p.month ? { month: fallbackMonth } : {}),
+      };
     });
+
+  const reconciledCosts = reconcileStudentCostsForLedger(costs || [], explicitLedger);
+  const totals = costTotalsOf(reconciledCosts);
+  const tuitionItem = reconciledCosts.find(c => isTuitionCostItem(c));
+  const tuitionTotal = tuitionItem ? (+tuitionItem.amount || 0) : totals.total;
+  const tuitionPaid = tuitionItem ? (+tuitionItem.paid || 0) : totals.paid;
+  const tuitionDue = Math.max(0, tuitionTotal - tuitionPaid);
+
+  const tuitionLedgerItems = explicitLedger.filter(p => isTuitionPaymentItem(p, reconciledCosts));
+  const {
+    monthlyFee,
+    paidFullMonths,
+    partialMonths,
+    dueMonthsCount,
+    months,
+  } = computeMonthlyTuitionBreakdown({
+    tuitionTotal,
+    tuitionPaid,
+    tuitionLedgerItems,
+    formatMonthName: idx => tMonthName(idx, curLang),
+  });
+
   const explicitSum = explicitLedger.reduce((s, p) => s + (+p.amount || 0), 0);
   const ledger = [...explicitLedger];
   if (totals.paid > explicitSum) {
     let diff = totals.paid - explicitSum;
     const admissionRows = [];
-    list.forEach(c => {
+    reconciledCosts.forEach(c => {
       const p = +c.paid || 0;
       if (p > 0 && diff > 0) {
         const take = Math.min(p, diff);
@@ -681,6 +705,8 @@ function computeStudentHistory(student, costs, paymentHistory, attendanceObj, at
           date: student.admissionDate || L("ভর্তিকালীন", "At Admission", curLang),
           time: "",
           head: c.name,
+          costItemId: c.id,
+          costTypeId: c.costTypeId || "",
           amount: take,
           note: L("ভর্তি থেকে পরিশোধিত খাত", "Paid during admission", curLang),
           isInitial: true
@@ -721,6 +747,7 @@ function computeStudentHistory(student, costs, paymentHistory, attendanceObj, at
 
   return {
     totals,
+    reconciledCosts,
     tuitionTotal,
     tuitionPaid,
     tuitionDue,
@@ -6310,67 +6337,46 @@ function Console({
 
           if (sid) {
             const own = nextStudentCosts.filter(c => c.studentId === sid);
-            const curCosts = own.length > 0
-              ? own.map(c => ({ ...c }))
-              : costTypes.map(t => ({ id: sid + "-" + t.id, studentId: sid, costTypeId: t.id, name: t.name, amount: +t.amount || 0, paid: 0 }));
-
-            let rem = Math.max(0, Math.round(+p.amount || 0));
-            // 1. Try exact costItemId or matching feeHead name
-            const primaryIdx = curCosts.findIndex(
-              c => (p.costItemId && c.id === p.costItemId) || (p.feeHead && c.name === p.feeHead)
+            const stuLedgerPrev = nextHistory.filter(h => h && h.studentId === sid);
+            const baseCosts = reconcileStudentCostsForLedger(
+              own.length > 0
+                ? own
+                : costTypes.map(t => ({ id: sid + "-" + t.id, studentId: sid, costTypeId: t.id, name: t.name, amount: +t.amount || 0, paid: 0 })),
+              stuLedgerPrev
             );
-            if (primaryIdx >= 0 && rem > 0) {
-              const c = curCosts[primaryIdx];
-              const dueHere = Math.max(0, (+c.amount || 0) - (+c.paid || 0));
-              const addHere = dueHere > 0 ? Math.min(dueHere, rem) : 0;
-              if (addHere > 0) {
-                curCosts[primaryIdx] = { ...c, paid: (+c.paid || 0) + addHere };
-                rem -= addHere;
-              }
-            }
-            // 2. Allocate remaining payment across any remaining unpaid fee heads
-            for (let i = 0; i < curCosts.length && rem > 0; i++) {
-              const c = curCosts[i];
-              const dueHere = Math.max(0, (+c.amount || 0) - (+c.paid || 0));
-              if (dueHere <= 0) continue;
-              const addHere = Math.min(dueHere, rem);
-              curCosts[i] = { ...c, paid: (+c.paid || 0) + addHere };
-              rem -= addHere;
-            }
-            // 3. If amount exceeds total annual cost, record remainder cleanly on matched/first head or custom head
-            if (rem > 0) {
-              if (curCosts.length > 0) {
-                const idx = primaryIdx >= 0 ? primaryIdx : 0;
-                curCosts[idx] = {
-                  ...curCosts[idx],
-                  amount: (+curCosts[idx].amount || 0) + rem,
-                  paid: (+curCosts[idx].paid || 0) + rem,
-                };
-              } else {
-                curCosts.push({
-                  id: sid + "-" + uid(),
-                  studentId: sid,
-                  costTypeId: "custom",
-                  name: p.feeHead || "মাসিক বেতন",
-                  amount: rem,
-                  paid: rem,
-                });
-              }
-            }
-
+            const payAmtNum = Math.max(0, Math.round(+p.amount || 0));
+            const allocRes = applyPaymentToStudentCosts(baseCosts, {
+              costItemId: p.costItemId || "",
+              feeHead: p.feeHead || "মাসিক বেতন",
+              amount: payAmtNum,
+              costTypes,
+            });
+            const curCosts = allocRes.nextCosts;
             const tot = costTotalsOf(curCosts);
             nextStudentCosts = [...nextStudentCosts.filter(c => c.studentId !== sid), ...curCosts];
-            nextStudents = allStu.map(s => (s.id === sid ? { ...s, payable: tot.total, paid: tot.paid } : s));
+            nextStudents = allStu.map(s => (s.id === sid ? { ...s, payable: tot.total, paid: tot.paid, costsCustomized: true } : s));
+            const cleanMonth = p.month ? (normalizeSingleMonthBn(p.month) || p.month) : "";
+            const baseFeeHead = stripMonthSuffixFromHead(p.feeHead || "মাসিক বেতন");
             const histEntry = {
               id: uid(),
               paymentId: updatedPay.id || p.id,
               studentId: sid,
               date: updatedPay.paymentDate || todayStr(curYr),
               time: nowTimeBn(),
-              head: p.feeHead + (p.month ? ` (${p.month})` : ""),
-              amount: +p.amount || 0,
+              head: formatLedgerHeadWithMonth(baseFeeHead, cleanMonth),
+              feeHead: baseFeeHead,
+              costItemId: allocRes.matchedCostItemId,
+              costTypeId: allocRes.matchedCostTypeId,
+              month: cleanMonth,
+              months: cleanMonth ? [cleanMonth] : [],
+              amount: payAmtNum,
+              paymentMethod: p.paymentMethod || "",
+              paymentAccount: p.paymentAccount || "",
+              paymentTxId: p.paymentTxId || "",
+              rawNote: "অনলাইন রিসিট অনুমোদিত",
               note: `${p.paymentMethod || ""}${p.paymentTxId ? " · TxID: " + p.paymentTxId : ""} · অনলাইন রিসিট অনুমোদিত`,
               receiptUrl: updatedPay.receiptUrl || p.receiptUrl || "",
+              allocations: allocRes.allocations,
             };
             nextHistory = [histEntry, ...nextHistory];
           }
@@ -6513,68 +6519,49 @@ function Console({
 
         if (sid) {
           const own = nextStudentCosts.filter(c => c.studentId === sid);
-          const curCosts = own.length > 0
-            ? own.map(c => ({ ...c }))
-            : costTypes.map(t => ({ id: sid + "-" + t.id, studentId: sid, costTypeId: t.id, name: t.name, amount: +t.amount || 0, paid: 0 }));
-
-          let rem = amt;
-          const primaryIdx = curCosts.findIndex(
-            c => (costItemId && c.id === costItemId) || (feeHead && c.name === feeHead)
+          const stuLedgerPrev = nextHistory.filter(h => h && h.studentId === sid);
+          const baseCosts = reconcileStudentCostsForLedger(
+            own.length > 0
+              ? own
+              : costTypes.map(t => ({ id: sid + "-" + t.id, studentId: sid, costTypeId: t.id, name: t.name, amount: +t.amount || 0, paid: 0 })),
+            stuLedgerPrev
           );
-          if (primaryIdx >= 0 && rem > 0) {
-            const c = curCosts[primaryIdx];
-            const dueHere = Math.max(0, (+c.amount || 0) - (+c.paid || 0));
-            const addHere = dueHere > 0 ? Math.min(dueHere, rem) : 0;
-            if (addHere > 0) {
-              curCosts[primaryIdx] = { ...c, paid: (+c.paid || 0) + addHere };
-              rem -= addHere;
-            }
-          }
-          for (let i = 0; i < curCosts.length && rem > 0; i++) {
-            const c = curCosts[i];
-            const dueHere = Math.max(0, (+c.amount || 0) - (+c.paid || 0));
-            if (dueHere <= 0) continue;
-            const addHere = Math.min(dueHere, rem);
-            curCosts[i] = { ...c, paid: (+c.paid || 0) + addHere };
-            rem -= addHere;
-          }
-          if (rem > 0) {
-            if (curCosts.length > 0) {
-              const idx = primaryIdx >= 0 ? primaryIdx : 0;
-              curCosts[idx] = {
-                ...curCosts[idx],
-                amount: (+curCosts[idx].amount || 0) + rem,
-                paid: (+curCosts[idx].paid || 0) + rem,
-              };
-            } else {
-              curCosts.push({
-                id: sid + "-" + uid(),
-                studentId: sid,
-                costTypeId: "custom",
-                name: feeHead,
-                amount: rem,
-                paid: rem,
-              });
-            }
-          }
-
+          const allocRes = applyPaymentToStudentCosts(baseCosts, {
+            costItemId,
+            feeHead,
+            amount: amt,
+            costTypes,
+          });
+          const curCosts = allocRes.nextCosts;
           const tot = costTotalsOf(curCosts);
           nextStudentCosts = [...nextStudentCosts.filter(c => c.studentId !== sid), ...curCosts];
-          nextStudents = allStu.map(s => (s.id === sid ? { ...s, payable: tot.total, paid: tot.paid } : s));
+          nextStudents = allStu.map(s => (s.id === sid ? { ...s, payable: tot.total, paid: tot.paid, costsCustomized: true } : s));
           const noteParts = [method];
           if (paymentAccount) noteParts.push(paymentAccount);
           if (paymentTxId) noteParts.push(`TxID: ${paymentTxId}`);
           if (note) noteParts.push(note);
+          const cleanMonth = month ? (normalizeSingleMonthBn(month) || month) : "";
+          const baseFeeHead = stripMonthSuffixFromHead(feeHead);
           nextHistory = [{
             id: uid(),
             paymentId: savedEntry.id,
             studentId: sid,
             date: payDate,
             time: nowTimeBn(),
-            head: feeHead + (month ? ` (${month})` : ""),
+            head: formatLedgerHeadWithMonth(baseFeeHead, cleanMonth),
+            feeHead: baseFeeHead,
+            costItemId: allocRes.matchedCostItemId,
+            costTypeId: allocRes.matchedCostTypeId,
+            month: cleanMonth,
+            months: cleanMonth ? [cleanMonth] : [],
             amount: amt,
+            paymentMethod: method,
+            paymentAccount,
+            paymentTxId,
+            rawNote: note,
             note: noteParts.join(" · "),
             receiptUrl: savedEntry.receiptUrl || receiptDataUrl || "",
+            allocations: allocRes.allocations,
           }, ...nextHistory];
         }
 
@@ -6604,6 +6591,217 @@ function Console({
     } finally {
       setAdmPayBusy(false);
     }
+  };
+
+  const updateStudentPaymentTransaction = async (studentObj, origItem, editForm) => {
+    if (isSiteReadOnly) { notifySiteWriteLocked(); return false; }
+    if (!studentObj || !origItem) return false;
+    const amt = Math.round(Number(editForm?.amount || 0));
+    if (!amt || amt <= 0) {
+      toast(L("সঠিক টাকার পরিমাণ লিখুন।", "Please enter a valid payment amount."), true);
+      return false;
+    }
+    const payDate = editForm?.paymentDate && /^\d{4}-\d{2}-\d{2}$/.test(editForm.paymentDate)
+      ? editForm.paymentDate
+      : (origItem.date && /^\d{4}-\d{2}-\d{2}$/.test(origItem.date) ? origItem.date : todayStr(curYr));
+    const baseFeeHead = stripMonthSuffixFromHead(editForm?.feeHead || origItem.feeHead || origItem.head || "মাসিক বেতন");
+    const costItemId = editForm?.costItemId || "";
+    const cleanMonth = editForm?.month ? (normalizeSingleMonthBn(editForm.month) || String(editForm.month).trim()) : "";
+    const method = (editForm?.paymentMethod || origItem.paymentMethod || "নগদ").trim();
+    const paymentAccount = (editForm?.paymentAccount || "").trim();
+    const paymentTxId = (editForm?.paymentTxId || "").trim();
+    const rawNote = (editForm?.note || "").trim();
+    const receiptDataUrl = editForm?.receiptDataUrl || "";
+    const removeReceipt = Boolean(editForm?.removeReceipt);
+
+    const linkedReceipt = !origItem.isInitial
+      ? resolveLinkedFeeReceipt(
+          origItem,
+          feeReceiptsFor({
+            studentId: studentObj.id,
+            admissionId: studentObj.admissionId || "",
+            studentUserId: studentObj.studentUserId || "",
+            year: curYr,
+          })
+        )
+      : null;
+
+    let syncedReceipt = linkedReceipt;
+    if (authToken && linkedReceipt?.id) {
+      try {
+        const res = await fetch(`/api/school/admin-payments/${encodeURIComponent(linkedReceipt.id)}`, {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: "Bearer " + authToken,
+          },
+          body: JSON.stringify({
+            feeHead: baseFeeHead,
+            costItemId,
+            month: cleanMonth,
+            paymentDate: payDate,
+            amount: amt,
+            paymentMethod: method,
+            paymentAccount,
+            paymentTxId,
+            note: rawNote,
+            receiptDataUrl: removeReceipt ? "" : (receiptDataUrl !== linkedReceipt.receiptUrl ? receiptDataUrl : ""),
+            removeReceipt,
+          }),
+        });
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok || !json.ok || !json.payment) {
+          toast(json.message || L("লেনদেন আপডেট করা যায়নি।", "Failed to update transaction."), true);
+          return false;
+        }
+        syncedReceipt = json.payment;
+      } catch {
+        toast(L("সার্ভারের সাথে সংযোগ করা যায়নি।", "Unable to connect to server."), true);
+        return false;
+      }
+    }
+
+    const noteParts = [method];
+    if (paymentAccount) noteParts.push(paymentAccount);
+    if (paymentTxId) noteParts.push(`TxID: ${paymentTxId}`);
+    if (rawNote) noteParts.push(rawNote);
+    const nextReceiptUrl = removeReceipt
+      ? ""
+      : (syncedReceipt?.receiptUrl || receiptDataUrl || origItem.receiptUrl || "");
+
+    setData(prev => {
+      const sid = studentObj.id;
+      const allStu = prev.students || [];
+      const prevHist = prev.paymentHistory || [];
+      const stuLedger = prevHist.filter(h => h && h.studentId === sid);
+      const ownCosts = (prev.studentCosts || []).filter(c => c.studentId === sid);
+      const baseCosts = ownCosts.length > 0
+        ? ownCosts
+        : costTypes.map(t => ({ id: sid + "-" + t.id, studentId: sid, costTypeId: t.id, name: t.name, amount: +t.amount || 0, paid: 0 }));
+
+      const reversedCosts = reversePaymentFromStudentCosts(baseCosts, origItem, stuLedger);
+      const allocRes = applyPaymentToStudentCosts(reversedCosts, {
+        costItemId,
+        feeHead: baseFeeHead,
+        amount: amt,
+        costTypes,
+      });
+      const nextStuCosts = allocRes.nextCosts;
+      const tot = costTotalsOf(nextStuCosts);
+
+      const updatedFields = {
+        date: payDate,
+        head: formatLedgerHeadWithMonth(baseFeeHead, cleanMonth),
+        feeHead: baseFeeHead,
+        costItemId: allocRes.matchedCostItemId,
+        costTypeId: allocRes.matchedCostTypeId,
+        month: cleanMonth,
+        months: cleanMonth ? [cleanMonth] : [],
+        amount: amt,
+        paymentMethod: method,
+        paymentAccount,
+        paymentTxId,
+        rawNote,
+        note: noteParts.join(" · "),
+        receiptUrl: nextReceiptUrl,
+        allocations: allocRes.allocations,
+      };
+
+      const nextHistory = origItem.isInitial
+        ? [
+            {
+              id: uid(),
+              paymentId: syncedReceipt?.id || "",
+              studentId: sid,
+              time: origItem.time || nowTimeBn(),
+              ...updatedFields,
+            },
+            ...prevHist,
+          ]
+        : prevHist.map(h => (h && h.id === origItem.id ? { ...h, ...updatedFields, paymentId: syncedReceipt?.id || h.paymentId || "" } : h));
+
+      const nextFeePayments = syncedReceipt
+        ? (prev.studentFeePayments || []).map(p => (p.id === syncedReceipt.id ? syncedReceipt : p))
+        : (prev.studentFeePayments || []);
+
+      if (onFlushSyncNow) onFlushSyncNow();
+      return {
+        ...prev,
+        studentFeePayments: nextFeePayments,
+        studentCosts: [...(prev.studentCosts || []).filter(c => c.studentId !== sid), ...nextStuCosts],
+        students: allStu.map(s => (s.id === sid ? { ...s, payable: tot.total, paid: tot.paid, costsCustomized: true } : s)),
+        paymentHistory: nextHistory,
+      };
+    });
+
+    toast(L("পেমেন্ট লেনদেন আপডেট হয়েছে এবং বকেয়া হিসাব সমন্বয় করা হয়েছে", "Payment transaction updated and balances recalculated"));
+    return true;
+  };
+
+  const deleteStudentPaymentTransaction = async (studentObj, origItem) => {
+    if (isSiteReadOnly) { notifySiteWriteLocked(); return false; }
+    if (!studentObj || !origItem) return false;
+
+    const linkedReceipt = !origItem.isInitial
+      ? resolveLinkedFeeReceipt(
+          origItem,
+          feeReceiptsFor({
+            studentId: studentObj.id,
+            admissionId: studentObj.admissionId || "",
+            studentUserId: studentObj.studentUserId || "",
+            year: curYr,
+          })
+        )
+      : null;
+
+    if (authToken && linkedReceipt?.id) {
+      try {
+        const res = await fetch(`/api/school/admin-payments/${encodeURIComponent(linkedReceipt.id)}`, {
+          method: "DELETE",
+          headers: { Authorization: "Bearer " + authToken },
+        });
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok || !json.ok) {
+          toast(json.message || L("লেনদেন ডিলিট করা যায়নি।", "Failed to delete transaction."), true);
+          return false;
+        }
+      } catch {
+        toast(L("সার্ভারের সাথে সংযোগ করা যায়নি।", "Unable to connect to server."), true);
+        return false;
+      }
+    }
+
+    setData(prev => {
+      const sid = studentObj.id;
+      const allStu = prev.students || [];
+      const prevHist = prev.paymentHistory || [];
+      const stuLedger = prevHist.filter(h => h && h.studentId === sid);
+      const ownCosts = (prev.studentCosts || []).filter(c => c.studentId === sid);
+      const baseCosts = ownCosts.length > 0
+        ? ownCosts
+        : costTypes.map(t => ({ id: sid + "-" + t.id, studentId: sid, costTypeId: t.id, name: t.name, amount: +t.amount || 0, paid: 0 }));
+
+      const nextStuCosts = reversePaymentFromStudentCosts(baseCosts, origItem, stuLedger);
+      const tot = costTotalsOf(nextStuCosts);
+      const nextHistory = origItem.isInitial
+        ? prevHist
+        : prevHist.filter(h => h && h.id !== origItem.id);
+      const nextFeePayments = linkedReceipt?.id
+        ? (prev.studentFeePayments || []).filter(p => p.id !== linkedReceipt.id)
+        : (prev.studentFeePayments || []);
+
+      if (onFlushSyncNow) onFlushSyncNow();
+      return {
+        ...prev,
+        studentFeePayments: nextFeePayments,
+        studentCosts: [...(prev.studentCosts || []).filter(c => c.studentId !== sid), ...nextStuCosts],
+        students: allStu.map(s => (s.id === sid ? { ...s, payable: tot.total, paid: tot.paid, costsCustomized: true } : s)),
+        paymentHistory: nextHistory,
+      };
+    });
+
+    toast(L("পেমেন্ট লেনদেন মুছে ফেলা হয়েছে এবং বকেয়া হিসাব আপডেট হয়েছে", "Payment transaction deleted and balances updated"));
+    return true;
   };
 
   const saveEditedAdmission = async updated => {
@@ -9170,7 +9368,7 @@ function Console({
                         <div>
                           <label>{L("মাস", "Month")}</label>
                           <select value={stuPayForm.month} onChange={e => setStuPayForm(prev => ({ ...prev, month: e.target.value }))}>
-                            {BD_MONTHS.map(m => <option key={m} value={m}>{m}</option>)}
+                            {BD_MONTHS.map(m => <option key={m} value={m}>{tMonthName(m, lang)}</option>)}
                           </select>
                         </div>
                       </div>
@@ -13701,7 +13899,7 @@ function Console({
                           <div>
                             <label>{L("মাস", "Month")}</label>
                             <select value={admPayForm.month} onChange={e => setAdmPayForm(prev => ({ ...prev, month: e.target.value }))}>
-                              {BD_MONTHS.map(m => <option key={m} value={m}>{m}</option>)}
+                              {BD_MONTHS.map(m => <option key={m} value={m}>{tMonthName(m, lang)}</option>)}
                             </select>
                           </div>
                         </div>
@@ -14051,11 +14249,12 @@ function Console({
             attendance={data.attendance || {}}
             attendanceTimes={data.attendanceTimes || {}}
             feeReceipts={feeReceiptsFor({ studentId: st.id, admissionId: st.admissionId || "", studentUserId: st.studentUserId || "", year: curYr })}
-            decidingPaymentId={decidingPaymentId}
-            onDecideFeePayment={decideStudentFeePayment}
             onPreviewReceipt={(url, title) => setPreviewReceiptModal({ url, title })}
             isStudent={isStudent}
-            canEdit={canEditMod(mod === "fees" ? "fees" : "students")}
+            canEdit={canEditMod(mod === "fees" ? "fees" : "students") || canEditMod("fees")}
+            canDelete={canDeleteMod(mod === "fees" ? "fees" : "students") || canDeleteMod("fees")}
+            onEditTransaction={updateStudentPaymentTransaction}
+            onDeleteTransaction={deleteStudentPaymentTransaction}
             close={() => setHistoryStudentId(null)}
             onCollectFee={() => { setHistoryStudentId(null); openCollectFeeModal(st); }}
             onOpenIdCard={() => { setHistoryStudentId(null); setIdCardStudentId(st.id); }}
@@ -14719,7 +14918,7 @@ function Console({
                 <div>
                   <label>{L("মাস", "Month")}</label>
                   <select value={admPayForm.month} onChange={e => setAdmPayForm(prev => ({ ...prev, month: e.target.value }))}>
-                    {BD_MONTHS.map(m => <option key={m} value={m}>{m}</option>)}
+                    {BD_MONTHS.map(m => <option key={m} value={m}>{tMonthName(m, lang)}</option>)}
                   </select>
                 </div>
               </div>
@@ -16876,12 +17075,95 @@ function LoanForm({ data, close, save }) {
     </ModalForm>
   );
 }
-function StudentHistoryModal({ student, settings, costs, paymentHistory, attendance, attendanceTimes, feeReceipts = [], decidingPaymentId = "", onDecideFeePayment, onPreviewReceipt, isStudent, close, onCollectFee, onOpenIdCard, toast, canEdit = true }) {
+function StudentHistoryModal({ student, settings, costs, paymentHistory, attendance, attendanceTimes, feeReceipts = [], onPreviewReceipt, isStudent, close, onCollectFee, onOpenIdCard, onEditTransaction, onDeleteTransaction, toast, canEdit = true, canDelete = true }) {
   const { lang, L } = useLang();
   const hist = useMemo(
     () => computeStudentHistory(student, costs, paymentHistory, attendance, attendanceTimes, feeReceipts),
     [student, costs, paymentHistory, attendance, attendanceTimes, feeReceipts]
   );
+  const displayCosts = hist.reconciledCosts || costs || [];
+  const showActionsCol = !isStudent && (canEdit || canDelete);
+  const [editingItem, setEditingItem] = useState(null);
+  const [editForm, setEditForm] = useState(null);
+  const [editBusy, setEditBusy] = useState(false);
+  const [confirmDelId, setConfirmDelId] = useState("");
+  const [delBusyId, setDelBusyId] = useState("");
+
+  const openEditTransaction = item => {
+    const linked = !item.isInitial ? resolveLinkedFeeReceipt(item, feeReceipts) : null;
+    const baseHead = stripMonthSuffixFromHead(item.feeHead || linked?.feeHead || item.head || "মাসিক বেতন");
+    const detectedIdxs = extractMonthIndicesFromPayment({ ...item, month: item.month || linked?.month || "" });
+    const detectedMonth = detectedIdxs.length > 0 ? BD_MONTHS[detectedIdxs[0]] : "";
+    const matchedCost = displayCosts.find(c =>
+      (item.costItemId && c.id === item.costItemId) ||
+      (linked?.costItemId && c.id === linked.costItemId) ||
+      c.name === baseHead
+    );
+    const noteParts = String(item.note || "").split(" · ").map(x => x.trim()).filter(Boolean);
+    const guessedMethod = item.paymentMethod || linked?.paymentMethod || (FEE_PAYMENT_METHODS.some(pm => pm.id === noteParts[0]) ? noteParts[0] : "নগদ");
+    const itemReceipt = resolveHistoryReceiptUrl(item, feeReceipts);
+
+    setEditingItem(item);
+    setEditForm({
+      paymentDate: /^\d{4}-\d{2}-\d{2}$/.test(String(item.date || "")) ? String(item.date).slice(0, 10) : todayStr(),
+      amount: String(item.amount || ""),
+      costItemId: matchedCost ? matchedCost.id : "",
+      feeHead: matchedCost ? matchedCost.name : (baseHead || "মাসিক বেতন"),
+      month: detectedMonth,
+      paymentMethod: guessedMethod,
+      paymentAccount: item.paymentAccount || linked?.paymentAccount || "",
+      paymentTxId: item.paymentTxId || linked?.paymentTxId || "",
+      note: item.rawNote !== undefined ? item.rawNote : (linked?.note || ""),
+      receiptDataUrl: itemReceipt || "",
+      removeReceipt: false,
+    });
+  };
+
+  const onEditReceiptFile = async e => {
+    const file = e.target.files && e.target.files[0];
+    e.target.value = "";
+    if (!file) return;
+    if (!/^image\/(jpeg|jpg|png|webp)$/i.test(file.type || "")) {
+      toast(L("শুধু JPG, PNG অথবা WebP ছবি আপলোড করুন।", "Please upload JPG, PNG, or WebP image."), true);
+      return;
+    }
+    if (file.size > 8 * 1024 * 1024) {
+      toast(L("ছবির আকার ৮MB-এর বেশি হতে পারবে না।", "Receipt image must be under 8MB."), true);
+      return;
+    }
+    try {
+      const compressed = await readAndCompressImage(file, 1100, 0.8);
+      setEditForm(prev => (prev ? { ...prev, receiptDataUrl: compressed, removeReceipt: false } : prev));
+    } catch {
+      toast(L("রিসিট ছবি পড়া যায়নি।", "Could not read receipt image."), true);
+    }
+  };
+
+  const handleSaveEdit = async e => {
+    e.preventDefault();
+    if (!editingItem || !editForm || !onEditTransaction || editBusy) return;
+    setEditBusy(true);
+    try {
+      const ok = await onEditTransaction(student, editingItem, editForm);
+      if (ok) {
+        setEditingItem(null);
+        setEditForm(null);
+      }
+    } finally {
+      setEditBusy(false);
+    }
+  };
+
+  const handleConfirmDelete = async item => {
+    if (!item || !onDeleteTransaction || delBusyId) return;
+    setDelBusyId(item.id);
+    try {
+      const ok = await onDeleteTransaction(student, item);
+      if (ok) setConfirmDelId("");
+    } finally {
+      setDelBusyId("");
+    }
+  };
 
   const printHistory = () => {
     document.body.classList.add("printing-history");
@@ -16892,7 +17174,7 @@ function StudentHistoryModal({ student, settings, costs, paymentHistory, attenda
   };
 
   const downloadHistoryHtml = () => {
-    const costRows = (costs || []).map(c => {
+    const costRows = displayCosts.map(c => {
       const due = Math.max(0, (+c.amount || 0) - (+c.paid || 0));
       return `<tr><td>${tCostHead(c.name, lang)}</td><td>${taka(c.amount)}</td><td>${taka(c.paid)}</td><td>${taka(due)}</td></tr>`;
     }).join("");
@@ -16960,7 +17242,7 @@ function StudentHistoryModal({ student, settings, costs, paymentHistory, attenda
           </div>
           <div className="hist-stat">
             <span>{L("বকেয়া মাস (টিউশন ফি)", "Due Months (Tuition)")}</span>
-            <b style={{ color: hist.dueMonthsCount > 0 ? "var(--danger)" : "var(--brand)" }}>
+            <b style={{ color: hist.dueMonthsCount > 0 ? "var(--danger)" : "#15803d" }}>
               {hist.dueMonthsCount > 0 ? `${fmtNum(hist.dueMonthsCount, lang)} ${L("মাস", "mos")}` : L("বকেয়া নেই", "No Due")}
             </b>
           </div>
@@ -16970,7 +17252,7 @@ function StudentHistoryModal({ student, settings, costs, paymentHistory, attenda
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
             <h3 style={{ margin: 0, fontSize: 16 }}>{L("মাসিক টিউশন ফি ও বকেয়া মাসের হিসাব", "Monthly Tuition Fee & Due Breakdown")}</h3>
             <span style={{ fontSize: "13.5px", color: "var(--ink2)" }}>
-              {L("মাসিক ফি:", "Monthly Fee:")} <b>{taka(hist.monthlyFee)}</b> · {L("পরিশোধিত:", "Paid:")} <b style={{ color: "var(--brand)" }}>{fmtNum(hist.paidFullMonths, lang)} {L("মাস", "mos")}</b> · {L("বকেয়া:", "Due:")} <b style={{ color: hist.dueMonthsCount > 0 ? "var(--danger)" : "var(--brand)" }}>{fmtNum(hist.dueMonthsCount, lang)} {L("মাস", "mos")} ({taka(hist.tuitionDue)})</b>
+              {L("মাসিক ফি:", "Monthly Fee:")} <b>{taka(hist.monthlyFee)}</b> · {L("পরিশোধিত:", "Paid:")} <b style={{ color: "#15803d" }}>{fmtNum(hist.paidFullMonths, lang)} {L("মাস", "mos")}</b> · {L("বকেয়া:", "Due:")} <b style={{ color: hist.dueMonthsCount > 0 ? "var(--danger)" : "#15803d" }}>{fmtNum(hist.dueMonthsCount, lang)} {L("মাস", "mos")} ({taka(hist.tuitionDue)})</b>
             </span>
           </div>
           <div className="month-grid">
@@ -16994,7 +17276,7 @@ function StudentHistoryModal({ student, settings, costs, paymentHistory, attenda
               <table>
                 <thead><tr><th>{L("খরচের খাত", "Fee Head")}</th><th>{L("নির্ধারিত", "Payable")}</th><th>{L("জমা", "Paid")}</th><th>{L("বকেয়া", "Due")}</th></tr></thead>
                 <tbody>
-                  {(costs || []).map(c => {
+                  {displayCosts.map(c => {
                     const due = Math.max(0, (+c.amount || 0) - (+c.paid || 0));
                     return (
                       <tr key={c.id}>
@@ -17012,16 +17294,26 @@ function StudentHistoryModal({ student, settings, costs, paymentHistory, attenda
 
           <div className="card">
             <h3 style={{ margin: "0 0 10px", fontSize: 16 }}>{L("জমা দেওয়ার লেনদেনের ইতিহাস ও হাজিরা", "Payment Transactions & Attendance")}</h3>
-            <div className="table-wrap" style={{ maxHeight: 280, overflowY: "auto" }}>
+            <div className="table-wrap" style={{ maxHeight: 310, overflowY: "auto" }}>
               <table>
-                <thead><tr><th>{L("তারিখ", "Date")}</th><th>{L("খাত", "Head")}</th><th>{L("জমা", "Paid")}</th><th>{L("বিবরণ", "Note")}</th><th>{L("রিসিট", "Receipt")}</th></tr></thead>
+                <thead>
+                  <tr>
+                    <th>{L("তারিখ", "Date")}</th>
+                    <th>{L("খাত", "Head")}</th>
+                    <th>{L("জমা", "Paid")}</th>
+                    <th>{L("বিবরণ", "Note")}</th>
+                    <th>{L("রিসিট", "Receipt")}</th>
+                    {showActionsCol && <th className="no-print">{L("অ্যাকশন", "Action")}</th>}
+                  </tr>
+                </thead>
                 <tbody>
                   {hist.ledger.length === 0 && (
-                    <tr><td colSpan="5" style={{ textAlign: "center", color: "var(--muted)" }}>{L("এখনো কোনো টাকা জমা দেওয়া হয়নি।", "No payments recorded yet.")}</td></tr>
+                    <tr><td colSpan={showActionsCol ? 6 : 5} style={{ textAlign: "center", color: "var(--muted)" }}>{L("এখনো কোনো টাকা জমা দেওয়া হয়নি।", "No payments recorded yet.")}</td></tr>
                   )}
                   {hist.ledger.map(item => {
                     const isAdm = item.date === "ভর্তিকালীন" || item.date === "At Admission";
                     const itemReceipt = resolveHistoryReceiptUrl(item, feeReceipts);
+                    const isConfirmDel = confirmDelId === item.id;
                     return (
                       <tr key={item.id}>
                         <td>{isAdm ? L("ভর্তিকালীন", "At Admission") : fmtDate(item.date, lang)}{item.time ? <div style={{ fontSize: 11.5, color: "var(--muted)" }}>{fmtNum(item.time, lang)}</div> : null}</td>
@@ -17044,6 +17336,51 @@ function StudentHistoryModal({ student, settings, costs, paymentHistory, attenda
                             </div>
                           ) : <span style={{ fontSize: 12, color: "var(--muted)" }}>—</span>}
                         </td>
+                        {showActionsCol && (
+                          <td className="no-print">
+                            <div className="row-actions" style={{ gap: 5, flexWrap: "wrap" }}>
+                              {canEdit && onEditTransaction && !isConfirmDel && (
+                                <button
+                                  type="button"
+                                  className="mini-btn"
+                                  onClick={() => openEditTransaction(item)}
+                                  title={L("লেনদেন এডিট করুন", "Edit Transaction")}
+                                >
+                                  ✏️ {L("এডিট", "Edit")}
+                                </button>
+                              )}
+                              {canDelete && onDeleteTransaction && (isConfirmDel ? (
+                                <>
+                                  <button
+                                    type="button"
+                                    className="mini-btn red"
+                                    disabled={delBusyId === item.id}
+                                    onClick={() => handleConfirmDelete(item)}
+                                  >
+                                    {delBusyId === item.id ? L("মুছছে…", "Deleting…") : L("নিশ্চিত", "Confirm")}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="mini-btn"
+                                    disabled={delBusyId === item.id}
+                                    onClick={() => setConfirmDelId("")}
+                                  >
+                                    {L("বাতিল", "Cancel")}
+                                  </button>
+                                </>
+                              ) : (
+                                <button
+                                  type="button"
+                                  className="mini-btn red"
+                                  onClick={() => setConfirmDelId(item.id)}
+                                  title={L("লেনদেন ডিলিট করুন", "Delete Transaction")}
+                                >
+                                  🗑️ {L("ডিলিট", "Delete")}
+                                </button>
+                              ))}
+                            </div>
+                          </td>
+                        )}
                       </tr>
                     );
                   })}
@@ -17060,80 +17397,143 @@ function StudentHistoryModal({ student, settings, costs, paymentHistory, attenda
             </div>
           </div>
         </div>
-
-        {feeReceipts.length > 0 && (
-          <div className="card" style={{ marginBottom: 14 }}>
-            <h3 style={{ margin: "0 0 10px", fontSize: 16 }}>💳 {L("জমাকৃত ফি ও মানি রিসিটসমূহ", "Submitted Fee Receipts")} ({fmtNum(feeReceipts.length, lang)})</h3>
-            <div style={{ display: "grid", gap: 10 }}>
-              {feeReceipts.map(p => (
-                <div key={p.id} className="stu-pay-req-card">
-                  <div style={{ display: "flex", alignItems: "center", gap: 12, flex: "1 1 280px", minWidth: 0 }}>
-                    {p.receiptUrl && onPreviewReceipt && (
-                      <img
-                        src={p.receiptUrl}
-                        alt={p.feeHead}
-                        className="receipt-thumb"
-                        onClick={() => onPreviewReceipt(p.receiptUrl, `${student.name} · ${p.feeHead} (${taka(p.amount)})`)}
-                      />
-                    )}
-                    <div style={{ minWidth: 0 }}>
-                      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                        <b>{tCostHead(p.feeHead, lang)}</b>
-                        {p.month ? <span style={{ fontSize: 12.5, color: "var(--ink2)" }}>({p.month})</span> : null}
-                        <span style={{
-                          fontSize: 12,
-                          fontWeight: 700,
-                          color: p.status === "approved" ? "var(--brand)" : p.status === "rejected" ? "var(--danger)" : "var(--accent)",
-                        }}>
-                          · {p.status === "approved" ? L("অনুমোদিত", "Approved") : p.status === "rejected" ? L("বাতিল", "Rejected") : L("পেন্ডিং", "Pending")}
-                        </span>
-                      </div>
-                      <div style={{ fontSize: 13, marginTop: 3 }}>
-                        <b style={{ color: "var(--brand-dark)", fontVariantNumeric: "tabular-nums" }}>{taka(p.amount)}</b>
-                        {" · "}
-                        <span>{p.paymentMethod}{p.paymentAccount ? ` (${p.paymentAccount})` : ""}</span>
-                        {p.paymentTxId ? ` · TxID: ${p.paymentTxId}` : ""}
-                      </div>
-                      <div style={{ fontSize: 12, color: "var(--muted)", marginTop: 2 }}>
-                        {p.submittedAt ? fmtDate(String(p.submittedAt).slice(0, 10), lang) : "—"}
-                        {p.note ? ` · ${p.note}` : ""}
-                      </div>
-                    </div>
-                  </div>
-                  <div className="row-actions no-print">
-                    {p.receiptUrl && onPreviewReceipt && (
-                      <button type="button" className="mini-btn" onClick={() => onPreviewReceipt(p.receiptUrl, `${student.name} · ${p.feeHead} (${taka(p.amount)})`)}>
-                        🔍 {L("দেখুন", "View")}
-                      </button>
-                    )}
-                    {!isStudent && canEdit && p.status === "pending" && onDecideFeePayment && (
-                      <>
-                        <button
-                          type="button"
-                          className="mini-btn"
-                          style={{ background: "var(--brand)", color: "#fff", borderColor: "var(--brand)" }}
-                          disabled={decidingPaymentId === p.id}
-                          onClick={() => onDecideFeePayment(p, "approved")}
-                        >
-                          {decidingPaymentId === p.id ? L("অপেক্ষা…", "Saving…") : L("✓ অ্যাপ্রুভ", "✓ Approve")}
-                        </button>
-                        <button
-                          type="button"
-                          className="mini-btn red"
-                          disabled={decidingPaymentId === p.id}
-                          onClick={() => onDecideFeePayment(p, "rejected")}
-                        >
-                          {L("বাতিল", "Reject")}
-                        </button>
-                      </>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
       </div>
+
+      {editingItem && editForm && (
+        <div className="modal-bg" style={{ zIndex: 1250 }} onClick={e => { if (e.target === e.currentTarget && !editBusy) { setEditingItem(null); setEditForm(null); } }}>
+          <form className="modal wide" style={{ maxWidth: 620 }} onSubmit={handleSaveEdit}>
+            <h3 style={{ margin: "0 0 4px" }}>{L("পেমেন্ট লেনদেন এডিট করুন", "Edit Payment Transaction")}</h3>
+            <p className="sub" style={{ marginTop: 0 }}>{student.name} · {tClass(student.cls, lang)} ({tSection(student.section, lang)})</p>
+            <div className="form-grid" style={{ gap: 10 }}>
+              <div>
+                <label>{L("পেমেন্ট তারিখ *", "Payment Date *")}</label>
+                <input
+                  type="date"
+                  required
+                  value={editForm.paymentDate}
+                  onChange={e => setEditForm(prev => ({ ...prev, paymentDate: e.target.value }))}
+                />
+              </div>
+              <div>
+                <label>{L("জমার পরিমাণ (৳) *", "Payment Amount (৳) *")}</label>
+                <input
+                  type="number"
+                  min="1"
+                  required
+                  value={editForm.amount}
+                  onChange={e => setEditForm(prev => ({ ...prev, amount: e.target.value }))}
+                  autoFocus
+                />
+              </div>
+              <div>
+                <label>{L("ফি-এর খাত", "Fee Head")}</label>
+                <select
+                  value={editForm.costItemId || editForm.feeHead}
+                  onChange={e => {
+                    const val = e.target.value;
+                    const matched = displayCosts.find(c => c.id === val);
+                    if (matched) {
+                      setEditForm(prev => ({ ...prev, costItemId: matched.id, feeHead: matched.name }));
+                    } else {
+                      setEditForm(prev => ({ ...prev, costItemId: "", feeHead: val }));
+                    }
+                  }}
+                >
+                  <option value="মাসিক বেতন">{L("মাসিক বেতন", "Monthly Tuition Fee")}</option>
+                  <option value="অন্যান্য বকেয়া">{L("অন্যান্য বকেয়া", "Other Dues")}</option>
+                  {displayCosts.map(c => (
+                    <option key={c.id} value={c.id}>
+                      {tCostHead(c.name, lang)} ({L("বকেয়া:", "Due:")} {taka(Math.max(0, (+c.amount || 0) - (+c.paid || 0)))})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label>{L("মাস", "Month")}</label>
+                <select value={editForm.month} onChange={e => setEditForm(prev => ({ ...prev, month: e.target.value }))}>
+                  <option value="">{L("— মাস প্রযোজ্য নয় / খালি —", "— None / Not Applicable —")}</option>
+                  {BD_MONTHS.map(m => <option key={m} value={m}>{tMonthName(m, lang)}</option>)}
+                </select>
+              </div>
+            </div>
+
+            <div style={{ marginTop: 10 }}>
+              <label>{L("পেমেন্ট মাধ্যম *", "Payment Method *")}</label>
+              <div className="adm-pay-methods">
+                {FEE_PAYMENT_METHODS.map(pm => (
+                  <button
+                    key={pm.id}
+                    type="button"
+                    className={`adm-pay-method-btn ${editForm.paymentMethod === pm.id ? "on" : ""}`}
+                    onClick={() => setEditForm(prev => ({ ...prev, paymentMethod: pm.id }))}
+                  >
+                    <span>{lang === "en" ? pm.en : pm.bn}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="form-grid" style={{ gap: 10, marginTop: 10 }}>
+              <div>
+                <label>{L("নম্বর / অ্যাকাউন্ট / মাধ্যম তথ্য", "Account / Receiver")}</label>
+                <input
+                  value={editForm.paymentAccount}
+                  onChange={e => setEditForm(prev => ({ ...prev, paymentAccount: e.target.value }))}
+                  placeholder={editForm.paymentMethod === "সরাসরি" ? L("অফিস ক্যাশিয়ার", "Office Cashier") : "01XXXXXXXXX / Account"}
+                />
+              </div>
+              <div>
+                <label>{L("ট্রানজেকশন আইডি / রিসিট নং", "TxID / Receipt No.")}</label>
+                <input
+                  value={editForm.paymentTxId}
+                  onChange={e => setEditForm(prev => ({ ...prev, paymentTxId: e.target.value }))}
+                  placeholder="TxID / Ref"
+                />
+              </div>
+              <div className="full">
+                <label>{L("মন্তব্য (ঐচ্ছিক)", "Note (Optional)")}</label>
+                <input
+                  value={editForm.note}
+                  onChange={e => setEditForm(prev => ({ ...prev, note: e.target.value }))}
+                  placeholder={L("সংক্ষিপ্ত তথ্য", "Optional note")}
+                />
+              </div>
+              <div className="full">
+                <label>{L("মানি রিসিট আপলোড / পরিবর্তন (ঐচ্ছিক)", "Upload / Change Money Receipt (Optional)")}</label>
+                <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+                  <input type="file" accept="image/jpeg,image/jpg,image/png,image/webp" onChange={onEditReceiptFile} style={{ flex: 1 }} />
+                  {editForm.receiptDataUrl && !editForm.removeReceipt && (
+                    <>
+                      <img
+                        src={editForm.receiptDataUrl}
+                        alt={L("রিসিট", "Receipt")}
+                        className="receipt-thumb"
+                        onClick={() => onPreviewReceipt && onPreviewReceipt(editForm.receiptDataUrl, `${student.name} · ${editForm.feeHead}`)}
+                      />
+                      <button
+                        type="button"
+                        className="mini-btn red"
+                        onClick={() => setEditForm(prev => ({ ...prev, receiptDataUrl: "", removeReceipt: true }))}
+                      >
+                        {L("সরান", "Remove")}
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            <div style={{ display: "flex", gap: 9, marginTop: 16, flexWrap: "wrap" }}>
+              <button type="submit" className="btn btn-brand" style={{ flex: 1 }} disabled={editBusy}>
+                {editBusy ? L("আপডেট হচ্ছে…", "Saving…") : L("✓ আপডেট সংরক্ষণ করুন", "✓ Save Changes")}
+              </button>
+              <button type="button" className="btn btn-ghost" disabled={editBusy} onClick={() => { setEditingItem(null); setEditForm(null); }}>
+                {L("বাতিল", "Cancel")}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }
@@ -18818,7 +19218,7 @@ function computeSliceDiff(prevSnap, nextSnap, omitDevKeys = false) {
     const nextFp = nextSnap.studentFeePayments;
     const fpDiff =
       prevFp.length !== nextFp.length ||
-      nextFp.some((item, idx) => item?.id !== prevFp[idx]?.id);
+      nextFp.some((item, idx) => item !== prevFp[idx]);
     if (fpDiff) {
       changes.studentFeePayments = nextFp;
       hasAny = true;

@@ -1894,7 +1894,7 @@ export function createApiApp(): express.Express {
       req.path === "/api/school/scan-birth-certificate" ||
       req.path === "/api/school/admissions" ||
       req.path === "/api/student/payments" ||
-      req.path === "/api/school/admin-payments" ||
+      req.path.startsWith("/api/school/admin-payments") ||
       req.path === "/api/developer/profile" ||
       req.path === "/api/school/favicon" ||
       req.path === "/api/school/header-logo" ||
@@ -4612,7 +4612,7 @@ export function createApiApp(): express.Express {
             }
           }
         }
-        writeJsonFile(STUDENT_FEE_PAYMENTS_FILE, nextPays);
+        await persistStudentFeePayments(nextPays);
       }
       writeLocalSchoolStore(localStore);
 
@@ -5066,6 +5066,152 @@ export function createApiApp(): express.Express {
         ok: true,
         payment: newEntry,
       });
+    }
+  );
+
+  app.patch(
+    "/api/school/admin-payments/:paymentId",
+    requireAuth,
+    express.json({ limit: "15mb" }),
+    async (req: AuthedRequest, res: Response) => {
+      const u = req.authUser!;
+      if (await rejectIfSiteLocked(req, res, u)) return;
+      if (u.role === "student" || !canEditAnyModule(u, ["fees", "students", "student-costs"])) {
+        return res.status(403).json({
+          ok: false,
+          message: "পেমেন্ট লেনদেন এডিট করার অনুমতি আপনার নেই।",
+        });
+      }
+
+      const paymentId = typeof req.params.paymentId === "string" ? req.params.paymentId.trim().slice(0, 120) : "";
+      if (!paymentId) {
+        return res.status(400).json({ ok: false, message: "সঠিক পেমেন্ট আইডি দিন।" });
+      }
+
+      const curList = await resolveStudentFeePayments();
+      const idx = curList.findIndex((p) => p.id === paymentId);
+      if (idx < 0) {
+        return res.status(404).json({ ok: false, message: "পেমেন্ট রেকর্ডটি পাওয়া যায়নি।" });
+      }
+
+      const existing = curList[idx];
+      const b = req.body || {};
+      const amount = b.amount !== undefined ? Math.round(Number(b.amount || 0)) : existing.amount;
+      if (!amount || amount <= 0 || amount > 1000000) {
+        return res.status(400).json({ ok: false, message: "সঠিক টাকার পরিমাণ লিখুন।" });
+      }
+
+      const paymentMethod =
+        typeof b.paymentMethod === "string" && b.paymentMethod.trim()
+          ? b.paymentMethod.trim().slice(0, 64)
+          : existing.paymentMethod;
+      const rawPaymentDate = typeof b.paymentDate === "string" ? b.paymentDate.trim() : "";
+      const paymentDate = /^\d{4}-\d{2}-\d{2}$/.test(rawPaymentDate)
+        ? rawPaymentDate
+        : existing.paymentDate;
+      const paymentAccount =
+        b.paymentAccount !== undefined && typeof b.paymentAccount === "string"
+          ? b.paymentAccount.trim().slice(0, 140)
+          : existing.paymentAccount;
+      const paymentTxId =
+        b.paymentTxId !== undefined && typeof b.paymentTxId === "string"
+          ? b.paymentTxId.trim().slice(0, 100)
+          : existing.paymentTxId;
+      const feeHead =
+        typeof b.feeHead === "string" && b.feeHead.trim()
+          ? b.feeHead.trim().slice(0, 140)
+          : existing.feeHead;
+      const costItemId =
+        b.costItemId !== undefined && typeof b.costItemId === "string"
+          ? b.costItemId.trim().slice(0, 100)
+          : existing.costItemId;
+      const month =
+        b.month !== undefined && typeof b.month === "string"
+          ? b.month.trim().slice(0, 48)
+          : existing.month;
+      const note =
+        b.note !== undefined && typeof b.note === "string"
+          ? b.note.trim().slice(0, 260)
+          : existing.note;
+
+      let receiptUrl = existing.receiptUrl || "";
+      let receiptStoragePath = existing.receiptStoragePath || "";
+      if (b.removeReceipt === true) {
+        receiptUrl = "";
+        receiptStoragePath = "";
+      } else if (typeof b.receiptDataUrl === "string" && b.receiptDataUrl.trim()) {
+        const rawRec = b.receiptDataUrl.trim();
+        if (/^data:image\/(jpeg|jpg|png|webp);base64,/i.test(rawRec)) {
+          const uploaded = await uploadFeeReceiptImageToSupabase(rawRec);
+          if (!uploaded.url) {
+            return res.status(400).json({
+              ok: false,
+              message: "মানি রিসিট ছবি সংরক্ষণ করা যায়নি — অপেক্ষাকৃত ছোট স্পষ্ট ছবি দিন।",
+            });
+          }
+          receiptUrl = uploaded.url;
+          receiptStoragePath = uploaded.storagePath;
+        } else if (/^https?:\/\//i.test(rawRec)) {
+          receiptUrl = rawRec.slice(0, 1000);
+        } else {
+          return res.status(400).json({
+            ok: false,
+            message: "মানি রিসিট ছবির ফরম্যাট সঠিক নয়।",
+          });
+        }
+      }
+
+      const updated: StudentFeePaymentEntry = {
+        ...existing,
+        feeHead,
+        costItemId,
+        month,
+        paymentDate,
+        amount,
+        paymentMethod,
+        paymentAccount,
+        paymentTxId,
+        note,
+        receiptUrl,
+        receiptStoragePath,
+        reviewedAt: new Date().toISOString(),
+        reviewedBy: u.id,
+      };
+      const nextList = curList.map((p) => (p.id === paymentId ? updated : p));
+      await persistStudentFeePayments(nextList);
+      broadcastSchoolUpdate("student-payment-decision", ["office_docs"]);
+
+      return res.json({ ok: true, payment: updated });
+    }
+  );
+
+  app.delete(
+    "/api/school/admin-payments/:paymentId",
+    requireAuth,
+    async (req: AuthedRequest, res: Response) => {
+      const u = req.authUser!;
+      if (await rejectIfSiteLocked(req, res, u)) return;
+      if (u.role === "student" || !canDeleteAnyModule(u, ["fees", "students", "student-costs"])) {
+        return res.status(403).json({
+          ok: false,
+          message: "পেমেন্ট লেনদেন ডিলিট করার অনুমতি আপনার নেই।",
+        });
+      }
+
+      const paymentId = typeof req.params.paymentId === "string" ? req.params.paymentId.trim().slice(0, 120) : "";
+      if (!paymentId) {
+        return res.status(400).json({ ok: false, message: "সঠিক পেমেন্ট আইডি দিন।" });
+      }
+
+      const curList = await resolveStudentFeePayments();
+      const exists = curList.some((p) => p.id === paymentId);
+      if (exists) {
+        const nextList = curList.filter((p) => p.id !== paymentId);
+        await persistStudentFeePayments(nextList);
+        broadcastSchoolUpdate("student-payment-decision", ["office_docs"]);
+      }
+
+      return res.json({ ok: true, deletedId: paymentId });
     }
   );
 

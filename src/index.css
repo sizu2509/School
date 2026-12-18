@@ -1329,11 +1329,12 @@ code.inline{font-family:var(--mono);background:var(--surface2);padding:1px 6px;b
 .hist-stat b{display:block;font-size:20px;font-family:var(--latin);margin-top:2px}
 .month-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:10px}
 .month-chip{border:1px solid var(--line);border-radius:10px;padding:8px 10px;font-size:13px;background:var(--surface);backdrop-filter:blur(10px)}
-.month-chip.paid{background:var(--brand-soft);border-color:var(--brand);color:var(--brand-dark)}
-.month-chip.partial{background:var(--accent-soft);border-color:var(--accent);color:var(--ink)}
+.month-chip.paid{background:rgba(220,252,231,.92);border-color:#16a34a;color:#166534;box-shadow:0 2px 8px rgba(22,163,74,.12)}
+.month-chip.paid b{color:#14532d}
+.month-chip.partial{background:rgba(254,243,199,.9);border-color:#d97706;color:#92400e}
 .month-chip.due{background:var(--danger-soft);border-color:var(--danger);color:var(--danger)}
 .month-chip b{display:block;font-size:13.5px}
-.month-chip small{display:block;font-size:12px;opacity:.9}
+.month-chip small{display:block;font-size:12px;opacity:.92}
 
 /* আইডি কার্ড (সামনে ও পেছনে) */
 .id-card-pair{display:flex;gap:20px;justify-content:center;flex-wrap:wrap;margin:14px 0}

@@ -382,6 +382,8 @@ const COST_HEAD_MAP_EN = {
   "ভর্তি ফি": "Admission Fee",
   "পোশাক / ইউনিফর্ম": "Uniform",
   "টিউশন ফি (বার্ষিক)": "Tuition Fee (Annual)",
+  "মাসিক বেতন": "Monthly Tuition Fee",
+  "অন্যান্য বকেয়া": "Other Dues",
   "স্টেশনারি (খাতা, কলম ও সহায়ক সামগ্রী)": "Stationery (Notebooks, Pens & Supplies)",
   "পরীক্ষা ফি": "Exam Fee",
   "ক্রীড়া ফি": "Sports Fee",
@@ -396,7 +398,14 @@ export function tCostHead(name, lang = getAppLang()) {
   const s = String(name == null ? "" : name).trim();
   if (!s) return "";
   if (lang !== "en") return s;
-  return COST_HEAD_MAP_EN[s] || s;
+  if (COST_HEAD_MAP_EN[s]) return COST_HEAD_MAP_EN[s];
+  const m = s.match(/^(.*?)\s*\(([^()]+)\)\s*$/);
+  if (m) {
+    const base = COST_HEAD_MAP_EN[m[1].trim()] || m[1].trim();
+    const inner = tMonthName(m[2].trim(), lang);
+    return `${base} (${inner})`;
+  }
+  return s;
 }
 
 const SUBJECT_MAP_EN = {

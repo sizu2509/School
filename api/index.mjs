@@ -5778,7 +5778,7 @@ function createApiApp() {
     if (req.body && typeof req.body === "object" && Object.keys(req.body).length > 0) {
       reqWithFlag._body = true;
     }
-    if (req.path === "/api/school/sync" || req.path === "/api/media/upload" || req.path === "/api/school/scan-birth-certificate" || req.path === "/api/school/admissions" || req.path === "/api/student/payments" || req.path === "/api/school/admin-payments" || req.path === "/api/developer/profile" || req.path === "/api/school/favicon" || req.path === "/api/school/header-logo" || req.path.startsWith("/api/school/staff-accounts")) {
+    if (req.path === "/api/school/sync" || req.path === "/api/media/upload" || req.path === "/api/school/scan-birth-certificate" || req.path === "/api/school/admissions" || req.path === "/api/student/payments" || req.path.startsWith("/api/school/admin-payments") || req.path === "/api/developer/profile" || req.path === "/api/school/favicon" || req.path === "/api/school/header-logo" || req.path.startsWith("/api/school/staff-accounts")) {
       return next();
     }
     return smallJsonParser(req, res, next);
@@ -8067,7 +8067,7 @@ function createApiApp() {
             }
           }
         }
-        writeJsonFile(STUDENT_FEE_PAYMENTS_FILE, nextPays);
+        await persistStudentFeePayments(nextPays);
       }
       writeLocalSchoolStore(localStore);
       const sbCfg = getSupabaseConfig();
@@ -8438,6 +8438,117 @@ function createApiApp() {
         ok: true,
         payment: newEntry
       });
+    }
+  );
+  app2.patch(
+    "/api/school/admin-payments/:paymentId",
+    requireAuth,
+    express.json({ limit: "15mb" }),
+    async (req, res) => {
+      const u = req.authUser;
+      if (await rejectIfSiteLocked(req, res, u)) return;
+      if (u.role === "student" || !canEditAnyModule(u, ["fees", "students", "student-costs"])) {
+        return res.status(403).json({
+          ok: false,
+          message: "\u09AA\u09C7\u09AE\u09C7\u09A8\u09CD\u099F \u09B2\u09C7\u09A8\u09A6\u09C7\u09A8 \u098F\u09A1\u09BF\u099F \u0995\u09B0\u09BE\u09B0 \u0985\u09A8\u09C1\u09AE\u09A4\u09BF \u0986\u09AA\u09A8\u09BE\u09B0 \u09A8\u09C7\u0987\u0964"
+        });
+      }
+      const paymentId = typeof req.params.paymentId === "string" ? req.params.paymentId.trim().slice(0, 120) : "";
+      if (!paymentId) {
+        return res.status(400).json({ ok: false, message: "\u09B8\u09A0\u09BF\u0995 \u09AA\u09C7\u09AE\u09C7\u09A8\u09CD\u099F \u0986\u0987\u09A1\u09BF \u09A6\u09BF\u09A8\u0964" });
+      }
+      const curList = await resolveStudentFeePayments();
+      const idx = curList.findIndex((p) => p.id === paymentId);
+      if (idx < 0) {
+        return res.status(404).json({ ok: false, message: "\u09AA\u09C7\u09AE\u09C7\u09A8\u09CD\u099F \u09B0\u09C7\u0995\u09B0\u09CD\u09A1\u099F\u09BF \u09AA\u09BE\u0993\u09AF\u09BC\u09BE \u09AF\u09BE\u09AF\u09BC\u09A8\u09BF\u0964" });
+      }
+      const existing = curList[idx];
+      const b = req.body || {};
+      const amount = b.amount !== void 0 ? Math.round(Number(b.amount || 0)) : existing.amount;
+      if (!amount || amount <= 0 || amount > 1e6) {
+        return res.status(400).json({ ok: false, message: "\u09B8\u09A0\u09BF\u0995 \u099F\u09BE\u0995\u09BE\u09B0 \u09AA\u09B0\u09BF\u09AE\u09BE\u09A3 \u09B2\u09BF\u0996\u09C1\u09A8\u0964" });
+      }
+      const paymentMethod = typeof b.paymentMethod === "string" && b.paymentMethod.trim() ? b.paymentMethod.trim().slice(0, 64) : existing.paymentMethod;
+      const rawPaymentDate = typeof b.paymentDate === "string" ? b.paymentDate.trim() : "";
+      const paymentDate = /^\d{4}-\d{2}-\d{2}$/.test(rawPaymentDate) ? rawPaymentDate : existing.paymentDate;
+      const paymentAccount = b.paymentAccount !== void 0 && typeof b.paymentAccount === "string" ? b.paymentAccount.trim().slice(0, 140) : existing.paymentAccount;
+      const paymentTxId = b.paymentTxId !== void 0 && typeof b.paymentTxId === "string" ? b.paymentTxId.trim().slice(0, 100) : existing.paymentTxId;
+      const feeHead = typeof b.feeHead === "string" && b.feeHead.trim() ? b.feeHead.trim().slice(0, 140) : existing.feeHead;
+      const costItemId = b.costItemId !== void 0 && typeof b.costItemId === "string" ? b.costItemId.trim().slice(0, 100) : existing.costItemId;
+      const month = b.month !== void 0 && typeof b.month === "string" ? b.month.trim().slice(0, 48) : existing.month;
+      const note = b.note !== void 0 && typeof b.note === "string" ? b.note.trim().slice(0, 260) : existing.note;
+      let receiptUrl = existing.receiptUrl || "";
+      let receiptStoragePath = existing.receiptStoragePath || "";
+      if (b.removeReceipt === true) {
+        receiptUrl = "";
+        receiptStoragePath = "";
+      } else if (typeof b.receiptDataUrl === "string" && b.receiptDataUrl.trim()) {
+        const rawRec = b.receiptDataUrl.trim();
+        if (/^data:image\/(jpeg|jpg|png|webp);base64,/i.test(rawRec)) {
+          const uploaded = await uploadFeeReceiptImageToSupabase(rawRec);
+          if (!uploaded.url) {
+            return res.status(400).json({
+              ok: false,
+              message: "\u09AE\u09BE\u09A8\u09BF \u09B0\u09BF\u09B8\u09BF\u099F \u099B\u09AC\u09BF \u09B8\u0982\u09B0\u0995\u09CD\u09B7\u09A3 \u0995\u09B0\u09BE \u09AF\u09BE\u09AF\u09BC\u09A8\u09BF \u2014 \u0985\u09AA\u09C7\u0995\u09CD\u09B7\u09BE\u0995\u09C3\u09A4 \u099B\u09CB\u099F \u09B8\u09CD\u09AA\u09B7\u09CD\u099F \u099B\u09AC\u09BF \u09A6\u09BF\u09A8\u0964"
+            });
+          }
+          receiptUrl = uploaded.url;
+          receiptStoragePath = uploaded.storagePath;
+        } else if (/^https?:\/\//i.test(rawRec)) {
+          receiptUrl = rawRec.slice(0, 1e3);
+        } else {
+          return res.status(400).json({
+            ok: false,
+            message: "\u09AE\u09BE\u09A8\u09BF \u09B0\u09BF\u09B8\u09BF\u099F \u099B\u09AC\u09BF\u09B0 \u09AB\u09B0\u09AE\u09CD\u09AF\u09BE\u099F \u09B8\u09A0\u09BF\u0995 \u09A8\u09AF\u09BC\u0964"
+          });
+        }
+      }
+      const updated = {
+        ...existing,
+        feeHead,
+        costItemId,
+        month,
+        paymentDate,
+        amount,
+        paymentMethod,
+        paymentAccount,
+        paymentTxId,
+        note,
+        receiptUrl,
+        receiptStoragePath,
+        reviewedAt: (/* @__PURE__ */ new Date()).toISOString(),
+        reviewedBy: u.id
+      };
+      const nextList = curList.map((p) => p.id === paymentId ? updated : p);
+      await persistStudentFeePayments(nextList);
+      broadcastSchoolUpdate("student-payment-decision", ["office_docs"]);
+      return res.json({ ok: true, payment: updated });
+    }
+  );
+  app2.delete(
+    "/api/school/admin-payments/:paymentId",
+    requireAuth,
+    async (req, res) => {
+      const u = req.authUser;
+      if (await rejectIfSiteLocked(req, res, u)) return;
+      if (u.role === "student" || !canDeleteAnyModule(u, ["fees", "students", "student-costs"])) {
+        return res.status(403).json({
+          ok: false,
+          message: "\u09AA\u09C7\u09AE\u09C7\u09A8\u09CD\u099F \u09B2\u09C7\u09A8\u09A6\u09C7\u09A8 \u09A1\u09BF\u09B2\u09BF\u099F \u0995\u09B0\u09BE\u09B0 \u0985\u09A8\u09C1\u09AE\u09A4\u09BF \u0986\u09AA\u09A8\u09BE\u09B0 \u09A8\u09C7\u0987\u0964"
+        });
+      }
+      const paymentId = typeof req.params.paymentId === "string" ? req.params.paymentId.trim().slice(0, 120) : "";
+      if (!paymentId) {
+        return res.status(400).json({ ok: false, message: "\u09B8\u09A0\u09BF\u0995 \u09AA\u09C7\u09AE\u09C7\u09A8\u09CD\u099F \u0986\u0987\u09A1\u09BF \u09A6\u09BF\u09A8\u0964" });
+      }
+      const curList = await resolveStudentFeePayments();
+      const exists = curList.some((p) => p.id === paymentId);
+      if (exists) {
+        const nextList = curList.filter((p) => p.id !== paymentId);
+        await persistStudentFeePayments(nextList);
+        broadcastSchoolUpdate("student-payment-decision", ["office_docs"]);
+      }
+      return res.json({ ok: true, deletedId: paymentId });
     }
   );
   app2.post(
