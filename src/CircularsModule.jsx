@@ -324,22 +324,21 @@ export function CircularsPublicSection({ circulars, onBackHome, canManage, onOpe
     <section className="section">
       <div className="cls-sec-head">
         <div className="sec-head">
-          <h2>{L("প্রতিষ্ঠানের সার্কুলারসমূহ", "Institution Circulars")}</h2>
-          <p>{L("প্রতিষ্ঠান কর্তৃক প্রকাশিত ও আপলোডকৃত অফিস আদেশ, ভর্তি ও পরীক্ষার সার্কুলার এবং বিজ্ঞপ্তি", "Official circulars, office orders, admission & exam notifications uploaded by the institution")}</p>
+          <h2>{L("সার্কুলার", "Circulars")}</h2>
         </div>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           {onOpenRecruitmentForm && (
             <button type="button" className="btn btn-accent btn-sm" onClick={onOpenRecruitmentForm}>
-              🧑‍🏫 {L("নিয়োগ আবেদন ফর্ম (Recruitment)", "Recruitment Application Form")}
+              🧑‍🏫 {L("নিয়োগ আবেদন", "Recruitment")}
             </button>
           )}
           {canManage && onOpenConsoleCirculars && (
             <button type="button" className="btn btn-brand btn-sm" onClick={onOpenConsoleCirculars}>
-              {L("+ সার্কুলার আপলোড / পরিচালনা", "+ Upload / Manage Circulars")}
+              {L("+ সার্কুলার", "+ Circular")}
             </button>
           )}
           <button type="button" className="btn btn-ghost btn-sm" onClick={onBackHome}>
-            {L("← হোমপেজে ফিরুন", "← Back to Home")}
+            {L("← হোমপেজ", "← Home")}
           </button>
         </div>
       </div>
@@ -677,16 +676,16 @@ export default function CircularsModule({
           <h3 style={{ marginTop: 0 }}>{L("নতুন সার্কুলার আপলোড করুন", "Upload New Circular")}</h3>
           <div className="form-grid">
             <div className="full">
-              <label>{L("সার্কুলারের শিরোনাম *", "Circular Title *")}</label>
+              <label>{L("শিরোনাম *", "Title *")}</label>
               <input
                 value={title}
                 onChange={e => setTitle(e.target.value)}
-                placeholder={L("যেমন: বার্ষিক পরীক্ষা ২০২৬ সংক্রান্ত জরুরি সার্কুলার", "e.g. Urgent Circular regarding Annual Exam 2026")}
+                placeholder={L("সার্কুলারের শিরোনাম", "Circular title")}
                 required
               />
             </div>
             <div>
-              <label>{L("সার্কুলারের ধরন", "Category")}</label>
+              <label>{L("ধরন", "Category")}</label>
               <select value={category} onChange={e => setCategory(e.target.value)}>
                 {CIRCULAR_CATEGORIES.map(cat => (
                   <option key={cat.id} value={cat.id}>{lang === "en" ? cat.en : cat.bn}</option>
@@ -694,19 +693,19 @@ export default function CircularsModule({
               </select>
             </div>
             <div>
-              <label>{L("প্রকাশের তারিখ", "Publish Date")}</label>
+              <label>{L("তারিখ", "Date")}</label>
               <input type="date" value={date} onChange={e => setDate(e.target.value)} />
             </div>
             <div>
-              <label>{L("স্মারক নম্বর (ঐচ্ছিক)", "Memo / Ref No. (Optional)")}</label>
+              <label>{L("স্মারক নম্বর", "Ref No.")}</label>
               <input
                 value={refNo}
                 onChange={e => setRefNo(e.target.value)}
-                placeholder={L("যেমন: প্রা.বি./২০২৬/১২৪", "e.g. Memo-2026/124")}
+                placeholder={L("স্মারক নং", "Ref No.")}
               />
             </div>
             <div>
-              <label>{L("ফাইল নির্বাচন (PDF / JPG / PNG / WebP)", "Attach File (PDF / JPG / PNG / WebP)")}</label>
+              <label>{L("ফাইল (PDF / ছবি)", "File (PDF / Image)")}</label>
               <input
                 id="circular-file-input"
                 type="file"
@@ -716,12 +715,12 @@ export default function CircularsModule({
               />
             </div>
             <div className="full">
-              <label>{L("সংক্ষিপ্ত বিবরণ (ঐচ্ছিক)", "Summary / Description (Optional)")}</label>
+              <label>{L("সংক্ষিপ্ত বিবরণ", "Description")}</label>
               <textarea
                 rows={2}
                 value={description}
                 onChange={e => setDescription(e.target.value)}
-                placeholder={L("সংশ্লিষ্ট সবার অবগতির জন্য সার্কুলারের মূল বিষয়বস্তু সংক্ষেপে লিখুন", "Brief summary of the circular")}
+                placeholder={L("সংক্ষিপ্ত বিবরণ", "Brief summary")}
               />
             </div>
           </div>
@@ -766,7 +765,6 @@ export default function CircularsModule({
         {filtered.length === 0 ? (
           <div className="empty">
             <b>{L("কোনো সার্কুলার পাওয়া যায়নি", "No circulars found")}</b>
-            {L("উপরের ফরম থেকে পিডিএফ বা ছবিসহ সার্কুলার আপলোড করুন।", "Upload a circular PDF or image using the form above.")}
           </div>
         ) : (
           filtered.map(item => {

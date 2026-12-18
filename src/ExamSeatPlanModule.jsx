@@ -2154,10 +2154,7 @@ export default function ExamSeatPlanModule({
           {editingSlotTime && allowEdit && (
             <div className="modal-bg" onClick={() => setEditingSlotTime(null)}>
               <div className="modal" onClick={e => e.stopPropagation()} style={{ maxWidth: 420 }}>
-                <h3 style={{ marginTop: 0 }}>📅 {L("এই স্লটের তারিখ ও সময় পরিবর্তন করুন", "Change Slot Date & Time")}</h3>
-                <p style={{ fontSize: 13, color: "var(--muted)", marginTop: 0 }}>
-                  {L("এই তারিখের সকল শ্রেণির পরীক্ষার তারিখ ও সময় একসাথে আপডেট হবে।", "Updates the date & time for all classes scheduled in this slot.")}
-                </p>
+                <h3 style={{ marginTop: 0 }}>📅 {L("স্লটের তারিখ ও সময়", "Slot Date & Time")}</h3>
                 <div className="form-grid" style={{ gridTemplateColumns: "1fr" }}>
                   <Field label={L("নতুন তারিখ*", "New Date*")}>
                     <input type="date" value={editingSlotTime.date} onChange={e => setEditingSlotTime(prev => ({ ...prev, date: e.target.value }))} />
@@ -2927,10 +2924,7 @@ export default function ExamSeatPlanModule({
         <div style={{ display: "grid", gap: 14 }}>
           {examRoutineItems.length === 0 && (
             <div className="note-box no-print" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-              <span>
-                <b>{L("পরীক্ষার রুটিন এখনো যুক্ত করা হয়নি।", "Exam routine has not been added yet.")}</b>{" "}
-                {L("রুটিন যুক্ত করলে প্রতিটি অ্যাডমিট কার্ডে শ্রেণি ও শাখা অনুযায়ী পরীক্ষার রুটিন স্বয়ংক্রিয়ভাবে যুক্ত হবে।", "Adding the routine will automatically attach the section-wise exam schedule onto every Admit Card.")}
-              </span>
+              <b>{L("রুটিন তৈরি হয়নি", "No Exam Routine")}</b>
               <button type="button" className="btn btn-accent btn-sm" onClick={() => setSubTab("routine")}>
                 📅 {L("রুটিন তৈরি করুন", "Build Exam Routine")}
               </button>
@@ -2940,10 +2934,7 @@ export default function ExamSeatPlanModule({
           <div className="card no-print">
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 10 }}>
               <div>
-                <h3 style={{ margin: 0 }}>🎫 {L("শ্রেণি ও শাখা অনুযায়ী অ্যাডমিট কার্ড (পরীক্ষার রুটিনসহ)", "Class & Section Admit Cards (With Exam Routine)")}</h3>
-                <p className="sub" style={{ margin: "2px 0 0" }}>
-                  {L("শ্রেণি ও শাখা নির্বাচন করলেই সেই শাখার পরীক্ষার রুটিনসহ ছবি, নাম, রোল, শ্রেণি ও শাখাসহ অ্যাডমিট কার্ড তৈরি ও ডাউনলোড করা যাবে।", "Select Class & Section to automatically generate & download Admit Cards with Student Photo, Name, Roll, Class, Section and that section's Exam Routine.")}
-                </p>
+                <h3 style={{ margin: 0 }}>🎫 {L("অ্যাডমিট কার্ড", "Admit Cards")}</h3>
               </div>
               <span className="pill pill-ok" style={{ fontSize: 13 }}>
                 {L(`মোট অ্যাডমিট কার্ড: ${fmtNum(admitStudents.length, "bn")}টি`, `Admit Cards: ${admitStudents.length}`)}
@@ -3213,8 +3204,7 @@ export default function ExamSeatPlanModule({
       {newExamModal && (
         <div className="modal-bg" onClick={e => { if (e.target === e.currentTarget) setNewExamModal(false); }}>
           <form className="modal" onSubmit={handleCreateExam}>
-            <h2>{L("নতুন পরীক্ষা তৈরি করুন", "Create New Exam")} ({fmtYear(curYr, lang)})</h2>
-            <p className="sub">{L("এই শিক্ষাবর্ষের জন্য আলাদা রুটিন ও সীট প্লান তৈরি হবে", "Creates an independent routine & seat plan for this year")}</p>
+            <h2>{L("নতুন পরীক্ষা", "New Exam")} ({fmtYear(curYr, lang)})</h2>
             <div className="form-grid">
               <div className="full">
                 <label>{L("পরীক্ষার নাম*", "Exam Name*")}</label>

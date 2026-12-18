@@ -579,13 +579,6 @@ export function RecruitmentPublicModal({
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, marginBottom: 12 }}>
           <div>
             <h2 style={{ margin: "0 0 3px" }}>{modalTitle}</h2>
-            <p className="sub" style={{ margin: 0 }}>
-              {schoolName || L("প্রতিষ্ঠান", "Institution")} ·{" "}
-              {L(
-                "তথ্য, শিক্ষাগত যোগ্যতা, অভিজ্ঞতা, ছবি ও স্বাক্ষর দিয়ে ফর্ম সম্পন্ন করুন",
-                "Complete details, qualifications, experience, photo & signature"
-              )}
-            </p>
           </div>
           <button type="button" className="btn btn-ghost btn-sm" onClick={onClose} disabled={submitting}>
             {L("বন্ধ করুন ✕", "Close ✕")}
@@ -1003,12 +996,9 @@ export function RecruitmentPublicModal({
 
             <div className="rec-upload-grid">
               <div className="rec-upload-box">
-                <h3 style={{ margin: "0 0 6px", fontSize: 15, color: "var(--brand-dark)" }}>
-                  📷 {L("১. পাসপোর্ট সাইজের ছবি আপলোড *", "1. Upload Applicant Photo *")}
+                <h3 style={{ margin: "0 0 8px", fontSize: 15, color: "var(--brand-dark)" }}>
+                  📷 {L("পাসপোর্ট ছবি *", "Applicant Photo *")}
                 </h3>
-                <p style={{ margin: "0 0 10px", fontSize: 12.5, color: "var(--muted)" }}>
-                  {L("স্পষ্ট JPG, PNG বা WebP ছবি নির্বাচন করুন।", "Select a clear JPG, PNG, or WebP portrait photo.")}
-                </p>
                 <input
                   type="file"
                   accept="image/jpeg,image/jpg,image/png,image/webp"
@@ -1030,12 +1020,9 @@ export function RecruitmentPublicModal({
               </div>
 
               <div className="rec-upload-box">
-                <h3 style={{ margin: "0 0 6px", fontSize: 15, color: "var(--brand-dark)" }}>
-                  ✍️ {L("২. স্বাক্ষর আপলোড *", "2. Upload Signature *")}
+                <h3 style={{ margin: "0 0 8px", fontSize: 15, color: "var(--brand-dark)" }}>
+                  ✍️ {L("স্বাক্ষর *", "Signature *")}
                 </h3>
-                <p style={{ margin: "0 0 10px", fontSize: 12.5, color: "var(--muted)" }}>
-                  {L("সাদা কাগজে করা স্বাক্ষরের স্পষ্ট ছবি (JPG / PNG) আপলোড করুন।", "Upload clear signature image (JPG / PNG).")}
-                </p>
                 <input
                   type="file"
                   accept="image/jpeg,image/jpg,image/png,image/webp"
@@ -1056,12 +1043,6 @@ export function RecruitmentPublicModal({
                 )}
               </div>
             </div>
-
-            {!bothUploaded && (
-              <div className="note-box" style={{ marginTop: 12 }}>
-                {L("ছবি এবং স্বাক্ষর উভয়ই আপলোড করার পর “সাবমিট অ্যাপলিকেশন” বাটনটি প্রদর্শিত হবে।", "The “Submit Application” button will appear once both Photo and Signature are uploaded.")}
-              </div>
-            )}
 
             <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", marginTop: 16, flexWrap: "wrap" }}>
               <button type="button" className="btn btn-ghost" onClick={() => setStage("details")} disabled={submitting}>
@@ -1663,13 +1644,7 @@ export function RecruitmentAdminModule({
     <div>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 10 }}>
         <div>
-          <h1 style={{ margin: "0 0 2px" }}>🧑‍🏫 {L("রিকুইটমেন্ট (নিয়োগ আবেদন)", "Recruitment Applications")}</h1>
-          <p style={{ margin: 0, fontSize: 13.5, color: "var(--muted)" }}>
-            {L(
-              "পেন্ডিং → সাময়িক অ্যাপ্রুভ → চূড়ান্ত অ্যাপ্রুভ (পদবি অনুযায়ী স্বয়ংক্রিয়ভাবে Teachers অথবা Office Staff শীটে জমা হবে)",
-              "Pending → Provisional Approval → Final Approval (routes automatically to Teachers or Office Staff sheet)"
-            )}
-          </p>
+          <h1 style={{ margin: "0 0 2px" }}>🧑‍🏫 {L("নিয়োগ আবেদন", "Recruitment")}</h1>
         </div>
         {onRefresh && (
           <button type="button" className="btn btn-ghost btn-sm" onClick={onRefresh}>
@@ -1729,9 +1704,7 @@ export function RecruitmentAdminModule({
 
       {filtered.length === 0 ? (
         <div className="card empty">
-          <b>{L("এই তালিকায় কোনো নিয়োগ আবেদন নেই", "No recruitment applications in this tab")}</b>
-          {tab === "pending" &&
-            L("হোমপেজের সার্কুলার → নিয়োগ সার্কুলার থেকে কেউ আবেদন করলে এখানে পেন্ডিং হিসেবে দেখাবে।", "Applications submitted from Homepage Circular → Recruitment Circular will appear here as Pending.")}
+          <b>{L("কোনো নিয়োগ আবেদন নেই", "No applications found")}</b>
         </div>
       ) : (
         <div style={{ display: "grid", gap: 14 }}>

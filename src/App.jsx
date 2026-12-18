@@ -2711,8 +2711,7 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, open
           <React.Fragment>
             {visibleSchool.length === 0 && noticeFilter === "school" && (
               <div className="empty">
-                <b>{L("স্কুলের কোনো নোটিশ নেই", "No school notices yet")}</b>
-                {L(`${fmtYear(curYr, lang)} শিক্ষাবর্ষের নোটিশ কনসোল থেকে যোগ করলে এখানে দেখা যাবে।`, `Notices added in the console for ${fmtYear(curYr, lang)} will appear here.`)}
+                <b>{L("স্কুলের কোনো নোটিশ নেই", "No school notices")}</b>
               </div>
             )}
             {visibleSchool.map(n => {
@@ -2735,7 +2734,7 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, open
                         <React.Fragment>
                           <span>·</span>
                           <a href={nLink} target="_blank" rel="noopener noreferrer" className="notice-ext-link">
-                            🔗 {L("বিস্তারিত লিংক ↗", "Open Link ↗")}
+                            🔗 {L("লিংক ↗", "Link ↗")}
                           </a>
                         </React.Fragment>
                       )}
@@ -2751,14 +2750,13 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, open
           <React.Fragment>
             {noticeFilter === "all" && visibleSchool.length > 0 && (
               <div className="notice-subhead">
-                <div>{L("রাজশাহী বোর্ড, শিক্ষা অধিদপ্তর ও মাউশির আপডেট নোটিশ", "Latest Official Notices — Rajshahi Board, DME & DSHE")}</div>
-                <span>{L("অফিসিয়াল পোর্টাল থেকে সরাসরি সংগৃহীত", "Fetched directly from official .gov.bd portals")}</span>
+                <div>{L("বোর্ড ও শিক্ষা অধিদপ্তরের নোটিশ", "Board & Directorate Notices")}</div>
               </div>
             )}
 
             {officialLoading && visibleOfficial.length === 0 && (
               <div className="notice-status">
-                {L("রাজশাহী বোর্ড, মাদরাসা শিক্ষা অধিদপ্তর ও মাউশির সর্বশেষ নোটিশ লোড হচ্ছে...", "Loading latest notices from Rajshahi Board, DME, and DSHE...")}
+                {L("নোটিশ লোড হচ্ছে...", "Loading notices...")}
               </div>
             )}
 
@@ -2824,7 +2822,7 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, open
   const TeachersBlock = () => (
     <div>
       {data.teachers.length === 0
-        ? <div className="card empty"><b>{L("শিক্ষক তালিকা খালি", "Teacher list is empty")}</b>{L("কনসোল থেকে শিক্ষক যোগ করলে এখানে ছবিসহ স্লাইডারে দেখা যাবে।", "Add teachers from the console to display them in this slider.")}</div>
+        ? <div className="card empty"><b>{L("শিক্ষক তালিকা খালি", "No teachers yet")}</b></div>
         : <div className="t-slider">
             <div className="t-track" ref={tRef}>
               {data.teachers.map(t => (
@@ -2877,12 +2875,11 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, open
           {s.ig && <a href={s.ig} target="_blank" rel="noreferrer" aria-label="Instagram"><Icon d={IC.ig} size={19} /></a>}
         </div>
       </div>
-      <div className="card contact-card-admit">
-        <h3 style={{ marginTop: 0 }}>{L(`অনলাইন ভর্তি (${fmtYear(curYr, lang)})`, `Online Admission (${fmtYear(curYr, lang)})`)}</h3>
-        <p style={{ color: "var(--ink2)" }}>{L("ঘরে বসেই ভর্তির আবেদন করুন। আবেদন স্কুল কর্তৃপক্ষ যাচাই করে অনুমোদন দিলে শিক্ষার্থী তালিকায় নাম যুক্ত হবে।", "Apply online from home. Once reviewed and approved by the school authority, the student will be enrolled.")}</p>
+      <div className="card contact-card-admit" style={{ display: "flex", flexDirection: "column", justifyContent: "center", gap: 12 }}>
+        <h3 style={{ margin: 0 }}>{L(`অনলাইন ভর্তি (${fmtYear(curYr, lang)})`, `Online Admission (${fmtYear(curYr, lang)})`)}</h3>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-          <button className="btn btn-brand" onClick={openAdmission}>{L("ভর্তির আবেদন করুন", "Apply for Admission")}</button>
-          <button type="button" className="btn btn-ghost" onClick={openAdmissionPdf}>📄 {L("ভর্তি ফরম PDF", "Admission Form PDF")}</button>
+          <button className="btn btn-brand" onClick={openAdmission}>{L("আবেদন করুন", "Apply Now")}</button>
+          <button type="button" className="btn btn-ghost" onClick={openAdmissionPdf}>📄 {L("ফরম PDF", "Form PDF")}</button>
         </div>
       </div>
     </div>
@@ -2914,11 +2911,13 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, open
         })()}
         <div>
           <h1 className="school-name">{s.name}</h1>
-          <p className="school-motto">
-            {s.motto}
-            {s.established ? ` · ${L("স্থাপিত:", "Est:")} ${fmtNum(s.established, lang)}` : ""}
-            {` · ${L("শিক্ষাবর্ষ:", "Session:")} ${fmtYear(curYr, lang)}`}
-          </p>
+          {(s.motto || s.established) && (
+            <p className="school-motto">
+              {s.motto}
+              {s.motto && s.established ? " · " : ""}
+              {s.established ? `${L("স্থাপিত:", "Est:")} ${fmtNum(s.established, lang)}` : ""}
+            </p>
+          )}
         </div>
         <div className="head-actions">
           <span className="head-year-chip">
@@ -2997,18 +2996,18 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, open
 
           <section className="section">
             <div className="sec-head">
-              <h2>{L("কেন আমাদের স্কুল", "Why Choose Our School")}</h2>
-              <p>{L("শিক্ষার্থীদের সর্বাঙ্গীণ বিকাশে আমরা প্রতিশ্রুতিবদ্ধ", "Committed to the holistic growth of every student")}</p>
+              <h2>{L("আমাদের বৈশিষ্ট্য", "Why Our School")}</h2>
             </div>
             <div className="grid4">
               {[
-                { ic: IC.users, t: L("অভিজ্ঞ শিক্ষকমণ্ডলী", "Experienced Faculty"), p: L("প্রশিক্ষণপ্রাপ্ত ও যত্নশীল শিক্ষকদের তত্ত্বাবধানে প্রতিটি পাঠ।", "Every lesson guided by trained and caring educators.") },
-                { ic: IC.book, t: L("সমৃদ্ধ লাইব্রেরি", "Rich Library"), p: L("পাঠ্যবইয়ের পাশাপাশি গল্প, বিজ্ঞান ও সাধারণ জ্ঞানের বিশাল সংগ্রহ।", "Wide collection of textbooks, literature, science, and knowledge.") },
-                { ic: IC.flask, t: L("বিজ্ঞানাগার ও ল্যাব", "Science & Computer Labs"), p: L("হাতে-কলমে শেখার জন্য আধুনিক বিজ্ঞানাগার ও কম্পিউটার ল্যাব।", "Modern science and computer labs for hands-on learning.") },
-                { ic: IC.award, t: L("ধারাবাহিক সাফল্য", "Consistent Excellence"), p: L("বোর্ড পরীক্ষা ও সহশিক্ষা কার্যক্রমে নিয়মিত উল্লেখযোগ্য সাফল্য।", "Strong academic and co-curricular achievements every year.") }
+                { ic: IC.users, t: L("অভিজ্ঞ শিক্ষকমণ্ডলী", "Experienced Faculty") },
+                { ic: IC.book, t: L("সমৃদ্ধ লাইব্রেরি", "Rich Library") },
+                { ic: IC.flask, t: L("বিজ্ঞানাগার ও ল্যাব", "Science & Labs") },
+                { ic: IC.award, t: L("ধারাবাহিক সাফল্য", "Consistent Results") }
               ].map((w, i) => (
-                <div className={`card why-item why-${i}`} key={i}>
-                  <div className="why-ic"><Icon d={w.ic} /></div><h3>{w.t}</h3><p>{w.p}</p>
+                <div className={`card why-item why-${i}`} key={i} style={{ display: "flex", flexDirection: "column", alignItems: "center", textAlign: "center", padding: "18px 14px" }}>
+                  <div className="why-ic"><Icon d={w.ic} /></div>
+                  <h3 style={{ margin: "10px 0 0" }}>{w.t}</h3>
                 </div>
               ))}
             </div>
@@ -3017,8 +3016,7 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, open
           {(data.media || []).length > 0 && (
             <section className="section">
               <div className="sec-head">
-                <h2>{L("ক্যাম্পাসের ঝলক — ফটো ও ভিডিও", "Campus Glimpse — Photos & Videos")}</h2>
-                <p>{L("ক্যাম্পাসের সর্বশেষ ফটো, ভিডিও ও সংযুক্ত লিংক", "Latest campus photos, videos, and links")}</p>
+                <h2>{L("ফটো ও ভিডিও", "Photos & Videos")}</h2>
               </div>
               <div className="gallery">
                 {(data.media || []).map(m => {
@@ -3059,7 +3057,7 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, open
           )}
 
           <section className="section">
-            <div className="sec-head"><h2>{L("শিক্ষকবৃন্দ", "Our Teachers")}</h2><p>{L("ছবিসহ স্লাইডার — পাশে টেনে বা তীর চাপুন", "Photo slider — swipe or use arrows")}</p></div>
+            <div className="sec-head"><h2>{L("শিক্ষকবৃন্দ", "Our Teachers")}</h2></div>
             <TeachersBlock />
           </section>
 
@@ -3070,8 +3068,7 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, open
           >
             <div className="cls-sec-head">
               <div className="sec-head">
-                <h2>{L("শ্রেণি ও বিষয়সমূহ (প্লে – দ্বাদশ)", "Classes & Subjects (Play – Class 12)")}</h2>
-                <p>{L("প্লে–অষ্টম: ক, খ, গ শাখা · নবম–দ্বাদশ: সাইন্স, ইকমার্স ও মানবিক শাখা · বোর্ড বই ও এক্সট্রা অ্যাকটিভিটিস", "Play–8: Sections A, B, C · 9–12: Science, Commerce & Humanities · Board Books & Extra Activities")}</p>
+                <h2>{L("শ্রেণি ও বিষয়সমূহ", "Classes & Subjects")}</h2>
               </div>
               {landingVisibleClasses.length > 0 && (
                 <div className="cls-head-controls">
@@ -3148,14 +3145,9 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, open
                               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8 }}>
                                 <h3 style={{ margin: 0 }}>{tClass(c.name, lang)}{isStream || lang === "en" ? "" : " শ্রেণি"}</h3>
                                 <span className="tabular-nums" style={{ fontSize: "13px", color: "var(--muted)" }}>
-                                  {L("মোট আসন:", "Seats:")} {fmtNum(totalCap, lang)} · {L("শিক্ষার্থী:", "Students:")} {fmtNum(stuCount, lang)}{lang === "en" ? "" : " জন"}
+                                  {L("আসন", "Seats")} {fmtNum(totalCap, lang)} · {L("শিক্ষার্থী", "Students")} {fmtNum(stuCount, lang)}
                                 </span>
                               </div>
-                              {isStream && (
-                                <div style={{ marginTop: 4, fontSize: "12.5px", fontWeight: 600, color: "var(--brand)" }}>
-                                  {secs.length ? L("বিভাগভিত্তিক আলাদা শাখা: ", "Stream-wise Sections: ") + secs.map(s => tSection(s.name, lang)).join(" · ") : L("কোনো শাখা নেই", "No sections")}
-                                </div>
-                              )}
                             </div>
                             <div style={{ display: "grid", gap: 6 }}>
                               {secs.map((sec, idx) => {
@@ -3180,11 +3172,10 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, open
                                         display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, fontSize: "13.5px",
                                         padding: "7px 9px", cursor: "pointer", flexWrap: "wrap"
                                       }}
-                                      title={L("এই শাখার সকল বিষয় দেখতে ক্লিক করুন", "Click to view all subjects of this section")}
                                     >
-                                      <span><b>{isOpen ? "▾ " : "▸ "}{isStream ? L("বিভাগ: ", "Stream: ") : L("শাখা ", "Sec ")}{tSection(sec.name, lang)}</b></span>
-                                      <span className="tabular-nums">{L("রুম:", "Room:")} {fmtNum(sec.room, lang)}</span>
-                                      <span className="tabular-nums">{L("আসন:", "Seats:")} {fmtNum(sec.capacity, lang)}</span>
+                                      <span><b>{isOpen ? "▾ " : "▸ "}{isStream ? "" : L("শাখা ", "Sec ")}{tSection(sec.name, lang)}</b></span>
+                                      <span className="tabular-nums">{L("রুম", "Room")} {fmtNum(sec.room, lang)}</span>
+                                      <span className="tabular-nums">{L("আসন", "Seats")} {fmtNum(sec.capacity, lang)}</span>
                                       <span style={{
                                         fontSize: "12px", fontWeight: 700, padding: "2px 8px", borderRadius: 5,
                                         background: isOpen ? "var(--brand)" : "var(--surface)",
@@ -3192,27 +3183,27 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, open
                                         border: "1px solid var(--brand)",
                                         whiteSpace: "nowrap"
                                       }}>
-                                        {isOpen ? "▾ " : "▸ "}{L("যুক্ত বিষয়", "Subjects")} ({fmtNum(secSubs.length, lang)})
+                                        {L("বিষয়", "Subjects")} ({fmtNum(secSubs.length, lang)})
                                       </span>
                                     </div>
                                     {isOpen && (
                                       <div style={{ padding: "8px 10px 10px", borderTop: "1px dashed var(--line)", background: "var(--surface)", borderRadius: "0 0 7px 7px", display: "grid", gap: 6 }}>
                                         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
                                           <div style={{ fontSize: "12.5px", fontWeight: 700, color: "var(--ink)" }}>
-                                            {tClass(c.name, lang)} · {tSection(sec.name, lang)} — {L(`যুক্ত বিষয়সমূহ (${fmtNum(secSubs.length, lang)}টি):`, `Assigned Subjects (${fmtNum(secSubs.length, lang)}):`)}
+                                            {tClass(c.name, lang)} · {tSection(sec.name, lang)}
                                           </div>
                                           {user && (
                                             <button type="button" className="mini-btn" onClick={() => goConsole(secKey)}>
-                                              {L("কনসোলে এডিট/যোগ/ডিলিট করুন →", "Edit/Add/Delete in Console →")}
+                                              {L("সম্পাদনা →", "Edit →")}
                                             </button>
                                           )}
                                         </div>
                                         {secSubs.length === 0
-                                          ? <div style={{ fontSize: "12.5px", color: "var(--muted)" }}>{L("এই শাখায় কোনো বিষয় যোগ করা নেই।", "No subjects assigned to this section.")}</div>
+                                          ? <div style={{ fontSize: "12.5px", color: "var(--muted)" }}>{L("কোনো বিষয় নেই।", "No subjects.")}</div>
                                           : <React.Fragment>
                                               {acadSubs.length > 0 && (
                                                 <div>
-                                                  <div style={{ fontSize: "11.5px", fontWeight: 700, color: "var(--brand)", marginBottom: 3 }}>{L(`পাঠ্যবই ও বিষয় (${fmtNum(acadSubs.length, lang)}টি):`, `Textbooks & Subjects (${fmtNum(acadSubs.length, lang)}):`)}</div>
+                                                  <div style={{ fontSize: "11.5px", fontWeight: 700, color: "var(--brand)", marginBottom: 3 }}>{L(`পাঠ্যবই (${fmtNum(acadSubs.length, lang)})`, `Textbooks (${fmtNum(acadSubs.length, lang)})`)}</div>
                                                   <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
                                                     {acadSubs.map((sub, sIdx) => (
                                                       <span key={sub.id || sIdx} style={{
@@ -3227,7 +3218,7 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, open
                                               )}
                                               {actSubs.length > 0 && (
                                                 <div>
-                                                  <div style={{ fontSize: "11.5px", fontWeight: 700, color: "var(--accent)", marginBottom: 3 }}>{L(`এক্সট্রা অ্যাকটিভিটিস (${fmtNum(actSubs.length, lang)}টি):`, `Extra Activities (${fmtNum(actSubs.length, lang)}):`)}</div>
+                                                  <div style={{ fontSize: "11.5px", fontWeight: 700, color: "var(--accent)", marginBottom: 3 }}>{L(`এক্সট্রা অ্যাকটিভিটিস (${fmtNum(actSubs.length, lang)})`, `Extra Activities (${fmtNum(actSubs.length, lang)})`)}</div>
                                                   <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
                                                     {actSubs.map((sub, sIdx) => (
                                                       <span key={sub.id || sIdx} style={{
@@ -3250,7 +3241,7 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, open
                             {books.length > 0 && (
                               <div style={{ borderTop: "1px solid var(--line)", paddingTop: 8 }}>
                                 <div style={{ fontSize: "13px", fontWeight: 700, color: "var(--ink)", marginBottom: 5 }}>
-                                  {L(`বোর্ড বই ও বিষয়সমূহ (${fmtNum(books.length, lang)}টি)`, `Board Books & Subjects (${fmtNum(books.length, lang)})`)}
+                                  {L(`বোর্ড বই (${fmtNum(books.length, lang)})`, `Board Books (${fmtNum(books.length, lang)})`)}
                                 </div>
                                 {bookGroups.map(grp => {
                                   const grpBooks = books.filter(b => b.group === grp);
@@ -3272,7 +3263,7 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, open
                             {activities.length > 0 && (
                               <div style={{ borderTop: "1px dashed var(--line)", paddingTop: 8 }}>
                                 <div style={{ fontSize: "13px", fontWeight: 700, color: "var(--accent)", marginBottom: 5 }}>
-                                  {L(`এক্সট্রা অ্যাকটিভিটিস (${fmtNum(activities.length, lang)}টি বিষয়)`, `Extra Activities (${fmtNum(activities.length, lang)})`)}
+                                  {L(`এক্সট্রা অ্যাকটিভিটিস (${fmtNum(activities.length, lang)})`, `Extra Activities (${fmtNum(activities.length, lang)})`)}
                                 </div>
                                 <div style={{ display: "flex", flexWrap: "wrap", gap: 5 }}>
                                   {activities.map((act, aIdx) => (
@@ -3316,17 +3307,16 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, open
 
           <div className="admit-banner admit-banner-noimg">
             <div className="in">
-              <h2>{L(`ভর্তি চলছে — ${fmtYear(curYr, lang)}!`, `Admissions Open — ${fmtYear(curYr, lang)}!`)}</h2>
-              <p>{L(`${fmtYear(curYr, lang)} শিক্ষাবর্ষে সীমিত আসনে ভর্তি চলছে। আজই অনলাইনে আবেদন করুন।`, `Limited seats open for the ${fmtYear(curYr, lang)} academic session. Apply online today.`)}</p>
+              <h2>{L(`ভর্তি চলছে — ${fmtYear(curYr, lang)}`, `Admissions Open — ${fmtYear(curYr, lang)}`)}</h2>
               {s.showYearlyCostAtAdmission !== false && (
                 <p style={{ fontWeight: 700, color: "#fff" }}>
-                  {L("ভর্তি থেকে পুরো বছরের মোট খরচ:", "Total Annual Fee Package:")} {taka(costTypesOf(data).reduce((a, t) => a + (+t.amount || 0), 0))} — {L("খাতভিত্তিক তালিকা ভর্তি ফরমে দেখা যাবে", "Itemized breakdown visible in admission form")}
+                  {L("বার্ষিক ফি:", "Annual Fee:")} {taka(costTypesOf(data).reduce((a, t) => a + (+t.amount || 0), 0))}
                 </p>
               )}
-              <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-                <button className="btn btn-accent" onClick={openAdmission}>{L("এখনই আবেদন করুন", "Apply Now")}</button>
+              <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 10 }}>
+                <button className="btn btn-accent" onClick={openAdmission}>{L("আবেদন করুন", "Apply Now")}</button>
                 <button type="button" className="btn btn-ghost" style={{ background: "rgba(255,255,255,.16)", color: "#fff", borderColor: "rgba(255,255,255,.4)" }} onClick={openAdmissionPdf}>
-                  📄 {L("ভর্তি ফরম PDF ডাউনলোড", "Download Form PDF")}
+                  📄 {L("ফরম PDF", "Form PDF")}
                 </button>
               </div>
             </div>
@@ -3339,10 +3329,9 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, open
       {page === "govt-links" && <div className="wrap"><section className="section">
         <div className="cls-sec-head">
           <div className="sec-head">
-            <h2>{L("গুরুত্বপূর্ণ শিক্ষা ও সরকারি ওয়েবসাইটসমূহ", "Important Education & Government Portals")}</h2>
-            <p>{L("শিক্ষা মন্ত্রণালয়, অধিদপ্তর, শিক্ষা বোর্ড, ফলাফল ও পাঠ্যপুস্তকসহ সকল অফিসিয়াল লিংক", "Official links for Ministry of Education, Directorates, Boards, Results & Textbooks")}</p>
+            <h2>{L("শিক্ষা ও সরকারি পোর্টাল", "Education & Govt. Portals")}</h2>
           </div>
-          <button type="button" className="btn btn-ghost btn-sm" onClick={() => navTo("home")}>{L("← হোমপেজে ফিরুন", "← Back to Home")}</button>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => navTo("home")}>{L("← হোমপেজ", "← Home")}</button>
         </div>
         <div className="edu-filter-bar" ref={eduFilterRef} role="tablist" aria-label={L("ওয়েবসাইট ক্যাটাগরি", "Website category filter")}>
           <button
@@ -3399,7 +3388,6 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, open
       {page === "notices" && <div className="wrap"><section className="section">
         <div className="sec-head">
           <h2>{L(`নোটিশ বোর্ড (${fmtYear(curYr, lang)})`, `Notice Board (${fmtYear(curYr, lang)})`)}</h2>
-          <p>{L("স্কুল, রাজশাহী বোর্ড, মাদরাসা শিক্ষা অধিদপ্তর ও মাউশির সব আপডেট নোটিশ", "All announcements from school, Rajshahi Board, DME & DSHE")}</p>
         </div>
         <NoticesBlock full={true} />
       </section></div>}
@@ -3449,7 +3437,7 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, open
       )}
 
       {page === "teachers" && <div className="wrap"><section className="section">
-        <div className="sec-head"><h2>{L("বিষয়ভিত্তিক শিক্ষকবৃন্দ", "Subject-wise Teachers")}</h2><p>{L("প্রোফাইল দেখতে যেকোনো শিক্ষকের কার্ডে ক্লিক করুন", "Click any teacher card to view full profile")}</p></div><TeachersBlock />
+        <div className="sec-head"><h2>{L("শিক্ষকবৃন্দ", "Teachers")}</h2></div><TeachersBlock />
         <div className="grid3" style={{ marginTop: 16 }}>
           {data.teachers.map(t => (
             <div className="card teacher-grid-card" key={t.id} onClick={() => setPublicTeacherId(t.id)} role="button" tabIndex={0} onKeyDown={e => { if (e.key === "Enter" || e.key === " ") setPublicTeacherId(t.id); }}>
@@ -3498,14 +3486,14 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, open
                   : "🎓"}
                 <span>{s.name}</span>
               </h3>
-              <p>{s.motto}</p>
-              <p>{L("শিক্ষার্থীদের জ্ঞান, চরিত্র ও দক্ষতায় গড়ে তোলাই আমাদের অঙ্গীকার।", "Committed to shaping students with knowledge, character, and skill.")}</p>
-              <div className="socials">
-                {s.fb && <a href={safeHttpUrl(s.fb) || s.fb} target="_blank" rel="noopener noreferrer" aria-label="School Facebook"><Icon d={IC.fb} size={18} /></a>}
-                {s.yt && <a href={safeHttpUrl(s.yt) || s.yt} target="_blank" rel="noopener noreferrer" aria-label="School YouTube"><Icon d={IC.yt} size={18} /></a>}
-                {s.ig && <a href={safeHttpUrl(s.ig) || s.ig} target="_blank" rel="noopener noreferrer" aria-label="School Instagram"><Icon d={IC.ig} size={18} /></a>}
-                {!s.fb && !s.yt && !s.ig && <span style={{ fontSize: "14px", color: "#bfdbfe" }}>{L("স্কুলের সোশ্যাল লিংক সেটিংস থেকে যোগ করুন", "Add school social links in Settings")}</span>}
-              </div>
+              {s.motto && <p>{s.motto}</p>}
+              {(s.fb || s.yt || s.ig) && (
+                <div className="socials">
+                  {s.fb && <a href={safeHttpUrl(s.fb) || s.fb} target="_blank" rel="noopener noreferrer" aria-label="School Facebook"><Icon d={IC.fb} size={18} /></a>}
+                  {s.yt && <a href={safeHttpUrl(s.yt) || s.yt} target="_blank" rel="noopener noreferrer" aria-label="School YouTube"><Icon d={IC.yt} size={18} /></a>}
+                  {s.ig && <a href={safeHttpUrl(s.ig) || s.ig} target="_blank" rel="noopener noreferrer" aria-label="School Instagram"><Icon d={IC.ig} size={18} /></a>}
+                </div>
+              )}
             </div>
             <div>
               <h3>{L("প্রতিষ্ঠানের ঠিকানা", "School Address")}</h3>
@@ -3520,37 +3508,35 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, open
             const leadershipItems = [
               {
                 key: "founder",
-                roleLabel: L("প্রতিষ্ঠাতা (Founder)", "Founder"),
+                roleLabel: L("প্রতিষ্ঠাতা", "Founder"),
                 badgeShort: L("প্রতিষ্ঠাতা", "Founder"),
                 name: (s.founderName || "").trim(),
                 photo: safeAssetUrl(s.founderPhoto || ""),
                 msg: (s.founderMsg || "").trim(),
                 fallbackInitial: L("প্র", "F"),
-                placeholderMsg: L("প্রতিষ্ঠাতার বাণী সেটিংস থেকে যোগ করুন।", "Add Founder's message in Settings."),
               },
               {
                 key: "principal",
-                roleLabel: L("অধ্যক্ষ / প্রধান শিক্ষক (Principal)", "Principal"),
+                roleLabel: L("অধ্যক্ষ / প্রধান শিক্ষক", "Principal"),
                 badgeShort: L("অধ্যক্ষ / প্রধান", "Principal"),
                 name: (s.principalName || "").trim(),
                 photo: safeAssetUrl(s.principalPhoto || ""),
                 msg: (s.principalMsg || "").trim(),
                 fallbackInitial: L("অ", "P"),
-                placeholderMsg: L("অধ্যক্ষ/প্রধান শিক্ষকের বাণী সেটিংস থেকে যোগ করুন।", "Add Principal's message in Settings."),
               },
               {
                 key: "vicePrincipal",
-                roleLabel: L("উপাধ্যক্ষ / সহকারী প্রধান (Vice-Principal)", "Vice-Principal"),
+                roleLabel: L("সহকারী প্রধান", "Vice-Principal"),
                 badgeShort: L("সহকারী প্রধান", "Vice-Principal"),
                 name: (s.vicePrincipalName || "").trim(),
                 photo: safeAssetUrl(s.vicePrincipalPhoto || ""),
                 msg: (s.vicePrincipalMsg || "").trim(),
                 fallbackInitial: L("স", "VP"),
-                placeholderMsg: L("সহকারী প্রধান/উপাধ্যক্ষের বাণী সেটিংস থেকে যোগ করুন।", "Add Vice-Principal's message in Settings."),
               },
-            ];
+            ].filter(item => item.name || item.photo || item.msg);
+            if (leadershipItems.length === 0) return null;
             return (
-              <div className="foot-leadership-section" aria-label={L("প্রতিষ্ঠাতা, প্রধান ও সহকারী প্রধানের বাণী", "Founder, Principal and Vice-Principal Messages")}>
+              <div className="foot-leadership-section" aria-label={L("প্রতিষ্ঠানের নেতৃত্ব", "Leadership")}>
                 <div className="foot-leadership-head">
                   <h3>{L("প্রতিষ্ঠানের নেতৃত্ব ও বাণী", "Leadership & Messages")}</h3>
                 </div>
@@ -3575,12 +3561,12 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, open
                           </div>
                           <div className="foot-leader-meta">
                             <span className="foot-leader-role">{item.roleLabel}</span>
-                            <div className="foot-leader-name">{item.name || L("নাম নির্ধারিত নয়", "Name not set")}</div>
+                            <div className="foot-leader-name">{item.name || item.roleLabel}</div>
                           </div>
                         </div>
-                        <p className={`foot-leader-msg${hasMsg ? "" : " is-empty"}`}>
-                          {hasMsg ? `“${item.msg}”` : item.placeholderMsg}
-                        </p>
+                        {hasMsg && (
+                          <p className="foot-leader-msg">“{item.msg}”</p>
+                        )}
                         {hasMsg && item.msg.length > 120 && (
                           <button
                             type="button"
@@ -5170,7 +5156,6 @@ function AdmissionEditModal({ admission, classes, availableYears, activeYear, on
           <h2 style={{ margin: 0 }}>{L("আবেদনকৃত শিক্ষার্থীর তথ্য সম্পাদনা", "Edit Student Application Details")}</h2>
           <button type="button" className="btn btn-ghost btn-sm" onClick={close}>{L("বন্ধ করুন", "Close")}</button>
         </div>
-        <p className="sub">{L("সকল তথ্য যাচাই ও সংশোধন করে সংরক্ষণ করুন — অনুমোদিত শিক্ষার্থীর ক্ষেত্রে শিক্ষার্থী ব্যবস্থাপনা তালিকায়ও আপডেট হবে।", "Review and update any detail — approved students will also update in Student Management.")}</p>
         {f.studentUserId && (
           <div className="stu-id-box" style={{ marginBottom: 12, flexWrap: "wrap", gap: 10 }}>
             <div>
@@ -8621,12 +8606,12 @@ function Console({
             )}
           </div>
         )}
-        <div className="s-role">{isDeveloper ? L("ডেভেলপার প্যানেল", "DEVELOPER PANEL") : isMaster ? L("মাস্টার অ্যাডমিন কনসোল", "Master Admin Console") : isStudent ? L("শিক্ষার্থী পোর্টাল", "Student Portal") : L("শিক্ষক / স্টাফ কনসোল", "Teacher / Staff Console")}</div>
+        <div className="s-role">{isDeveloper ? L("ডেভেলপার প্যানেল", "DEVELOPER PANEL") : isMaster ? L("মাস্টার অ্যাডমিন", "Master Admin") : isStudent ? L("শিক্ষার্থী পোর্টাল", "Student Portal") : L("শিক্ষক / স্টাফ", "Teacher / Staff")}</div>
         {isDeveloper
-          ? <span className="admin-chip" style={{ background: "linear-gradient(135deg,#4f46e5,#0d9488)" }}>⚡ {L("DEVELOPER (পূর্ণ কন্ট্রোল)", "DEVELOPER (Full Control)")}</span>
+          ? <span className="admin-chip" style={{ background: "linear-gradient(135deg,#4f46e5,#0d9488)" }}>⚡ DEVELOPER</span>
           : isMaster
-            ? <span className="admin-chip">★ {L("মাস্টার অ্যাডমিন (পূর্ণ অ্যাক্সেস)", "Master Admin (Full Access)")}</span>
-            : <span className="admin-chip" style={{ background: "rgba(255,255,255,.16)", color: "#fff" }}>{isStudent ? L("শিক্ষার্থী (সীমিত)", "Student (Limited)") : L("শিক্ষক / স্টাফ (সীমিত)", "Teacher / Staff (Limited)")}</span>}
+            ? <span className="admin-chip">★ {L("মাস্টার অ্যাডমিন", "Master Admin")}</span>
+            : <span className="admin-chip" style={{ background: "rgba(255,255,255,.16)", color: "#fff" }}>{isStudent ? L("শিক্ষার্থী", "Student") : L("শিক্ষক / স্টাফ", "Teacher / Staff")}</span>}
         {user && (
           <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 6 }}>
             {safeAssetUrl(user.photoUrl || "") && (
@@ -8856,14 +8841,8 @@ function Console({
               </strong>
               <p className="billing-alert-sub">
                 {siteBillingControl?.finalLock
-                  ? L(
-                      "ওয়েবসাইট খোলা আছে এবং সকল তথ্য দেখা যাবে; তবে নতুন তথ্য ইনপুট, পরিবর্তন এবং যেকোনো ডাউনলোড/প্রিন্ট সাময়িকভাবে বন্ধ রয়েছে।",
-                      "The website remains open to view all records, but new data entry, editing, and downloads/printing are currently locked."
-                    )
-                  : L(
-                      "ওয়েবসাইটের সকল কার্যক্রম স্বাভাবিক আছে — অনুগ্রহ করে নির্ধারিত মাসিক মেইনটেইনেস বিল পরিশোধ করুন।",
-                      "All website activities remain active — please settle the scheduled monthly maintenance bill."
-                    )}
+                  ? L("নতুন তথ্য ইনপুট ও ডাউনলোড বন্ধ আছে।", "New data entry and downloads are currently locked.")
+                  : L("মাসিক মেইনটেইনেস বিল বকেয়া আছে।", "Monthly maintenance bill pending.")}
               </p>
             </div>
             {isDeveloper && (
@@ -8976,14 +8955,8 @@ function Console({
                 <div className="dev-section-head" style={{ marginBottom: 4 }}>
                   <div>
                     <h3 style={{ margin: 0 }}>
-                      🛡 {L("ওয়েবসাইট অন/অফ ও মাসিক মেইনটেইনেস বিল কন্ট্রোল", "Website ON/OFF & Monthly Maintenance Billing Control")}
+                      🛡 {L("ওয়েবসাইট ও বিল কন্ট্রোল", "Website & Billing Control")}
                     </h3>
-                    <p style={{ margin: "4px 0 0", fontSize: 12.5, color: "var(--muted)" }}>
-                      {L(
-                        "ওয়েবসাইট খোলা রেখেই অ্যাডমিন প্যানেলে বিল পরিশোধের বার্তা চালু করুন অথবা চূড়ান্ত বাটনে নতুন ইনপুট ও ডাউনলোড বন্ধ করুন।",
-                        "Keep the site viewable while showing a maintenance bill notice in Admin Panel, or activate the final read-only & no-download lock."
-                      )}
-                    </p>
                   </div>
                   <span
                     className={`pill ${
@@ -8995,10 +8968,10 @@ function Console({
                     }`}
                   >
                     {siteBillingControl?.finalLock
-                      ? L("🔒 চূড়ান্ত রিড-অনলি লক (OFF)", "🔒 Final Read-Only Lock (OFF)")
+                      ? L("🔒 রিড-অনলি লক", "🔒 Read-Only Lock")
                       : siteBillingControl?.billingNotice
-                        ? L("💳 বিল নোটিশ চালু (সব সচল)", "💳 Billing Notice ON (All Active)")
-                        : L("🟢 ওয়েবসাইট সম্পূর্ণ সচল (ON)", "🟢 Website Fully Active (ON)")}
+                        ? L("💳 বিল নোটিশ চালু", "💳 Billing Notice ON")
+                        : L("🟢 সম্পূর্ণ চালু", "🟢 Active")}
                   </span>
                 </div>
 
@@ -9010,17 +8983,11 @@ function Console({
                     onClick={() => onUpdateSiteBillingControl && onUpdateSiteBillingControl({ mode: "on" })}
                   >
                     <div className="dev-site-opt-top">
-                      <span>🟢 {L("ওয়েবসাইট অন (সম্পূর্ণ চালু)", "Website ON (Full Access)")}</span>
+                      <span>🟢 {L("সম্পূর্ণ চালু", "Full Access (ON)")}</span>
                       <span className={`pill ${!siteBillingControl?.billingNotice && !siteBillingControl?.finalLock ? "pill-ok" : "pill-info"}`}>
-                        {!siteBillingControl?.billingNotice && !siteBillingControl?.finalLock ? L("চালু", "ON") : L("স্বাভাবিক করুন", "Restore")}
+                        {!siteBillingControl?.billingNotice && !siteBillingControl?.finalLock ? L("চালু", "ON") : L("চালু করুন", "Restore")}
                       </span>
                     </div>
-                    <p className="dev-site-opt-desc">
-                      {L(
-                        "বিলের সতর্কবার্তা ও লক সম্পূর্ণ বন্ধ করে ওয়েবসাইটের সব ইনপুট, সেভ ও ডাউনলোড স্বাভাবিকভাবে চালু রাখবে।",
-                        "Clears all billing alerts and locks so every input, save, and download works normally."
-                      )}
-                    </p>
                   </button>
 
                   <button
@@ -9030,17 +8997,11 @@ function Console({
                     onClick={() => onUpdateSiteBillingControl && onUpdateSiteBillingControl({ billingNotice: !siteBillingControl?.billingNotice })}
                   >
                     <div className="dev-site-opt-top">
-                      <span>💳 {L("বিল পরিশোধের নির্দেশনা বাটন", "Billing Instruction Notice")}</span>
+                      <span>💳 {L("বিল নোটিশ", "Billing Notice")}</span>
                       <span className={`pill ${siteBillingControl?.billingNotice ? "pill-warn" : "pill-info"}`}>
-                        {siteBillingControl?.billingNotice ? L("সক্রিয় (ON)", "Active (ON)") : L("বন্ধ (OFF)", "Inactive")}
+                        {siteBillingControl?.billingNotice ? L("চালু", "ON") : L("বন্ধ", "OFF")}
                       </span>
                     </div>
-                    <p className="dev-site-opt-desc">
-                      {L(
-                        "অন করলে অ্যাডমিন প্যানেলে \"মাসিক মেইনটেইনেস বিল পরিশোধ করুন\" দেখাবে, তবে ওয়েবসাইটের সব কার্যক্রম ও ডাউনলোড চালু থাকবে।",
-                        "Shows \"Pay monthly maintenance bill\" in Admin Panel while keeping all features, entry, and downloads active."
-                      )}
-                    </p>
                   </button>
 
                   <button
@@ -9050,17 +9011,11 @@ function Console({
                     onClick={() => onUpdateSiteBillingControl && onUpdateSiteBillingControl({ finalLock: !siteBillingControl?.finalLock })}
                   >
                     <div className="dev-site-opt-top">
-                      <span>🔒 {L("চূড়ান্ত বাটন (ইনপুট ও ডাউনলোড বন্ধ)", "Final Lock Button (View-Only)")}</span>
+                      <span>🔒 {L("চূড়ান্ত লক", "Final Lock")}</span>
                       <span className={`pill ${siteBillingControl?.finalLock ? "pill-bad" : "pill-info"}`}>
-                        {siteBillingControl?.finalLock ? L("সক্রিয় (LOCKED)", "Active (LOCKED)") : L("বন্ধ (OFF)", "Inactive")}
+                        {siteBillingControl?.finalLock ? L("লকড", "LOCKED") : L("বন্ধ", "OFF")}
                       </span>
                     </div>
-                    <p className="dev-site-opt-desc">
-                      {L(
-                        "অন করলে ওয়েবসাইট খোলা থাকবে ও সব দেখা যাবে, বিল পরিশোধের বার্তা দেখাবে এবং নতুন তথ্য ইনপুট ও ডাউনলোড/প্রিন্ট বন্ধ থাকবে (ডেভেলপার বাদে)।",
-                        "Keeps website open for viewing, displays the billing alert, and blocks all new data inputs and downloads/prints (except Developer)."
-                      )}
-                    </p>
                   </button>
                 </div>
               </div>
@@ -9106,7 +9061,7 @@ function Console({
 
               <div className="dev-section-card">
                 <div className="dev-section-head">
-                  <h3>🎓 {L("একাডেমিক কার্যক্রম — পূর্ণ কন্ট্রোল", "Academic Activities — Full Control")}</h3>
+                  <h3>🎓 {L("একাডেমিক", "Academic")}</h3>
                   <span className="pill pill-info">{fmtNum(academicModules.length, lang)} {L("টি মডিউল", "modules")}</span>
                 </div>
                 <div className="dev-mod-grid">
@@ -9129,7 +9084,7 @@ function Console({
 
               <div className="dev-section-card">
                 <div className="dev-section-head">
-                  <h3>🏢 {L("অফিস ও সিস্টেম কার্যক্রম — পূর্ণ কন্ট্রোল", "Office & System Activities — Full Control")}</h3>
+                  <h3>🏢 {L("অফিস ও সিস্টেম", "Office & System")}</h3>
                   <span className="pill pill-ok">{fmtNum(officeModules.length, lang)} {L("টি মডিউল", "modules")}</span>
                 </div>
                 <div className="dev-mod-grid">
@@ -9152,7 +9107,7 @@ function Console({
 
               <div className="dev-section-card">
                 <div className="dev-section-head">
-                  <h3>🛠 {L("সিস্টেম, ডেটাবেস ও ব্যাকআপ কন্ট্রোল", "System, Database & Backup Controls")}</h3>
+                  <h3>🛠 {L("সিস্টেম ও ব্যাকআপ", "System & Backup")}</h3>
                   <span className="pill pill-info">{fmtYear(curYr, lang)}</span>
                 </div>
                 <div className="dev-tools-grid">
@@ -9185,9 +9140,9 @@ function Console({
         })()}
         {mod === "no-access" && (
           <div className="card empty" style={{ marginTop: 24, padding: 28 }}>
-            <b>🔒 {L("কোনো মডিউল অ্যাক্সেস দেওয়া হয়নি", "No Module Access Assigned")}</b>
+            <b>🔒 {L("অ্যাক্সেস নেই", "No Module Access")}</b>
             <p style={{ color: "var(--muted)", margin: "6px 0 0" }}>
-              {L("অনুগ্রহ করে মাস্টার অ্যাডমিনের সাথে যোগাযোগ করুন যাতে আপনার আইডিতে প্রয়োজনীয় মডিউলের অনুমতি যুক্ত করা হয়।", "Please contact the Master Admin to assign module permissions to your account.")}
+              {L("মাস্টার অ্যাডমিনের সাথে যোগাযোগ করুন।", "Contact Master Admin for access.")}
             </p>
           </div>
         )}
@@ -10000,7 +9955,7 @@ function Console({
                   className={`stu-sheet-tab ${studentSheetTab === "online-pending" ? "on" : ""}`}
                   onClick={() => setStudentSheetTab("online-pending")}
                 >
-                  <span>📝 {L("অনলাইনে আবেদনকৃত শিক্ষার্থী", "Online Applied Students")}</span>
+                  <span>📝 {L("অনলাইন আবেদন", "Online Applications")}</span>
                   <span className="stu-tab-badge">{fmtNum(pendingAdm.length, lang)}</span>
                 </button>
                 <button
@@ -10044,9 +9999,9 @@ function Console({
                 <input type="search" placeholder={L("নাম, রোল বা মোবাইল খুঁজুন…", "Search name, roll or phone…")} value={search} onChange={e => setSearch(e.target.value)} />
               </div>
               {academicStudents.length === 0
-                ? <div className="card empty"><b>{L("কোনো শিক্ষার্থী নেই", "No Students Found")}</b>{L("“অনলাইনে আবেদনকৃত শিক্ষার্থী” থেকে আবেদন অ্যাপ্রুভ করুন অথবা “শিক্ষার্থীর ফুল তথ্য” থেকে নতুন শিক্ষার্থী যোগ করুন।", "Approve applications from 'Online Applied Students' or add students from 'Students Full Info'.")}</div>
+                ? <div className="card empty"><b>{L("কোনো শিক্ষার্থী নেই", "No Students Found")}</b></div>
                 : studentList.length === 0
-                  ? <div className="card empty"><b>{L("কোনো শিক্ষার্থী পাওয়া যায়নি", "No Matching Students")}</b>{L("নির্বাচিত সাল, শ্রেণি, শাখা বা অনুসন্ধান পরিবর্তন করে দেখুন।", "Try changing year, class, section or search query.")}</div>
+                  ? <div className="card empty"><b>{L("কোনো শিক্ষার্থী পাওয়া যায়নি", "No Matching Students")}</b></div>
                   : <div className="table-wrap"><table><thead><tr><th>{L("শ্রেণি ও শাখা", "Class & Section")}</th><th>{L("রোল", "Roll")}</th><th>{L("নাম", "Name")}</th><th>{L("মোবাইল", "Phone")}</th><th>{L("জমা ও বকেয়া", "Pay & Due")}</th><th>{L("অ্যাকশন", "Actions")}</th></tr></thead>
                     <tbody>{studentList.map(x => {
                       const stuCostTot = costTotalsOf(costsOf(x.id));
@@ -10271,8 +10226,8 @@ function Console({
                 <div className="promo-panel">
                   <div className="promo-step-card">
                     <div className="promo-step-head">
-                      <h3>🎓 {L("প্রোমোশনের ধরন নির্বাচন করুন", "Select Class Promotion Mode")}</h3>
-                      <span className="pill pill-info">{L("সাল:", "Year:")} {fmtYear(curYr, lang)} · {L("মোট শিক্ষার্থী:", "Total:")} {fmtNum(allStudentsList.length, lang)}</span>
+                      <h3>🎓 {L("প্রোমোশনের ধরন", "Promotion Mode")}</h3>
+                      <span className="pill pill-info">{L("সাল:", "Year:")} {fmtYear(curYr, lang)} · {L("মোট:", "Total:")} {fmtNum(allStudentsList.length, lang)}</span>
                     </div>
                     <div className="promo-mode-grid">
                       <button
@@ -10281,7 +10236,7 @@ function Console({
                         onClick={() => switchPromoMode("previous")}
                       >
                         <div className="promo-mode-head">
-                          <span className="promo-mode-title">{L("১. পূর্বের শ্রেণি থেকে প্রমোশন", "1. Promotion from Previous Class")}</span>
+                          <span className="promo-mode-title">{L("পূর্বের শ্রেণি থেকে", "From Previous Class")}</span>
                           <span className={"pill " + (promoMode === "previous" ? "pill-ok" : "pill-info")}>{fmtNum(previousPool.length, lang)}</span>
                         </div>
                       </button>
@@ -10292,7 +10247,7 @@ function Console({
                         onClick={() => switchPromoMode("merit")}
                       >
                         <div className="promo-mode-head">
-                          <span className="promo-mode-title">{L("২. মেরিট লিস্ট থেকে প্রমোশন", "2. Promotion from Merit List")}</span>
+                          <span className="promo-mode-title">{L("মেরিট লিস্ট থেকে", "From Merit List")}</span>
                           <span className={"pill " + (promoMode === "merit" ? "pill-ok" : "pill-info")}>{fmtNum(meritPool.length, lang)}</span>
                         </div>
                       </button>
@@ -10303,8 +10258,8 @@ function Console({
                     <div className="promo-step-head">
                       <h3>
                         {promoMode === "merit"
-                          ? `🏆 ${L("ধাপ ১ · মেরিট লিস্ট অনুযায়ী শ্রেণি ও শাখা নির্বাচন", "Step 1 · Merit List Class & Section Filter")}`
-                          : `📋 ${L("ধাপ ১ · পূর্বের শ্রেণি ও শাখা নির্বাচন", "Step 1 · Previous Class & Section Filter")}`}
+                          ? `🏆 ${L("মেরিট লিস্ট — শ্রেণি ও শাখা", "Merit List — Class & Section")}`
+                          : `📋 ${L("পূর্বের শ্রেণি ও শাখা", "Previous Class & Section")}`}
                       </h3>
                       <span className="pill pill-info">{L("সাল:", "Year:")} {fmtYear(curYr, lang)} · {L("তালিকায়:", "Listed:")} {fmtNum(promoCandidates.length, lang)}</span>
                     </div>
@@ -10365,7 +10320,7 @@ function Console({
 
                   <div className="promo-step-card">
                     <div className="promo-step-head">
-                      <h3>🎯 {L("ধাপ ২ · পরবর্তী সালের নতুন শ্রেণি ও শাখা", "Step 2 · Next Year, New Class & Section")}</h3>
+                      <h3>🎯 {L("নতুন শ্রেণি ও শাখা", "New Class & Section")}</h3>
                       <span className="pill pill-ok">{L("নির্বাচিত:", "Selected:")} {fmtNum(candidateSelectedCount, lang)} / {fmtNum(promoCandidates.length, lang)}</span>
                     </div>
                     <div className="promo-target-grid">
@@ -10452,8 +10407,8 @@ function Console({
                     <div className="promo-step-head">
                       <h3>
                         ☑ {promoMode === "merit"
-                          ? L("ধাপ ৩ · মেরিট লিস্টের শিক্ষার্থী নির্বাচন", "Step 3 · Select Students from Merit List")
-                          : L("ধাপ ৩ · পূর্বের শ্রেণির শিক্ষার্থী নির্বাচন", "Step 3 · Select Students from Previous Class")}
+                          ? L("শিক্ষার্থী নির্বাচন (মেরিট লিস্ট)", "Select Students (Merit List)")
+                          : L("শিক্ষার্থী নির্বাচন", "Select Students")}
                       </h3>
                       {(canEditMod("students") || canDeleteMod("students")) && (
                         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
@@ -10496,15 +10451,6 @@ function Console({
                     {promoCandidates.length === 0 ? (
                       <div className="empty" style={{ padding: "22px 12px" }}>
                         <b>{L("কোনো শিক্ষার্থী পাওয়া যায়নি", "No Students Found")}</b>
-                        {promoMode === "merit"
-                          ? L(
-                              "নির্বাচিত শ্রেণি ও শাখায় বার্ষিক রেজাল্টের মেরিট লিস্টে কোনো উত্তীর্ণ শিক্ষার্থী পাওয়া যায়নি। বার্ষিক রেজাল্ট প্রকাশ হলে মেরিট লিস্ট এখানে দেখা যাবে।",
-                              "No passed students found in the Annual Merit List for the selected class and section."
-                            )
-                          : L(
-                              "নির্বাচিত শ্রেণি ও শাখায় এই ক্যাটাগরির (রেজাল্টহীন / অনুপস্থিত / মেরিট তালিকার বাইরে / ৬+ বিষয়ে অকৃতকার্য) কোনো শিক্ষার্থী নেই।",
-                              "No eligible students found in the selected class and section for previous-class promotion."
-                            )}
                       </div>
                     ) : (
                       <div className="table-wrap">
@@ -11304,17 +11250,17 @@ function Console({
                           {L(`${tClass(c.name, lang)} শ্রেণি`, `Class ${tClass(c.name, lang)}`)}{" "}
                           <span className="pill pill-info">
                             {L(
-                              `${(isStream ? "বিভাগভিত্তিক " : "")}${fmtNum(secs.length, lang)}টি শাখা · মোট আসন ${fmtNum(totalCap, lang)} · শিক্ষার্থী ${fmtNum(stuCount, lang)} জন`,
-                              `${(isStream ? "Group-based " : "")}${fmtNum(secs.length, lang)} sections · Seats ${fmtNum(totalCap, lang)} · ${fmtNum(stuCount, lang)} students`
+                              `${fmtNum(secs.length, lang)}টি শাখা · আসন ${fmtNum(totalCap, lang)} · শিক্ষার্থী ${fmtNum(stuCount, lang)}`,
+                              `${fmtNum(secs.length, lang)} sections · Seats ${fmtNum(totalCap, lang)} · ${fmtNum(stuCount, lang)} students`
                             )}
                           </span>
                           {isHiddenCls ? (
                             <span className="pill pill-warn" style={{ marginLeft: 6 }}>
-                              🙈 {L("লুকানো (অ্যাকাডেমিক) · অফিস হিসাব সক্রিয়", "Hidden (Academic) · Office Accounts Active")}
+                              🙈 {L("লুকানো", "Hidden")}
                             </span>
                           ) : hiddenSecCount > 0 ? (
                             <span className="pill pill-warn" style={{ marginLeft: 6 }}>
-                              🙈 {L(`${fmtNum(hiddenSecCount, lang)}টি শাখা লুকানো · অফিস হিসাব সক্রিয়`, `${fmtNum(hiddenSecCount, lang)} section(s) hidden · Office Active`)}
+                              🙈 {L(`${fmtNum(hiddenSecCount, lang)}টি লুকানো`, `${fmtNum(hiddenSecCount, lang)} hidden`)}
                             </span>
                           ) : null}
                         </h3>
@@ -11339,7 +11285,7 @@ function Console({
                         </span>
                       </div>
                       <div style={{ display: "grid", gap: 6, marginTop: 8 }}>
-                        {secs.length === 0 && <div style={{ fontSize: "13px", color: "var(--muted)" }}>{L('কোনো শাখা নেই — "+ শাখা যোগ" বাটনে ক্লিক করে শাখা যোগ করুন।', 'No sections yet — click "+ Add Section" to create one.')}</div>}
+                        {secs.length === 0 && <div style={{ fontSize: "13px", color: "var(--muted)" }}>{L("কোনো শাখা নেই।", "No sections.")}</div>}
                         {secs.map((sec, idx) => {
                           const secKey = c.id + "::" + idx;
                           const isExpanded = openSecKey === secKey;
@@ -11455,8 +11401,7 @@ function Console({
                                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                                     <span style={{ fontSize: "13.5px", fontWeight: 700, color: "var(--ink)" }}>
                                       {L(
-                                        `${tSection(sec.name, lang)} শাখার অন্তর্ভুক্ত সকল বিষয় (${fmtNum(secSubs.length, lang)}টি)`,
-                                        `All Subjects in Section ${tSection(sec.name, lang)} (${fmtNum(secSubs.length, lang)})`
+                                        `${L("সকল বিষয়", "All Subjects")} (${fmtNum(secSubs.length, lang)}${L("টি", "")})`
                                       )}
                                     </span>
                                     {canEditMod("classes") && (
@@ -11561,7 +11506,7 @@ function Console({
                                   )}
                                   {visibleSecSubs.length === 0 && (
                                     <div style={{ fontSize: "12.5px", color: "var(--muted)" }}>
-                                      {L('এই তালিকায় কোনো বিষয় নেই — "+ বিষয় যোগ" বাটনে ক্লিক করে বিষয় যোগ করুন।', 'No subjects in this list — click "+ Add Subject" to add one.')}
+                                      {L("কোনো বিষয় নেই।", "No subjects.")}
                                     </div>
                                   )}
                                   <div style={{ display: "grid", gap: 4 }}>
@@ -12183,7 +12128,7 @@ function Console({
                   {canEditMod("attendance") && <button className="btn btn-brand" onClick={saveAtt} disabled={attStudents.length === 0}>{L("হাজিরা সংরক্ষণ করুন", "Save Attendance")}</button>}
                 </div>
                 {filteredManualStudents.length === 0
-                  ? <div className="card empty"><b>{L("এই শ্রেণি বা শাখায় শিক্ষার্থী নেই", "No students in this class or section")}</b>{L("আগে শিক্ষার্থী মডিউল থেকে শিক্ষার্থী যোগ করুন।", "Add students from the Students module first.")}</div>
+                  ? <div className="card empty"><b>{L("কোনো শিক্ষার্থী নেই", "No students")}</b></div>
                   : <div className="table-wrap"><table><thead><tr><th>{L("ছবি", "Photo")}</th><th>{L("রোল নং", "Roll")}</th><th>{L("শিক্ষার্থীর নাম", "Student Name")}</th><th>{L("শাখা", "Section")}</th><th>{L("অবস্থা", "Status")}</th></tr></thead><tbody>
                     {filteredManualStudents.map(x => { const v = attMap[x.id] || "P"; const qrTm = data.attendanceTimes && data.attendanceTimes[attDate + "|" + x.id]; return (
                       <tr key={x.id}>
@@ -12300,9 +12245,7 @@ function Console({
 
                     <div>
                       <label>
-                        {isCt
-                          ? L(`০খ. ${fmtOrdinal(ctNumberNormalized, lang)} শ্রেণি পরীক্ষার ডিফল্ট পূর্ণমান (২০ বা কাস্টম) *`, `0b. ${fmtOrdinal(ctNumberNormalized, lang)} Class Test Default Full Marks (20 or Custom) *`)
-                          : L(`০. ${isAnnual ? "বার্ষিক" : "ষান্মাসিক"} পরীক্ষার ডিফল্ট পূর্ণমান (১০০ বা কাস্টম) *`, `0. ${isAnnual ? "Annual" : "Half-Yearly"} Exam Default Full Marks (100 or Custom) *`)}
+                        {L("পূর্ণমান *", "Full Marks *")}
                       </label>
                       <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
                         {(isCt ? [10, 15, 20, 25, 30, 50] : [25, 50, 75, 100]).map(preset => (
@@ -12361,24 +12304,24 @@ function Console({
                     {isAnnual && (
                       <div style={{ paddingTop: 8, borderTop: "1px dashed var(--line)", display: "grid", gap: 8 }}>
                         <div style={{ fontWeight: 700, fontSize: 12.5, color: "var(--brand)" }}>
-                          {L("🎯 বার্ষিক ফাইনাল রেজাল্টে শ্রেণি পরীক্ষার % যোগ ও মেধাক্রম সেটিংস", "🎯 Annual Final Result Class Test % & Merit Rank Settings")}
+                          {L("বার্ষিক ফলাফলে শ্রেণি পরীক্ষার %", "Class Test % in Annual Result")}
                         </div>
                         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
                           <div>
-                            <label>{L("কোন শ্রেণি পরীক্ষা যোগ হবে", "Which Class Test to Include")}</label>
+                            <label>{L("শ্রেণি পরীক্ষা", "Class Test")}</label>
                             <select value={annualConfig.ctSource} onChange={e => updateAnnualConfig({ ctSource: e.target.value })}>
-                              <option value="avg">{L("সব শ্রেণি পরীক্ষার গড়", "Average of All Class Tests")}</option>
-                              <option value="best">{L("সর্বোচ্চ নম্বরপ্রাপ্ত শ্রেণি পরীক্ষা", "Highest Scoring Class Test")}</option>
+                              <option value="avg">{L("সব পরীক্ষার গড়", "Average")}</option>
+                              <option value="best">{L("সর্বোচ্চ নম্বর", "Highest Score")}</option>
                               {ctNumbersWithData.map(no => (
                                 <option key={no} value={no}>{L(`${fmtOrdinal(no, lang)} শ্রেণি পরীক্ষা`, `${fmtOrdinal(no, lang)} Class Test`)}</option>
                               ))}
                             </select>
                           </div>
                           <div>
-                            <label>{L("হিসাবের পদ্ধতি", "Calculation Method")}</label>
+                            <label>{L("পদ্ধতি", "Method")}</label>
                             <select value={annualConfig.combineMode} onChange={e => updateAnnualConfig({ combineMode: e.target.value })}>
-                              <option value="weighted">{L(`১০০% স্কেল (বার্ষিক ${fmtNum(100 - annualConfig.ctWeightPct, lang)}% + শ্রেণি ${fmtNum(annualConfig.ctWeightPct, lang)}%)`, `100% Scale (Annual ${fmtNum(100 - annualConfig.ctWeightPct, lang)}% + CT ${fmtNum(annualConfig.ctWeightPct, lang)}%)`)}</option>
-                              <option value="direct">{L(`সরাসরি যোগ (বার্ষিক + শ্রেণি পরীক্ষার ${fmtNum(annualConfig.ctWeightPct, lang)}%)`, `Direct Addition (Annual + ${fmtNum(annualConfig.ctWeightPct, lang)}% of CT)`)}</option>
+                              <option value="weighted">{L(`১০০% স্কেল (বার্ষিক ${fmtNum(100 - annualConfig.ctWeightPct, lang)}% + CT ${fmtNum(annualConfig.ctWeightPct, lang)}%)`, `100% Scale (Annual ${fmtNum(100 - annualConfig.ctWeightPct, lang)}% + CT ${fmtNum(annualConfig.ctWeightPct, lang)}%)`)}</option>
+                              <option value="direct">{L(`সরাসরি যোগ (+ ${fmtNum(annualConfig.ctWeightPct, lang)}%)`, `Direct (+ ${fmtNum(annualConfig.ctWeightPct, lang)}%)`)}</option>
                             </select>
                           </div>
                         </div>
@@ -12468,8 +12411,8 @@ function Console({
                             {isAnnual && ctPreview && (
                               <div style={{ fontSize: 11.5, color: "var(--ink2)", marginTop: 2 }}>
                                 {L(
-                                  `শ্রেণি পরীক্ষার গড় স্কোর: ${fmtNum(ctPreview.avgPct, lang)}% (${fmtNum(ctPreview.subjectCount, lang)}টি বিষয় · ${fmtNum(annualConfig.ctWeightPct, lang)}% হারে যুক্ত হবে)`,
-                                  `Class Test avg score: ${fmtNum(ctPreview.avgPct, lang)}% (${fmtNum(ctPreview.subjectCount, lang)} subjects · weighted at ${fmtNum(annualConfig.ctWeightPct, lang)}%)`
+                                  `CT গড়: ${fmtNum(ctPreview.avgPct, lang)}% (${fmtNum(annualConfig.ctWeightPct, lang)}% যুক্ত)`,
+                                  `CT avg: ${fmtNum(ctPreview.avgPct, lang)}% (${fmtNum(annualConfig.ctWeightPct, lang)}% weight)`
                                 )}
                               </div>
                             )}
@@ -12913,7 +12856,7 @@ function Console({
             {(isMaster || allowedSet.has("student-costs")) && <button className="btn btn-ghost btn-sm" onClick={() => setMod("student-costs")}>{L("বার্ষিক খরচের হিসাব", "Annual Cost Ledger")}</button>}
           </div>
           {data.students.length === 0
-            ? <div className="card empty"><b>{L("শিক্ষার্থী নেই", "No Students")}</b>{L("শিক্ষার্থী যোগ হলে এখানে ফি-র হিসাব দেখা যাবে।", "Fee records will appear once students are added.")}</div>
+            ? <div className="card empty"><b>{L("শিক্ষার্থী নেই", "No Students")}</b></div>
             : <div className="table-wrap"><table><thead><tr><th>{L("নাম", "Name")}</th><th>{L("শ্রেণি", "Class")}</th><th>{L("শাখা", "Section")}</th><th>{L("মোট ফি", "Total Fee")}</th><th>{L("জমা", "Paid")}</th><th>{L("বকেয়া", "Due")}</th><th>{L("অ্যাকশন", "Action")}</th></tr></thead><tbody>
               {data.students.map(x => { const due = (+x.payable || 0) - (+x.paid || 0); return (
                 <tr key={x.id}><td><b>{x.name}</b></td><td>{tClass(x.cls, lang)}</td><td>{tSection(x.section, lang)}</td><td>{taka(x.payable)}</td><td>{taka(x.paid)}</td>
@@ -13152,7 +13095,7 @@ function Console({
             </div>
             {canEditMod("transport") && <div className="toolbar"><span className="sp"></span><button className="btn btn-brand" onClick={() => setRouteForm(true)}>{L("+ নতুন রুট", "+ New Route")}</button></div>}
             {data.routes.length === 0
-              ? <div className="card empty"><b>{L("কোনো রুট নেই", "No Routes")}</b>{L("“নতুন রুট” বোতামে যোগ করুন।", "Click “+ New Route” to add transport routes.")}</div>
+              ? <div className="card empty"><b>{L("কোনো রুট নেই", "No Routes")}</b></div>
               : <div className="grid3">{data.routes.map(r => (
                 <div className="card" key={r.id}><h3 style={{ margin: "0 0 4px" }}>🚌 {r.name}</h3>
                   <p style={{ margin: 0, color: "var(--ink2)", fontSize: "14.5px" }}>{L("যান:", "Vehicle:")} {r.vehicle}<br />{L("চালক:", "Driver:")} {r.driver}<br />{L("স্টপেজ:", "Stops:")} {r.stops}</p>
@@ -13465,7 +13408,7 @@ function Console({
           <div className="card" style={{ marginBottom: 16 }}>
             <h3 style={{ marginTop: 0 }}>{L("শিক্ষার্থী অনুযায়ী হিসাব (অফিস হিসাব তালিকা)", "Student-Wise Accounts (Office Ledger)")}</h3>
             {data.students.length === 0
-              ? <div className="empty"><b>{L("কোনো শিক্ষার্থী নেই", "No Students")}</b>{L("শিক্ষার্থী যোগ বা ভর্তি অনুমোদন হলেই এখানে তার বার্ষিক খরচের হিসাব আসবে।", "Annual cost records will appear once students are added or admitted.")}</div>
+              ? <div className="empty"><b>{L("কোনো শিক্ষার্থী নেই", "No Students")}</b></div>
               : <div className="table-wrap"><table><thead><tr><th>{L("নাম", "Name")}</th><th>{L("শ্রেণি", "Class")}</th><th>{L("শাখা", "Section")}</th><th>{L("রোল", "Roll")}</th><th>{L("মোট বার্ষিক খরচ", "Total Annual Cost")}</th><th>{L("জমা", "Paid")}</th><th>{L("বকেয়া", "Due")}</th><th>{L("অবস্থা", "Status")}</th><th>{L("অ্যাকশন", "Action")}</th></tr></thead><tbody>
                 {data.students.map(x => { const t = costTotalsOf(costsOf(x.id)); return (
                   <tr key={x.id}><td><b>{x.name}</b></td><td>{tClass(x.cls, lang)}</td><td>{tSection(x.section, lang)}</td><td>{fmtNum(x.roll, lang)}</td><td>{taka(t.total)}</td><td>{taka(t.paid)}</td>
@@ -13527,52 +13470,52 @@ function Console({
 
           {canEditMod("media") && (
             <div className="card" style={{ marginBottom: 16 }}>
-              <h3 style={{ marginTop: 0 }}>{L("নতুন ফটো বা ভিডিও আপলোড করুন অথবা লিংক যোগ করুন", "Upload Photo / Video or Add via Link")}</h3>
+              <h3 style={{ marginTop: 0 }}>{L("নতুন ফটো / ভিডিও", "New Photo / Video")}</h3>
               <div className="form-grid" style={{ marginBottom: 12 }}>
-                <Field label={L("শিরোনাম / ক্যাপশন", "Title / Caption")}>
-                  <input value={mediaTitle} onChange={e => setMediaTitle(e.target.value)} placeholder={L(`যেমন: বার্ষিক ক্রীড়া অনুষ্ঠান ${fmtYear(curYr, "bn")}`, `e.g. Annual Sports Event ${curYr}`)} />
+                <Field label={L("শিরোনাম", "Title")}>
+                  <input value={mediaTitle} onChange={e => setMediaTitle(e.target.value)} placeholder={L("শিরোনাম", "Title")} />
                 </Field>
-                <Field label={L("বিভাগ / অবস্থান", "Category / Placement")}>
+                <Field label={L("বিভাগ", "Category")}>
                   <select value={mediaCat} onChange={e => setMediaCat(e.target.value)}>
                     <option value="গ্যালারি">{L("ওয়েবসাইট গ্যালারি", "Website Gallery")}</option>
-                    <option value="স্লাইডার">{L("হোমপেজ স্লাইডার (শুধু ফটো)", "Homepage Slider (Photos only)")}</option>
+                    <option value="স্লাইডার">{L("হোমপেজ স্লাইডার", "Homepage Slider")}</option>
                     <option value="ক্যাম্পাস ভিডিও">{L("ক্যাম্পাস ভিডিও", "Campus Video")}</option>
-                    <option value="অনুষ্ঠান">{L("সাংস্কৃতিক ও ক্রীড়া অনুষ্ঠান", "Cultural & Sports Events")}</option>
+                    <option value="অনুষ্ঠান">{L("অনুষ্ঠান", "Events")}</option>
                   </select>
                 </Field>
-                <Field label={L("সংক্ষিপ্ত বিবরণ (ঐচ্ছিক)", "Short Description (Optional)")}>
-                  <input value={mediaDesc} onChange={e => setMediaDesc(e.target.value)} placeholder={L("ফটো বা ভিডিও সম্পর্কে সংক্ষিপ্ত বিবরণ লিখুন", "Write a short description about the photo or video")} />
+                <Field label={L("বিবরণ", "Description")}>
+                  <input value={mediaDesc} onChange={e => setMediaDesc(e.target.value)} placeholder={L("সংক্ষিপ্ত বিবরণ", "Short description")} />
                 </Field>
-                <Field label={L("সংশ্লিষ্ট ক্লিকেবল লিংক (ঐচ্ছিক)", "Clickable Link URL (Optional)")}>
-                  <input type="url" value={mediaExternalLink} onChange={e => setMediaExternalLink(e.target.value)} placeholder="https://... (বিস্তারিত পেজ, অ্যালবাম বা ভিডিও লিংক)" />
+                <Field label={L("লিংক", "Link URL")}>
+                  <input type="url" value={mediaExternalLink} onChange={e => setMediaExternalLink(e.target.value)} placeholder="https://..." />
                 </Field>
               </div>
 
               <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center", marginBottom: 14 }}>
                 <label className="btn btn-brand" style={{ margin: 0, cursor: mediaUploading ? "wait" : "pointer", opacity: mediaUploading ? 0.65 : 1 }}>
-                  {mediaUploading ? L("আপলোড হচ্ছে…", "Uploading…") : L("📷 ফটো আপলোড করুন (JPG / PNG / WebP)", "📷 Upload Photo (JPG / PNG / WebP)")}
+                  {mediaUploading ? L("আপলোড হচ্ছে…", "Uploading…") : L("📷 ফটো আপলোড", "📷 Upload Photo")}
                   <input type="file" accept="image/jpeg,image/png,image/webp,image/gif" style={{ display: "none" }} disabled={mediaUploading} onChange={e => onUploadMedia(e, "photo")} />
                 </label>
                 <label className="btn btn-accent" style={{ margin: 0, cursor: mediaUploading ? "wait" : "pointer", opacity: mediaUploading ? 0.65 : 1 }}>
-                  {mediaUploading ? L("আপলোড হচ্ছে…", "Uploading…") : L("🎥 ভিডিও আপলোড করুন (MP4 / WebM · সর্বোচ্চ ৫০MB)", "🎥 Upload Video (MP4 / WebM · Max 50MB)")}
+                  {mediaUploading ? L("আপলোড হচ্ছে…", "Uploading…") : L("🎥 ভিডিও আপলোড", "🎥 Upload Video")}
                   <input type="file" accept="video/mp4,video/webm,video/ogg,video/quicktime" style={{ display: "none" }} disabled={mediaUploading} onChange={e => onUploadMedia(e, "video")} />
                 </label>
               </div>
 
               <div style={{ borderTop: "1px dashed var(--line)", paddingTop: 12 }}>
                 <div style={{ fontWeight: 700, fontSize: "14px", color: "var(--ink2)", marginBottom: 8 }}>
-                  🔗 {L("অথবা সরাসরি ছবি / ভিডিও / YouTube লিংক বসান", "Or Paste Direct Photo / Video / YouTube Link")}
+                  🔗 {L("লিংক যোগ করুন", "Add via Link")}
                 </div>
                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
                   <select value={mediaLinkKind} onChange={e => setMediaLinkKind(e.target.value)} style={{ flex: "0 1 190px" }}>
-                    <option value="photo">{L("ছবির লিংক (Photo URL)", "Photo Link (URL)")}</option>
-                    <option value="video">{L("ভিডিও / YouTube লিংক", "Video / YouTube Link")}</option>
+                    <option value="photo">{L("ছবির লিংক", "Photo URL")}</option>
+                    <option value="video">{L("ভিডিও / YouTube লিংক", "Video / YouTube URL")}</option>
                   </select>
                   <input
                     type="url"
                     value={mediaSourceUrl}
                     onChange={e => setMediaSourceUrl(e.target.value)}
-                    placeholder={mediaLinkKind === "video" ? "https://www.youtube.com/watch?v=... বা সরাসরি MP4 লিংক" : "https://... (ছবির ডাইরেক্ট লিংক)"}
+                    placeholder="https://..."
                     style={{ flex: "1 1 280px" }}
                   />
                   <button
@@ -13581,7 +13524,7 @@ function Console({
                     disabled={mediaLinkBusy || mediaUploading}
                     onClick={onAddMediaLink}
                   >
-                    {mediaLinkBusy ? L("সংরক্ষণ হচ্ছে…", "Saving…") : L("+ লিংক যোগ করুন", "+ Add Media Link")}
+                    {mediaLinkBusy ? L("সংরক্ষণ হচ্ছে…", "Saving…") : L("+ লিংক যোগ", "+ Add Link")}
                   </button>
                 </div>
               </div>
@@ -13605,7 +13548,7 @@ function Console({
               return true;
             });
             if (list.length === 0) {
-              return <div className="card empty"><b>{L("কোনো আপলোডকৃত বা লিংককৃত ফটো বা ভিডিও নেই", "No Photos or Videos Yet")}</b>{canEditMod("media") ? L("উপরের বাটন থেকে ক্যাম্পাসের ছবি বা ভিডিও আপলোড করুন অথবা লিংক বসান।", "Upload campus photos/videos or add a link using the form above.") : ""}</div>;
+              return <div className="card empty"><b>{L("কোনো ফটো বা ভিডিও নেই", "No Photos or Videos")}</b></div>;
             }
             return (
               <div className="media-grid">
@@ -15234,11 +15177,7 @@ function Console({
               </div>
             )}
             <div className="note-box" style={{ marginBottom: 14, borderColor: "var(--brand)" }}>
-              <b>🛡️ {L("অন্যান্য সাল নিরাপদ:", "Other Academic Years Safe:")}</b>{" "}
-              {L(
-                `পূর্ববর্তী বা অন্যান্য সালের (যেমন ২০২৬) কোনো তথ্য পরিবর্তন বা ডিলিট হবে না।`,
-                `Records in other academic years (e.g., 2026) will remain completely untouched.`
-              )}
+              <b>🛡️ {L("অন্যান্য সাল নিরাপদ থাকবে।", "Other academic years remain safe.")}</b>
             </div>
             <div style={{ display: "flex", gap: 9, flexWrap: "wrap" }}>
               <button
@@ -15307,7 +15246,6 @@ function StudentForm({ initial, classes, close, save, costTypes, showCost, exist
         <div className="note-box" style={{ margin: 0 }}>
           {previewList.map((c, i) => <div key={i} style={{ display: "flex", justifyContent: "space-between", gap: 10 }}><span>{tCostHead(c.name, lang)}</span><b>{taka(c.amount)}</b></div>)}
           <div style={{ display: "flex", justifyContent: "space-between", gap: 10, borderTop: "1px solid var(--line)", marginTop: 6, paddingTop: 6 }}><span><b>{L("মোট বার্ষিক খরচ", "Total Annual Cost")}</b></span><b>{taka(previewTotal)}</b></div>
-          <div style={{ fontSize: "12.5px", marginTop: 4 }}>{L("এই মোট অঙ্কই শিক্ষার্থীর মোট ফি হিসাবে বসবে এবং অফিসের হিসাব তালিকায় (শিক্ষার্থীর বার্ষিক খরচ) দেখা যাবে।", "This total becomes the student's total payable fee and appears in Office Accounts (Student Annual Costs).")}</div>
         </div>
       </Field>}
     </ModalForm>
@@ -15510,25 +15448,20 @@ function BulkImportModal({ type, classes, allSubjects, defaultClass, defaultSect
   return (
     <div className="modal-bg" onClick={e => { if (e.target === e.currentTarget) close(); }}>
       <div className="modal" style={{ maxWidth: 840 }}>
-        <h2>{isStudents ? L(`শিক্ষার্থী তালিকা আপলোড (Excel / CSV) — ${fmtYear(curYr, lang)}`, `Upload Student List (Excel / CSV) — ${fmtYear(curYr, lang)}`) : L(`শিক্ষক তালিকা আপলোড (Excel / CSV) — ${fmtYear(curYr, lang)}`, `Upload Teacher List (Excel / CSV) — ${fmtYear(curYr, lang)}`)}</h2>
-        <p className="sub">
-          {isStudents
-            ? L("প্রথমে শ্রেণি ও শাখা নির্বাচন করুন, এরপর বাংলা বা ইংরেজি ফরম্যাটের Excel (.xlsx, .xls) বা CSV (.csv) ফাইল আপলোড করলে তালিকাটি নির্বাচিত শ্রেণিতে যোগ হবে।", "Step 1: Select Class & Section, then upload an Excel (.xlsx, .xls) or CSV (.csv) file in Bangla or English format to import students directly into that class.")
-            : L("চাইলে শ্রেণি ও মূল বিষয় নির্বাচন করুন (অথবা ফাইল অনুযায়ী রাখুন), এরপর বাংলা বা ইংরেজি ফরম্যাটের Excel (.xlsx, .xls) বা CSV (.csv) ফাইল আপলোড করলে তালিকাটি ওয়েবসাইটে যুক্ত হবে।", "Optionally choose target Class & Primary Subject (or auto-detect from file), then upload an Excel (.xlsx, .xls) or CSV (.csv) file in Bangla or English format.")}
-        </p>
+        <h2>{isStudents ? L(`শিক্ষার্থী তালিকা আপলোড — ${fmtYear(curYr, lang)}`, `Upload Students — ${fmtYear(curYr, lang)}`) : L(`শিক্ষক তালিকা আপলোড — ${fmtYear(curYr, lang)}`, `Upload Teachers — ${fmtYear(curYr, lang)}`)}</h2>
 
         {isStudents ? (
           <div className="form-grid" style={{ marginBottom: 14 }}>
-            <Field label={L("১. শ্রেণি নির্বাচন করুন *", "1. Select Class *")}>
+            <Field label={L("শ্রেণি *", "Class *")}>
               <select value={targetClass} onChange={e => onTargetClassChange(e.target.value)}>
                 {classOpts.map(c => <option key={c} value={c}>{tClass(c, lang)} {L("শ্রেণি", "")}</option>)}
-                <option value="__AUTO__">{L("ফাইলের শ্রেণি অনুযায়ী (স্বয়ংক্রিয়)", "Use Class from File (Auto)")}</option>
+                <option value="__AUTO__">{L("ফাইলের শ্রেণি অনুযায়ী", "Auto from File")}</option>
               </select>
             </Field>
-            <Field label={targetClass !== "__AUTO__" && isGroupClass(targetClass) ? L("২. বিভাগ / শাখা নির্বাচন করুন *", "2. Select Stream / Section *") : L("২. শাখা নির্বাচন করুন *", "2. Select Section *")}>
+            <Field label={targetClass !== "__AUTO__" && isGroupClass(targetClass) ? L("বিভাগ / শাখা *", "Stream / Section *") : L("শাখা *", "Section *")}>
               {targetClass === "__AUTO__" ? (
                 <select value="__AUTO__" disabled>
-                  <option value="__AUTO__">{L("ফাইলের শাখা অনুযায়ী", "Use Section from File")}</option>
+                  <option value="__AUTO__">{L("ফাইলের শাখা অনুযায়ী", "Auto from File")}</option>
                 </select>
               ) : (
                 <select value={targetSection} onChange={e => setTargetSection(e.target.value)}>
@@ -15539,15 +15472,15 @@ function BulkImportModal({ type, classes, allSubjects, defaultClass, defaultSect
           </div>
         ) : (
           <div className="form-grid" style={{ marginBottom: 14 }}>
-            <Field label={L("১. শ্রেণি নির্বাচন করুন (পাঠদানের শ্রেণি)", "1. Select Class (Teaching Class)")}>
+            <Field label={L("শ্রেণি", "Class")}>
               <select value={targetClass} onChange={e => setTargetClass(e.target.value)}>
-                <option value="__AUTO__">{L("ফাইলের শ্রেণি অনুযায়ী (স্বয়ংক্রিয়)", "Use Class from File (Auto)")}</option>
+                <option value="__AUTO__">{L("ফাইলের শ্রেণি অনুযায়ী", "Auto from File")}</option>
                 {classOpts.map(c => <option key={c} value={c}>{tClass(c, lang)} {L("শ্রেণি", "")}</option>)}
               </select>
             </Field>
-            <Field label={L("২. মূল বিষয় নির্বাচন করুন", "2. Select Primary Subject")}>
+            <Field label={L("প্রধান বিষয়", "Primary Subject")}>
               <select value={targetSubject} onChange={e => setTargetSubject(e.target.value)}>
-                <option value="__AUTO__">{L("ফাইলের বিষয় অনুযায়ী (স্বয়ংক্রিয়)", "Use Subject from File (Auto)")}</option>
+                <option value="__AUTO__">{L("ফাইলের বিষয় অনুযায়ী", "Auto from File")}</option>
                 {subjectOpts.map(sub => <option key={sub} value={sub}>{tSubject(sub, lang)}</option>)}
               </select>
             </Field>
@@ -15555,12 +15488,7 @@ function BulkImportModal({ type, classes, allSubjects, defaultClass, defaultSect
         )}
 
         <div className="note-box" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap", marginTop: 0, marginBottom: 14 }}>
-          <div style={{ fontSize: "13px" }}>
-            <b>{L("সহজ নমুনা ফাইল:", "Sample Template:")}</b> {L("বাংলা বা ইংরেজি ফরম্যাটে", "In Bangla or English format, include")}{" "}
-            {isStudents
-              ? L("নাম (Name), রোল (Roll), শাখা (Section), অভিভাবক (Guardian), মোবাইল (Phone), জমা (Paid) কলাম ব্যবহার করুন।", "Name, Roll, Section, Guardian, Phone, Paid columns.")
-              : L("শিক্ষকের নাম (Name), কোড (Code), পদবি (Designation), বিষয় (Subject), যোগ্যতা (Qualification), মোবাইল (Phone), শ্রেণি শিক্ষক (Class Teacher), বেতন (Salary) কলাম ব্যবহার করুন।", "Name, Code, Designation, Subject, Qualification, Phone, Class Teacher, Salary columns.")}
-          </div>
+          <b style={{ fontSize: "13px" }}>{L("নমুনা ফাইল:", "Sample Template:")}</b>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
             <button type="button" className="mini-btn" onClick={() => { downloadBulkTemplate(type, "xlsx", targetClass, targetSection, targetSubject, curYr).catch(() => {}); }}>{L("⬇ নমুনা Excel (.xlsx)", "⬇ Sample Excel (.xlsx)")}</button>
             <button type="button" className="mini-btn" onClick={() => { downloadBulkTemplate(type, "csv", targetClass, targetSection, targetSubject, curYr).catch(() => {}); }}>{L("⬇ নমুনা CSV (.csv)", "⬇ Sample CSV (.csv)")}</button>
@@ -15568,7 +15496,7 @@ function BulkImportModal({ type, classes, allSubjects, defaultClass, defaultSect
         </div>
 
         <label style={{ display: "block", marginBottom: 6 }}>
-          {L("৩. Excel বা CSV ফাইল নির্বাচন করুন (.xlsx, .xls, .csv)", "3. Select Excel or CSV File (.xlsx, .xls, .csv)")}
+          {L("Excel বা CSV ফাইল (.xlsx, .xls, .csv)", "Excel or CSV File (.xlsx, .xls, .csv)")}
         </label>
         <input type="file" accept=".xlsx,.xls,.csv,.tsv" onChange={handleFileChange} style={{ marginBottom: 12 }} />
 
@@ -16089,8 +16017,7 @@ function TeacherForm({ initial, presetSubject, classes, activeYear, allTeachers,
 
   return (
     <ModalForm
-      title={initial ? L("শিক্ষকের তথ্য সম্পাদনা", "Edit Teacher Profile") : L("নতুন শিক্ষক যোগ করুন", "Add New Teacher")}
-      sub={L("বিষয়, অতিরিক্ত পাঠদান বিষয়, শ্রেণি শিক্ষক নির্বাচন, যোগদানের তারিখ ও বেতন-ভাতা নির্ধারণ করুন", "Set primary/extra subjects, class teacher role, joining date & salary package")}
+      title={initial ? L("শিক্ষকের তথ্য সম্পাদনা", "Edit Teacher Profile") : L("নতুন শিক্ষক যোগ", "Add New Teacher")}
       close={close}
       onSubmit={submit}
     >
@@ -16128,7 +16055,7 @@ function TeacherForm({ initial, presetSubject, classes, activeYear, allTeachers,
           </div>
         )}
       </Field>
-      <Field label={L(`প্রধান বিষয় ছাড়াও অন্যান্য পাঠদান বিষয়সমূহ নির্বাচন করুন (${fmtNum((f.additionalSubjects || []).length, lang)}টি নির্বাচিত)`, `Select Additional Teaching Subjects (${fmtNum((f.additionalSubjects || []).length, lang)} selected)`)} full>
+      <Field label={L(`অন্যান্য পাঠদান বিষয় (${fmtNum((f.additionalSubjects || []).length, lang)}টি)`, `Additional Subjects (${fmtNum((f.additionalSubjects || []).length, lang)})`)} full>
         <div style={{ display: "grid", gap: 8 }}>
           {(f.additionalSubjects || []).length > 0 && (
             <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
@@ -16233,7 +16160,7 @@ function TeacherForm({ initial, presetSubject, classes, activeYear, allTeachers,
           </div>
         )}
       </Field>
-      <Field label={L("যেসব শ্রেণিতে ক্লাস নেন (একাধিক বাছুন)", "Teaching Classes (Select Multiple)")} full>
+      <Field label={L("পাঠদানের শ্রেণি", "Teaching Classes")} full>
         <div className="class-chip-grid">
           {classOpts.map(clsName => {
             const on = (f.teachingClasses || []).includes(clsName);
@@ -16254,7 +16181,7 @@ function TeacherForm({ initial, presetSubject, classes, activeYear, allTeachers,
       {initial && (
         <div className="full" style={{ display: "flex", alignItems: "center", gap: 8 }}>
           <input id="regen-sal" type="checkbox" style={{ width: 18, minHeight: 18 }} checked={Boolean(f.regenSalary)} onChange={e => setF(prev => ({ ...prev, regenSalary: e.target.checked }))} />
-          <label htmlFor="regen-sal" style={{ margin: 0, cursor: "pointer" }}>{L("যোগদানের তারিখ ও নতুন বেতন অনুযায়ী সম্পূর্ণ কর্মজীবনের বেতন হিস্টোরি পুনরায় তৈরি করুন", "Regenerate full career salary history based on joining date & updated salary")}</label>
+          <label htmlFor="regen-sal" style={{ margin: 0, cursor: "pointer" }}>{L("বেতন হিস্টোরি পুনরায় তৈরি করুন", "Regenerate career salary history")}</label>
         </div>
       )}
     </ModalForm>
@@ -16477,8 +16404,8 @@ function TeacherProfileModal({ teacher, settings, classes, activeYear, allTeache
       <div className="modal xl teacher-profile-print-area">
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10, flexWrap: "wrap", marginBottom: 10 }}>
           <div>
-            <h2>{L("শিক্ষকের পূর্ণ প্রোফাইল ও কর্মজীবনের বেতন হিস্টোরি", "Teacher Full Profile & Career Salary History")}</h2>
-            <p className="sub" style={{ margin: 0 }}>{settings.name} · {L("যোগদান, বিষয়, শ্রেণি শিক্ষক, পাঠদানের শ্রেণি ও মোট বেতন-ভাতার তারিখভিত্তিক হিসাব", "Joining date, subjects, class teacher role, teaching classes & date-wise salary ledger")}</p>
+            <h2>{L("শিক্ষকের প্রোফাইল ও বেতন হিস্টোরি", "Teacher Profile & Salary History")}</h2>
+            <p className="sub" style={{ margin: 0 }}>{settings.name}</p>
           </div>
           <div className="no-print" style={{ display: "flex", gap: 7, flexWrap: "wrap" }}>
             <button type="button" className="btn btn-accent btn-sm" onClick={onOpenIdCard}>🪪 {L("আইডি কার্ড", "ID Card")}</button>
@@ -17280,8 +17207,8 @@ function StudentHistoryModal({ student, settings, costs, paymentHistory, attenda
       <div className="modal xl hist-print-area">
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10, flexWrap: "wrap", marginBottom: 10 }}>
           <div>
-            <h2>{L("শিক্ষার্থীর সম্পূর্ণ হিস্টোরি (ভর্তি থেকে বর্তমান)", "Student Complete History (Admission to Present)")}</h2>
-            <p className="sub" style={{ margin: 0 }}>{settings.name} · {L("সকল খাতভিত্তিক জমা, মাসিক বকেয়া ও হাজিরার বিবরণ", "Head-wise payments, monthly dues & attendance summary")}</p>
+            <h2>{L("শিক্ষার্থীর সম্পূর্ণ হিস্টোরি", "Student Complete History")}</h2>
+            <p className="sub" style={{ margin: 0 }}>{settings.name}</p>
           </div>
           <div style={{ display: "flex", gap: 7, flexWrap: "wrap" }}>
             {!isStudent && canEdit && <button type="button" className="btn btn-brand btn-sm" onClick={onCollectFee}>💰 {L("ফি জমা নিন", "Collect Fee")}</button>}
@@ -18059,8 +17986,7 @@ function FullInfoDownloadModal({
       <div className="modal xl" style={{ maxWidth: 980 }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10, flexWrap: "wrap", marginBottom: 12 }}>
           <div>
-            <h2 style={{ margin: 0 }}>⬇ {L("শিক্ষার্থীর ফুল তথ্য ডাউনলোড (Excel ও PDF)", "Download Students Full Info (Excel & PDF)")}</h2>
-            <p className="sub" style={{ margin: "2px 0 0" }}>{L("শ্রেণি ও শাখা অনুযায়ী সকল বা একক শিক্ষার্থীর পূর্ণ তথ্য Excel ও PDF আকারে সংরক্ষণ করুন", "Export class & section-wise all students or a single student's full info in Excel or PDF")}</p>
+            <h2 style={{ margin: 0 }}>⬇ {L("শিক্ষার্থীর ফুল তথ্য ডাউনলোড", "Download Students Full Info")}</h2>
           </div>
           <button type="button" className="btn btn-ghost btn-sm" onClick={close}>{L("বন্ধ করুন", "Close")}</button>
         </div>
@@ -18788,11 +18714,6 @@ function SettingsForm({ data, setData, activeYear, authToken = "", toast, onPhot
               ) : (
                 <div style={{ width: 52, height: 52, borderRadius: 12, border: "1px dashed var(--line)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 22, background: "rgba(37,99,235,0.06)" }}>🎓</div>
               )}
-              <span style={{ fontSize: 12, color: "var(--muted)" }}>
-                {safeAssetUrl(f.headerLogo || "")
-                  ? L("ওয়েবসাইট হেডারে লোগো প্রদর্শিত হচ্ছে", "Displayed in website & admin header")
-                  : L("ওয়েবসাইট Header-এ দেখানোর জন্য প্রতিষ্ঠানের লোগো আপলোড করুন", "Upload institution logo to display in Header")}
-              </span>
             </div>
           </Field>
           <Field label={L("আইডি কার্ড লোগো আপলোড", "Upload ID Card Logo")}>
@@ -18875,14 +18796,9 @@ function SettingsForm({ data, setData, activeYear, authToken = "", toast, onPhot
                 alt={L("ওয়েবসাইট ফ্যাভিকন", "Website Favicon")}
                 style={{ width: 34, height: 34, objectFit: "contain", border: "1px solid var(--line)", borderRadius: 8, padding: 3, background: "#fff" }}
               />
-              <span style={{ fontSize: 12, color: "var(--muted)" }}>
-                {safeFaviconHref(f.faviconUrl)
-                  ? L("কাস্টম ফ্যাভিকন সক্রিয় (ব্রাউজার ট্যাবে দেখাচ্ছে)", "Custom favicon active (shown in browser tab)")
-                  : L("PNG, ICO বা JPG আইকন আপলোড করুন (সর্বোচ্চ ৫MB)", "Upload PNG, ICO or JPG icon (max 5MB)")}
-              </span>
             </div>
           </Field>
-          <Field label={L("প্রিন্সিপাল / প্রধান শিক্ষকের স্বাক্ষর আপলোড", "Upload Principal Signature")}>
+          <Field label={L("প্রিন্সিপালের স্বাক্ষর", "Principal Signature")}>
             {(canEdit || canDelete) && (
               <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
                 {canEdit && <input type="file" accept="image/*" onChange={e => pickPhoto(e, url => { setField("principalSignature", url); toast(L("স্বাক্ষর নির্বাচিত — নিচে 'সেটিংস সংরক্ষণ করুন' চাপুন", "Signature ready — click Save Settings below")); })} />}
@@ -18895,7 +18811,7 @@ function SettingsForm({ data, setData, activeYear, authToken = "", toast, onPhot
 
           <div className="full settings-leadership-box">
             <h4 className="settings-leadership-title">
-              {L("ফুটার নেতৃত্বের ছবি ও বাণী (Founder, Principal ও Vice-Principal)", "Footer Leadership Photos & Messages (Founder, Principal & Vice-Principal)")}
+              {L("নেতৃত্বের ছবি ও বাণী", "Leadership Photos & Messages")}
             </h4>
             <div className="settings-leadership-grid">
               <div className="settings-leader-card">

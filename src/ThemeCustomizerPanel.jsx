@@ -185,13 +185,7 @@ export function ThemeCustomizerPanel({
     <div className={`theme-customizer-panel${compact ? " is-compact" : ""}`}>
       <div className="theme-cust-head">
         <div>
-          <h3 style={{ margin: 0 }}>🎨 {L("ওয়েবসাইট গ্লাস অ্যানিমেটেড কালার কাস্টমাইজার", "Website Glass Animated Color Customizer")}</h3>
-          <p className="theme-cust-sub">
-            {L(
-              "ওয়েবসাইটের হেডার (Header), বডি (Body) এবং ফুটার (Footer)-এর জন্য নিজের পছন্দমতো গ্লাস অ্যানিমেটেড রঙ নির্বাচন করুন।",
-              "Pick custom frosted glass animated colors for the public website Header, Body, and Footer."
-            )}
-          </p>
+          <h3 style={{ margin: 0 }}>🎨 {L("কালার কাস্টমাইজার", "Color Customizer")}</h3>
         </div>
         <div className="theme-speed-box">
           <span className="theme-speed-lbl">✨ {L("অ্যানিমেশন গতি:", "Glass Glow:")}</span>

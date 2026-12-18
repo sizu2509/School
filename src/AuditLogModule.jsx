@@ -237,14 +237,8 @@ export function ItemEditHistoryModal({ target, onClose }) {
           <span>🔒</span>
           <span>
             {ctx.canDeleteLogs
-              ? L(
-                  "ডেভেলপার মোড: আপনি যেকোনো এডিট লগ অনুমোদন, বাতিল/পূর্বাবস্থায় ফেরত বা স্থায়ীভাবে মুছতে পারবেন।",
-                  "Developer Mode: You can approve, disapprove/revert, or permanently delete any edit log."
-                )
-              : L(
-                  "শুধুমাত্র ডেভেলপার ছাড়া অন্য কেউ এই এডিট হিস্টোরি মুছতে পারবেন না। মাস্টার অ্যাডমিন অনুমোদন অথবা বাতিল (পূর্বের অবস্থায় ফেরত) করতে পারবেন।",
-                  "Only the Developer can delete edit history logs. Master Admin can approve or disapprove (revert to previous state)."
-                )}
+              ? L("ডেভেলপার মোড", "Developer Mode")
+              : L("লগ শুধুমাত্র ডেভেলপার মুছতে পারবেন", "Only Developer can delete logs")}
           </span>
         </div>
 
@@ -497,14 +491,8 @@ export default function AuditLogRecycleBinPanel({
       <div className="page-head">
         <div>
           <h2>
-            ♻️ {L("রিসাইকেল বিন ও এডিট হিস্টোরি লগ", "Recycle Bin & Edit History Logs")}
+            ♻️ {L("রিসাইকেল বিন ও এডিট লগ", "Recycle Bin & Edit Logs")}
           </h2>
-          <p className="sub">
-            {L(
-              "ওয়েবসাইটের প্রতিটি এডিট ও ডিলিট কার্যক্রম এখানে নথিবদ্ধ থাকে। মাস্টার অ্যাডমিন স্বাক্ষর করে অনুমোদন দিলে স্থায়ী হবে, আর বাতিল (Disapprove) করলে তথ্যটি পূর্বের অবস্থায় ফিরে যাবে।",
-              "Every edit and deletion across the website is logged here. Master Admin signs to Approve or Disapprove (which restores the previous state). Only Developer can delete logs."
-            )}
-          </p>
         </div>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           <button type="button" className="btn btn-ghost btn-sm" onClick={() => onRefreshLogs && onRefreshLogs(true)}>
@@ -617,12 +605,7 @@ export default function AuditLogRecycleBinPanel({
       ) : (
         <div className="audit-notice-strip" style={{ marginBottom: 12 }}>
           <span>👁</span>
-          <span>
-            {L(
-              "আপনি শুধুমাত্র লগ দেখতে পারবেন। অনুমোদন বা বাতিল করার অনুমতি শুধুমাত্র মাস্টার অ্যাডমিন ও ডেভেলপারের আছে।",
-              "View-only access. Only Master Admin or Developer can approve or disapprove items."
-            )}
-          </span>
+          <span>{L("শুধুমাত্র দেখার অনুমতি", "View-only access")}</span>
         </div>
       )}
 

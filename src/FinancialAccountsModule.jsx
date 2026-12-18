@@ -1761,12 +1761,6 @@ export default function FinancialAccountsModule({
           <h1 style={{ margin: "0 0 4px" }}>
             {L("আর্থিক হিসাব", "Financial Accounts")} ({fmtYear(curYr, lang)})
           </h1>
-          <p className="fin-subtitle">
-            {L(
-              "শিক্ষার্থী, অফিস এবং পরিবহণ বাবদ সকল আয়-ব্যয়ের সমন্বিত ড্যাশবোর্ড ও পূর্ণাঙ্গ হিসাব",
-              "Unified financial dashboard covering student, office, and transport income & expenses"
-            )}
-          </p>
         </div>
         <div className="fin-top-actions">
           <button type="button" className="btn btn-ghost btn-sm" onClick={handleExportCsv}>
@@ -1918,8 +1912,6 @@ export default function FinancialAccountsModule({
                     {fmtMoney(amount, lang)}
                   </div>
                 </div>
-
-                <p className="fin-cat-sub">{lang === "en" ? cat.subEn : cat.subBn}</p>
 
                 {/* Every option (sub-head) inside this category with its exact income/expense amount */}
                 <div className="fin-opt-list">
@@ -2523,14 +2515,8 @@ export default function FinancialAccountsModule({
             <div className="fin-tab-opts-head">
               <div>
                 <strong>
-                  {lang === "en" ? CATEGORY_BY_ID[activeTab]?.en : CATEGORY_BY_ID[activeTab]?.bn} —{" "}
-                  {L("অপশন সমূহ", "Options")} ({fmtNum((summary.optionRows[activeTab] || []).length, lang)})
+                  {lang === "en" ? CATEGORY_BY_ID[activeTab]?.en : CATEGORY_BY_ID[activeTab]?.bn} ({fmtNum((summary.optionRows[activeTab] || []).length, lang)})
                 </strong>
-                {activeTab === "transport_income" && (
-                  <span style={{ marginLeft: 8 }}>
-                    · {L("“শিক্ষার্থী পরিবহণ / বাস ভাড়া” ছাড়া সকল অপশন এডিট/ডিলিট/যোগ করা যাবে", "All options except Student Transport / Bus Fare can be edited, deleted, or added")}
-                  </span>
-                )}
               </div>
               <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
                 <EditHistoryBadge
@@ -2690,11 +2676,6 @@ export default function FinancialAccountsModule({
         {filteredEntries.length === 0 ? (
           <div className="empty">
             <b>{L("কোনো লেনদেন পাওয়া যায়নি", "No Transactions Found")}</b>
-            <p style={{ margin: "4px 0 12px" }}>
-              {hasActiveFilters
-                ? L("ফিল্টার পরিবর্তন করে আবার দেখুন।", "Try adjusting or resetting your active filters.")
-                : L("এই বিভাগে এখনো কোনো আয় বা ব্যয় রেকর্ড করা হয়নি।", "No income or expense entries recorded in this view yet.")}
-            </p>
             {canEdit && (
               <button
                 type="button"
@@ -2910,8 +2891,7 @@ function FinancialOptionModal({ draft, close, save }) {
             : L("নতুন অপশন যোগ করুন", "Add New Option")}
         </h2>
         <p className="sub">
-          {lang === "en" ? catMeta.en : catMeta.bn} —{" "}
-          {catMeta.kind === "income" ? L("আয় খাত", "Income Category") : L("ব্যয় খাত", "Expense Category")}
+          {lang === "en" ? catMeta.en : catMeta.bn}
         </p>
 
         <div className="form-grid">

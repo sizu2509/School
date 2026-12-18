@@ -256,9 +256,9 @@ function ClassSubjectAssignModal({
       <form className="modal xl" onSubmit={handleSave}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10, flexWrap: "wrap" }}>
           <div>
-            <h2>{L("বরাদ্দকৃত শ্রেণি ও শ্রেণিভিত্তিক বিষয় নির্ধারণ", "Assign Classes & Class-wise Subjects")}</h2>
+            <h2>{L("শ্রেণি ও বিষয় নির্ধারণ", "Assign Classes & Subjects")}</h2>
             <p className="sub tabular-nums" style={{ marginBottom: 8 }}>
-              {teacher.name} ({toBnStr(teacher.teacherCode, lang)}) · {L("প্রধান বিষয়", "Primary Subject")}: <b>{tSubject(teacher.subject, lang)}</b> · {L("সাপ্তাহিক ক্লাস", "Weekly Classes")}: <b>{toBnStr(weeklyPeriods, lang)}{L("টি", "")}</b>
+              {teacher.name} ({toBnStr(teacher.teacherCode, lang)}) · <b>{tSubject(teacher.subject, lang)}</b> · <b>{toBnStr(weeklyPeriods, lang)}{L("টি ক্লাস", " periods")}</b>
             </p>
           </div>
           <button type="button" className="btn btn-ghost btn-sm" onClick={onClose}>{L("বন্ধ করুন", "Close")}</button>
@@ -269,13 +269,10 @@ function ClassSubjectAssignModal({
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
             <label style={{ margin: 0 }}>
               {L(
-                `ধাপ ১ — বরাদ্দকৃত শ্রেণি নির্বাচন করুন (${toBnStr(selectedClasses.length, lang)}টি শ্রেণি নির্বাচিত)`,
-                `Step 1 — Select Assigned Classes (${toBnStr(selectedClasses.length, lang)} selected)`
+                `শ্রেণি নির্বাচন (${toBnStr(selectedClasses.length, lang)}টি)`,
+                `Select Classes (${toBnStr(selectedClasses.length, lang)})`
               )}
             </label>
-            <span style={{ fontSize: "12px", color: "var(--muted)" }}>
-              {L("যেকোনো শ্রেণিতে ক্লিক করে সেটি নির্বাচন করুন ও নিচে ওই শ্রেণির বিষয় বরাদ্দ করুন", "Click any class to select it and assign its subjects below")}
-            </span>
           </div>
           <div className="class-chip-grid">
             {schoolClassNames.map(clsName => {
@@ -329,7 +326,7 @@ function ClassSubjectAssignModal({
         <div className="routine-modal-box">
           {!activeClass || !selectedClasses.includes(activeClass) ? (
             <div style={{ textAlign: "center", padding: "14px 8px", color: "var(--muted)", fontSize: "13.5px" }}>
-              {L("উপরের ধাপ ১ থেকে একটি শ্রেণিতে ক্লিক করুন — এরপর সেই শ্রেণির বিষয়সমূহ নির্বাচন করতে পারবেন।", "Click a class in Step 1 above to assign its subjects.")}
+              {L("উপর থেকে একটি শ্রেণি নির্বাচন করুন।", "Select a class above.")}
             </div>
           ) : (
             <div>
@@ -337,13 +334,10 @@ function ClassSubjectAssignModal({
                 <div>
                   <label style={{ margin: 0, fontSize: "14px", color: "var(--brand)" }}>
                     {L(
-                      `ধাপ ২ — "${activeClass}" শ্রেণির জন্য বিষয় বরাদ্দ করুন (${toBnStr(activeSelectedSubs.length, lang)}টি নির্বাচিত)`,
-                      `Step 2 — Assign Subjects for ${tClass(activeClass, lang)} (${toBnStr(activeSelectedSubs.length, lang)} selected)`
+                      `${activeClass} — বিষয় (${toBnStr(activeSelectedSubs.length, lang)}টি)`,
+                      `${tClass(activeClass, lang)} — Subjects (${toBnStr(activeSelectedSubs.length, lang)})`
                     )}
                   </label>
-                  <div style={{ fontSize: "12px", color: "var(--muted)" }}>
-                    {L(`${activeClass} শ্রেণির পাঠ্যবই ও বিষয় তালিকা থেকে ক্লিক করে নির্বাচন করুন`, `Click subjects from ${tClass(activeClass, lang)} curriculum below`)}
-                  </div>
                 </div>
                 <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
                   <select
@@ -567,10 +561,7 @@ function AddRoutineTeacherModal({
       <form className="modal wide" onSubmit={handleSubmit}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10 }}>
           <div>
-            <h2>{L("নতুন শিক্ষক যোগ করুন", "Add Teacher to Routine")}</h2>
-            <p className="sub" style={{ marginBottom: 10 }}>
-              {L("ওয়েবসাইটের “শিক্ষক” তালিকা থেকে ড্রপডাউনের মাধ্যমে শিক্ষক নির্বাচন করে রুটিনে যুক্ত করুন", "Select a teacher from the school roster dropdown to add to the routine")}
-            </p>
+            <h2>{L("নতুন শিক্ষক যোগ", "Add Teacher")}</h2>
           </div>
           <button type="button" className="btn btn-ghost btn-sm" onClick={onClose}>{L("বন্ধ করুন", "Close")}</button>
         </div>
@@ -1194,11 +1185,8 @@ function RoutineSlotModal({
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
             <div>
               <b style={{ fontSize: "14px", color: "var(--ink)" }}>
-                {L("বিষয়, শিক্ষক ও শিক্ষার্থী গ্রুপ", "Subject, Teacher & Student Group")} ({items.length > 1 ? L("একই পিরিয়ডে বিভক্ত / মার্জড ক্লাস", "Split / Parallel Groups") : L("একক ক্লাস", "Single Class")})
+                {L("বিষয় ও শিক্ষক", "Subject & Teacher")} ({items.length > 1 ? L("বিভক্ত ক্লাস", "Split") : L("একক", "Single")})
               </b>
-              <div style={{ fontSize: "12px", color: "var(--muted)" }}>
-                {L('যেমন: ৮ম শ্রেণির ৩০ জনের ১০ জন গান, ১০ জন আবৃত্তি ও ১০ জন গেমস ক্লাসে আলাদা শিক্ষকের কাছে গেলে "+ আরও বিষয়/গ্রুপ যোগ করুন" চাপুন।', 'Example: If a class splits into Music, Recitation, and Games groups with separate teachers, click "+ Add Subject/Group".')}
-              </div>
             </div>
             <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
               {items.length > 1 && (
@@ -1233,7 +1221,7 @@ function RoutineSlotModal({
                     />
                   </div>
                   <div>
-                    <label>{L("শিক্ষক (ফাঁকা ও টানা ক্লাসের শর্ত সহ)", "Teacher (with availability & streak checks)")}</label>
+                    <label>{L("শিক্ষক", "Teacher")}</label>
                     <select
                       value={it.teacherId}
                       onChange={e => setItems(prev => prev.map((x, i) => i === idx ? { ...x, teacherId: e.target.value } : x))}
@@ -1348,7 +1336,7 @@ function RoutineSlotModal({
                   }
                 }}
               />
-              {L("কমন ক্লাস (একই সময়ে ও একই শিক্ষকে একাধিক শাখা / গ্রুপ একত্রে ক্লাস করবে)", "Common Class (combine multiple sections/groups with same teacher)")}
+              {L("কমন ক্লাস", "Common Class")}
             </label>
             {isCommon && (
               <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
@@ -1360,16 +1348,13 @@ function RoutineSlotModal({
                   className="mini-btn"
                   onClick={() => setShowOtherClassesInCommon(v => !v)}
                 >
-                  {showOtherClassesInCommon ? L("শুধু এই শ্রেণির শাখা দেখুন", "Show only this class") : L("অন্য শ্রেণির শাখাও দেখান", "Show other classes too")}
+                  {showOtherClassesInCommon ? L("শুধু এই শ্রেণি", "This Class Only") : L("অন্য শ্রেণিও", "Other Classes")}
                 </button>
               </div>
             )}
           </div>
           {isCommon && (
             <div style={{ marginTop: 10 }}>
-              <p style={{ fontSize: "12px", color: "var(--muted)", margin: "0 0 8px" }}>
-                {L("উদাহরণ: নবম শ্রেণির সাইন্স, ইকমার্স ও মানবিক — তিনটি গ্রুপের বাংলা ক্লাস ১ম ঘণ্টায় একই শিক্ষক একসাথে নিবেন। যুক্ত শাখাগুলো সিলেক্ট করুন:", "Example: Science, Commerce & Humanities groups taking Bangla together in 1st period. Select sections to combine:")}
-              </p>
               <div className="class-chip-grid">
                 {commonCandidateSections.map(m => {
                   const active = m.secKey === secKey || commonTargets.includes(m.secKey);
@@ -2681,13 +2666,7 @@ export default function RoutineModule({
         <section className="card routine-panel" aria-label={L("শিক্ষক, বরাদ্দকৃত বিষয় ও সাপ্তাহিক ক্লাস সংখ্যা", "Teachers, Subjects & Weekly Load")}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 10 }}>
             <div>
-              <h3 style={{ margin: 0 }}>{L("শিক্ষক তালিকা, বরাদ্দকৃত বিষয় ও পুরো সপ্তাহে মোট ক্লাসের সংখ্যা", "Teachers, Assigned Subjects & Weekly Periods")}</h3>
-              <p style={{ margin: "2px 0 0", fontSize: "12.5px", color: "var(--muted)" }}>
-                {L(
-                  "রুটিন তৈরির সময় থেকেই প্রতিটি শিক্ষকের শ্রেণি শিক্ষক দায়িত্ব, বরাদ্দকৃত শ্রেণি, বিষয় ও সাপ্তাহিক ক্লাস সংখ্যা দেখা, যোগ ও রুটিন থেকে রিমুভ করা যাবে (ওয়েবসাইটের মূল “শিক্ষক” তালিকা থেকে কখনোই ডিলিট হবে না)।",
-                  "View/edit each teacher's class-teacher role, assigned classes, subjects and weekly periods — removing here only hides them from the routine list."
-                )}
-              </p>
+              <h3 style={{ margin: 0 }}>{L("শিক্ষক ও সাপ্তাহিক ক্লাস", "Teachers & Weekly Load")}</h3>
             </div>
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
               <input

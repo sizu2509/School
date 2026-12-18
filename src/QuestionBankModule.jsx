@@ -624,14 +624,14 @@ export default function QuestionBankModule({
             className={`btn btn-sm ${tab === "upload" ? "btn-brand" : "btn-ghost"}`}
             onClick={() => setTab("upload")}
           >
-            📤 {L("১. প্রশ্নপত্র আপলোড", "1. Upload Questions")}
+            📤 {L("প্রশ্নপত্র আপলোড", "Upload Questions")}
           </button>
           <button
             type="button"
             className={`btn btn-sm ${tab === "review" ? "btn-brand" : "btn-ghost"}`}
             onClick={() => setTab("review")}
           >
-            ⏳ {L("২. পেন্ডিং ও অনুমোদন", "2. Pending & Review")} ({fmtNum(yearStats.pending, lang)})
+            ⏳ {L("পেন্ডিং ও অনুমোদন", "Pending & Review")} ({fmtNum(yearStats.pending, lang)})
           </button>
         </div>
       </div>
@@ -664,7 +664,7 @@ export default function QuestionBankModule({
                 </select>
               </div>
               <div>
-                <label>{L("৩. শ্রেণি নির্বাচন করুন *", "3. Select Class *")}</label>
+                <label>{L("শ্রেণি *", "Class *")}</label>
                 <select value={selClass} onChange={e => setSelClass(e.target.value)}>
                   {(classOptions || []).map(c => (
                     <option key={c} value={c}>{tClass(c, lang)}</option>
@@ -672,12 +672,12 @@ export default function QuestionBankModule({
                 </select>
               </div>
               <div>
-                <label>{L("শিক্ষক / আপলোডকারীর নাম", "Teacher / Uploader Name")}</label>
+                <label>{L("শিক্ষক / আপলোডকারী", "Teacher / Uploader")}</label>
                 <input
                   list="qb-teachers-datalist"
                   value={uploaderName}
                   onChange={e => setUploaderName(e.target.value)}
-                  placeholder={L("শিক্ষকের নাম লিখুন বা বাছাই করুন", "Select or enter teacher name")}
+                  placeholder={L("শিক্ষকের নাম", "Teacher name")}
                 />
                 <datalist id="qb-teachers-datalist">
                   {(data?.teachers || []).map(t => (
@@ -686,11 +686,11 @@ export default function QuestionBankModule({
                 </datalist>
               </div>
               <div className="full">
-                <label>{L("প্রশ্নের সেট / সংক্ষিপ্ত মন্তব্য (ঐচ্ছিক)", "Question Set / Optional Note")}</label>
+                <label>{L("মন্তব্য (ঐচ্ছিক)", "Note (Optional)")}</label>
                 <input
                   value={uploadNote}
                   onChange={e => setUploadNote(e.target.value)}
-                  placeholder={L("যেমন: সেট-ক, পূর্ণমান ১০০, সময় ৩ ঘণ্টা", "e.g. Set-A, Full Marks 100, Duration 3h")}
+                  placeholder={L("যেমন: সেট-ক, পূর্ণমান ১০০", "e.g. Set-A, Full Marks 100")}
                 />
               </div>
             </div>
@@ -701,14 +701,8 @@ export default function QuestionBankModule({
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 12 }}>
               <div>
                 <h3 style={{ margin: 0 }}>
-                  📚 {fmtYear(selYear, lang)} · {examLabel(selExamType)} · {tClass(selClass, lang)} — {L("সকল বিষয়ের প্রশ্নপত্র", "All Subjects Question Papers")}
+                  📚 {fmtYear(selYear, lang)} · {examLabel(selExamType)} · {tClass(selClass, lang)}
                 </h3>
-                <div style={{ fontSize: 13, color: "var(--muted)", marginTop: 3 }}>
-                  {L(
-                    "প্রতিটি বিষয়ের পাশে থাকা বাটনে ক্লিক করে PDF বা JPG ফাইল আপলোড করুন। আপলোডের সাথে সাথে প্রশ্নটি পেন্ডিং তালিকায় যুক্ত হবে।",
-                    "Upload a PDF or JPG file for each subject below. Uploaded files go to Pending status for Admin approval."
-                  )}
-                </div>
               </div>
               {yearStats.pending > 0 && (
                 <button type="button" className="btn btn-accent btn-sm" onClick={() => setTab("review")}>
@@ -938,8 +932,7 @@ export default function QuestionBankModule({
 
             {filteredReviewList.length === 0 ? (
               <div className="empty" style={{ padding: "28px 16px" }}>
-                <b>{L("এই ফিল্টারে কোনো প্রশ্নপত্র পাওয়া যায়নি", "No Question Papers Found")}</b>
-                {L("শিক্ষকগণ প্রশ্ন আপলোড করলে এখানে পেন্ডিং তালিকায় দেখা যাবে।", "Uploaded question papers will appear here for review.")}
+                <b>{L("কোনো প্রশ্নপত্র পাওয়া যায়নি", "No Question Papers Found")}</b>
               </div>
             ) : (
               <div className="table-wrap">

@@ -628,10 +628,7 @@ export default function StaffAccountsModule({
         <div className="card" style={{ marginBottom: 18, borderTop: "4px solid #d97706" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 10 }}>
             <div>
-              <h3 style={{ margin: 0 }}>👑 {L("মাস্টার অ্যাডমিন ইউজার আইডি ও পাসওয়ার্ড", "Master Admin User ID & Password")}</h3>
-              <p style={{ margin: "3px 0 0", fontSize: 13, color: "var(--muted)" }}>
-                {L("ডেভেলপার প্যানেল থেকে প্রধান অ্যাডমিনের ইউজার আইডি ও পাসওয়ার্ড দেখুন, এডিট করুন বা মুছে ফেলুন।", "View, edit, or delete the primary Master Admin User ID & Password from Developer Panel.")}
-              </p>
+              <h3 style={{ margin: 0 }}>👑 {L("মাস্টার অ্যাডমিন", "Master Admin")}</h3>
             </div>
             <span className={`pill ${masterAcc.configured ? "pill-ok" : "pill-warn"}`}>
               {masterAcc.configured ? L("সক্রিয়", "Active") : L("সেট করা নেই", "Not Set")}
@@ -779,15 +776,9 @@ export default function StaffAccountsModule({
           <div>
             <h3 style={{ margin: 0 }}>
               {editingId
-                ? L("✏ শিক্ষক ও কর্মচারী আইডি সম্পাদনা করুন", "✏ Edit Teacher / Staff ID")
-                : L("➕ নতুন শিক্ষক ও কর্মচারী ইউজার আইডি ও পাসওয়ার্ড তৈরি করুন", "➕ Create Teacher / Staff User ID & Password")}
+                ? L("✏ শিক্ষক ও কর্মচারী আইডি সম্পাদনা", "✏ Edit Staff ID")
+                : L("➕ নতুন শিক্ষক ও কর্মচারী আইডি", "➕ New Teacher / Staff ID")}
             </h3>
-            <p style={{ margin: "4px 0 0", fontSize: "13px", color: "var(--muted)" }}>
-              {L(
-                "এখানে তৈরি করা ইমেইল (ইউজার আইডি) ও পাসওয়ার্ড দিয়ে লগইন মডালের “শিক্ষক / স্টাফ” ট্যাব থেকে প্রবেশ করা যাবে।",
-                "Staff can log in under the “Teacher / Staff” tab using this Email (User ID) and password."
-              )}
-            </p>
           </div>
           {!editingId && directoryOptions.length > 0 && (
             <div style={{ minWidth: 240, maxWidth: 320 }}>

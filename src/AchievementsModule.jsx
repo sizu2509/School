@@ -430,12 +430,6 @@ export function AchievementsPublicSection({
       <div className="cls-sec-head">
         <div className="sec-head">
           <h2>{L("আমাদের অর্জনসমূহ", "Our Achievements")}</h2>
-          <p>
-            {L(
-              "প্রথমে সাল ও বিভাগ নির্বাচন করে রেজাল্ট, খেলাধুলা ও বিভিন্ন প্রতিযোগিতার বিস্তারিত ও ছবির গ্যালারি দেখুন",
-              "Select a year and category to explore academic results, sports, competitions, and photo gallery"
-            )}
-          </p>
         </div>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           {canManage && typeof onOpenConsoleAchievements === "function" && (
@@ -444,17 +438,16 @@ export function AchievementsPublicSection({
             </button>
           )}
           <button type="button" className="btn btn-ghost btn-sm" onClick={onBackHome}>
-            ← {L("হোমপেজে ফিরুন", "Back to Home")}
+            ← {L("হোমপেজ", "Home")}
           </button>
         </div>
       </div>
 
-      {/* ধাপ ১: সাল ও বিভাগ নির্বাচন */}
       <div className="card" style={{ marginBottom: 18 }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap", marginBottom: 12 }}>
           <div>
             <label htmlFor="ach-pub-year" style={{ marginBottom: 4 }}>
-              {L("১. সাল নির্বাচন করুন", "1. Select Year")}
+              {L("শিক্ষাবর্ষ", "Year")}
             </label>
             <div className="ach-year-bar" ref={achYearBarRef}>
               {yearOptions.map(y => (
@@ -954,7 +947,7 @@ export default function AchievementsModule({
 
           <form onSubmit={handleSave} className="form-grid">
             <div>
-              <label htmlFor="ach-form-year">{L("১. সাল *", "1. Year *")}</label>
+              <label htmlFor="ach-form-year">{L("সাল *", "Year *")}</label>
               <select id="ach-form-year" value={formYear} onChange={e => setFormYear(e.target.value)} required>
                 {yearOptions.map(y => (
                   <option key={y} value={y}>{fmtYear(y, lang)}</option>
@@ -963,7 +956,7 @@ export default function AchievementsModule({
             </div>
 
             <div>
-              <label htmlFor="ach-form-cat">{L("২. অর্জনের ধরন / বিভাগ *", "2. Category *")}</label>
+              <label htmlFor="ach-form-cat">{L("বিভাগ *", "Category *")}</label>
               <select id="ach-form-cat" value={formCategory} onChange={e => setFormCategory(e.target.value)}>
                 {ACHIEVEMENT_CATEGORIES.map(c => (
                   <option key={c.id} value={c.id}>{lang === "en" ? c.en : c.bn}</option>
@@ -972,57 +965,57 @@ export default function AchievementsModule({
             </div>
 
             <div className="full">
-              <label htmlFor="ach-form-title">{L("৩. অর্জনের শিরোনাম *", "3. Achievement Title *")}</label>
+              <label htmlFor="ach-form-title">{L("শিরোনাম *", "Title *")}</label>
               <input
                 id="ach-form-title"
                 type="text"
                 value={formTitle}
                 onChange={e => setFormTitle(e.target.value)}
-                placeholder={L("যেমন: আন্তঃস্কুল ফুটবল টুর্নামেন্ট ২০২৬ চ্যাম্পিয়ন / এসএসসি শতভাগ পাশ", "e.g., Inter-School Football Champion 2026 / 100% SSC Pass Rate")}
+                placeholder={L("অর্জনের শিরোনাম", "Achievement title")}
                 required
               />
             </div>
 
             <div>
-              <label htmlFor="ach-form-award">{L("৪. অবস্থান / মূল কৃতিত্ব (ঐচ্ছিক)", "4. Rank / Highlight (Optional)")}</label>
+              <label htmlFor="ach-form-award">{L("অবস্থান / কৃতিত্ব", "Rank / Highlight")}</label>
               <input
                 id="ach-form-award"
                 type="text"
                 value={formAwardLevel}
                 onChange={e => setFormAwardLevel(e.target.value)}
-                placeholder={L("যেমন: জেলা পর্যায়ে ১ম স্থান / জিপিএ-৫ প্রাপ্ত ২২ জন", "e.g., 1st Place (District) / 22 GPA-5 Achievers")}
+                placeholder={L("যেমন: ১ম স্থান", "e.g. 1st Place")}
               />
             </div>
 
             <div>
-              <label htmlFor="ach-form-date">{L("৫. তারিখ *", "5. Date *")}</label>
+              <label htmlFor="ach-form-date">{L("তারিখ *", "Date *")}</label>
               <input id="ach-form-date" type="date" value={formDate} onChange={e => setFormDate(e.target.value)} required />
             </div>
 
             <div className="full">
-              <label htmlFor="ach-form-desc">{L("৬. লিখিত বিস্তারিত বিবরণ *", "6. Detailed Description *")}</label>
+              <label htmlFor="ach-form-desc">{L("বিবরণ *", "Description *")}</label>
               <textarea
                 id="ach-form-desc"
                 rows={4}
                 value={formDescription}
                 onChange={e => setFormDescription(e.target.value)}
-                placeholder={L("প্রতিযোগিতা, খেলা বা পরীক্ষার ফলাফলের বিস্তারিত বর্ণনা, অংশগ্রহণকারী শিক্ষার্থী ও অর্জনের বিবরণ লিখুন…", "Write full details about the achievement, participating students, event, or results…")}
+                placeholder={L("অর্জনের বিবরণ লিখুন…", "Write details…")}
               />
             </div>
 
             <div className="full">
-              <label htmlFor="ach-form-link">{L("৭. সংশ্লিষ্ট লিংক (ঐচ্ছিক)", "7. Related Link URL (Optional)")}</label>
+              <label htmlFor="ach-form-link">{L("লিংক", "Link URL")}</label>
               <input
                 id="ach-form-link"
                 type="url"
                 value={formLinkUrl}
                 onChange={e => setFormLinkUrl(e.target.value)}
-                placeholder="https://... (বিস্তারিত প্রতিবেদন, ভিডিও বা অ্যালবামের লিংক)"
+                placeholder="https://..."
               />
             </div>
 
             <div className="full">
-              <label htmlFor="ach-form-files">{L("৮. অর্জনের ছবিসমূহ (একাধিক JPG/PNG ছবি যুক্ত করা যাবে)", "8. Achievement Photos (Multiple JPG/PNG supported)")}</label>
+              <label htmlFor="ach-form-files">{L("ছবিসমূহ", "Photos")}</label>
               <input
                 id="ach-form-files"
                 type="file"
@@ -1105,7 +1098,6 @@ export default function AchievementsModule({
       {filteredList.length === 0 ? (
         <div className="card empty">
           <b>{L("কোনো অর্জন পাওয়া যায়নি", "No achievements found")}</b>
-          {L("উপরের ফর্ম থেকে সাল, বিভাগ, লিখিত বিস্তারিত ও ছবি যুক্ত করে প্রকাশ করুন।", "Use the form above to publish achievements with photos and details.")}
         </div>
       ) : (
         <div className="ach-list">

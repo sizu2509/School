@@ -1079,12 +1079,7 @@ export default function DeveloperAccountsHub({
                   <div style={{ width: 46, height: 46, borderRadius: 12, border: "1px dashed var(--line)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 22, background: "rgba(37,99,235,0.06)" }}>🎓</div>
                 )}
                 <div>
-                  <h4 style={{ margin: 0 }}>🏫 {L("প্রতিষ্ঠানের হেডার লোগো (Website Header Logo)", "Institution Header Logo")}</h4>
-                  <div style={{ fontSize: 12.5, color: "var(--muted)", marginTop: 2 }}>
-                    {currentHeaderLogoSrc
-                      ? L("কাস্টম হেডার লোগো সক্রিয় আছে — ওয়েবসাইট ও কনসোলের হেডারে দেখাচ্ছে।", "Custom header logo active in website & console header.")
-                      : L("ওয়েবসাইটের উপরের Header-এ প্রতিষ্ঠানের লোগো বসাতে ছবি আপলোড করুন।", "Upload institution logo to show in website Header.")}
-                  </div>
+                  <h4 style={{ margin: 0 }}>🏫 {L("হেডার লোগো", "Header Logo")}</h4>
                 </div>
               </div>
               <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
@@ -1114,12 +1109,7 @@ export default function DeveloperAccountsHub({
                   style={{ width: 42, height: 42, objectFit: "contain", borderRadius: 10, border: "1px solid var(--line)", background: "#fff", padding: 4 }}
                 />
                 <div>
-                  <h4 style={{ margin: 0 }}>🌐 {L("ওয়েবসাইট ফ্যাভিকন (Browser Tab Icon) আপলোড ও পরিবর্তন", "Website Favicon / Browser Tab Icon")}</h4>
-                  <div style={{ fontSize: 12.5, color: "var(--muted)", marginTop: 2 }}>
-                    {hasCustomFavicon
-                      ? L("কাস্টম ফ্যাভিকন সক্রিয় আছে — ব্রাউজার ট্যাবে দেখাচ্ছে।", "Custom favicon active in browser tab.")
-                      : L("বর্তমানে ডিফল্ট আইকন সক্রিয়। PNG, ICO বা JPG আপলোড করুন।", "Using default icon. Upload PNG, ICO, JPG, or WebP.")}
-                  </div>
+                  <h4 style={{ margin: 0 }}>🌐 {L("ফ্যাভিকন", "Favicon")}</h4>
                 </div>
               </div>
               <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
@@ -1356,13 +1346,8 @@ export default function DeveloperAccountsHub({
         return (
           <form onSubmit={saveDevFooterProfile} className="card" style={{ borderTop: "4px solid #2563eb" }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 12 }}>
-              <div>
-                <h4 style={{ margin: 0 }}>💻 {L("ফুটার ডেভেলপার প্রোফাইল ও ছবি সেটিংস", "Footer Developer Profile & Photo Settings")}</h4>
-                <p style={{ margin: "4px 0 0", fontSize: 13, color: "var(--muted)" }}>
-                  {L("এই তথ্য ও ছবি ওয়েবসাইটের ফুটারের একদম নিচে প্রদর্শিত হবে। শুধুমাত্র ডেভেলপার ও মাস্টার অ্যাডমিন এটি পরিবর্তন বা মুছতে পারবেন।", "Displayed at the very bottom of the website footer. Only Developer or Master Admin can edit or delete this.")}
-                </p>
-              </div>
-              <span className="pill pill-ok">🔒 {L("ডেভেলপার প্যানেল সংরক্ষিত", "Developer Panel Exclusive")}</span>
+              <h4 style={{ margin: 0 }}>💻 {L("ফুটার ডেভেলপার প্রোফাইল", "Footer Developer Profile")}</h4>
+              <span className="pill pill-ok">🔒 {L("ডেভেলপার প্যানেল", "Developer Panel")}</span>
             </div>
 
             <div className="dev-photo-editor-box">

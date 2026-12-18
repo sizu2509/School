@@ -433,13 +433,7 @@ export default function BlankVoucherModule({ settings = {}, activeYear, toast })
       <div className="no-print">
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, flexWrap: "wrap", marginBottom: 12 }}>
           <div>
-            <h1 style={{ marginBottom: 4 }}>📑 {L("ব্লাংক ভাউচার তৈরি (৭″ × ৫″ · A4 PDF)", "Blank Voucher Generator (7″ × 5″ · A4 PDF)")}</h1>
-            <p className="sub" style={{ margin: 0 }}>
-              {L(
-                "প্রতিষ্ঠানের নামে দৈর্ঘ্য ৭ ইঞ্চি ও প্রস্থ ৫ ইঞ্চি আকারের ২টি খালি ভাউচার একসাথে ১টি A4 পেজে (কাটার দাগসহ) PDF ডাউনলোড বা প্রিন্ট করুন।",
-                "Download or print two blank 7 × 5 inch institutional vouchers stacked cleanly with a cut guide on a single A4 PDF page."
-              )}
-            </p>
+            <h1 style={{ marginBottom: 4 }}>📑 {L("ব্লাংক ভাউচার (৭″ × ৫″)", "Blank Voucher (7″ × 5″)")}</h1>
           </div>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
             <button

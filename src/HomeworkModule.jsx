@@ -663,17 +663,16 @@ export function HomeworkPublicSection({
     <section className="section">
       <div className="cls-sec-head">
         <div className="sec-head">
-          <h2>{L("দৈনিক বাড়ির কাজ (Homework)", "Daily Homework")}</h2>
-          <p>{L("প্রথমে সাল, শ্রেণি, শাখা, তারিখ ও বিষয় নির্বাচন করুন — এরপর তারিখে ক্লিক করে বাড়ির কাজ দেখুন ও ডাউনলোড করুন", "Select year, class, section, date, and subject — then click a date to view and download homework")}</p>
+          <h2>{L("বাড়ির কাজ", "Homework")}</h2>
         </div>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           {canManage && onOpenConsoleHomework && (
             <button type="button" className="btn btn-brand btn-sm" onClick={onOpenConsoleHomework}>
-              {L("+ বাড়ির কাজ আপলোড / পরিচালনা", "+ Upload / Manage Homework")}
+              {L("+ বাড়ির কাজ", "+ Homework")}
             </button>
           )}
           <button type="button" className="btn btn-ghost btn-sm" onClick={onBackHome}>
-            {L("← হোমপেজে ফিরুন", "← Back to Home")}
+            {L("← হোমপেজ", "← Home")}
           </button>
         </div>
       </div>
@@ -1245,7 +1244,7 @@ export default function HomeworkModule({
           <h3 style={{ marginTop: 0 }}>{L("নতুন বাড়ির কাজ আপলোড করুন", "Upload New Homework")}</h3>
           <div className="form-grid">
             <div>
-              <label>{L("১. সাল *", "1. Academic Year *")}</label>
+              <label>{L("সাল *", "Academic Year *")}</label>
               <select value={formYear} onChange={e => setFormYear(e.target.value)} required>
                 {yearOptions.map(yr => (
                   <option key={yr} value={yr}>{fmtYear(yr, lang)}</option>
@@ -1253,7 +1252,7 @@ export default function HomeworkModule({
               </select>
             </div>
             <div>
-              <label>{L("২. শ্রেণি *", "2. Class *")}</label>
+              <label>{L("শ্রেণি *", "Class *")}</label>
               <select value={formClass} onChange={e => setFormClass(e.target.value)} required>
                 {clsList.map(c => (
                   <option key={c} value={c}>{tClass(c, lang)}</option>
@@ -1261,7 +1260,7 @@ export default function HomeworkModule({
               </select>
             </div>
             <div>
-              <label>{L("৩. শাখা *", "3. Section *")}</label>
+              <label>{L("শাখা *", "Section *")}</label>
               <select value={formSection} onChange={e => setFormSection(e.target.value)} required>
                 <option value="সব শাখা">{L("সব শাখা", "All Sections")}</option>
                 {formSections.map(sec => (
@@ -1270,11 +1269,11 @@ export default function HomeworkModule({
               </select>
             </div>
             <div>
-              <label>{L("৪. তারিখ *", "4. Date *")}</label>
+              <label>{L("তারিখ *", "Date *")}</label>
               <input type="date" value={formDate} onChange={e => setFormDate(e.target.value)} required />
             </div>
             <div>
-              <label>{L("৫. বিষয় *", "5. Subject *")}</label>
+              <label>{L("বিষয় *", "Subject *")}</label>
               <select value={formSubject} onChange={e => setFormSubject(e.target.value)} required>
                 {formSubjectOptions.map(sb => (
                   <option key={sb} value={sb}>{tSubject(sb, lang)}</option>
@@ -1284,34 +1283,34 @@ export default function HomeworkModule({
             </div>
             {formSubject === "__custom__" && (
               <div>
-                <label>{L("কাস্টম বিষয়ের নাম *", "Custom Subject Name *")}</label>
+                <label>{L("বিষয়ের নাম *", "Subject Name *")}</label>
                 <input
                   value={customSubject}
                   onChange={e => setCustomSubject(e.target.value)}
-                  placeholder={L("বিষয়ের নাম লিখুন", "Enter subject name")}
+                  placeholder={L("বিষয়ের নাম", "Subject name")}
                   required
                 />
               </div>
             )}
             <div>
-              <label>{L("শিরোনাম (ঐচ্ছিক)", "Title (Optional)")}</label>
+              <label>{L("শিরোনাম", "Title")}</label>
               <input
                 value={formTitle}
                 onChange={e => setFormTitle(e.target.value)}
-                placeholder={L("যেমন: অধ্যায় ৪ — অনুশীলনী ১–৫", "e.g. Chapter 4 — Exercises 1–5")}
+                placeholder={L("শিরোনাম (ঐচ্ছিক)", "Title (optional)")}
               />
             </div>
             <div className="full">
-              <label>{L("লিখিত বাড়ির কাজ / নির্দেশনা (লিখিত বা ফাইল যেকোনো একটি দিন)", "Written Homework / Instructions (enter text or attach file)")}</label>
+              <label>{L("লিখিত বাড়ির কাজ", "Written Homework")}</label>
               <textarea
                 rows={4}
                 value={writtenText}
                 onChange={e => setWrittenText(e.target.value)}
-                placeholder={L("শিক্ষার্থীদের জন্য লিখিত বাড়ির কাজ, পৃষ্ঠা নম্বর বা অনুশীলনীর নির্দেশনা এখানে লিখুন…", "Write homework tasks, page numbers, or instructions here…")}
+                placeholder={L("বাড়ির কাজের বিবরণ লিখুন…", "Write homework details…")}
               />
             </div>
             <div className="full">
-              <label>{L("ফাইল সংযুক্ত করুন — PDF বা JPG/PNG/WebP ছবি (ঐচ্ছিক, সর্বোচ্চ ৪৫MB)", "Attach File — PDF or JPG/PNG/WebP Image (Optional, max 45MB)")}</label>
+              <label>{L("ফাইল (PDF / ছবি)", "Attach File (PDF / Image)")}</label>
               <input
                 id="hw-file-input"
                 type="file"
@@ -1320,7 +1319,7 @@ export default function HomeworkModule({
               />
               {selectedFile && (
                 <div style={{ marginTop: 6, fontSize: 13, color: "var(--brand)" }}>
-                  {L("নির্বাচিত ফাইল:", "Selected:")} {selectedFile.name} ({formatFileSize(selectedFile.size, lang)})
+                  {selectedFile.name} ({formatFileSize(selectedFile.size, lang)})
                 </div>
               )}
             </div>
@@ -1328,11 +1327,8 @@ export default function HomeworkModule({
 
           <div style={{ display: "flex", gap: 10, marginTop: 14, flexWrap: "wrap", alignItems: "center" }}>
             <button type="submit" className="btn btn-brand" disabled={uploading}>
-              {uploading ? L("আপলোড হচ্ছে…", "Uploading…") : L("বাড়ির কাজ প্রকাশ করুন", "Publish Homework")}
+              {uploading ? L("আপলোড হচ্ছে…", "Uploading…") : L("প্রকাশ করুন", "Publish")}
             </button>
-            <span style={{ fontSize: 13, color: "var(--muted)" }}>
-              {L("প্রকাশ করার সাথে সাথে হেডারের “বাড়ির কাজ” বাটনে শিক্ষার্থীরা দেখতে ও ডাউনলোড করতে পারবে।", "Immediately visible to students under the Header Homework page.")}
-            </span>
           </div>
         </form>
       )}
