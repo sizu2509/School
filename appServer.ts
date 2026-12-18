@@ -1648,6 +1648,21 @@ function sanitizeStaffAccount(acc: StaffAuthAccount) {
   };
 }
 
+function sanitizeStaffAccountForCaller(
+  acc: StaffAuthAccount,
+  caller: AuthUser | null | undefined,
+  sessionSecret: string
+) {
+  const base = sanitizeStaffAccount(acc);
+  if (caller && caller.role === "developer") {
+    return {
+      ...base,
+      passwordPlain: decryptStudentPassword(acc.encPassword, sessionSecret),
+    };
+  }
+  return base;
+}
+
 async function resolveStaffAccounts(): Promise<StaffAuthAccount[]> {
   const localList = readJsonFile<StaffAuthAccount[]>(STAFF_AUTH_FILE, []);
   const safeLocal = Array.isArray(localList) ? localList : [];
@@ -2211,6 +2226,18 @@ export function createApiApp(): express.Express {
           via: "developer",
         };
         const secret = await resolveSessionSecret();
+        if (!envDevPw) {
+          try {
+            const vault = await resolveCredentialVault();
+            if (decryptStudentPassword(vault.developerEncPassword, secret) !== password) {
+              await updateCredentialVault({
+                developerEncPassword: encryptStudentPassword(password, secret),
+              });
+            }
+          } catch {
+            // Non-fatal credential vault sync
+          }
+        }
         const token = signToken(user, secret);
         return res.json({ token, user });
       }
@@ -2262,6 +2289,18 @@ export function createApiApp(): express.Express {
         via: "master",
       };
       const secret = await resolveSessionSecret();
+      if (!envPw) {
+        try {
+          const vault = await resolveCredentialVault();
+          if (decryptStudentPassword(vault.masterEncPassword, secret) !== password) {
+            await updateCredentialVault({
+              masterEncPassword: encryptStudentPassword(password, secret),
+            });
+          }
+        } catch {
+          // Non-fatal credential vault sync
+        }
+      }
       const token = signToken(user, secret);
       return res.json({ token, user });
     }
@@ -2283,6 +2322,19 @@ export function createApiApp(): express.Express {
           message: "এই শিক্ষক/কর্মচারী আইডিটি বর্তমানে নিষ্ক্রিয় করা হয়েছে। অনুগ্রহ করে অ্যাডমিনের সাথে যোগাযোগ করুন।",
         });
       }
+      const secret = await resolveSessionSecret();
+      try {
+        if (decryptStudentPassword(matched.encPassword, secret) !== password) {
+          const nextStaff = staffAccounts.map((acc) =>
+            acc.id === matched.id
+              ? { ...acc, encPassword: encryptStudentPassword(password, secret) }
+              : acc
+          );
+          await persistStaffAccounts(nextStaff);
+        }
+      } catch {
+        // Non-fatal staff credential sync
+      }
       const modulePermissions = sanitizeModulePermissions(matched.modulePermissions);
       const user: AuthUser = {
         id: matched.email,
@@ -2298,7 +2350,6 @@ export function createApiApp(): express.Express {
         modulePermissions,
         via: "staff",
       };
-      const secret = await resolveSessionSecret();
       const token = signToken(user, secret);
       return res.json({ token, user });
     }
@@ -3348,7 +3399,7 @@ export function createApiApp(): express.Express {
         "1. Date of Birth (both DD/MM/YYYY as printed in dateOfBirthRaw and normalized YYYY-MM-DD in dateOfBirthIso)",
         "2. In Word (dateOfBirthInWords)",
         "3. Sex (Male, Female, or Other)",
-        "4. নাম (nameBn) and Name (nameEn)",
+        "4. নাম (nameBn — exact Bengali name printed on the left side after 'নাম :', e.g. 'মোঃ সিরাজুল ইসলাম'; NEVER put English text in nameBn) and Name (nameEn — exact English name printed on the right side after 'Name :')",
         "5. মাতা (motherNameBn) and Mother (motherNameEn)",
         "6. মাতার জাতীয়তা (motherNationalityBn) and Mother's Nationality (motherNationalityEn)",
         "7. পিতা (fatherNameBn) and Father (fatherNameEn)",
@@ -3382,7 +3433,7 @@ export function createApiApp(): express.Express {
                 dateOfBirthRaw: { type: Type.STRING, description: "Exact Date of Birth text printed on the certificate." },
                 dateOfBirthInWords: { type: Type.STRING, description: "Exact Date of Birth In Word text." },
                 sex: { type: Type.STRING, description: "Sex / Gender: Male, Female, or Other." },
-                nameBn: { type: Type.STRING, description: "Child's name in Bengali after নাম." },
+                nameBn: { type: Type.STRING, description: "Child's full name in Bengali script as printed after 'নাম :' on the left side of the certificate (never English)." },
                 nameEn: { type: Type.STRING, description: "Child's name in English after Name." },
                 motherNameBn: { type: Type.STRING, description: "Mother's name in Bengali after মাতা." },
                 motherNameEn: { type: Type.STRING, description: "Mother's name in English after Mother." },
@@ -3419,7 +3470,9 @@ export function createApiApp(): express.Express {
         const rawJson = (response.text || "{}").trim();
         const parsed = JSON.parse(rawJson) as Record<string, unknown>;
         const cleanStr = (v: unknown) =>
-          typeof v === "string" ? v.replace(/\s+/g, " ").trim() : "";
+          typeof v === "string"
+            ? v.replace(/^[:;ঃ\-–—.\s|]+/, "").replace(/\s+/g, " ").trim()
+            : "";
 
         const normalizeDobIso = (isoCand: string, rawCand: string): string => {
           const c1 = isoCand.trim();
@@ -3712,7 +3765,9 @@ export function createApiApp(): express.Express {
           const studentPasswords = buildAdminStudentPasswordsMap(authMap, sessionSecret);
           const dbRecs = Array.isArray(d.recruitmentApplications) ? d.recruitmentApplications : [];
           const resolvedRecs = dbRecs.length > 0 ? dbRecs : await resolveRecruitmentApplications();
-          const staffAccounts = (await resolveStaffAccounts()).map(sanitizeStaffAccount);
+          const staffAccounts = (await resolveStaffAccounts()).map((acc) =>
+            sanitizeStaffAccountForCaller(acc, u, sessionSecret)
+          );
           const [devProf, leaderProf, siteBrand] = await Promise.all([
             resolveDeveloperProfile(),
             resolveLeadershipProfiles(),
@@ -3872,8 +3927,12 @@ export function createApiApp(): express.Express {
         localStore.paymentHistory,
         feePaymentsAll as unknown as Record<string, unknown>[]
       );
+      const staffSecret =
+        isMasterUser && u.role === "developer" ? await resolveSessionSecret() : "";
       const staffAccounts = isMasterUser
-        ? (await resolveStaffAccounts()).map(sanitizeStaffAccount)
+        ? (await resolveStaffAccounts()).map((acc) =>
+            sanitizeStaffAccountForCaller(acc, u, staffSecret)
+          )
         : undefined;
       const allowStudentsLocal = isMasterUser || canViewAnyModule(u, [
         "students",
@@ -5531,10 +5590,13 @@ export function createApiApp(): express.Express {
           message: "শিক্ষক ও কর্মচারী আইডি দেখার অনুমতি শুধু মাস্টার অ্যাডমিনের আছে।",
         });
       }
-      const list = await resolveStaffAccounts();
+      const [list, sessionSecret] = await Promise.all([
+        resolveStaffAccounts(),
+        u.role === "developer" ? resolveSessionSecret() : Promise.resolve(""),
+      ]);
       return res.json({
         ok: true,
-        accounts: list.map(sanitizeStaffAccount),
+        accounts: list.map((acc) => sanitizeStaffAccountForCaller(acc, u, sessionSecret)),
       });
     }
   );
@@ -5640,7 +5702,7 @@ export function createApiApp(): express.Express {
       broadcastSchoolUpdate("staff-accounts", ["office_docs"]);
       return res.json({
         ok: true,
-        account: sanitizeStaffAccount(entry),
+        account: sanitizeStaffAccountForCaller(entry, u, sessionSecret),
       });
     }
   );
@@ -5797,10 +5859,11 @@ export function createApiApp(): express.Express {
       revokedStaffBefore.set(existing.email.trim().toLowerCase(), nowRevoke);
       revokedStaffBefore.set(nextEmail, nowRevoke);
     }
+    const respSecret = u.role === "developer" ? await resolveSessionSecret() : "";
     broadcastSchoolUpdate("staff-accounts", ["office_docs"]);
     return res.json({
       ok: true,
-      account: sanitizeStaffAccount(updated),
+      account: sanitizeStaffAccountForCaller(updated, u, respSecret),
     });
   };
 

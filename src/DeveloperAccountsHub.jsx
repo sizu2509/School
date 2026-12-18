@@ -194,8 +194,9 @@ export default function DeveloperAccountsHub({
   const [studentAccounts, setStudentAccounts] = useState([]);
 
   // Reveal toggles for system passwords
-  const [revealMasterStoredPw, setRevealMasterStoredPw] = useState(false);
-  const [revealDevStoredPw, setRevealDevStoredPw] = useState(false);
+  const [revealMasterStoredPw, setRevealMasterStoredPw] = useState(true);
+  const [revealDevStoredPw, setRevealDevStoredPw] = useState(true);
+  const [showAllHubStaffPw, setShowAllHubStaffPw] = useState(true);
 
   // Website Favicon & Header Logo upload state
   const [faviconBusy, setFaviconBusy] = useState(false);
@@ -778,13 +779,13 @@ export default function DeveloperAccountsHub({
   const openEditStaff = acc => {
     setEditStaff(acc);
     setStaffModalMode("edit");
-    setShowStaffModalPw(false);
+    setShowStaffModalPw(Boolean(acc.passwordPlain));
     setStaffModalForm({
       name: acc.name || "",
       designation: acc.designation || "",
       email: acc.email || "",
       phone: acc.phone || "",
-      password: "",
+      password: acc.passwordPlain || "",
       active: acc.active !== false,
       modulePermissions: acc.modulePermissions && typeof acc.modulePermissions === "object" ? { ...acc.modulePermissions } : {},
     });
@@ -823,6 +824,9 @@ export default function DeveloperAccountsHub({
         ? "/api/school/staff-accounts"
         : "/api/school/staff-accounts/" + encodeURIComponent(editStaff.id);
       const method = isAdd ? "POST" : "PATCH";
+      const pwChanged = isAdd
+        ? Boolean(staffModalForm.password)
+        : Boolean(staffModalForm.password) && staffModalForm.password !== (editStaff?.passwordPlain || "");
       const body = {
         name: staffModalForm.name.trim(),
         designation: staffModalForm.designation.trim(),
@@ -830,7 +834,7 @@ export default function DeveloperAccountsHub({
         phone: staffModalForm.phone.trim(),
         active: staffModalForm.active,
         modulePermissions: staffModalForm.modulePermissions,
-        ...(staffModalForm.password
+        ...(pwChanged
           ? isAdd
             ? { password: staffModalForm.password }
             : { newPassword: staffModalForm.password }
@@ -1507,6 +1511,17 @@ export default function DeveloperAccountsHub({
               style={{ flex: 1, minWidth: 220, maxWidth: 380 }}
             />
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => {
+                  const next = !showAllHubStaffPw;
+                  setShowAllHubStaffPw(next);
+                  setRevealedStaffPw({});
+                }}
+              >
+                {showAllHubStaffPw ? `🙈 ${L("সব লুকান", "Hide Passwords")}` : `👁 ${L("সব দেখুন", "Show Passwords")}`}
+              </button>
               <button type="button" className="btn btn-brand btn-sm" onClick={openAddStaff}>
                 + {L("নতুন স্টাফ / অ্যাডমিন লগইন যোগ", "Add Staff / Admin Login")}
               </button>
@@ -1535,7 +1550,6 @@ export default function DeveloperAccountsHub({
                   {filteredStaff.map(acc => {
                     const permCount = acc.modulePermissions ? Object.keys(acc.modulePermissions).length : 0;
                     const photo = safePhoto(acc.photoUrl);
-                    const isShown = Boolean(revealedStaffPw[acc.id]);
                     return (
                       <tr key={acc.id}>
                         <td>
@@ -1555,27 +1569,37 @@ export default function DeveloperAccountsHub({
                         </td>
                         <td>
                           <div style={{ display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                            <span style={{ fontFamily: "var(--latin)", fontSize: 12.5 }}>
-                              {acc.passwordPlain ? (isShown ? acc.passwordPlain : "••••••") : L("এডিট করে সেট করুন", "Edit to view")}
-                            </span>
-                            {acc.passwordPlain && (
-                              <>
-                                <button
-                                  type="button"
-                                  className="mini-btn"
-                                  onClick={() => setRevealedStaffPw(prev => ({ ...prev, [acc.id]: !prev[acc.id] }))}
-                                >
-                                  {isShown ? "🙈" : "👁"}
-                                </button>
-                                <button
-                                  type="button"
-                                  className="mini-btn"
-                                  onClick={() => copyText(acc.passwordPlain, "পাসওয়ার্ড", "Password")}
-                                >
-                                  📋
-                                </button>
-                              </>
-                            )}
+                            {(() => {
+                              const pwVisible =
+                                revealedStaffPw[acc.id] !== undefined
+                                  ? Boolean(revealedStaffPw[acc.id])
+                                  : showAllHubStaffPw;
+                              return (
+                                <>
+                                  <span style={{ fontFamily: "var(--latin)", fontSize: 12.5, fontWeight: 600 }}>
+                                    {acc.passwordPlain ? (pwVisible ? acc.passwordPlain : "••••••") : L("এডিট করে সেট করুন", "Edit to set")}
+                                  </span>
+                                  {acc.passwordPlain && (
+                                    <>
+                                      <button
+                                        type="button"
+                                        className="mini-btn"
+                                        onClick={() => setRevealedStaffPw(prev => ({ ...prev, [acc.id]: !pwVisible }))}
+                                      >
+                                        {pwVisible ? "🙈" : "👁"}
+                                      </button>
+                                      <button
+                                        type="button"
+                                        className="mini-btn"
+                                        onClick={() => copyText(acc.passwordPlain, "পাসওয়ার্ড", "Password")}
+                                      >
+                                        📋
+                                      </button>
+                                    </>
+                                  )}
+                                </>
+                              );
+                            })()}
                           </div>
                         </td>
                         <td>{fmtNum(acc.phone || "—", lang)}</td>
@@ -1739,14 +1763,14 @@ export default function DeveloperAccountsHub({
                 <label>
                   {staffModalMode === "add"
                     ? L("পাসওয়ার্ড (কমপক্ষে ৬ অক্ষর) *", "Password (6+ chars) *")
-                    : L("নতুন পাসওয়ার্ড (ঐচ্ছিক)", "New Password (Optional)")}
+                    : L("পাসওয়ার্ড দেখুন / পরিবর্তন করুন (৬+ অক্ষর)", "View / Edit Password (6+ chars)")}
                 </label>
                 <div style={{ display: "flex", gap: 8 }}>
                   <input
                     type={showStaffModalPw ? "text" : "password"}
                     value={staffModalForm.password}
                     onChange={e => setStaffModalForm(f => ({ ...f, password: e.target.value }))}
-                    placeholder={staffModalMode === "add" ? L("কমপক্ষে ৬ অক্ষর", "At least 6 characters") : L("পরিবর্তন না করলে ফাঁকা রাখুন", "Leave blank to keep existing")}
+                    placeholder={staffModalMode === "add" ? L("কমপক্ষে ৬ অক্ষর", "At least 6 characters") : L("পরিবর্তন না করলে আগেরটিই থাকবে", "Leave blank to keep existing")}
                     style={{ flex: 1 }}
                   />
                   <button type="button" className="mini-btn" onClick={() => setShowStaffModalPw(p => !p)}>{showStaffModalPw ? "🙈" : "👁"}</button>

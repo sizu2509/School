@@ -61,7 +61,7 @@ async function preprocessBirthCertCanvas(dataUrl, opts = {}) {
 function cleanFieldVal(s) {
   return String(s || "")
     .normalize("NFC")
-    .replace(/^[:;\-–—.\s|]+/, "")
+    .replace(/^[:;ঃ\-–—.\s|]+/, "")
     .replace(/\s+/g, " ")
     .trim();
 }
@@ -140,7 +140,7 @@ export function parseBangladeshBirthCertFromBlocks(blocks, imgWidth) {
 
   const enAnchors = words.filter(
     (w) =>
-      /^(Name|Mother|Father|Permanent)$/i.test(w.text) &&
+      /^(Name|Mother|Father|Permanent)($|[:;.\-–—|])/i.test(w.text) &&
       w.bbox.x0 > imgWidth * 0.34 &&
       w.bbox.x0 < imgWidth * 0.74
   );
@@ -148,7 +148,7 @@ export function parseBangladeshBirthCertFromBlocks(blocks, imgWidth) {
     ? Math.min(...enAnchors.map((w) => w.bbox.x0)) - 10
     : Math.round(imgWidth * 0.48);
 
-  const bodyAnchors = words.filter((w) => /^(নাম|Name)$/i.test(w.text));
+  const bodyAnchors = words.filter((w) => /^(নাম|Name)($|[:;ঃ.\-–—|])/i.test(w.text));
   const bodyStartY = bodyAnchors.length
     ? Math.min(...bodyAnchors.map((w) => w.bbox.y0)) - 14
     : 0;
@@ -202,30 +202,46 @@ export function parseBangladeshBirthCertFromBlocks(blocks, imgWidth) {
   let birthPlaceBn = "";
   let permanentAddressBn = "";
 
+  const isBnFieldHeader = (t) =>
+    /^[:;\s|]*(নাম|মাতা|মাতার\s*জাত|পিতা|পিতার\s*জাত|জন্মস্থান|স্থায়ী)(?=$|[\s:;ঃ.\-–—|])/.test(t);
+
   for (let i = 0; i < leftLineObjs.length; i++) {
     const obj = leftLineObjs[i];
     const ln = obj.text;
     if (isCertFooterLine(ln) && !/স্থায়ী/.test(ln)) break;
-    if (!nameBn && (/^নাম\b/.test(ln) || /^নাম\s*[:;]/.test(ln))) {
-      nameBn = cleanFieldVal(ln.replace(/^নাম\s*[:;\-]?/, ""));
+    const takeLineOrNext = (strippedVal) => {
+      if (strippedVal) return strippedVal;
+      const nextObj = leftLineObjs[i + 1];
+      if (
+        nextObj &&
+        !isBnFieldHeader(nextObj.text) &&
+        !isCertFooterLine(nextObj.text) &&
+        nextObj.y0 - obj.y1 <= Math.max(24, obj.h * 2)
+      ) {
+        return cleanFieldVal(nextObj.text);
+      }
+      return "";
+    };
+    if (!nameBn && /^[:;\s|]*নাম(?=$|[\s:;ঃ.\-–—|])/.test(ln)) {
+      nameBn = takeLineOrNext(cleanFieldVal(ln.replace(/^[:;\s|]*নাম\s*[:;ঃ\-–—.]?/, "")));
     } else if (/মাতার\s*জাত/.test(ln)) {
-      motherNatBn = cleanFieldVal(ln.replace(/.*মাতার\s*জাত[^\s:]*\s*[:;\-]?/, ""));
+      motherNatBn = cleanFieldVal(ln.replace(/.*মাতার\s*জাত[^\s:]*\s*[:;ঃ\-–—.]?/, ""));
     } else if (/পিতার\s*জাত/.test(ln)) {
-      fatherNatBn = cleanFieldVal(ln.replace(/.*পিতার\s*জাত[^\s:]*\s*[:;\-]?/, ""));
-    } else if (!motherNameBn && (/^মাতা\b/.test(ln) || /^মাতা\s*[:;]/.test(ln))) {
-      motherNameBn = cleanFieldVal(ln.replace(/^মাতা\s*[:;\-]?/, ""));
-    } else if (!fatherNameBn && (/^পিতা\b/.test(ln) || /^পিতা\s*[:;]/.test(ln))) {
-      fatherNameBn = cleanFieldVal(ln.replace(/^পিতা\s*[:;\-]?/, ""));
+      fatherNatBn = cleanFieldVal(ln.replace(/.*পিতার\s*জাত[^\s:]*\s*[:;ঃ\-–—.]?/, ""));
+    } else if (!motherNameBn && /^[:;\s|]*মাতা(?=$|[\s:;ঃ.\-–—|])/.test(ln)) {
+      motherNameBn = takeLineOrNext(cleanFieldVal(ln.replace(/^[:;\s|]*মাতা\s*[:;ঃ\-–—.]?/, "")));
+    } else if (!fatherNameBn && /^[:;\s|]*পিতা(?=$|[\s:;ঃ.\-–—|])/.test(ln)) {
+      fatherNameBn = takeLineOrNext(cleanFieldVal(ln.replace(/^[:;\s|]*পিতা\s*[:;ঃ\-–—.]?/, "")));
     } else if (!birthPlaceBn && /জন্মস্থান/.test(ln)) {
-      birthPlaceBn = cleanFieldVal(ln.replace(/.*জন্মস্থান\s*[:;\-]?/, ""));
+      birthPlaceBn = takeLineOrNext(cleanFieldVal(ln.replace(/.*জন্মস্থান\s*[:;ঃ\-–—.]?/, "")));
     } else if (/স্থায়ী\s*ঠিকানা|স্থায়ী/.test(ln)) {
       const rest = [
-        stripCertFooterTail(cleanFieldVal(ln.replace(/.*স্থায়ী(\s*ঠিকানা)?\s*[:;\-]?/, ""))),
+        stripCertFooterTail(cleanFieldVal(ln.replace(/.*স্থায়ী(\s*ঠিকানা)?\s*[:;ঃ\-–—.]?/, ""))),
       ];
       let prevObj = obj;
       for (let j = i + 1; j < leftLineObjs.length; j++) {
         const nextObj = leftLineObjs[j];
-        if (/^(নাম|মাতা|পিতা|জন্মস্থান)/.test(nextObj.text)) break;
+        if (isBnFieldHeader(nextObj.text)) break;
         if (nextObj.y0 - prevObj.y1 > Math.max(28, prevObj.h * 2.4)) break;
         const hadFooter = isCertFooterLine(nextObj.text);
         const sub = stripCertFooterTail(cleanFieldVal(nextObj.text));
@@ -326,13 +342,17 @@ export async function scanBirthCertificateLocally(dataUrl) {
     const countPopulated = (obj) =>
       Object.values(obj || {}).filter((v) => typeof v === "string" && v.trim().length > 0).length;
 
-    if (countPopulated(fields) < 3) {
+    if (countPopulated(fields) < 3 || !fields.nameBn) {
       const pass2 = await preprocessBirthCertCanvas(dataUrl, { lumCutoff: 162, satCutoff: 68 });
       const res2 = await worker.recognize(pass2.cleanDataUrl, {}, { blocks: true });
       const fields2 = parseBangladeshBirthCertFromBlocks(res2?.data?.blocks, pass2.width);
-      if (countPopulated(fields2) > countPopulated(fields)) {
-        fields = fields2;
+      const merged = { ...fields };
+      for (const [k, v] of Object.entries(fields2 || {})) {
+        if (!String(merged[k] || "").trim() && String(v || "").trim()) {
+          merged[k] = v;
+        }
       }
+      fields = countPopulated(fields2) > countPopulated(fields) ? { ...merged, ...Object.fromEntries(Object.entries(fields2).filter(([, v]) => String(v || "").trim())) } : merged;
     }
 
     const ok = countPopulated(fields) >= 2 || Boolean(fields.nameBn || fields.nameEn || fields.dob);

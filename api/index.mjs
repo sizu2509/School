@@ -5581,6 +5581,16 @@ function sanitizeStaffAccount(acc) {
     updatedAt: acc.updatedAt
   };
 }
+function sanitizeStaffAccountForCaller(acc, caller, sessionSecret) {
+  const base = sanitizeStaffAccount(acc);
+  if (caller && caller.role === "developer") {
+    return {
+      ...base,
+      passwordPlain: decryptStudentPassword(acc.encPassword, sessionSecret)
+    };
+  }
+  return base;
+}
 async function resolveStaffAccounts() {
   const localList = readJsonFile(STAFF_AUTH_FILE, []);
   const safeLocal = Array.isArray(localList) ? localList : [];
@@ -6036,6 +6046,17 @@ function createApiApp() {
           via: "developer"
         };
         const secret = await resolveSessionSecret();
+        if (!envDevPw) {
+          try {
+            const vault = await resolveCredentialVault();
+            if (decryptStudentPassword(vault.developerEncPassword, secret) !== password) {
+              await updateCredentialVault({
+                developerEncPassword: encryptStudentPassword(password, secret)
+              });
+            }
+          } catch {
+          }
+        }
         const token = signToken(user, secret);
         return res.json({ token, user });
       }
@@ -6078,6 +6099,17 @@ function createApiApp() {
         via: "master"
       };
       const secret = await resolveSessionSecret();
+      if (!envPw) {
+        try {
+          const vault = await resolveCredentialVault();
+          if (decryptStudentPassword(vault.masterEncPassword, secret) !== password) {
+            await updateCredentialVault({
+              masterEncPassword: encryptStudentPassword(password, secret)
+            });
+          }
+        } catch {
+        }
+      }
       const token = signToken(user, secret);
       return res.json({ token, user });
     }
@@ -6098,6 +6130,16 @@ function createApiApp() {
           message: "\u098F\u0987 \u09B6\u09BF\u0995\u09CD\u09B7\u0995/\u0995\u09B0\u09CD\u09AE\u099A\u09BE\u09B0\u09C0 \u0986\u0987\u09A1\u09BF\u099F\u09BF \u09AC\u09B0\u09CD\u09A4\u09AE\u09BE\u09A8\u09C7 \u09A8\u09BF\u09B7\u09CD\u0995\u09CD\u09B0\u09BF\u09AF\u09BC \u0995\u09B0\u09BE \u09B9\u09AF\u09BC\u09C7\u099B\u09C7\u0964 \u0985\u09A8\u09C1\u0997\u09CD\u09B0\u09B9 \u0995\u09B0\u09C7 \u0985\u09CD\u09AF\u09BE\u09A1\u09AE\u09BF\u09A8\u09C7\u09B0 \u09B8\u09BE\u09A5\u09C7 \u09AF\u09CB\u0997\u09BE\u09AF\u09CB\u0997 \u0995\u09B0\u09C1\u09A8\u0964"
         });
       }
+      const secret = await resolveSessionSecret();
+      try {
+        if (decryptStudentPassword(matched.encPassword, secret) !== password) {
+          const nextStaff = staffAccounts.map(
+            (acc) => acc.id === matched.id ? { ...acc, encPassword: encryptStudentPassword(password, secret) } : acc
+          );
+          await persistStaffAccounts(nextStaff);
+        }
+      } catch {
+      }
       const modulePermissions = sanitizeModulePermissions(matched.modulePermissions);
       const user = {
         id: matched.email,
@@ -6113,7 +6155,6 @@ function createApiApp() {
         modulePermissions,
         via: "staff"
       };
-      const secret = await resolveSessionSecret();
       const token = signToken(user, secret);
       return res.json({ token, user });
     }
@@ -6992,7 +7033,7 @@ function createApiApp() {
         "1. Date of Birth (both DD/MM/YYYY as printed in dateOfBirthRaw and normalized YYYY-MM-DD in dateOfBirthIso)",
         "2. In Word (dateOfBirthInWords)",
         "3. Sex (Male, Female, or Other)",
-        "4. \u09A8\u09BE\u09AE (nameBn) and Name (nameEn)",
+        "4. \u09A8\u09BE\u09AE (nameBn \u2014 exact Bengali name printed on the left side after '\u09A8\u09BE\u09AE :', e.g. '\u09AE\u09CB\u0983 \u09B8\u09BF\u09B0\u09BE\u099C\u09C1\u09B2 \u0987\u09B8\u09B2\u09BE\u09AE'; NEVER put English text in nameBn) and Name (nameEn \u2014 exact English name printed on the right side after 'Name :')",
         "5. \u09AE\u09BE\u09A4\u09BE (motherNameBn) and Mother (motherNameEn)",
         "6. \u09AE\u09BE\u09A4\u09BE\u09B0 \u099C\u09BE\u09A4\u09C0\u09AF\u09BC\u09A4\u09BE (motherNationalityBn) and Mother's Nationality (motherNationalityEn)",
         "7. \u09AA\u09BF\u09A4\u09BE (fatherNameBn) and Father (fatherNameEn)",
@@ -7025,7 +7066,7 @@ function createApiApp() {
                 dateOfBirthRaw: { type: Type.STRING, description: "Exact Date of Birth text printed on the certificate." },
                 dateOfBirthInWords: { type: Type.STRING, description: "Exact Date of Birth In Word text." },
                 sex: { type: Type.STRING, description: "Sex / Gender: Male, Female, or Other." },
-                nameBn: { type: Type.STRING, description: "Child's name in Bengali after \u09A8\u09BE\u09AE." },
+                nameBn: { type: Type.STRING, description: "Child's full name in Bengali script as printed after '\u09A8\u09BE\u09AE :' on the left side of the certificate (never English)." },
                 nameEn: { type: Type.STRING, description: "Child's name in English after Name." },
                 motherNameBn: { type: Type.STRING, description: "Mother's name in Bengali after \u09AE\u09BE\u09A4\u09BE." },
                 motherNameEn: { type: Type.STRING, description: "Mother's name in English after Mother." },
@@ -7059,7 +7100,7 @@ function createApiApp() {
         }
         const rawJson = (response.text || "{}").trim();
         const parsed = JSON.parse(rawJson);
-        const cleanStr = (v) => typeof v === "string" ? v.replace(/\s+/g, " ").trim() : "";
+        const cleanStr = (v) => typeof v === "string" ? v.replace(/^[:;ঃ\-–—.\s|]+/, "").replace(/\s+/g, " ").trim() : "";
         const normalizeDobIso = (isoCand, rawCand) => {
           const c1 = isoCand.trim();
           if (/^\d{4}-\d{2}-\d{2}$/.test(c1)) return c1;
@@ -7303,7 +7344,9 @@ function createApiApp() {
           const studentPasswords = buildAdminStudentPasswordsMap(authMap, sessionSecret);
           const dbRecs2 = Array.isArray(d.recruitmentApplications) ? d.recruitmentApplications : [];
           const resolvedRecs2 = dbRecs2.length > 0 ? dbRecs2 : await resolveRecruitmentApplications();
-          const staffAccounts2 = (await resolveStaffAccounts()).map(sanitizeStaffAccount);
+          const staffAccounts2 = (await resolveStaffAccounts()).map(
+            (acc) => sanitizeStaffAccountForCaller(acc, u, sessionSecret)
+          );
           const [devProf2, leaderProf2, siteBrand2] = await Promise.all([
             resolveDeveloperProfile(),
             resolveLeadershipProfiles(),
@@ -7454,7 +7497,10 @@ function createApiApp() {
         localStore.paymentHistory,
         feePaymentsAll
       );
-      const staffAccounts = isMasterUser ? (await resolveStaffAccounts()).map(sanitizeStaffAccount) : void 0;
+      const staffSecret = isMasterUser && u.role === "developer" ? await resolveSessionSecret() : "";
+      const staffAccounts = isMasterUser ? (await resolveStaffAccounts()).map(
+        (acc) => sanitizeStaffAccountForCaller(acc, u, staffSecret)
+      ) : void 0;
       const allowStudentsLocal = isMasterUser || canViewAnyModule(u, [
         "students",
         "attendance",
@@ -8823,10 +8869,13 @@ function createApiApp() {
           message: "\u09B6\u09BF\u0995\u09CD\u09B7\u0995 \u0993 \u0995\u09B0\u09CD\u09AE\u099A\u09BE\u09B0\u09C0 \u0986\u0987\u09A1\u09BF \u09A6\u09C7\u0996\u09BE\u09B0 \u0985\u09A8\u09C1\u09AE\u09A4\u09BF \u09B6\u09C1\u09A7\u09C1 \u09AE\u09BE\u09B8\u09CD\u099F\u09BE\u09B0 \u0985\u09CD\u09AF\u09BE\u09A1\u09AE\u09BF\u09A8\u09C7\u09B0 \u0986\u099B\u09C7\u0964"
         });
       }
-      const list = await resolveStaffAccounts();
+      const [list, sessionSecret] = await Promise.all([
+        resolveStaffAccounts(),
+        u.role === "developer" ? resolveSessionSecret() : Promise.resolve("")
+      ]);
       return res.json({
         ok: true,
-        accounts: list.map(sanitizeStaffAccount)
+        accounts: list.map((acc) => sanitizeStaffAccountForCaller(acc, u, sessionSecret))
       });
     }
   );
@@ -8925,7 +8974,7 @@ function createApiApp() {
       broadcastSchoolUpdate("staff-accounts", ["office_docs"]);
       return res.json({
         ok: true,
-        account: sanitizeStaffAccount(entry)
+        account: sanitizeStaffAccountForCaller(entry, u, sessionSecret)
       });
     }
   );
@@ -9056,10 +9105,11 @@ function createApiApp() {
       revokedStaffBefore.set(existing.email.trim().toLowerCase(), nowRevoke);
       revokedStaffBefore.set(nextEmail, nowRevoke);
     }
+    const respSecret = u.role === "developer" ? await resolveSessionSecret() : "";
     broadcastSchoolUpdate("staff-accounts", ["office_docs"]);
     return res.json({
       ok: true,
-      account: sanitizeStaffAccount(updated)
+      account: sanitizeStaffAccountForCaller(updated, u, respSecret)
     });
   };
   app2.patch(

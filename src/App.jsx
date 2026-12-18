@@ -4447,8 +4447,18 @@ function AdmissionModal({ close, submit, showCost, costTypes, classList, classes
 
   const applyScannedFields = x => {
     const isoDob = /^\d{4}-\d{2}-\d{2}$/.test(String(x.dob || "")) ? x.dob : "";
+    const cleanScannedBn = val => {
+      const s = String(val || "").replace(/^[:;\-–—.\s|]+/, "").replace(/\s+/g, " ").trim();
+      if (!s) return "";
+      if (/^[A-Za-z0-9\s.,'’\-()]+$/.test(s)) return "";
+      return s;
+    };
+    const scannedNameBn = cleanScannedBn(x.nameBn);
+    const scannedMotherBn = cleanScannedBn(x.motherNameBn);
+    const scannedFatherBn = cleanScannedBn(x.fatherNameBn);
+    const scannedBirthPlaceBn = cleanScannedBn(x.birthPlaceBn);
     setF(prev => {
-      const nextGuardianAuto = x.fatherNameBn || x.fatherNameEn || x.motherNameBn || x.motherNameEn || "";
+      const nextGuardianAuto = scannedFatherBn || scannedMotherBn || x.fatherNameEn || x.motherNameEn || "";
       const prevGuardianWasAuto = !prev.guardian || prev.guardian === prev.fatherName || prev.guardian === prev.fatherNameEn || prev.guardian === prev.motherName || prev.guardian === prev.motherNameEn;
       const nextAddrAuto = x.permanentAddressEn || x.permanentAddressBn || "";
       const prevAddrWasAuto = !prev.address || prev.address === prev.presentAddress || prev.address === prev.permanentAddressEn;
@@ -4456,16 +4466,16 @@ function AdmissionModal({ close, submit, showCost, costTypes, classList, classes
       const nextPresentAddr = nextAddrAuto || prev.presentAddress;
       return {
         ...prev,
-        name: x.nameBn || x.nameEn || prev.name,
+        name: scannedNameBn || prev.name,
         nameEn: x.nameEn || prev.nameEn,
         dob: isoDob || prev.dob,
         gender: x.gender || prev.gender,
-        motherName: x.motherNameBn || x.motherNameEn || prev.motherName,
+        motherName: scannedMotherBn || prev.motherName,
         motherNameEn: x.motherNameEn || prev.motherNameEn,
         nationality: nextNationality,
-        fatherName: x.fatherNameBn || x.fatherNameEn || prev.fatherName,
+        fatherName: scannedFatherBn || prev.fatherName,
         fatherNameEn: x.fatherNameEn || prev.fatherNameEn,
-        birthPlace: x.birthPlaceBn || x.birthPlaceEn || prev.birthPlace,
+        birthPlace: scannedBirthPlaceBn || prev.birthPlace,
         birthPlaceEn: x.birthPlaceEn || prev.birthPlaceEn,
         presentAddress: nextPresentAddr,
         permanentAddressEn: sameAsPresent ? nextPresentAddr : (x.permanentAddressEn || nextAddrAuto || prev.permanentAddressEn),
@@ -4733,8 +4743,8 @@ function AdmissionModal({ close, submit, showCost, costTypes, classList, classes
           <div className="adm-sec-title">{L("জন্ম নিবন্ধন অনুযায়ী শিক্ষার্থীর তথ্য", "Student Details (from Birth Certificate)")}</div>
 
           <div>
-            <label>{L("শিক্ষার্থীর নাম (বাংলা) *", "Student Name (Bangla / Full) *")}</label>
-            <input value={f.name} onChange={set("name")} required placeholder={L("যেমন: মো: সিরাজুল ইসলাম", "e.g. মো: সিরাজুল ইসলাম")} />
+            <label>{L("নাম (বাংলা — জন্ম নিবন্ধন অনুযায়ী) *", "Student Name (Bangla — Birth Certificate) *")}</label>
+            <input value={f.name} onChange={set("name")} required placeholder={L("যেমন: মোঃ সিরাজুল ইসলাম", "e.g. মোঃ সিরাজুল ইসলাম")} />
           </div>
           <div>
             <label>{L("শিক্ষার্থীর নাম (ইংরেজি)", "Name (English)")}</label>
@@ -13004,6 +13014,8 @@ function Console({
               teachers={data.teachers || []}
               employees={data.employees || []}
               authToken={authToken}
+              isDeveloper={isDeveloper}
+              onBackToDeveloper={isDeveloper ? () => setMod("developer") : undefined}
               onAccountsChange={onStaffAccountsChange}
               toast={toast}
             />
