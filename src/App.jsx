@@ -11080,70 +11080,146 @@ function Console({
 
             {filteredTeachers.length === 0
               ? <div className="card empty"><b>{L("কোনো শিক্ষক পাওয়া যায়নি", "No Teachers Found")}</b></div>
-              : <div className="grid3">
-                  {filteredTeachers.map(t => {
-                    const careerTotal = (t.salaryHistory || []).reduce((acc, r) => acc + (+r.basic || 0) + (+r.allowance || 0) + (+r.bonus || 0) - (+r.deduction || 0), 0);
-                    const extraSubs = (t.additionalSubjects || []).filter(s => s && s !== t.subject);
-                    const isTeacherSelected = selectedTeacherIds.includes(t.id);
-                    const toggleTeacherChk = () => {
-                      setSelectedTeacherIds(prev => (prev.includes(t.id) ? prev.filter(id => id !== t.id) : [...prev, t.id]));
-                    };
-                    return (
-                      <div
-                        className={`card teacher-grid-card ${isTeacherSelected ? "is-selected" : ""}`}
-                        key={t.id}
-                        style={{ display: "flex", flexDirection: "column", justifyContent: "space-between", gap: 10 }}
-                        onClick={() => setProfileTeacherId(t.id)}
-                        role="button"
-                        tabIndex={0}
-                        onKeyDown={e => { if (e.key === "Enter" || e.key === " ") setProfileTeacherId(t.id); }}
-                      >
-                        <div>
-                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8, marginBottom: 8 }}>
-                            <div style={{ display: "flex", gap: 12, alignItems: "center", minWidth: 0 }}>
-                              {t.photo
-                                ? <img src={t.photo} alt={t.name} style={{ width: 68, height: 68, borderRadius: "50%", objectFit: "cover", border: "2px solid var(--brand)", flex: "none" }} />
-                                : <div className="stu-ava" style={{ borderRadius: "50%" }}>{t.name.trim().charAt(0)}</div>}
-                              <div style={{ minWidth: 0 }}>
-                                <div style={{ fontSize: "12px", color: "var(--muted)", fontWeight: 600 }}>{t.teacherCode} · {tDesignation(t.designation, lang)}</div>
-                                <h3 style={{ margin: "1px 0 3px", fontSize: 17 }}>{t.name}</h3>
-                                <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
-                                  <span className="sub-badge">{tSubject(t.subject, lang)}</span>
-                                  {extraSubs.slice(0, 2).map(es => (
-                                    <span key={es} className="sub-badge warn">{tSubject(es, lang)}</span>
-                                  ))}
-                                  {extraSubs.length > 2 && <span className="sub-badge warn">+{fmtNum(extraSubs.length - 2, lang)} {L("আরও", "more")}</span>}
+              : <div className="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        {canEditMod("teachers") && (
+                          <th style={{ width: 40 }}>
+                            <input
+                              type="checkbox"
+                              className="promo-chk"
+                              aria-label={L("সব শিক্ষক সিলেক্ট করুন", "Select all teachers")}
+                              checked={allTeachersInViewSelected}
+                              onChange={toggleSelectAllTeachers}
+                            />
+                          </th>
+                        )}
+                        <th style={{ width: 42 }}>#</th>
+                        <th>{L("শিক্ষকের নাম", "Teacher Name")}</th>
+                        <th>{L("বিষয়", "Subject")}</th>
+                        <th>{L("শ্রেণি ও দায়িত্ব", "Classes & Role")}</th>
+                        <th>{L("মোবাইল ও যোগদান", "Phone & Joined")}</th>
+                        <th>{L("বেতন-ভাতা", "Salary")}</th>
+                        <th>{L("অবস্থা", "Status")}</th>
+                        <th>{L("অ্যাকশন", "Actions")}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filteredTeachers.map((t, idx) => {
+                        const careerTotal = (t.salaryHistory || []).reduce((acc, r) => acc + (+r.basic || 0) + (+r.allowance || 0) + (+r.bonus || 0) - (+r.deduction || 0), 0);
+                        const extraSubs = (t.additionalSubjects || []).filter(s => s && s !== t.subject);
+                        const isTeacherSelected = selectedTeacherIds.includes(t.id);
+                        const toggleTeacherChk = () => {
+                          setSelectedTeacherIds(prev => (prev.includes(t.id) ? prev.filter(id => id !== t.id) : [...prev, t.id]));
+                        };
+                        return (
+                          <tr
+                            key={t.id}
+                            style={isTeacherSelected && canEditMod("teachers") ? { background: "var(--brand-soft)" } : undefined}
+                          >
+                            {canEditMod("teachers") && (
+                              <td onClick={e => e.stopPropagation()}>
+                                <input
+                                  type="checkbox"
+                                  className="promo-chk"
+                                  checked={isTeacherSelected}
+                                  onChange={toggleTeacherChk}
+                                  aria-label={t.name}
+                                />
+                              </td>
+                            )}
+                            <td>{fmtNum(idx + 1, lang)}</td>
+                            <td>
+                              <div
+                                style={{ display: "flex", alignItems: "center", gap: 9, cursor: "pointer" }}
+                                onClick={() => setProfileTeacherId(t.id)}
+                              >
+                                {t.photo
+                                  ? <img src={t.photo} alt={t.name} className="stu-ava-sm" style={{ borderRadius: "50%" }} />
+                                  : <span className="stu-ava-sm" style={{ borderRadius: "50%" }}>{(t.name || L("শ", "T")).trim().charAt(0)}</span>}
+                                <div>
+                                  <b>{t.name}</b>
+                                  <div style={{ fontSize: "12px", color: "var(--muted)" }}>
+                                    {t.teacherCode} · {tDesignation(t.designation, lang)}
+                                  </div>
                                 </div>
                               </div>
-                            </div>
-                            {canEditMod("teachers") && (
-                              <label className="teacher-select-chk" onClick={e => e.stopPropagation()} title={L("নতুন সালে কপি করার জন্য সিলেক্ট করুন", "Select to copy to new year")}>
-                                <input type="checkbox" checked={isTeacherSelected} onChange={toggleTeacherChk} />
-                                <span>{isTeacherSelected ? L("সিলেক্টেড", "Selected") : L("সিলেক্ট", "Select")}</span>
-                              </label>
-                            )}
-                          </div>
-                          <div style={{ fontSize: "13.5px", color: "var(--ink2)", display: "grid", gap: 3 }}>
-                            <div><b>{L("যোগদান:", "Joined:")}</b> {bnDate(t.joinDate)} ({tDuration(t.joinDate, lang)})</div>
-                            <div>
-                              <b>{L("শ্রেণি শিক্ষক:", "Class Teacher:")}</b>{" "}
-                              {t.classTeacherClass ? <span className="pill pill-ok">{tClass(t.classTeacherClass, lang)} ({tSection(t.classTeacherSection || "ক", lang)})</span> : L("নির্ধারিত নয়", "Not assigned")}
-                            </div>
-                            <div><b>{L("ক্লাস পান:", "Teaches:")}</b> {(t.teachingClasses || []).map(c => tClass(c, lang)).join(", ") || "—"}</div>
-                            <div><b>{L("মাসিক বেতন-ভাতা:", "Monthly Salary:")}</b> {taka((+t.monthlySalary || 0) + (+t.monthlyAllowance || 0))} · <b>{L("মোট প্রাপ্ত:", "Total Paid:")}</b> <b style={{ color: "var(--brand)" }}>{taka(careerTotal)}</b></div>
-                            <div style={{ fontSize: "12.5px", color: "var(--muted)" }}>{t.qualification} · {t.phone}</div>
-                          </div>
-                        </div>
-                        <div className="row-actions" style={{ borderTop: "1px dashed var(--line)", paddingTop: 9 }} onClick={e => e.stopPropagation()}>
-                          <button type="button" className="mini-btn" style={{ background: "var(--brand-soft)", color: "var(--brand-dark)", borderColor: "var(--brand)" }} onClick={() => setProfileTeacherId(t.id)}>👤 {L("প্রোফাইল", "Profile")}</button>
-                          <button type="button" className="mini-btn" style={{ background: "var(--accent-soft)", color: "var(--ink)", borderColor: "var(--accent)" }} onClick={() => setIdCardTeacherId(t.id)}>🪪 {L("আইডি কার্ড", "ID Card")}</button>
-                          {canEditMod("teachers") && <button type="button" className="mini-btn" onClick={() => { setEditTeacher(t); setTeacherPresetSubject(""); setTeacherForm(true); }}>{L("সম্পাদনা", "Edit")}</button>}
-                          <EditHistoryBadge collectionKey="teachers" recordId={t.id} label={t.name} />
-                          {canDeleteMod("teachers") && <button type="button" className="mini-btn red" onClick={() => removeTeacher(t.id)}>{L("মুছুন", "Delete")}</button>}
-                        </div>
-                      </div>
-                    );
-                  })}
+                            </td>
+                            <td>
+                              <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
+                                <span className="sub-badge">{tSubject(t.subject, lang)}</span>
+                                {extraSubs.slice(0, 2).map(es => (
+                                  <span key={es} className="sub-badge warn">{tSubject(es, lang)}</span>
+                                ))}
+                                {extraSubs.length > 2 && <span className="sub-badge warn">+{fmtNum(extraSubs.length - 2, lang)}</span>}
+                              </div>
+                            </td>
+                            <td>
+                              <div style={{ display: "grid", gap: 3, fontSize: "12.5px" }}>
+                                {t.classTeacherClass && (
+                                  <div>
+                                    <span className="pill pill-ok">{L("শ্রেণি শিক্ষক:", "Class Teacher:")} {tClass(t.classTeacherClass, lang)} ({tSection(t.classTeacherSection || "ক", lang)})</span>
+                                  </div>
+                                )}
+                                <div style={{ color: "var(--ink2)" }}>
+                                  {(t.teachingClasses || []).map(c => tClass(c, lang)).join(", ") || "—"}
+                                </div>
+                              </div>
+                            </td>
+                            <td>
+                              <div>{fmtNum(t.phone || "—", lang)}</div>
+                              <div style={{ fontSize: "12px", color: "var(--muted)" }}>{fmtDate(t.joinDate, lang)}</div>
+                            </td>
+                            <td>
+                              <div><b>{taka((+t.monthlySalary || 0) + (+t.monthlyAllowance || 0))}</b></div>
+                              <div style={{ fontSize: "12px", color: "var(--brand)" }}>{L("মোট:", "Paid:")} {taka(careerTotal)}</div>
+                            </td>
+                            <td>
+                              <span className={t.status === "ছুটিতে" ? "pill pill-warn" : "pill pill-ok"}>
+                                {tStatus(t.status || "সক্রিয়", lang)}
+                              </span>
+                            </td>
+                            <td onClick={e => e.stopPropagation()}>
+                              <div className="row-actions">
+                                <button
+                                  type="button"
+                                  className="mini-btn"
+                                  style={{ background: "var(--brand)", color: "#fff", borderColor: "var(--brand)", fontWeight: 700 }}
+                                  onClick={() => setProfileTeacherId(t.id)}
+                                >
+                                  👁 {L("ফুল ভিউ", "Full View")}
+                                </button>
+                                <button
+                                  type="button"
+                                  className="mini-btn"
+                                  style={{ background: "var(--accent-soft)", color: "var(--ink)", borderColor: "var(--accent)" }}
+                                  onClick={() => setIdCardTeacherId(t.id)}
+                                >
+                                  🪪 {L("আইডি কার্ড", "ID Card")}
+                                </button>
+                                {canEditMod("teachers") && (
+                                  <button
+                                    type="button"
+                                    className="mini-btn"
+                                    onClick={() => { setEditTeacher(t); setTeacherPresetSubject(""); setTeacherForm(true); }}
+                                  >
+                                    {L("সম্পাদনা", "Edit")}
+                                  </button>
+                                )}
+                                <EditHistoryBadge collectionKey="teachers" recordId={t.id} label={t.name} />
+                                {canDeleteMod("teachers") && (
+                                  <button type="button" className="mini-btn red" onClick={() => removeTeacher(t.id)}>
+                                    {L("মুছুন", "Delete")}
+                                  </button>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
                 </div>}
           </div>;
         })()}
@@ -16404,7 +16480,7 @@ function TeacherProfileModal({ teacher, settings, classes, activeYear, allTeache
       <div className="modal xl teacher-profile-print-area">
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10, flexWrap: "wrap", marginBottom: 10 }}>
           <div>
-            <h2>{L("শিক্ষকের প্রোফাইল ও বেতন হিস্টোরি", "Teacher Profile & Salary History")}</h2>
+            <h2>{L("শিক্ষকের সম্পূর্ণ তথ্য ও প্রোফাইল", "Teacher Full Info & Profile")}</h2>
             <p className="sub" style={{ margin: 0 }}>{settings.name}</p>
           </div>
           <div className="no-print" style={{ display: "flex", gap: 7, flexWrap: "wrap" }}>
@@ -16424,6 +16500,7 @@ function TeacherProfileModal({ teacher, settings, classes, activeYear, allTeache
             <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
               <span className="pill pill-ok">{tStatus(teacher.status || "সক্রিয়", lang)}</span>
               <code className="inline">{teacher.teacherCode}</code>
+              {teacher.shortCode && <span className="pill pill-info">{teacher.shortCode}</span>}
               <span style={{ fontSize: "13px", color: "var(--muted)" }}>{tDesignation(teacher.designation, lang)}</span>
             </div>
             <h3 style={{ margin: "4px 0 3px", fontSize: 20 }}>
