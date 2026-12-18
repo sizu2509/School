@@ -14,6 +14,20 @@ import {
 } from "./i18n.js";
 import { useElasticIndicator } from "./motion";
 import { isTransportPaymentRow, isTransportExpenseRow } from "./themeUtils.js";
+import {
+  BD_MONTH_NAMES,
+  extractMonthIndicesFromPayment,
+  normalizeSingleMonthBn,
+  stripMonthSuffixFromHead,
+  formatLedgerHeadWithMonth,
+  isTuitionHeadText,
+  isTuitionCostItem,
+  isTuitionPaymentItem,
+  applyPaymentToStudentCosts,
+  reconcileStudentCostsForLedger,
+  reversePaymentFromStudentCosts,
+  computeMonthlyTuitionBreakdown,
+} from "./feeHistoryUtils.js";
 export { isTransportPaymentRow, isTransportExpenseRow };
 
 
@@ -188,6 +202,11 @@ function costAliasesForHead(t) {
     set.add("tuition fee");
     set.add("টিউশন ফি (বার্ষিক)");
     set.add("tuition fee (annual)");
+    set.add("মাসিক বেতন");
+    set.add("মাসিক টিউশন");
+    set.add("monthly fee");
+    set.add("monthly tuition fee");
+    set.add("monthly tution fee");
   }
   if (isTransportCostTypeRow(t)) {
     set.add("শিক্ষার্থী পরিবহণ / বাস ভাড়া");
@@ -265,6 +284,41 @@ const PAYMENT_METHODS = [
 
 function makeFinId() {
   return `fin-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+}
+
+function makePhId() {
+  return `ph-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+}
+
+function nowTimeLabel() {
+  try {
+    return new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  } catch {
+    return "";
+  }
+}
+
+function calcCostTotals(list) {
+  const arr = Array.isArray(list) ? list : [];
+  const total = arr.reduce((sum, c) => sum + Math.max(0, Number(c?.amount) || 0), 0);
+  const paid = arr.reduce((sum, c) => sum + Math.max(0, Number(c?.paid) || 0), 0);
+  return { total, paid, due: Math.max(0, total - paid) };
+}
+
+function resolveCostTypeForSubHead(costTypes, categoryType, subLabel) {
+  const list = Array.isArray(costTypes) ? costTypes : [];
+  const cleanLower = stripMonthSuffixFromHead(subLabel || "").trim().toLowerCase();
+  if (categoryType === "transport_income") {
+    return list.find((ct) => isTransportCostTypeRow(ct)) || null;
+  }
+  if (cleanLower) {
+    const exact = list.find((ct) => costAliasesForHead(ct).includes(cleanLower));
+    if (exact) return exact;
+    if (isTuitionHeadText(cleanLower)) {
+      return list.find((ct) => String(ct?.id || "") === "ct-tuition" || isTuitionHeadText(ct?.name || "")) || null;
+    }
+  }
+  return null;
 }
 
 function getTodayIsoForYear(yr) {
@@ -457,6 +511,9 @@ export default function FinancialAccountsModule({
     const list = [];
 
     // 1. Student Income from Fee Payment History + any unlogged opening paid balance
+    const customEntryIdSet = new Set(
+      customEntries.map((x) => String(x?.id || "")).filter(Boolean)
+    );
     const explicitPaidByStu = new Map();
     paymentHistory.forEach((p, idx) => {
       if (!p) return;
@@ -466,8 +523,17 @@ export default function FinancialAccountsModule({
       const sid = String(p.studentId || "");
       const st = studentById.get(sid);
       explicitPaidByStu.set(sid, (explicitPaidByStu.get(sid) || 0) + amt);
+      // Avoid double counting mirrored Financial Accounts entries already rendered via customEntries
+      if (p.finEntryId && customEntryIdSet.has(String(p.finEntryId))) return;
       const dateStr = String(p.date || st?.admissionDate || `${curYr}-01-01`).slice(0, 10);
       const isTransFee = isTransportPaymentRow(p);
+      const baseHead = stripMonthSuffixFromHead(
+        p.feeHead || p.head || (isTransFee ? "পরিবহন ফি" : "টিউশন ফি")
+      );
+      const monthFromPay = normalizeSingleMonthBn(p.month || "") ||
+        (extractMonthIndicesFromPayment(p).length > 0
+          ? BD_MONTH_NAMES[extractMonthIndicesFromPayment(p)[0]]
+          : "");
       list.push({
         id: `ph-${p.id || idx}`,
         rawId: p.id || "",
@@ -478,7 +544,12 @@ export default function FinancialAccountsModule({
         sourceBn: isTransFee ? "পরিবহণ ফি আদায়" : "ফি ও বকেয়া",
         sourceEn: isTransFee ? "Transport Fee" : "Fees & Dues",
         title: tCostHead(p.head || "শিক্ষার্থী ফি", lang),
-        subCategory: tCostHead(p.head || (isTransFee ? "পরিবহন ফি" : "টিউশন ফি"), lang),
+        subCategory: tCostHead(baseHead || (isTransFee ? "পরিবহন ফি" : "টিউশন ফি"), lang),
+        feeHead: p.feeHead || baseHead,
+        costTypeId: p.costTypeId || "",
+        costItemId: p.costItemId || "",
+        month: monthFromPay,
+        months: Array.isArray(p.months) && p.months.length ? p.months : (monthFromPay ? [monthFromPay] : []),
         partyName: st
           ? `${st.name} (${tClass(st.cls, lang)}${st.section ? ` - ${tSection(st.section, lang)}` : ""}${st.roll ? `, ${L("রোল", "Roll")} ${fmtNum(st.roll, lang)}` : ""})`
           : sid || L("শিক্ষার্থী", "Student"),
@@ -607,6 +678,10 @@ export default function FinancialAccountsModule({
         sourceEn: "Accounts Entry",
         title: item.title || (lang === "en" ? catMeta.en : catMeta.bn),
         subCategory: item.subCategory || (lang === "en" ? catMeta.en : catMeta.bn),
+        costTypeId: item.costTypeId || "",
+        costItemId: item.costItemId || "",
+        month: item.month || "",
+        months: Array.isArray(item.months) ? item.months : [],
         partyName: item.partyName || "",
         date: dt,
         displayDate: item.date || dt,
@@ -1204,14 +1279,32 @@ export default function FinancialAccountsModule({
               ? catMeta.subHeads[0].en
               : catMeta.subHeads[0].bn
             : "");
+    let matchedPresetPrice = 0;
+    if (presetSubCategory) {
+      const matchedOptRow = (summary.optionRows[catMeta.id] || []).find(
+        (opt) =>
+          opt.label === presetSubCategory ||
+          (opt.matchValues && opt.matchValues.includes(presetSubCategory.trim().toLowerCase()))
+      );
+      if (matchedOptRow && Number(matchedOptRow.unitPrice) > 0) {
+        matchedPresetPrice = Number(matchedOptRow.unitPrice);
+      } else {
+        const matchedCt = resolveCostTypeForSubHead(costTypes, catMeta.id, presetSubCategory);
+        if (matchedCt && Number(matchedCt.amount) > 0) {
+          matchedPresetPrice = Number(matchedCt.amount);
+        }
+      }
+    }
     const resolvedPrice =
       Number(presetPrice) > 0
         ? Number(presetPrice)
-        : !presetSubCategory && firstCostHead && Number(firstCostHead.amount) > 0
-          ? Number(firstCostHead.amount)
-          : !presetSubCategory && firstCustomOpt && Number(firstCustomOpt.defaultPrice) > 0
-            ? Number(firstCustomOpt.defaultPrice)
-            : 0;
+        : matchedPresetPrice > 0
+          ? matchedPresetPrice
+          : !presetSubCategory && firstCostHead && Number(firstCostHead.amount) > 0
+            ? Number(firstCostHead.amount)
+            : !presetSubCategory && firstCustomOpt && Number(firstCustomOpt.defaultPrice) > 0
+              ? Number(firstCustomOpt.defaultPrice)
+              : 0;
     setFormModal({
       mode: "add",
       item: {
@@ -1219,6 +1312,8 @@ export default function FinancialAccountsModule({
         categoryType: catMeta.id,
         title: presetSubCategory || "",
         subCategory: defaultSub,
+        month: "",
+        months: [],
         partyName: "",
         studentId: "",
         studentCls: "",
@@ -1258,10 +1353,23 @@ export default function FinancialAccountsModule({
         studentName = studentName || String(matchedStu.name || "");
       }
     }
+    const extractedIdxs = extractMonthIndicesFromPayment({
+      month: raw.month || "",
+      months: raw.months || [],
+      head: raw.title || "",
+      feeHead: raw.subCategory || "",
+    });
+    const resolvedMonth =
+      normalizeSingleMonthBn(raw.month || "") ||
+      (extractedIdxs.length > 0 ? BD_MONTH_NAMES[extractedIdxs[0]] : "");
     setFormModal({
       mode: "edit",
       item: {
         ...raw,
+        month: resolvedMonth,
+        months: Array.isArray(raw.months) && raw.months.length
+          ? raw.months
+          : (resolvedMonth ? [resolvedMonth] : []),
         studentId,
         studentCls,
         studentSection,
@@ -1308,31 +1416,187 @@ export default function FinancialAccountsModule({
       }
     }
 
-    const cleanRecord = {
-      id: formModal?.mode === "edit" && draft.id ? String(draft.id) : makeFinId(),
-      categoryType,
-      title,
-      subCategory: String(draft.subCategory || "").trim() || L("অন্যান্য", "Other"),
-      partyName,
-      studentId: studentFlow && matchedStu ? String(matchedStu.id) : "",
-      studentCls,
-      studentSection,
-      studentName,
-      date: draft.date ? String(draft.date).slice(0, 10) : getTodayIsoForYear(curYr),
-      amount,
-      method: String(draft.method || "নগদ").trim(),
-      voucherNo: String(draft.voucherNo || "").trim(),
-      note: String(draft.note || "").trim(),
-      year: curYr,
-      updatedAt: new Date().toISOString(),
-    };
+    const isStudentIncomeFlow = categoryType === "student_income" || categoryType === "transport_income";
+    const cleanSubCategory = stripMonthSuffixFromHead(String(draft.subCategory || "").trim()) || L("অন্যান্য", "Other");
+    const cleanMonth = isStudentIncomeFlow && draft.month
+      ? (normalizeSingleMonthBn(draft.month) || String(draft.month).trim())
+      : "";
+    const matchedCostType = isStudentIncomeFlow
+      ? resolveCostTypeForSubHead(costTypes, categoryType, cleanSubCategory)
+      : null;
+    const finId = formModal?.mode === "edit" && draft.id ? String(draft.id) : makeFinId();
+    const entryDate = draft.date ? String(draft.date).slice(0, 10) : getTodayIsoForYear(curYr);
+    const entryMethod = String(draft.method || "নগদ").trim();
+    const entryVoucher = String(draft.voucherNo || "").trim();
+    const entryNote = String(draft.note || "").trim();
+
     setData((prev) => {
-      const existing = Array.isArray(prev?.financialAccounts) ? prev.financialAccounts : [];
-      const next =
+      const existingFin = Array.isArray(prev?.financialAccounts) ? prev.financialAccounts : [];
+      const prevRecord = formModal?.mode === "edit"
+        ? existingFin.find((x) => String(x?.id || "") === finId) || null
+        : null;
+
+      let nextStudentCosts = Array.isArray(prev?.studentCosts) ? prev.studentCosts : [];
+      let nextStudents = Array.isArray(prev?.students) ? prev.students : [];
+      let nextHistory = Array.isArray(prev?.paymentHistory) ? prev.paymentHistory : [];
+
+      // 1. If editing an existing record linked to a student payment, reverse previous impact first
+      if (prevRecord && (prevRecord.categoryType === "student_income" || prevRecord.categoryType === "transport_income") && prevRecord.studentId) {
+        const oldSid = String(prevRecord.studentId);
+        const oldPhRow = nextHistory.find(
+          (h) => h && (String(h.finEntryId || "") === finId || (prevRecord.linkedPaymentId && String(h.id || "") === String(prevRecord.linkedPaymentId)))
+        );
+        const oldStuLedger = nextHistory.filter((h) => h && String(h.studentId || "") === oldSid);
+        const oldOwnCosts = nextStudentCosts.filter((c) => c && String(c.studentId || "") === oldSid);
+        const baseOldCosts = oldOwnCosts.length > 0
+          ? oldOwnCosts
+          : costTypes.map((t) => ({
+              id: `${oldSid}-${t.id}`,
+              studentId: oldSid,
+              costTypeId: t.id,
+              name: t.name,
+              amount: Number(t.amount) || 0,
+              paid: 0,
+            }));
+        const reverseTarget = oldPhRow || {
+          id: prevRecord.linkedPaymentId || `rev-${finId}`,
+          amount: Number(prevRecord.amount) || 0,
+          costItemId: prevRecord.costItemId || "",
+          costTypeId: prevRecord.costTypeId || "",
+          feeHead: prevRecord.subCategory || prevRecord.title || "",
+          head: prevRecord.title || prevRecord.subCategory || "",
+          allocations: prevRecord.allocations || [],
+        };
+        const reversedCosts = reversePaymentFromStudentCosts(baseOldCosts, reverseTarget, oldStuLedger);
+        const revTot = calcCostTotals(reversedCosts);
+        nextStudentCosts = [
+          ...nextStudentCosts.filter((c) => String(c?.studentId || "") !== oldSid),
+          ...reversedCosts,
+        ];
+        nextStudents = nextStudents.map((s) =>
+          String(s?.id || "") === oldSid
+            ? { ...s, payable: revTot.total, paid: revTot.paid, costsCustomized: true }
+            : s
+        );
+        nextHistory = nextHistory.filter(
+          (h) => !(h && (String(h.finEntryId || "") === finId || (prevRecord.linkedPaymentId && String(h.id || "") === String(prevRecord.linkedPaymentId))))
+        );
+      }
+
+      // 2. If saving a student_income / transport_income record for a selected student, apply to studentCosts + paymentHistory
+      let linkedPaymentId = "";
+      let matchedCostItemId = "";
+      let matchedCostTypeId = matchedCostType?.id || (isTuitionHeadText(cleanSubCategory) ? "ct-tuition" : "");
+      let allocations = [];
+
+      if (isStudentIncomeFlow && matchedStu) {
+        const sid = String(matchedStu.id);
+        const stuLedgerPrev = nextHistory.filter((h) => h && String(h.studentId || "") === sid);
+        const ownCosts = nextStudentCosts.filter((c) => c && String(c.studentId || "") === sid);
+        const baseCosts = reconcileStudentCostsForLedger(
+          ownCosts.length > 0
+            ? ownCosts
+            : costTypes.map((t) => ({
+                id: `${sid}-${t.id}`,
+                studentId: sid,
+                costTypeId: t.id,
+                name: t.name,
+                amount: Number(t.amount) || 0,
+                paid: 0,
+              })),
+          stuLedgerPrev
+        );
+        const baseFeeHead = matchedCostType?.name || cleanSubCategory;
+        const allocRes = applyPaymentToStudentCosts(baseCosts, {
+          costItemId: draft.costItemId || prevRecord?.costItemId || "",
+          feeHead: baseFeeHead,
+          costTypeId: matchedCostTypeId,
+          amount,
+          costTypes,
+        });
+        const curCosts = allocRes.nextCosts;
+        const tot = calcCostTotals(curCosts);
+        matchedCostItemId = allocRes.matchedCostItemId;
+        matchedCostTypeId = allocRes.matchedCostTypeId || matchedCostTypeId;
+        allocations = allocRes.allocations || [];
+        linkedPaymentId = prevRecord?.linkedPaymentId || makePhId();
+
+        nextStudentCosts = [
+          ...nextStudentCosts.filter((c) => String(c?.studentId || "") !== sid),
+          ...curCosts,
+        ];
+        nextStudents = nextStudents.map((s) =>
+          String(s?.id || "") === sid
+            ? { ...s, payable: tot.total, paid: tot.paid, costsCustomized: true }
+            : s
+        );
+
+        const noteParts = [entryMethod];
+        if (entryVoucher) noteParts.push(`Ref: ${entryVoucher}`);
+        if (entryNote) noteParts.push(entryNote);
+
+        const phRow = {
+          id: linkedPaymentId,
+          finEntryId: finId,
+          studentId: sid,
+          year: curYr,
+          date: entryDate,
+          time: nowTimeLabel(),
+          head: formatLedgerHeadWithMonth(baseFeeHead, cleanMonth),
+          feeHead: baseFeeHead,
+          costItemId: matchedCostItemId,
+          costTypeId: matchedCostTypeId,
+          month: cleanMonth,
+          months: cleanMonth ? [cleanMonth] : [],
+          amount: Math.round(amount),
+          paymentMethod: entryMethod,
+          paymentAccount: "",
+          paymentTxId: entryVoucher,
+          rawNote: entryNote,
+          note: noteParts.join(" · "),
+          receiptUrl: "",
+          allocations,
+        };
+        nextHistory = [phRow, ...nextHistory];
+      }
+
+      const cleanRecord = {
+        id: finId,
+        categoryType,
+        title,
+        subCategory: cleanSubCategory,
+        month: cleanMonth,
+        months: cleanMonth ? [cleanMonth] : [],
+        costTypeId: matchedCostTypeId,
+        costItemId: matchedCostItemId,
+        linkedPaymentId,
+        allocations,
+        partyName,
+        studentId: studentFlow && matchedStu ? String(matchedStu.id) : "",
+        studentCls,
+        studentSection,
+        studentName,
+        date: entryDate,
+        amount,
+        method: entryMethod,
+        voucherNo: entryVoucher,
+        note: entryNote,
+        year: curYr,
+        updatedAt: new Date().toISOString(),
+      };
+
+      const nextFin =
         formModal?.mode === "edit"
-          ? existing.map((x) => (String(x?.id) === cleanRecord.id ? { ...x, ...cleanRecord } : x))
-          : [cleanRecord, ...existing];
-      return { ...prev, financialAccounts: next };
+          ? existingFin.map((x) => (String(x?.id) === cleanRecord.id ? { ...x, ...cleanRecord } : x))
+          : [cleanRecord, ...existingFin];
+
+      return {
+        ...prev,
+        financialAccounts: nextFin,
+        studentCosts: nextStudentCosts,
+        students: nextStudents,
+        paymentHistory: nextHistory,
+      };
     });
     setFormModal(null);
     if (toast) {
@@ -1347,9 +1611,71 @@ export default function FinancialAccountsModule({
   const handleDeleteEntry = (entryId) => {
     setData((prev) => {
       const existing = Array.isArray(prev?.financialAccounts) ? prev.financialAccounts : [];
+      const targetFin = existing.find((x) => String(x?.id) === String(entryId)) || null;
+      let nextStudentCosts = Array.isArray(prev?.studentCosts) ? prev.studentCosts : [];
+      let nextStudents = Array.isArray(prev?.students) ? prev.students : [];
+      let nextHistory = Array.isArray(prev?.paymentHistory) ? prev.paymentHistory : [];
+
+      if (
+        targetFin &&
+        (targetFin.categoryType === "student_income" || targetFin.categoryType === "transport_income") &&
+        targetFin.studentId
+      ) {
+        const sid = String(targetFin.studentId);
+        const oldPhRow = nextHistory.find(
+          (h) =>
+            h &&
+            (String(h.finEntryId || "") === String(entryId) ||
+              (targetFin.linkedPaymentId && String(h.id || "") === String(targetFin.linkedPaymentId)))
+        );
+        const stuLedger = nextHistory.filter((h) => h && String(h.studentId || "") === sid);
+        const ownCosts = nextStudentCosts.filter((c) => c && String(c.studentId || "") === sid);
+        const baseCosts = ownCosts.length > 0
+          ? ownCosts
+          : costTypes.map((t) => ({
+              id: `${sid}-${t.id}`,
+              studentId: sid,
+              costTypeId: t.id,
+              name: t.name,
+              amount: Number(t.amount) || 0,
+              paid: 0,
+            }));
+        const reverseTarget = oldPhRow || {
+          id: targetFin.linkedPaymentId || `rev-${entryId}`,
+          amount: Number(targetFin.amount) || 0,
+          costItemId: targetFin.costItemId || "",
+          costTypeId: targetFin.costTypeId || "",
+          feeHead: targetFin.subCategory || targetFin.title || "",
+          head: targetFin.title || targetFin.subCategory || "",
+          allocations: targetFin.allocations || [],
+        };
+        const reversedCosts = reversePaymentFromStudentCosts(baseCosts, reverseTarget, stuLedger);
+        const tot = calcCostTotals(reversedCosts);
+        nextStudentCosts = [
+          ...nextStudentCosts.filter((c) => String(c?.studentId || "") !== sid),
+          ...reversedCosts,
+        ];
+        nextStudents = nextStudents.map((s) =>
+          String(s?.id || "") === sid
+            ? { ...s, payable: tot.total, paid: tot.paid, costsCustomized: true }
+            : s
+        );
+        nextHistory = nextHistory.filter(
+          (h) =>
+            !(
+              h &&
+              (String(h.finEntryId || "") === String(entryId) ||
+                (targetFin.linkedPaymentId && String(h.id || "") === String(targetFin.linkedPaymentId)))
+            )
+        );
+      }
+
       return {
         ...prev,
         financialAccounts: existing.filter((x) => String(x?.id) !== String(entryId)),
+        studentCosts: nextStudentCosts,
+        students: nextStudents,
+        paymentHistory: nextHistory,
       };
     });
     setConfirmDelId("");
@@ -1622,6 +1948,12 @@ export default function FinancialAccountsModule({
                           type="button"
                           className="fin-opt-pick"
                           onClick={() => {
+                            if (canEdit && isIncome && isTuitionHeadText(opt.label)) {
+                              setActiveTab(cat.id);
+                              setSubHeadFilter(opt.label);
+                              openAddModal(cat.id, opt.label, opt.unitPrice || 0);
+                              return;
+                            }
                             if (isOptActive) {
                               setSubHeadFilter("");
                             } else {
@@ -1629,7 +1961,11 @@ export default function FinancialAccountsModule({
                               setSubHeadFilter(opt.label);
                             }
                           }}
-                          title={L("এই অপশনের লেনদেন দেখুন", "Filter ledger by this option")}
+                          title={
+                            canEdit && isIncome && isTuitionHeadText(opt.label)
+                              ? L(`${opt.label}-এ মাসভিত্তিক জমা ফরম খুলুন`, `Open monthly fee form for ${opt.label}`)
+                              : L("এই অপশনের লেনদেন দেখুন", "Filter ledger by this option")
+                          }
                         >
                           <span className="fin-opt-name">{opt.label}</span>
                           {opt.unitPrice > 0 && (
@@ -2502,6 +2838,7 @@ export default function FinancialAccountsModule({
           classes={classes}
           students={students}
           studentCosts={studentCosts}
+          paymentHistory={paymentHistory}
           costTypes={costTypes}
           resolvedOptionsByCat={resolvedOptionsByCat}
           allEntries={allEntries}
@@ -2626,6 +2963,7 @@ function FinancialEntryModal({
   classes,
   students,
   studentCosts,
+  paymentHistory,
   costTypes,
   resolvedOptionsByCat,
   allEntries,
@@ -2783,6 +3121,145 @@ function FinancialEntryModal({
     return opts;
   }, [f.categoryType, f.subCategory, activeCat, costTypes, resolvedOptionsByCat, lang]);
 
+  const selectedSubOpt = useMemo(
+    () => modalSubOptions.find((o) => o.label === f.subCategory) || null,
+    [modalSubOptions, f.subCategory]
+  );
+
+  const isTuitionSub =
+    f.categoryType === "student_income" && isTuitionHeadText(f.subCategory || "");
+
+  const tuitionBreakdown = useMemo(() => {
+    const fallbackTuitionCt = (costTypes || []).find(
+      (ct) => String(ct?.id || "") === "ct-tuition" || isTuitionHeadText(ct?.name || "")
+    );
+    const subUnitTotal =
+      Number(selectedSubOpt?.unitPrice) > 0
+        ? Number(selectedSubOpt.unitPrice)
+        : Math.max(0, Number(fallbackTuitionCt?.amount) || 0);
+
+    if (!selectedStudent) {
+      const res = computeMonthlyTuitionBreakdown({
+        tuitionTotal: subUnitTotal,
+        tuitionPaid: 0,
+        tuitionLedgerItems: [],
+        formatMonthName: (idx) => tMonthName(idx, lang),
+      });
+      return { ...res, annualTotal: subUnitTotal };
+    }
+
+    const sid = String(selectedStudent.id || "");
+    const editFinId = mode === "edit" && initial?.id ? String(initial.id) : "";
+    const stuCostsRaw = (studentCosts || []).filter((c) => c && String(c.studentId || "") === sid);
+    const stuPhRaw = (paymentHistory || []).filter(
+      (p) => p && String(p.studentId || "") === sid && (!editFinId || String(p.finEntryId || "") !== editFinId)
+    );
+    const phFinIds = new Set(
+      (paymentHistory || [])
+        .filter((p) => p && p.finEntryId)
+        .map((p) => String(p.finEntryId))
+    );
+    const legacyFinTuitionItems = (allEntries || []).filter((e) => {
+      if (!e || e.source !== "manual") return false;
+      if (editFinId && String(e.rawId || e.id) === editFinId) return false;
+      if (phFinIds.has(String(e.rawId || e.id))) return false;
+      if (String(e.studentId || "") !== sid) return false;
+      return e.categoryType === "student_income" && isTuitionHeadText(e.subCategory || e.title || "");
+    });
+
+    const reconciledCosts = reconcileStudentCostsForLedger(stuCostsRaw, stuPhRaw);
+    const tuitionCostRow = reconciledCosts.find((c) => isTuitionCostItem(c));
+    const annualTotal =
+      tuitionCostRow && Number(tuitionCostRow.amount) > 0
+        ? Number(tuitionCostRow.amount)
+        : subUnitTotal;
+
+    let baseTuitionPaid = tuitionCostRow ? Math.max(0, Number(tuitionCostRow.paid) || 0) : 0;
+    if (
+      mode === "edit" &&
+      editFinId &&
+      String(initial?.studentId || "") === sid &&
+      isTuitionHeadText(initial?.subCategory || initial?.title || "")
+    ) {
+      baseTuitionPaid = Math.max(0, baseTuitionPaid - (Number(initial?.amount) || 0));
+    }
+
+    const phTuitionItems = stuPhRaw.filter((p) => isTuitionPaymentItem(p, reconciledCosts));
+    const legacySum = legacyFinTuitionItems.reduce((s, e) => s + Math.max(0, Number(e.amount) || 0), 0);
+    const combinedLedgerItems = [
+      ...phTuitionItems,
+      ...legacyFinTuitionItems.map((e) => ({
+        id: e.id,
+        date: e.date,
+        month: e.month || "",
+        months: e.months || [],
+        head: e.title || e.subCategory || "",
+        feeHead: e.subCategory || "",
+        amount: e.amount,
+        costTypeId: e.costTypeId || "ct-tuition",
+      })),
+    ];
+
+    const res = computeMonthlyTuitionBreakdown({
+      tuitionTotal: annualTotal,
+      tuitionPaid: baseTuitionPaid + legacySum,
+      tuitionLedgerItems: combinedLedgerItems,
+      formatMonthName: (idx) => tMonthName(idx, lang),
+    });
+    return { ...res, annualTotal };
+  }, [
+    selectedStudent,
+    selectedSubOpt,
+    costTypes,
+    studentCosts,
+    paymentHistory,
+    allEntries,
+    mode,
+    initial,
+    lang,
+  ]);
+
+  const handleMonthSelect = (rawMonth, { toggle = false } = {}) => {
+    const cleanBn = rawMonth ? (normalizeSingleMonthBn(rawMonth) || rawMonth) : "";
+    const curSelectedBn = normalizeSingleMonthBn(f.month || "");
+    const nextMonthBn = toggle && cleanBn && curSelectedBn === cleanBn ? "" : cleanBn;
+    const mIdx = nextMonthBn ? BD_MONTH_NAMES.indexOf(nextMonthBn) : -1;
+    const monthShare = mIdx >= 0 ? tuitionBreakdown.months[mIdx]?.target || 0 : 0;
+
+    setF((prev) => {
+      const next = {
+        ...prev,
+        month: nextMonthBn,
+        months: nextMonthBn ? [nextMonthBn] : [],
+      };
+      const prevAmtStr = String(prev.amount || "").trim();
+      const autoAmountSet = new Set(
+        [
+          "",
+          tuitionBreakdown.annualTotal > 0 ? String(tuitionBreakdown.annualTotal) : "",
+          selectedSubOpt && selectedSubOpt.unitPrice > 0 ? String(selectedSubOpt.unitPrice) : "",
+          ...tuitionBreakdown.months.map((m) => String(m.target)),
+        ].filter((v) => v !== undefined)
+      );
+      if (mode === "add" && autoAmountSet.has(prevAmtStr)) {
+        if (nextMonthBn && monthShare > 0) {
+          next.amount = String(monthShare);
+        } else if (!nextMonthBn && tuitionBreakdown.annualTotal > 0) {
+          next.amount = String(tuitionBreakdown.annualTotal);
+        }
+      }
+      const baseSubLabel = stripMonthSuffixFromHead(prev.subCategory || "");
+      const curTitleBase = stripMonthSuffixFromHead(prev.title || "");
+      if (!String(prev.title || "").trim() || curTitleBase === baseSubLabel) {
+        const dispMonth = mIdx >= 0 ? tMonthName(mIdx, lang) : nextMonthBn;
+        next.title = nextMonthBn
+          ? formatLedgerHeadWithMonth(baseSubLabel, dispMonth)
+          : baseSubLabel;
+      }
+      return next;
+    });
+  };
+
   const handleCategoryChange = (nextCatId) => {
     const nextMeta = CATEGORY_BY_ID[nextCatId] || FIN_CATEGORIES[0];
     const firstCostHead =
@@ -2813,18 +3290,22 @@ function FinancialEntryModal({
     const prevOpt = modalSubOptions.find((o) => o.label === f.subCategory);
     const wasStudent = isStudentFlowCategory(f.categoryType);
     const willBeStudent = isStudentFlowCategory(nextCatId);
+    const willBeTuition = nextCatId === "student_income" && isTuitionHeadText(nextSub || "");
     setF((prev) => {
       const next = {
         ...prev,
         categoryType: nextCatId,
         subCategory: nextSub,
+        month: willBeTuition ? prev.month : "",
+        months: willBeTuition ? prev.months : [],
         partyName: wasStudent !== willBeStudent ? "" : prev.partyName,
       };
       if (mode === "add") {
         const prevAmtStr = String(prev.amount || "").trim();
         const wasAutoAmt =
           !prevAmtStr ||
-          (prevOpt && prevOpt.unitPrice > 0 && prevAmtStr === String(prevOpt.unitPrice));
+          (prevOpt && prevOpt.unitPrice > 0 && prevAmtStr === String(prevOpt.unitPrice)) ||
+          tuitionBreakdown.months.some((m) => String(m.target) === prevAmtStr);
         if (wasAutoAmt) {
           next.amount = nextDefaultPrice > 0 ? String(nextDefaultPrice) : "";
         }
@@ -2836,18 +3317,25 @@ function FinancialEntryModal({
   const handleSubCategoryChange = (nextSubLabel) => {
     const prevOpt = modalSubOptions.find((o) => o.label === f.subCategory);
     const nextOpt = modalSubOptions.find((o) => o.label === nextSubLabel);
+    const nextIsTuition = f.categoryType === "student_income" && isTuitionHeadText(nextSubLabel || "");
     setF((prev) => {
-      const next = { ...prev, subCategory: nextSubLabel };
+      const next = {
+        ...prev,
+        subCategory: nextSubLabel,
+        month: nextIsTuition ? prev.month : "",
+        months: nextIsTuition ? prev.months : [],
+      };
       if (mode === "add") {
         const prevAmtStr = String(prev.amount || "").trim();
         const wasAutoAmt =
           !prevAmtStr ||
-          (prevOpt && prevOpt.unitPrice > 0 && prevAmtStr === String(prevOpt.unitPrice));
+          (prevOpt && prevOpt.unitPrice > 0 && prevAmtStr === String(prevOpt.unitPrice)) ||
+          tuitionBreakdown.months.some((m) => String(m.target) === prevAmtStr);
         if (nextOpt && nextOpt.unitPrice > 0 && wasAutoAmt) {
           next.amount = String(nextOpt.unitPrice);
         }
-        const prevTitle = String(prev.title || "").trim();
-        const wasAutoTitle = !prevTitle || (prevOpt && prevTitle === prevOpt.label);
+        const prevTitleBase = stripMonthSuffixFromHead(String(prev.title || "").trim());
+        const wasAutoTitle = !prevTitleBase || (prevOpt && prevTitleBase === prevOpt.label);
         if (nextOpt && nextOpt.unitPrice > 0 && wasAutoTitle) {
           next.title = nextOpt.label;
         }
@@ -2902,13 +3390,37 @@ function FinancialEntryModal({
     }
     const st = (students || []).find((s) => String(s?.id || "") === String(nextStuId));
     if (!st) return;
-    setF((prev) => ({
-      ...prev,
-      studentId: String(st.id || ""),
-      studentName: String(st.name || ""),
-      studentCls: String(st.cls || prev.studentCls || ""),
-      studentSection: String(st.section || prev.studentSection || ""),
-    }));
+    setF((prev) => {
+      const next = {
+        ...prev,
+        studentId: String(st.id || ""),
+        studentName: String(st.name || ""),
+        studentCls: String(st.cls || prev.studentCls || ""),
+        studentSection: String(st.section || prev.studentSection || ""),
+      };
+      if (mode === "add" && isTuitionSub && prev.month) {
+        const stuTuitionCost = (studentCosts || []).find(
+          (c) => c && String(c.studentId || "") === String(st.id) && isTuitionCostItem(c)
+        );
+        const stuTotal = stuTuitionCost && Number(stuTuitionCost.amount) > 0
+          ? Number(stuTuitionCost.amount)
+          : tuitionBreakdown.annualTotal;
+        const mIdx = BD_MONTH_NAMES.indexOf(normalizeSingleMonthBn(prev.month));
+        if (mIdx >= 0 && stuTotal > 0) {
+          const mFee = Math.round(stuTotal / 12);
+          const mShare = mIdx === 11 ? Math.max(0, stuTotal - mFee * 11) : mFee;
+          const prevAmtStr = String(prev.amount || "").trim();
+          const wasAuto =
+            !prevAmtStr ||
+            tuitionBreakdown.months.some((m) => String(m.target) === prevAmtStr) ||
+            prevAmtStr === String(tuitionBreakdown.annualTotal);
+          if (wasAuto && mShare > 0) {
+            next.amount = String(mShare);
+          }
+        }
+      }
+      return next;
+    });
   };
 
   return (
@@ -2993,6 +3505,97 @@ function FinancialEntryModal({
               ))}
             </select>
           </div>
+
+          {isTuitionSub && (
+            <div className="full fin-tuition-month-box">
+              <div className="fin-tuition-month-head">
+                <div>
+                  <strong>
+                    {L(
+                      "উপ-খাত অনুযায়ী নির্বাচিত মাস ও ১২ মাসের সমান বিভাজন",
+                      "Selected Month & Equal 12-Month Breakdown (Sub-Category)"
+                    )}
+                  </strong>
+                  <span>
+                    {L("মোট", "Total")}{" "}
+                    <b className="tabular-nums">{fmtMoney(tuitionBreakdown.annualTotal, lang)}</b> ÷{" "}
+                    {fmtNum(12, lang)} {L("মাস", "mos")} ={" "}
+                    <b className="fin-pos tabular-nums">
+                      {fmtMoney(tuitionBreakdown.monthlyFee, lang)}
+                    </b>{" "}
+                    / {L("মাস", "mo")}
+                    {selectedStudent ? (
+                      <>
+                        {" · "}
+                        <span className="fin-pos">
+                          {L("পরিশোধিত:", "Paid:")} {fmtNum(tuitionBreakdown.paidFullMonths, lang)}{" "}
+                          {L("মাস", "mos")}
+                        </span>
+                        {" · "}
+                        <span className="fin-neg">
+                          {L("বকেয়া:", "Due:")} {fmtNum(tuitionBreakdown.dueMonthsCount, lang)}{" "}
+                          {L("মাস", "mos")}
+                        </span>
+                      </>
+                    ) : null}
+                  </span>
+                </div>
+                <div className="fin-tuition-month-select-wrap">
+                  <label htmlFor="fin-tuition-month-select">
+                    {L("নির্বাচিত মাস (Selected Month)", "Selected Month")}
+                  </label>
+                  <select
+                    id="fin-tuition-month-select"
+                    value={normalizeSingleMonthBn(f.month || "")}
+                    onChange={(e) => handleMonthSelect(e.target.value, { toggle: false })}
+                  >
+                    <option value="">{L("মাস নির্বাচন করুন…", "Select Month…")}</option>
+                    {tuitionBreakdown.months.map((m) => (
+                      <option key={m.index} value={m.rawName}>
+                        {m.name} — {fmtMoney(m.target, lang)}
+                        {selectedStudent && m.status === "paid"
+                          ? ` (${L("পরিশোধিত ✓", "Paid ✓")})`
+                          : ""}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="fin-tuition-months-grid">
+                {tuitionBreakdown.months.map((m) => {
+                  const isPaid = Boolean(selectedStudent && m.status === "paid");
+                  const isPartial = Boolean(selectedStudent && m.status === "partial");
+                  const isChosen = normalizeSingleMonthBn(f.month || "") === m.rawName;
+                  return (
+                    <button
+                      key={m.index}
+                      type="button"
+                      onClick={() => handleMonthSelect(m.rawName, { toggle: true })}
+                      className={`fin-month-card${isPaid ? " is-paid" : isPartial ? " is-partial" : ""}${isChosen ? " is-selected" : ""}`}
+                      title={
+                        isPaid
+                          ? `${m.name}: ${L("পরিশোধিত", "Paid")} (${fmtMoney(m.paid, lang)})`
+                          : `${m.name}: ${fmtMoney(m.target, lang)} — ${L("নির্বাচন করতে ক্লিক করুন", "Click to select month")}`
+                      }
+                    >
+                      <span className="fin-month-name">{m.name}</span>
+                      <b className="fin-month-amt tabular-nums">{fmtMoney(m.target, lang)}</b>
+                      <small className="fin-month-status">
+                        {isPaid
+                          ? `✓ ${L("পরিশোধিত", "Paid")}`
+                          : isPartial
+                            ? `${L("আংশিক", "Partial")} · ${fmtMoney(m.due, lang)}`
+                            : isChosen
+                              ? `● ${L("নির্বাচিত", "Selected")}`
+                              : L("বকেয়া", "Due")}
+                      </small>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           <div>
             <label>{L("টাকার পরিমাণ (৳) *", "Amount (৳) *")}</label>

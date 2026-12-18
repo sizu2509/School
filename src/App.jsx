@@ -6724,9 +6724,33 @@ function Console({
         ? (prev.studentFeePayments || []).map(p => (p.id === syncedReceipt.id ? syncedReceipt : p))
         : (prev.studentFeePayments || []);
 
+      const nextFinancialAccounts = origItem.finEntryId
+        ? (prev.financialAccounts || []).map(x =>
+            x && String(x.id || "") === String(origItem.finEntryId)
+              ? {
+                  ...x,
+                  title: formatLedgerHeadWithMonth(baseFeeHead, cleanMonth),
+                  subCategory: baseFeeHead,
+                  month: cleanMonth,
+                  months: cleanMonth ? [cleanMonth] : [],
+                  costItemId: allocRes.matchedCostItemId,
+                  costTypeId: allocRes.matchedCostTypeId,
+                  amount: amt,
+                  date: payDate,
+                  method,
+                  voucherNo: paymentTxId,
+                  note: rawNote,
+                  allocations: allocRes.allocations,
+                  updatedAt: new Date().toISOString(),
+                }
+              : x
+          )
+        : (prev.financialAccounts || []);
+
       if (onFlushSyncNow) onFlushSyncNow();
       return {
         ...prev,
+        financialAccounts: nextFinancialAccounts,
         studentFeePayments: nextFeePayments,
         studentCosts: [...(prev.studentCosts || []).filter(c => c.studentId !== sid), ...nextStuCosts],
         students: allStu.map(s => (s.id === sid ? { ...s, payable: tot.total, paid: tot.paid, costsCustomized: true } : s)),
@@ -6790,9 +6814,14 @@ function Console({
         ? (prev.studentFeePayments || []).filter(p => p.id !== linkedReceipt.id)
         : (prev.studentFeePayments || []);
 
+      const nextFinancialAccounts = origItem.finEntryId
+        ? (prev.financialAccounts || []).filter(x => !(x && String(x.id || "") === String(origItem.finEntryId)))
+        : (prev.financialAccounts || []);
+
       if (onFlushSyncNow) onFlushSyncNow();
       return {
         ...prev,
+        financialAccounts: nextFinancialAccounts,
         studentFeePayments: nextFeePayments,
         studentCosts: [...(prev.studentCosts || []).filter(c => c.studentId !== sid), ...nextStuCosts],
         students: allStu.map(s => (s.id === sid ? { ...s, payable: tot.total, paid: tot.paid, costsCustomized: true } : s)),
@@ -13047,8 +13076,10 @@ function Console({
         </div>}
 
         {mod === "transport" && (() => {
+          const finEntryIds = new Set((data.financialAccounts || []).map(x => String(x?.id || "")).filter(Boolean));
           const transFeeInc = (data.paymentHistory || []).reduce((s, p) => {
             if (!p || (p.year && normalizeYearId(p.year) !== curYr) || !isTransportPaymentRow(p)) return s;
+            if (p.finEntryId && finEntryIds.has(String(p.finEntryId))) return s;
             return s + Math.max(0, Number(p.amount) || 0);
           }, 0);
           const transManualInc = (data.financialAccounts || []).reduce((s, item) => {
