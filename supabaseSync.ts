@@ -721,6 +721,7 @@ export async function loadFullSnapshot(includeOfficeSensitive: boolean) {
 
     const attendance: Record<string, Record<string, string>> = {};
     const attendanceTimes: Record<string, string> = {};
+    const attendanceLeaveTimes: Record<string, string> = {};
     for (const r of attRes.rows) {
       const dt = String(r.att_date || "");
       const cls = String(r.cls || "");
@@ -731,7 +732,16 @@ export async function loadFullSnapshot(includeOfficeSensitive: boolean) {
       if (!attendance[key]) attendance[key] = {};
       attendance[key][sid] = st;
       if (r.scan_time) {
-        attendanceTimes[`${dt}|${sid}`] = String(r.scan_time);
+        const rawCombined = String(r.scan_time);
+        const markerIdx = rawCombined.indexOf("||LEAVE:");
+        if (markerIdx >= 0) {
+          const scanPart = rawCombined.slice(0, markerIdx);
+          const leavePart = rawCombined.slice(markerIdx + 8);
+          if (scanPart) attendanceTimes[`${dt}|${sid}`] = scanPart;
+          if (leavePart) attendanceLeaveTimes[`${dt}|${sid}`] = leavePart;
+        } else {
+          attendanceTimes[`${dt}|${sid}`] = rawCombined;
+        }
       }
     }
 
@@ -907,6 +917,7 @@ export async function loadFullSnapshot(includeOfficeSensitive: boolean) {
         ),
         attendance,
         attendanceTimes,
+        attendanceLeaveTimes,
         results,
         loans: loansRes.rows.map((r) => ({
           id: String(r.id || ""),
@@ -1792,6 +1803,9 @@ export async function syncSlicesToSupabase(
       const timesObj = (changes.attendanceTimes && typeof changes.attendanceTimes === "object"
         ? changes.attendanceTimes
         : {}) as Record<string, string>;
+      const leavesObj = (changes.attendanceLeaveTimes && typeof changes.attendanceLeaveTimes === "object"
+        ? changes.attendanceLeaveTimes
+        : {}) as Record<string, string>;
       const attRows: Record<string, unknown>[] = [];
       for (const [attKey, stuMap] of Object.entries(attObj)) {
         const sep = attKey.indexOf("|");
@@ -1799,13 +1813,16 @@ export async function syncSlicesToSupabase(
         const attDate = attKey.slice(0, sep);
         const cls = attKey.slice(sep + 1);
         for (const [sid, status] of Object.entries(stuMap)) {
+          const rawScan = String(timesObj[`${attDate}|${sid}`] || "");
+          const rawLeave = String(leavesObj[`${attDate}|${sid}`] || "");
+          const packedScanTime = rawLeave ? `${rawScan}||LEAVE:${rawLeave}` : rawScan;
           attRows.push({
             id: `${attDate}|${sid}`,
             att_date: attDate,
             cls,
             student_id: sid,
             status: String(status || "P"),
-            scan_time: String(timesObj[`${attDate}|${sid}`] || ""),
+            scan_time: packedScanTime,
             updated_at: now,
           });
         }

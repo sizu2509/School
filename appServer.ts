@@ -813,6 +813,7 @@ interface LocalSchoolStore {
   financialAccounts?: Record<string, unknown>[];
   attendance?: Record<string, unknown>;
   attendanceTimes?: Record<string, unknown>;
+  attendanceLeaveTimes?: Record<string, unknown>;
   results: Record<string, unknown>;
   loans?: Record<string, unknown>[];
   departments?: Record<string, unknown>[];
@@ -1489,6 +1490,7 @@ const SYNC_SLICE_TO_MODULES: Record<string, string[]> = {
   media: ["media"],
   attendance: ["attendance"],
   attendanceTimes: ["attendance"],
+  attendanceLeaveTimes: ["attendance"],
   results: ["results"],
   admissions: ["admissions", "students"],
   recruitmentApplications: ["recruitment"],
@@ -1595,6 +1597,7 @@ function filterYearStateForUser(yearStateRaw: unknown, u: AuthUser): unknown {
     if (!allowAttendance) {
       snap.attendance = {};
       snap.attendanceTimes = {};
+      snap.attendanceLeaveTimes = {};
     }
     if (!allowResults) snap.results = {};
     if (!allowDepartments) snap.departments = [];
@@ -3794,6 +3797,7 @@ export function createApiApp(): express.Express {
               results: ownResults,
               attendance: {},
               attendanceTimes: {},
+              attendanceLeaveTimes: {},
               admissions: [],
               studentFeePayments: [],
               recruitmentApplications: [],
@@ -3909,6 +3913,7 @@ export function createApiApp(): express.Express {
             loans: canViewAnyModule(u, ["library"]) ? safeStaffD.loans : [],
             attendance: canViewAnyModule(u, ["attendance", "dashboard"]) ? safeStaffD.attendance : {},
             attendanceTimes: canViewAnyModule(u, ["attendance", "dashboard"]) ? safeStaffD.attendanceTimes : {},
+            attendanceLeaveTimes: canViewAnyModule(u, ["attendance", "dashboard"]) ? safeStaffD.attendanceLeaveTimes : {},
             results: canViewAnyModule(u, ["results", "dashboard"]) ? safeStaffD.results : {},
             departments: canViewAnyModule(u, ["departments", "employees"]) ? safeStaffD.departments : [],
             employees: allowEmployees ? safeStaffD.employees : [],
@@ -3949,6 +3954,7 @@ export function createApiApp(): express.Express {
             results: {},
             attendance: {},
             attendanceTimes: {},
+            attendanceLeaveTimes: {},
             admissions: [],
             studentFeePayments: [],
             recruitmentApplications: [],
@@ -4032,6 +4038,7 @@ export function createApiApp(): express.Express {
           ...(Array.isArray(localStore.costTypes) ? { costTypes: localStore.costTypes } : {}),
           ...(localStore.attendance ? { attendance: localStore.attendance } : {}),
           ...(localStore.attendanceTimes ? { attendanceTimes: localStore.attendanceTimes } : {}),
+          ...(localStore.attendanceLeaveTimes ? { attendanceLeaveTimes: localStore.attendanceLeaveTimes } : {}),
           ...(localStore.results && Object.keys(localStore.results).length ? { results: localStore.results } : {}),
           ...(Array.isArray(localStore.loans) ? { loans: localStore.loans } : {}),
           ...(Array.isArray(localStore.departments) ? { departments: localStore.departments } : {}),
@@ -4564,6 +4571,9 @@ export function createApiApp(): express.Express {
       }
       if (changes.attendanceTimes && typeof changes.attendanceTimes === "object" && !Array.isArray(changes.attendanceTimes)) {
         localStore.attendanceTimes = changes.attendanceTimes as Record<string, unknown>;
+      }
+      if (changes.attendanceLeaveTimes && typeof changes.attendanceLeaveTimes === "object" && !Array.isArray(changes.attendanceLeaveTimes)) {
+        localStore.attendanceLeaveTimes = changes.attendanceLeaveTimes as Record<string, unknown>;
       }
       if (changes.results && typeof changes.results === "object" && !Array.isArray(changes.results)) {
         localStore.results = changes.results as Record<string, unknown>;

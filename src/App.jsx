@@ -651,7 +651,7 @@ function resolveHistoryReceiptUrl(histItem, feeReceipts = []) {
   return linked && typeof linked.receiptUrl === "string" ? linked.receiptUrl.trim() : "";
 }
 
-function computeStudentHistory(student, costs, paymentHistory, attendanceObj, attendanceTimes, feeReceipts = []) {
+function computeStudentHistory(student, costs, paymentHistory, attendanceObj, attendanceTimes, feeReceipts = [], attendanceLeaveTimes = {}) {
   const curLang = getAppLang();
   const explicitLedger = (paymentHistory || [])
     .filter(p => p && p.studentId === student.id)
@@ -740,7 +740,8 @@ function computeStudentHistory(student, costs, paymentHistory, attendanceObj, at
         date: dt,
         cls,
         status: map[student.id],
-        time: (attendanceTimes && attendanceTimes[timeKey]) || ""
+        time: (attendanceTimes && attendanceTimes[timeKey]) || "",
+        leaveTime: (attendanceLeaveTimes && attendanceLeaveTimes[timeKey]) || ""
       });
     }
   });
@@ -1555,7 +1556,7 @@ const ACHIEVEMENTS_BACKUP_KEY = "school_achievements_backup_v1";
 const FIN_ACCOUNTS_BACKUP_KEY = "school_financial_accounts_backup_v1";
 const YEAR_SCOPED_KEYS = [
   "settings", "students", "teachers", "classes", "subjects", "routine",
-  "notices", "admissions", "attendance", "attendanceTimes", "results",
+  "notices", "admissions", "attendance", "attendanceTimes", "attendanceLeaveTimes", "results",
   "books", "loans", "routes", "employees", "departments", "officeAttendance",
   "leaves", "payroll", "tasks", "expenses", "officeDocs",
   "costTypes", "studentCosts", "paymentHistory", "media"
@@ -1724,6 +1725,7 @@ function buildFreshYearSnapshot(targetYear, baseData) {
     admissions: [],
     attendance: {},
     attendanceTimes: {},
+    attendanceLeaveTimes: {},
     results: {},
     books: [],
     loans: [],
@@ -2126,7 +2128,7 @@ function emptyData(activeYear = DEFAULT_ACTIVE_YEAR) {
     },
     students, teachers, classes, subjects,
     routine: createDefaultRoutineData(classes, teachers, subjects),
-    notices: [], admissions, attendance: {}, attendanceTimes: {}, results: {},
+    notices: [], admissions, attendance: {}, attendanceTimes: {}, attendanceLeaveTimes: {}, results: {},
     books: [], loans: [], routes: [],
     employees: [], departments: [], officeAttendance: {}, leaves: [], payroll: [], tasks: [], expenses: [], officeDocs: [],
     costTypes, studentCosts, paymentHistory, studentFeePayments: [], media: [], questionBank: [], circulars: [], homework: [], achievements: [], financialAccounts: [], recruitmentApplications: []
@@ -5621,6 +5623,7 @@ function Console({
   const [attSheetSec, setAttSheetSec] = useState("সব");
   const [attSheetType, setAttSheetType] = useState("all");
   const [attSheetQ, setAttSheetQ] = useState("");
+  const [attPdfBusy, setAttPdfBusy] = useState(false);
   const [qrAutoScanPayload, setQrAutoScanPayload] = useState(null);
   const [historyStudentId, setHistoryStudentId] = useState(null);
   const [idCardStudentId, setIdCardStudentId] = useState(null);
@@ -7229,17 +7232,70 @@ function Console({
   /* ----- হাজিরা ----- */
   const attKey = attDate + "|" + attClass;
   const attStudents = academicStudents.filter(x => x.cls === attClass);
-  const attMap = attDraft && attDraft.key === attKey ? attDraft.map : (data.attendance[attKey] || {});
+  const attMap = attDraft && attDraft.key === attKey ? attDraft.map : ((data.attendance && data.attendance[attKey]) || {});
+  const setStudentAttendanceStatus = (st, nextStatus) => {
+    if (!st || !st.id) return;
+    const targetCls = st.cls || attClass;
+    const k = attDate + "|" + targetCls;
+    const resolved = nextStatus === "A" ? "A" : "P";
+    setData(prev => {
+      const prevMap = (prev.attendance && prev.attendance[k]) || {};
+      return {
+        ...prev,
+        attendance: { ...(prev.attendance || {}), [k]: { ...prevMap, [st.id]: resolved } },
+      };
+    });
+    setAttDraft(prev => (prev && prev.key === k ? null : prev));
+  };
   const toggleAtt = id => {
     const cur = attMap[id] || "P";
-    setAttDraft({ key: attKey, map: { ...attMap, [id]: cur === "P" ? "A" : "P" } });
+    const target = attStudents.find(s => s.id === id);
+    if (target) setStudentAttendanceStatus(target, cur === "P" ? "A" : "P");
   };
-  const saveAtt = () => {
-    const full = {}; attStudents.forEach(x => { full[x.id] = attMap[x.id] || "P"; });
-    patch({ attendance: { ...data.attendance, [attKey]: full } });
-    setAttDraft(null); toast(L("হাজিরা সংরক্ষিত হয়েছে — ", "Attendance saved — ") + bnDate(attDate));
+  const saveAtt = (secFilter = attManualSec) => {
+    const targetStudents = secFilter && secFilter !== "সব"
+      ? attStudents.filter(x => (x.section || "ক") === secFilter)
+      : attStudents;
+    const nextClassMap = { ...((data.attendance && data.attendance[attKey]) || {}) };
+    targetStudents.forEach(x => {
+      nextClassMap[x.id] = attMap[x.id] || nextClassMap[x.id] || "P";
+    });
+    patch({ attendance: { ...(data.attendance || {}), [attKey]: nextClassMap } });
+    setAttDraft(null);
+    toast(L("হাজিরা সংরক্ষিত হয়েছে — ", "Attendance saved — ") + bnDate(attDate));
   };
-  const attHistory = Object.keys(data.attendance).filter(k => {
+  const markStudentLeave = (st, customDate = attDate) => {
+    if (!st || !st.id) return;
+    const dt = customDate || attDate || todayStr(curYr);
+    const leaveTime = nowTimeBn();
+    const k = dt + "|" + st.cls;
+    const lk = dt + "|" + st.id;
+    setData(prev => {
+      const prevClassMap = (prev.attendance && prev.attendance[k]) || {};
+      const nextAtt = prevClassMap[st.id] === "P"
+        ? (prev.attendance || {})
+        : { ...(prev.attendance || {}), [k]: { ...prevClassMap, [st.id]: "P" } };
+      return {
+        ...prev,
+        attendance: nextAtt,
+        attendanceLeaveTimes: { ...(prev.attendanceLeaveTimes || {}), [lk]: leaveTime },
+      };
+    });
+    toast(L(`${st.name} — স্কুল ত্যাগ (Leave) সময়: ${leaveTime}`, `${st.name} — Leave recorded at ${leaveTime}`));
+  };
+  const clearStudentLeave = (st, customDate = attDate) => {
+    if (!st || !st.id) return;
+    const dt = customDate || attDate || todayStr(curYr);
+    const lk = dt + "|" + st.id;
+    setData(prev => {
+      if (!prev.attendanceLeaveTimes || !Object.prototype.hasOwnProperty.call(prev.attendanceLeaveTimes, lk)) return prev;
+      const nextLeaveTimes = { ...prev.attendanceLeaveTimes };
+      delete nextLeaveTimes[lk];
+      return { ...prev, attendanceLeaveTimes: nextLeaveTimes };
+    });
+    toast(L("Leave রেকর্ড বাতিল হয়েছে", "Leave record cleared"));
+  };
+  const attHistory = Object.keys(data.attendance || {}).filter(k => {
     const sep = k.indexOf("|");
     const cl = sep >= 0 ? k.slice(sep + 1) : "";
     return !hiddenClassSet.has(cl);
@@ -11594,7 +11650,9 @@ function Console({
 
         {mod === "attendance" && (() => {
           const stuById = new Map(academicStudents.map(s => [s.id, s]));
-          const allSheetRows = [];
+          const explicitStatusById = new Map();
+          const activeClassSecScopes = new Set();
+
           Object.entries(data.attendance || {}).forEach(([k, map]) => {
             const sep = k.indexOf("|");
             if (sep <= 0 || !map) return;
@@ -11603,21 +11661,62 @@ function Console({
             Object.entries(map).forEach(([sid, status]) => {
               const st = stuById.get(sid);
               if (!st) return;
-              const scanTime = (data.attendanceTimes && data.attendanceTimes[attDate + "|" + sid]) || "";
-              allSheetRows.push({ student: st, status: status || "P", scanTime });
+              const resolvedStatus = status === "A" ? "A" : "P";
+              explicitStatusById.set(sid, resolvedStatus);
+              activeClassSecScopes.add(`${st.cls}|${st.section || "ক"}`);
             });
           });
+
+          const clsOrder = classOptionsOf(data);
+          const allSheetRows = [];
+          const addedSheetIds = new Set();
+          academicStudents.forEach(st => {
+            const sec = st.section || "ক";
+            const scopeKey = `${st.cls}|${sec}`;
+            const hasExplicit = explicitStatusById.has(st.id);
+            const inActiveScope = activeClassSecScopes.has(scopeKey);
+            const inSelectedClsFilter =
+              attSheetCls !== "সব" &&
+              st.cls === attSheetCls &&
+              (attSheetSec === "সব" || sec === attSheetSec);
+            if (!hasExplicit && !inActiveScope && !inSelectedClsFilter) return;
+            if (addedSheetIds.has(st.id)) return;
+            addedSheetIds.add(st.id);
+            const timeKey = `${attDate}|${st.id}`;
+            const scanTime = (data.attendanceTimes && data.attendanceTimes[timeKey]) || "";
+            const leaveTime = (data.attendanceLeaveTimes && data.attendanceLeaveTimes[timeKey]) || "";
+            const status = hasExplicit ? explicitStatusById.get(st.id) : "A";
+            allSheetRows.push({
+              student: st,
+              status,
+              isRecorded: hasExplicit,
+              scanTime,
+              leaveTime,
+            });
+          });
+
           allSheetRows.sort((a, b) => {
-            if (Boolean(b.scanTime) !== Boolean(a.scanTime)) return b.scanTime ? 1 : -1;
-            const clsDiff = classOptionsOf(data).indexOf(a.student.cls) - classOptionsOf(data).indexOf(b.student.cls);
+            const clsDiff = clsOrder.indexOf(a.student.cls) - clsOrder.indexOf(b.student.cls);
             if (clsDiff !== 0) return clsDiff;
+            const secDiff = String(a.student.section || "ক").localeCompare(String(b.student.section || "ক"));
+            if (secDiff !== 0) return secDiff;
             return (+a.student.roll || 0) - (+b.student.roll || 0);
           });
-          const sheetSections = Array.from(new Set(allSheetRows.map(r => r.student.section).filter(Boolean)));
+
+          const sheetSectionsSet = new Set(allSheetRows.map(r => r.student.section || "ক").filter(Boolean));
+          if (attSheetCls !== "সব") {
+            academicStudents
+              .filter(s => s.cls === attSheetCls)
+              .forEach(s => sheetSectionsSet.add(s.section || "ক"));
+          }
+          const sheetSections = Array.from(sheetSectionsSet);
           const sheetQ = attSheetQ.trim().toLowerCase();
           const filteredSheetRows = allSheetRows.filter(r => {
             if (attSheetCls !== "সব" && r.student.cls !== attSheetCls) return false;
             if (attSheetSec !== "সব" && (r.student.section || "ক") !== attSheetSec) return false;
+            if (attSheetType === "present" && r.status !== "P") return false;
+            if (attSheetType === "absent" && r.status !== "A") return false;
+            if (attSheetType === "leave" && !r.leaveTime) return false;
             if (attSheetType === "qr" && !r.scanTime) return false;
             if (sheetQ) {
               const nm = (r.student.name || "").toLowerCase();
@@ -11627,18 +11726,11 @@ function Console({
             }
             return true;
           });
+
           const qrCountAll = allSheetRows.filter(r => Boolean(r.scanTime)).length;
           const presentCountAll = allSheetRows.filter(r => r.status === "P").length;
           const absentCountAll = allSheetRows.length - presentCountAll;
-
-          const toggleSheetStatus = (st, curStatus) => {
-            const k = attDate + "|" + st.cls;
-            const nextStatus = curStatus === "P" ? "A" : "P";
-            setData(prev => {
-              const prevClassAtt = (prev.attendance && prev.attendance[k]) || {};
-              return { ...prev, attendance: { ...(prev.attendance || {}), [k]: { ...prevClassAtt, [st.id]: nextStatus } } };
-            });
-          };
+          const leaveCountAll = allSheetRows.filter(r => Boolean(r.leaveTime)).length;
 
           const printAttendanceSheet = () => {
             document.body.classList.add("printing-att-sheet");
@@ -11651,8 +11743,8 @@ function Console({
           const exportAttendanceCsv = () => {
             const esc = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
             const header = lang === "en"
-              ? ["SL", "Date", "Name", "Roll", "Class", "Section", "QR Scan Time", "Status"]
-              : ["ক্রমিক", "তারিখ", "নাম", "রোল নং", "শ্রেণি", "শাখা", "QR স্ক্যান সময়", "অবস্থা"];
+              ? ["SL", "Date", "Name", "Roll", "Class", "Section", "Attendance Type / Scan Time", "Status", "Leave Time"]
+              : ["ক্রমিক", "তারিখ", "নাম", "রোল নং", "শ্রেণি", "শাখা", "হাজিরার ধরন / স্ক্যান সময়", "অবস্থা", "স্কুল ত্যাগের সময় (Leave)"];
             const lines = [
               header.map(esc).join(","),
               ...filteredSheetRows.map((r, idx) => [
@@ -11662,8 +11754,9 @@ function Console({
                 r.student.roll,
                 tClass(r.student.cls, lang),
                 tSection(r.student.section || "ক", lang),
-                r.scanTime || L("ম্যানুয়াল", "Manual"),
+                r.scanTime ? `QR (${r.scanTime})` : (r.isRecorded ? L("শ্রেণিভিত্তিক", "Class-wise") : L("অপেক্ষমান", "Pending")),
                 r.status === "P" ? L("উপস্থিত", "Present") : L("অনুপস্থিত", "Absent"),
+                r.leaveTime || "—",
               ].map(esc).join(","))
             ];
             const blob = new Blob(["\uFEFF" + lines.join("\n")], { type: "text/csv;charset=utf-8;" });
@@ -11674,6 +11767,342 @@ function Console({
             a.click();
             a.remove();
             toast(L("হাজিরা শিট CSV ডাউনলোড হচ্ছে", "Downloading Attendance Sheet CSV"));
+          };
+
+          const downloadAttendancePdf = async () => {
+            if (attPdfBusy || filteredSheetRows.length === 0) return;
+            setAttPdfBusy(true);
+            let offscreenHost = null;
+            try {
+              if (document.fonts && document.fonts.ready) {
+                await Promise.race([
+                  document.fonts.ready.catch(() => {}),
+                  new Promise(resolve => setTimeout(resolve, 1000)),
+                ]);
+              }
+              const [{ jsPDF }, { default: html2canvas }] = await Promise.all([
+                import("jspdf"),
+                import("html2canvas"),
+              ]);
+
+              const toInlineDataUrl = async src => {
+                if (!src || String(src).startsWith("data:")) return src || "";
+                try {
+                  const res = await fetch(src, { credentials: "same-origin" });
+                  if (!res.ok) return "";
+                  const blob = await res.blob();
+                  return await new Promise(resolve => {
+                    const fr = new FileReader();
+                    fr.onload = () => resolve(typeof fr.result === "string" ? fr.result : "");
+                    fr.onerror = () => resolve("");
+                    fr.readAsDataURL(blob);
+                  });
+                } catch {
+                  return "";
+                }
+              };
+
+              const rawLogo = safeAssetUrl(S.headerLogo || S.idLogo || "");
+              const rawSig = safeAssetUrl(S.principalSignature || "");
+              const [logoUrl, sigUrl] = await Promise.all([
+                toInlineDataUrl(rawLogo),
+                toInlineDataUrl(rawSig),
+              ]);
+
+              const clsLabel = attSheetCls === "সব" ? L("সকল শ্রেণি", "All Classes") : tClass(attSheetCls, lang);
+              const secLabel = attSheetSec === "সব" ? L("সকল শাখা", "All Sections") : tSection(attSheetSec, lang);
+              const totalCount = filteredSheetRows.length;
+              const presentCount = filteredSheetRows.filter(r => r.status === "P").length;
+              const absentCount = totalCount - presentCount;
+              const leaveCount = filteredSheetRows.filter(r => Boolean(r.leaveTime)).length;
+              const qrCount = filteredSheetRows.filter(r => Boolean(r.scanTime)).length;
+
+              const pages = [];
+              const firstCap = 20;
+              const nextCap = 26;
+              if (filteredSheetRows.length <= firstCap) {
+                pages.push(filteredSheetRows);
+              } else {
+                pages.push(filteredSheetRows.slice(0, firstCap));
+                for (let i = firstCap; i < filteredSheetRows.length; i += nextCap) {
+                  pages.push(filteredSheetRows.slice(i, i + nextCap));
+                }
+              }
+
+              offscreenHost = document.createElement("div");
+              offscreenHost.style.position = "fixed";
+              offscreenHost.style.left = "-99999px";
+              offscreenHost.style.top = "0";
+              offscreenHost.style.width = "794px";
+              offscreenHost.style.background = "#ffffff";
+              offscreenHost.style.pointerEvents = "none";
+              offscreenHost.style.zIndex = "-1";
+              document.body.appendChild(offscreenHost);
+
+              const makeEl = (tag, styles = {}, text = "") => {
+                const node = document.createElement(tag);
+                Object.assign(node.style, styles);
+                if (text !== undefined && text !== null && text !== "") node.textContent = String(text);
+                return node;
+              };
+
+              const pdf = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4", compress: true });
+              let rowCounter = 0;
+
+              for (let pIdx = 0; pIdx < pages.length; pIdx++) {
+                const chunk = pages[pIdx];
+                const isFirst = pIdx === 0;
+                const isLast = pIdx === pages.length - 1;
+                offscreenHost.replaceChildren();
+
+                const pageEl = makeEl("div", {
+                  width: "794px",
+                  minHeight: "1120px",
+                  boxSizing: "border-box",
+                  padding: "24px 28px 22px",
+                  background: "#ffffff",
+                  color: "#0f172a",
+                  fontFamily: "'Hind Siliguri', 'Noto Sans Bengali', system-ui, -apple-system, sans-serif",
+                  display: "flex",
+                  flexDirection: "column",
+                  justifyContent: "space-between",
+                });
+
+                const topWrap = makeEl("div");
+                if (isFirst) {
+                  const hdr = makeEl("div", {
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: "14px",
+                    borderBottom: "2.5px solid #0b5ed7",
+                    paddingBottom: "12px",
+                    marginBottom: "12px",
+                  });
+                  const brandLeft = makeEl("div", { display: "flex", alignItems: "center", gap: "12px" });
+                  if (logoUrl) {
+                    const img = document.createElement("img");
+                    img.src = logoUrl;
+                    img.alt = S.name || "Logo";
+                    Object.assign(img.style, { width: "54px", height: "54px", objectFit: "contain", borderRadius: "10px", border: "1px solid #e2e8f0", padding: "3px" });
+                    brandLeft.appendChild(img);
+                  }
+                  const titleBox = makeEl("div");
+                  titleBox.appendChild(makeEl("div", { fontSize: "20px", fontWeight: "800", color: "#0b3a82", lineHeight: "1.2" }, S.name || L("আদর্শ স্কুল", "Ideal School")));
+                  if (S.motto || S.address) {
+                    titleBox.appendChild(makeEl("div", { fontSize: "11.5px", color: "#475569", marginTop: "2px" }, [S.motto, S.address].filter(Boolean).join(" · ")));
+                  }
+                  brandLeft.appendChild(titleBox);
+                  hdr.appendChild(brandLeft);
+
+                  const badgeBox = makeEl("div", { textAlign: "right" });
+                  badgeBox.appendChild(makeEl("div", {
+                    display: "inline-block",
+                    padding: "4px 10px",
+                    borderRadius: "8px",
+                    background: "#eff6ff",
+                    border: "1px solid #bfdbfe",
+                    color: "#1d4ed8",
+                    fontSize: "12px",
+                    fontWeight: "800",
+                  }, L("দৈনিক হাজিরা শিট", "DAILY ATTENDANCE SHEET")));
+                  badgeBox.appendChild(makeEl("div", { fontSize: "11.5px", color: "#334155", marginTop: "4px", fontWeight: "600" }, `${L("তারিখ:", "Date:")} ${fmtDate(attDate, lang)}`));
+                  hdr.appendChild(badgeBox);
+                  topWrap.appendChild(hdr);
+
+                  const metaRow = makeEl("div", {
+                    display: "grid",
+                    gridTemplateColumns: "repeat(5, minmax(0, 1fr))",
+                    gap: "8px",
+                    marginBottom: "12px",
+                  });
+                  const metaItems = [
+                    [L("শ্রেণি ও শাখা", "Class & Sec"), `${clsLabel} · ${secLabel}`, "#f8fafc", "#0f172a", "#cbd5e1"],
+                    [L("মোট শিক্ষার্থী", "Total"), fmtNum(totalCount, lang), "#f1f5f9", "#0f172a", "#cbd5e1"],
+                    [L("উপস্থিত", "Present"), `${fmtNum(presentCount, lang)} (QR: ${fmtNum(qrCount, lang)})`, "#ecfdf5", "#047857", "#a7f3d0"],
+                    [L("অনুপস্থিত", "Absent"), fmtNum(absentCount, lang), "#fef2f2", "#b91c1c", "#fecaca"],
+                    [L("ছুটি (Leave)", "On Leave"), fmtNum(leaveCount, lang), "#fffbeb", "#b45309", "#fde68a"],
+                  ];
+                  metaItems.forEach(([lbl, val, bg, clr, bdr]) => {
+                    const card = makeEl("div", {
+                      background: bg,
+                      border: `1px solid ${bdr}`,
+                      borderRadius: "8px",
+                      padding: "6px 9px",
+                    });
+                    card.appendChild(makeEl("div", { fontSize: "10.5px", color: "#475569", fontWeight: "600" }, lbl));
+                    card.appendChild(makeEl("div", { fontSize: "13px", color: clr, fontWeight: "800", marginTop: "2px" }, val));
+                    metaRow.appendChild(card);
+                  });
+                  topWrap.appendChild(metaRow);
+                } else {
+                  const contHdr = makeEl("div", {
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    borderBottom: "1.5px solid #cbd5e1",
+                    paddingBottom: "8px",
+                    marginBottom: "10px",
+                    fontSize: "12px",
+                    color: "#334155",
+                    fontWeight: "700",
+                  });
+                  contHdr.appendChild(makeEl("span", {}, `${S.name || ""} — ${L("দৈনিক হাজিরা শিট", "Daily Attendance Sheet")}`));
+                  contHdr.appendChild(makeEl("span", {}, `${fmtDate(attDate, lang)} · ${clsLabel} (${secLabel})`));
+                  topWrap.appendChild(contHdr);
+                }
+
+                const table = makeEl("table", {
+                  width: "100%",
+                  borderCollapse: "collapse",
+                  fontSize: "11.5px",
+                });
+                const thead = makeEl("thead");
+                const trHead = makeEl("tr", { background: "#0b3a82", color: "#ffffff" });
+                const cols = lang === "en"
+                  ? ["SL", "Roll", "Student Name", "Class & Section", "Attendance / Time", "Status", "Leave Time"]
+                  : ["ক্রমিক", "রোল", "শিক্ষার্থীর নাম", "শ্রেণি ও শাখা", "হাজিরার ধরন / সময়", "অবস্থা", "স্কুল ত্যাগ (Leave)"];
+                const colWidths = ["38px", "46px", "185px", "125px", "128px", "82px", "134px"];
+                cols.forEach((cTitle, ci) => {
+                  trHead.appendChild(makeEl("th", {
+                    padding: "7px 8px",
+                    textAlign: ci <= 1 ? "center" : "left",
+                    border: "1px solid #0b3a82",
+                    fontWeight: "700",
+                    width: colWidths[ci],
+                  }, cTitle));
+                });
+                thead.appendChild(trHead);
+                table.appendChild(thead);
+
+                const tbody = makeEl("tbody");
+                chunk.forEach((r, idxInPage) => {
+                  rowCounter += 1;
+                  const tr = makeEl("tr", {
+                    background: idxInPage % 2 === 1 ? "#f8fafc" : "#ffffff",
+                  });
+                  const cellBase = {
+                    padding: "6px 8px",
+                    border: "1px solid #cbd5e1",
+                    verticalAlign: "middle",
+                    lineHeight: "1.3",
+                  };
+                  tr.appendChild(makeEl("td", { ...cellBase, textAlign: "center", fontWeight: "700" }, fmtNum(rowCounter, lang)));
+                  tr.appendChild(makeEl("td", { ...cellBase, textAlign: "center", fontWeight: "800" }, fmtNum(r.student.roll, lang)));
+
+                  const nameCell = makeEl("td", { ...cellBase });
+                  nameCell.appendChild(makeEl("div", { fontWeight: "700", color: "#0f172a" }, r.student.name || ""));
+                  if (r.student.guardian) {
+                    nameCell.appendChild(makeEl("div", { fontSize: "10px", color: "#64748b" }, `${L("অভিভাবক:", "Guardian:")} ${r.student.guardian}`));
+                  }
+                  tr.appendChild(nameCell);
+
+                  tr.appendChild(makeEl("td", cellBase, `${tClass(r.student.cls, lang)} (${tSection(r.student.section || "ক", lang)})`));
+                  tr.appendChild(makeEl("td", cellBase,
+                    r.scanTime
+                      ? `QR · ${fmtNum(r.scanTime, lang)}`
+                      : (r.isRecorded ? L("শ্রেণিভিত্তিক", "Class-wise") : L("QR স্ক্যান হয়নি", "Not Scanned"))
+                  ));
+                  tr.appendChild(makeEl("td", {
+                    ...cellBase,
+                    fontWeight: "800",
+                    color: r.status === "P" ? "#047857" : "#b91c1c",
+                  }, r.status === "P" ? L("✓ উপস্থিত", "✓ Present") : L("✗ অনুপস্থিত", "✗ Absent")));
+                  tr.appendChild(makeEl("td", {
+                    ...cellBase,
+                    fontWeight: r.leaveTime ? "700" : "400",
+                    color: r.leaveTime ? "#b45309" : "#64748b",
+                  }, r.leaveTime ? `Leave · ${fmtNum(r.leaveTime, lang)}` : "—"));
+                  tbody.appendChild(tr);
+                });
+                table.appendChild(tbody);
+                topWrap.appendChild(table);
+                pageEl.appendChild(topWrap);
+
+                const footer = makeEl("div", { marginTop: "16px" });
+                if (isLast) {
+                  const sigRow = makeEl("div", {
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "flex-end",
+                    paddingTop: "22px",
+                    marginBottom: "10px",
+                  });
+                  const teacherSig = makeEl("div", { textAlign: "center", width: "190px" });
+                  teacherSig.appendChild(makeEl("div", { borderTop: "1px solid #475569", paddingTop: "4px", fontSize: "11.5px", fontWeight: "700", color: "#334155" }, L("শ্রেণি শিক্ষকের স্বাক্ষর", "Class Teacher Signature")));
+                  sigRow.appendChild(teacherSig);
+
+                  const prinSig = makeEl("div", { textAlign: "center", width: "190px" });
+                  if (sigUrl) {
+                    const simg = document.createElement("img");
+                    simg.src = sigUrl;
+                    simg.alt = "Signature";
+                    Object.assign(simg.style, { maxHeight: "34px", objectFit: "contain", marginBottom: "2px" });
+                    prinSig.appendChild(simg);
+                  }
+                  prinSig.appendChild(makeEl("div", { borderTop: "1px solid #475569", paddingTop: "4px", fontSize: "11.5px", fontWeight: "700", color: "#334155" }, L("প্রধান শিক্ষকের স্বাক্ষর", "Principal Signature")));
+                  sigRow.appendChild(prinSig);
+                  footer.appendChild(sigRow);
+                }
+
+                const pageMeta = makeEl("div", {
+                  display: "flex",
+                  justifyContent: "space-between",
+                  fontSize: "10.5px",
+                  color: "#64748b",
+                  borderTop: "1px solid #e2e8f0",
+                  paddingTop: "6px",
+                });
+                pageMeta.appendChild(makeEl("span", {}, `${L("প্রস্তুতকৃত:", "Generated:")} ${fmtDate(attDate, lang)}`));
+                pageMeta.appendChild(makeEl("span", {}, `${L("পৃষ্ঠা", "Page")} ${fmtNum(pIdx + 1, lang)} / ${fmtNum(pages.length, lang)}`));
+                footer.appendChild(pageMeta);
+                pageEl.appendChild(footer);
+
+                offscreenHost.appendChild(pageEl);
+                await new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 40)));
+
+                const canvas = await html2canvas(pageEl, {
+                  scale: 2,
+                  useCORS: true,
+                  allowTaint: false,
+                  backgroundColor: "#ffffff",
+                  width: 794,
+                  height: pageEl.scrollHeight,
+                  windowWidth: 794,
+                  logging: false,
+                });
+
+                if (pIdx > 0) pdf.addPage("a4", "portrait");
+                const marginX = 5;
+                const marginY = 5;
+                const maxW = 210 - marginX * 2;
+                const maxH = 297 - marginY * 2;
+                const scale = Math.min(maxW / canvas.width, maxH / canvas.height);
+                const renderW = canvas.width * scale;
+                const renderH = canvas.height * scale;
+                const offsetX = (210 - renderW) / 2;
+                pdf.addImage(canvas.toDataURL("image/jpeg", 0.96), "JPEG", offsetX, marginY, renderW, renderH, undefined, "FAST");
+              }
+
+              const safeSlug = v => String(v || "all").replace(/[^\w\u0980-\u09FF-]+/g, "-");
+              const fileName = `attendance-${attDate}-${safeSlug(attSheetCls)}-${safeSlug(attSheetSec)}.pdf`;
+              const pdfBlob = pdf.output("blob");
+              const blobUrl = URL.createObjectURL(pdfBlob);
+              const link = document.createElement("a");
+              link.href = blobUrl;
+              link.download = fileName;
+              document.body.appendChild(link);
+              link.click();
+              link.remove();
+              setTimeout(() => URL.revokeObjectURL(blobUrl), 15000);
+              toast(L("A4 হাজিরা শিট PDF ডাউনলোড হয়েছে", "A4 Attendance Sheet PDF downloaded"));
+            } catch (err) {
+              console.error("Attendance PDF error:", err);
+              toast(L("PDF তৈরি করতে সমস্যা হয়েছে", "Failed to generate Attendance PDF"), true);
+            } finally {
+              if (offscreenHost && offscreenHost.parentNode) offscreenHost.parentNode.removeChild(offscreenHost);
+              setAttPdfBusy(false);
+            }
           };
 
           const manualSections = Array.from(new Set(attStudents.map(s => s.section || "ক")));
@@ -11705,25 +12134,33 @@ function Console({
                 toast={toast}
                 activeYear={curYr}
               />
-            ) : attMode === "sheet" ? (
+            ) : effectiveAttMode === "sheet" ? (
               <div className="att-sheet-print-area">
                 <div className="card" style={{ marginBottom: 14 }}>
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 10 }}>
                     <div>
                       <h2 style={{ margin: 0, fontSize: 19 }}>{S.name} — {L("দৈনিক হাজিরা শিট", "Daily Attendance Sheet")}</h2>
-                      <p style={{ margin: "2px 0 0", color: "var(--muted)", fontSize: 13.5 }}>{L("তারিখ:", "Date:")} <b>{fmtDate(attDate, lang)}</b></p>
+                      <p style={{ margin: "2px 0 0", color: "var(--muted)", fontSize: 13.5 }}>
+                        {L("তারিখ:", "Date:")} <b>{fmtDate(attDate, lang)}</b>
+                        {attSheetCls !== "সব" && <> · {L("শ্রেণি:", "Class:")} <b>{tClass(attSheetCls, lang)}</b></>}
+                        {attSheetSec !== "সব" && <> · {L("শাখা:", "Section:")} <b>{tSection(attSheetSec, lang)}</b></>}
+                      </p>
                     </div>
                     <div className="no-print" style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                      <button type="button" className="btn btn-brand btn-sm" onClick={printAttendanceSheet} disabled={filteredSheetRows.length === 0}>{L("🖨 হাজিরা শিট প্রিন্ট", "🖨 Print Attendance Sheet")}</button>
+                      <button type="button" className="btn btn-brand btn-sm" onClick={downloadAttendancePdf} disabled={filteredSheetRows.length === 0 || attPdfBusy}>
+                        {attPdfBusy ? L("⏳ PDF তৈরি হচ্ছে…", "⏳ Generating PDF…") : L("📄 PDF ডাউনলোড (A4)", "📄 Download PDF (A4)")}
+                      </button>
+                      <button type="button" className="btn btn-ghost btn-sm" onClick={printAttendanceSheet} disabled={filteredSheetRows.length === 0}>{L("🖨 প্রিন্ট", "🖨 Print")}</button>
                       <button type="button" className="btn btn-ghost btn-sm" onClick={exportAttendanceCsv} disabled={filteredSheetRows.length === 0}>{L("⬇ CSV ডাউনলোড", "⬇ Download CSV")}</button>
                       {canEditMod("attendance") && <button type="button" className="btn btn-accent btn-sm" onClick={() => setAttMode("qr")}>{L("📷 QR স্ক্যান করুন", "📷 Scan QR")}</button>}
                     </div>
                   </div>
                   <div className="hist-stats" style={{ marginBottom: 12 }}>
-                    <div className="hist-stat"><span>{L("মোট হাজিরা রেকর্ড", "Total Records")}</span><b>{fmtNum(allSheetRows.length, lang)}</b></div>
+                    <div className="hist-stat"><span>{L("মোট তালিকাভুক্ত", "Total Listed")}</span><b>{fmtNum(allSheetRows.length, lang)}</b></div>
                     <div className="hist-stat"><span>{L("QR স্ক্যানকৃত", "QR Scanned")}</span><b style={{ color: "var(--brand)" }}>{fmtNum(qrCountAll, lang)}</b></div>
                     <div className="hist-stat"><span>{L("উপস্থিত", "Present")}</span><b style={{ color: "var(--ok)" }}>{fmtNum(presentCountAll, lang)}</b></div>
                     <div className="hist-stat"><span>{L("অনুপস্থিত", "Absent")}</span><b style={{ color: "var(--danger)" }}>{fmtNum(absentCountAll, lang)}</b></div>
+                    <div className="hist-stat"><span>{L("ছুটি (Leave)", "On Leave")}</span><b style={{ color: "#b45309" }}>{fmtNum(leaveCountAll, lang)}</b></div>
                   </div>
                   <div className="toolbar no-print" style={{ marginBottom: 0 }}>
                     <input type="date" style={{ maxWidth: 175 }} value={attDate} onChange={e => setAttDate(e.target.value)} />
@@ -11736,7 +12173,10 @@ function Console({
                       {sheetSections.map(sec => <option key={sec} value={sec}>{tSection(sec, lang)}</option>)}
                     </select>
                     <select style={{ maxWidth: 175 }} value={attSheetType} onChange={e => setAttSheetType(e.target.value)}>
-                      <option value="all">{L("সব হাজিরা রেকর্ড", "All Records")}</option>
+                      <option value="all">{L("সব শিক্ষার্থী", "All Students")}</option>
+                      <option value="present">{L("শুধু উপস্থিত", "Present Only")}</option>
+                      <option value="absent">{L("শুধু অনুপস্থিত", "Absent Only")}</option>
+                      <option value="leave">{L("ছুটি নিয়েছে (Leave)", "On Leave")}</option>
                       <option value="qr">{L("শুধু QR স্ক্যানকৃত", "QR Scanned Only")}</option>
                     </select>
                     <input type="search" placeholder={L("নাম বা রোল খুঁজুন…", "Search name or roll…")} value={attSheetQ} onChange={e => setAttSheetQ(e.target.value)} />
@@ -11757,8 +12197,9 @@ function Console({
                           <th>{L("রোল নং", "Roll")}</th>
                           <th>{L("শ্রেণি", "Class")}</th>
                           <th>{L("শাখা", "Section")}</th>
-                          <th>{L("স্ক্যানের সময়", "Scan Time")}</th>
-                          <th>{L("অবস্থা", "Status")}</th>
+                          <th>{L("হাজিরার সময়", "Attendance Time")}</th>
+                          <th>{L("অবস্থা (প্রেজেন্ট / অ্যাবসেন্ট)", "Status (Present / Absent)")}</th>
+                          <th>{L("স্কুল ত্যাগ (Leave)", "School Leave")}</th>
                           <th className="no-print">{L("কার্যক্রম", "Actions")}</th>
                         </tr>
                       </thead>
@@ -11772,8 +12213,25 @@ function Console({
                                 : <span className="stu-ava-sm" style={{ width: 42, height: 42, borderRadius: 10 }}>{(r.student.name || L("শ", "S")).trim().charAt(0)}</span>}
                             </td>
                             <td>
-                              <b>{r.student.name}</b>
+                              <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                                <b>{r.student.name}</b>
+                                {!r.leaveTime && canEditMod("attendance") && (
+                                  <button
+                                    type="button"
+                                    className="mini-btn no-print"
+                                    style={{ background: "#fffbeb", color: "#b45309", borderColor: "#fcd34d", fontWeight: 700, padding: "2px 8px", fontSize: 11.5 }}
+                                    onClick={() => markStudentLeave(r.student)}
+                                  >
+                                    🚪 {L("Leave", "Leave")}
+                                  </button>
+                                )}
+                              </div>
                               <div style={{ fontSize: "12px", color: "var(--muted)" }}>{L("অভিভাবক:", "Guardian:")} {r.student.guardian || "—"}</div>
+                              {r.leaveTime && (
+                                <div style={{ marginTop: 3, fontSize: "12px", fontWeight: 700, color: "#b45309" }}>
+                                  🚪 {L("স্কুল ত্যাগ:", "Left School:")} {fmtNum(r.leaveTime, lang)}
+                                </div>
+                              )}
                             </td>
                             <td><b>{fmtNum(r.student.roll, lang)}</b></td>
                             <td>{tClass(r.student.cls, lang)}</td>
@@ -11781,18 +12239,59 @@ function Console({
                             <td>
                               {r.scanTime
                                 ? <span className="pill pill-ok">QR · {fmtNum(r.scanTime, lang)}</span>
-                                : <span className="pill pill-info">{L("ম্যানুয়াল", "Manual")}</span>}
+                                : (r.isRecorded
+                                  ? <span className="pill pill-info">{L("শ্রেণিভিত্তিক", "Class-wise")}</span>
+                                  : <span className="pill pill-warn">{L("QR স্ক্যান হয়নি", "Not Scanned")}</span>)}
                             </td>
                             <td>
-                              <button
-                                type="button"
-                                disabled={!canEditMod("attendance")}
-                                style={!canEditMod("attendance") ? { cursor: "default", opacity: 0.9 } : undefined}
-                                className={"att-toggle " + (r.status === "P" ? "p" : "a")}
-                                onClick={() => canEditMod("attendance") && toggleSheetStatus(r.student, r.status)}
-                              >
-                                {r.status === "P" ? L("✓ উপস্থিত", "✓ Present") : L("✗ অনুপস্থিত", "✗ Absent")}
-                              </button>
+                              <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+                                <button
+                                  type="button"
+                                  disabled={!canEditMod("attendance")}
+                                  style={!canEditMod("attendance") ? { cursor: "default", opacity: 0.9 } : undefined}
+                                  className={"att-toggle " + (r.status === "P" ? "p" : "")}
+                                  onClick={() => canEditMod("attendance") && setStudentAttendanceStatus(r.student, "P")}
+                                >
+                                  {L("✓ উপস্থিত", "✓ Present")}
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={!canEditMod("attendance")}
+                                  style={!canEditMod("attendance") ? { cursor: "default", opacity: 0.9 } : undefined}
+                                  className={"att-toggle " + (r.status === "A" ? "a" : "")}
+                                  onClick={() => canEditMod("attendance") && setStudentAttendanceStatus(r.student, "A")}
+                                >
+                                  {L("✗ অনুপস্থিত", "✗ Absent")}
+                                </button>
+                              </div>
+                            </td>
+                            <td>
+                              {r.leaveTime ? (
+                                <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                                  <span className="pill pill-warn" style={{ fontWeight: 700 }}>🚪 Leave · {fmtNum(r.leaveTime, lang)}</span>
+                                  {canEditMod("attendance") && (
+                                    <button
+                                      type="button"
+                                      className="mini-btn no-print"
+                                      title={L("Leave বাতিল করুন", "Clear Leave")}
+                                      onClick={() => clearStudentLeave(r.student)}
+                                    >✕</button>
+                                  )}
+                                </div>
+                              ) : (
+                                canEditMod("attendance") ? (
+                                  <button
+                                    type="button"
+                                    className="mini-btn no-print"
+                                    style={{ background: "#fffbeb", color: "#b45309", borderColor: "#fcd34d", fontWeight: 700 }}
+                                    onClick={() => markStudentLeave(r.student)}
+                                  >
+                                    🚪 {L("Leave", "Leave")}
+                                  </button>
+                                ) : (
+                                  <span style={{ color: "var(--muted)" }}>—</span>
+                                )
+                              )}
                             </td>
                             <td className="no-print">
                               <div className="row-actions">
@@ -11817,18 +12316,52 @@ function Console({
                   </select>
                   <input type="date" style={{ maxWidth: 185 }} value={attDate} onChange={e => setAttDate(e.target.value)} />
                   <span className="sp"></span>
-                  {canEditMod("attendance") && <button className="btn btn-brand" onClick={saveAtt} disabled={attStudents.length === 0}>{L("হাজিরা সংরক্ষণ করুন", "Save Attendance")}</button>}
+                  {canEditMod("attendance") && <button type="button" className="btn btn-brand" onClick={() => saveAtt(attManualSec)} disabled={filteredManualStudents.length === 0}>{L("সবাইকে সংরক্ষণ করুন", "Save All")}</button>}
                 </div>
                 {filteredManualStudents.length === 0
                   ? <div className="card empty"><b>{L("কোনো শিক্ষার্থী নেই", "No students")}</b></div>
-                  : <div className="table-wrap"><table><thead><tr><th>{L("ছবি", "Photo")}</th><th>{L("রোল নং", "Roll")}</th><th>{L("শিক্ষার্থীর নাম", "Student Name")}</th><th>{L("শাখা", "Section")}</th><th>{L("অবস্থা", "Status")}</th></tr></thead><tbody>
-                    {filteredManualStudents.map(x => { const v = attMap[x.id] || "P"; const qrTm = data.attendanceTimes && data.attendanceTimes[attDate + "|" + x.id]; return (
-                      <tr key={x.id}>
-                      <td>{x.photo ? <img src={x.photo} alt={x.name} className="stu-ava-sm" /> : <span className="stu-ava-sm">{(x.name || L("শ", "S")).trim().charAt(0)}</span>}</td>
-                      <td><b>{fmtNum(x.roll, lang)}</b></td>
-                      <td><div><b>{x.name}</b>{qrTm && <div style={{ fontSize: "11.5px", color: "var(--brand)" }}>{L("QR স্ক্যান:", "QR Scan:")} {fmtNum(qrTm, lang)}</div>}</div></td>
-                      <td>{tSection(x.section, lang)}</td>
-                      <td><button disabled={!canEditMod("attendance")} style={!canEditMod("attendance") ? { cursor: "default", opacity: 0.9 } : undefined} className={"att-toggle " + (v === "P" ? "p" : "a")} onClick={() => canEditMod("attendance") && toggleAtt(x.id)}>{v === "P" ? L("✓ উপস্থিত", "✓ Present") : L("✗ অনুপস্থিত", "✗ Absent")}</button></td></tr>); })}
+                  : <div className="table-wrap"><table><thead><tr><th>{L("ছবি", "Photo")}</th><th>{L("রোল নং", "Roll")}</th><th>{L("শিক্ষার্থীর নাম", "Student Name")}</th><th>{L("শাখা", "Section")}</th><th>{L("প্রেজেন্ট / অ্যাবসেন্ট", "Present / Absent")}</th></tr></thead><tbody>
+                    {filteredManualStudents.map(x => {
+                      const v = attMap[x.id] || "";
+                      const qrTm = data.attendanceTimes && data.attendanceTimes[attDate + "|" + x.id];
+                      const lvTm = data.attendanceLeaveTimes && data.attendanceLeaveTimes[attDate + "|" + x.id];
+                      return (
+                        <tr key={x.id}>
+                          <td>{x.photo ? <img src={x.photo} alt={x.name} className="stu-ava-sm" /> : <span className="stu-ava-sm">{(x.name || L("শ", "S")).trim().charAt(0)}</span>}</td>
+                          <td><b>{fmtNum(x.roll, lang)}</b></td>
+                          <td>
+                            <div>
+                              <b>{x.name}</b>
+                              {qrTm && <div style={{ fontSize: "11.5px", color: "var(--brand)" }}>{L("QR স্ক্যান:", "QR Scan:")} {fmtNum(qrTm, lang)}</div>}
+                              {lvTm && <div style={{ fontSize: "11.5px", color: "#b45309", fontWeight: 700 }}>🚪 Leave: {fmtNum(lvTm, lang)}</div>}
+                            </div>
+                          </td>
+                          <td>{tSection(x.section, lang)}</td>
+                          <td>
+                            <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+                              <button
+                                type="button"
+                                disabled={!canEditMod("attendance")}
+                                style={!canEditMod("attendance") ? { cursor: "default", opacity: 0.9 } : undefined}
+                                className={"att-toggle " + (v === "P" ? "p" : "")}
+                                onClick={() => canEditMod("attendance") && setStudentAttendanceStatus(x, "P")}
+                              >
+                                {L("✓ উপস্থিত", "✓ Present")}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={!canEditMod("attendance")}
+                                style={!canEditMod("attendance") ? { cursor: "default", opacity: 0.9 } : undefined}
+                                className={"att-toggle " + (v === "A" ? "a" : "")}
+                                onClick={() => canEditMod("attendance") && setStudentAttendanceStatus(x, "A")}
+                              >
+                                {L("✗ অনুপস্থিত", "✗ Absent")}
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
                     </tbody></table></div>}
               </>
             )}
@@ -13963,6 +14496,7 @@ function Console({
             paymentHistory={data.paymentHistory || []}
             attendance={data.attendance || {}}
             attendanceTimes={data.attendanceTimes || {}}
+            attendanceLeaveTimes={data.attendanceLeaveTimes || {}}
             feeReceipts={feeReceiptsFor({ studentId: st.id, admissionId: st.admissionId || "", studentUserId: st.studentUserId || "", year: curYr })}
             onPreviewReceipt={(url, title) => setPreviewReceiptModal({ url, title })}
             isStudent={isStudent}
@@ -17315,11 +17849,11 @@ function LoanForm({ data, close, save }) {
     </ModalForm>
   );
 }
-function StudentHistoryModal({ student, settings, costs, paymentHistory, attendance, attendanceTimes, feeReceipts = [], onPreviewReceipt, isStudent, close, onCollectFee, onOpenIdCard, onEditTransaction, onDeleteTransaction, toast, canEdit = true, canDelete = true }) {
+function StudentHistoryModal({ student, settings, costs, paymentHistory, attendance, attendanceTimes, attendanceLeaveTimes = {}, feeReceipts = [], onPreviewReceipt, isStudent, close, onCollectFee, onOpenIdCard, onEditTransaction, onDeleteTransaction, toast, canEdit = true, canDelete = true }) {
   const { lang, L } = useLang();
   const hist = useMemo(
-    () => computeStudentHistory(student, costs, paymentHistory, attendance, attendanceTimes, feeReceipts),
-    [student, costs, paymentHistory, attendance, attendanceTimes, feeReceipts]
+    () => computeStudentHistory(student, costs, paymentHistory, attendance, attendanceTimes, feeReceipts, attendanceLeaveTimes),
+    [student, costs, paymentHistory, attendance, attendanceTimes, feeReceipts, attendanceLeaveTimes]
   );
   const displayCosts = hist.reconciledCosts || costs || [];
   const showActionsCol = !isStudent && (canEdit || canDelete);
@@ -17631,7 +18165,7 @@ function StudentHistoryModal({ student, settings, costs, paymentHistory, attenda
               <b>{L("হাজিরার সারাংশ:", "Attendance Summary:")}</b> {L("মোট রেকর্ড", "Total Records")} {fmtNum(hist.attRecords.length, lang)} {L("দিন", "days")} · {L("উপস্থিত", "Present")} <b style={{ color: "var(--brand)" }}>{fmtNum(hist.presentDays, lang)} {L("দিন", "days")}</b> · {L("অনুপস্থিত", "Absent")} <b>{fmtNum(hist.absentDays, lang)} {L("দিন", "days")}</b>
               {hist.attRecords.length > 0 && (
                 <div style={{ marginTop: 6, fontSize: "12.5px" }}>
-                  {L("সর্বশেষ হাজিরা:", "Last Attendance:")} {fmtDate(hist.attRecords[0].date, lang)} ({hist.attRecords[0].status === "P" ? L("উপস্থিত", "Present") : L("অনুপস্থিত", "Absent")}){hist.attRecords[0].time ? ` — ${L("স্ক্যান:", "Scan:")} ${fmtNum(hist.attRecords[0].time, lang)}` : ""}
+                  {L("সর্বশেষ হাজিরা:", "Last Attendance:")} {fmtDate(hist.attRecords[0].date, lang)} ({hist.attRecords[0].status === "P" ? L("উপস্থিত", "Present") : L("অনুপস্থিত", "Absent")}){hist.attRecords[0].time ? ` — ${L("স্ক্যান:", "Scan:")} ${fmtNum(hist.attRecords[0].time, lang)}` : ""}{hist.attRecords[0].leaveTime ? ` · 🚪 ${L("স্কুল ত্যাগ (Leave):", "Leave:")} ${fmtNum(hist.attRecords[0].leaveTime, lang)}` : ""}
                 </div>
               )}
             </div>
@@ -19360,7 +19894,11 @@ function computeSliceDiff(prevSnap, nextSnap, omitDevKeys = false) {
     }
   }
 
-  if (prevSnap.attendance !== nextSnap.attendance || prevSnap.attendanceTimes !== nextSnap.attendanceTimes) {
+  if (
+    prevSnap.attendance !== nextSnap.attendance ||
+    prevSnap.attendanceTimes !== nextSnap.attendanceTimes ||
+    prevSnap.attendanceLeaveTimes !== nextSnap.attendanceLeaveTimes
+  ) {
     const prevAtt = prevSnap.attendance || {};
     const nextAtt = nextSnap.attendance || {};
     const changedAtt = {};
@@ -19388,14 +19926,26 @@ function computeSliceDiff(prevSnap, nextSnap, omitDevKeys = false) {
       removals.attendance = removedAttIds;
       hasAny = true;
     }
-    if (!attChanged && prevSnap.attendanceTimes !== nextSnap.attendanceTimes) {
+    if (
+      !attChanged &&
+      (prevSnap.attendanceTimes !== nextSnap.attendanceTimes ||
+        prevSnap.attendanceLeaveTimes !== nextSnap.attendanceLeaveTimes)
+    ) {
       const prevT = prevSnap.attendanceTimes || {};
       const nextT = nextSnap.attendanceTimes || {};
+      const prevL = prevSnap.attendanceLeaveTimes || {};
+      const nextL = nextSnap.attendanceLeaveTimes || {};
       const changedDates = new Set();
-      for (const tk of Object.keys(nextT)) {
+      for (const tk of new Set([...Object.keys(prevT), ...Object.keys(nextT)])) {
         if (prevT[tk] !== nextT[tk]) {
           const sep = tk.indexOf("|");
           if (sep > 0) changedDates.add(tk.slice(0, sep));
+        }
+      }
+      for (const lk of new Set([...Object.keys(prevL), ...Object.keys(nextL)])) {
+        if (prevL[lk] !== nextL[lk]) {
+          const sep = lk.indexOf("|");
+          if (sep > 0) changedDates.add(lk.slice(0, sep));
         }
       }
       for (const k of Object.keys(nextAtt)) {
@@ -19406,9 +19956,10 @@ function computeSliceDiff(prevSnap, nextSnap, omitDevKeys = false) {
         }
       }
     }
-    if (attChanged) {
+    if (attChanged || prevSnap.attendanceLeaveTimes !== nextSnap.attendanceLeaveTimes) {
       changes.attendance = changedAtt;
       changes.attendanceTimes = nextSnap.attendanceTimes || {};
+      changes.attendanceLeaveTimes = nextSnap.attendanceLeaveTimes || {};
       hasAny = true;
     }
   }
@@ -19616,6 +20167,7 @@ function buildCompactYearStateForSync(activeYr, availList, snapsMap) {
         : [],
       attendance: s.attendance && typeof s.attendance === "object" ? s.attendance : {},
       attendanceTimes: s.attendanceTimes && typeof s.attendanceTimes === "object" ? s.attendanceTimes : {},
+      attendanceLeaveTimes: s.attendanceLeaveTimes && typeof s.attendanceLeaveTimes === "object" ? s.attendanceLeaveTimes : {},
       results: s.results && typeof s.results === "object" ? s.results : {},
       loans: Array.isArray(s.loans) ? s.loans : [],
       admissions: Array.isArray(s.admissions)
@@ -20383,6 +20935,7 @@ function AppInner() {
             paymentHistory: resolvedPaymentHistory,
             attendance: snapData.attendance && typeof snapData.attendance === "object" ? snapData.attendance : {},
             attendanceTimes: snapData.attendanceTimes && typeof snapData.attendanceTimes === "object" ? snapData.attendanceTimes : {},
+            attendanceLeaveTimes: snapData.attendanceLeaveTimes && typeof snapData.attendanceLeaveTimes === "object" ? snapData.attendanceLeaveTimes : {},
             results: snapData.results && typeof snapData.results === "object" ? snapData.results : {},
             loans: Array.isArray(snapData.loans) ? snapData.loans : [],
             admissions: resolvedAdmissions,
@@ -20412,6 +20965,7 @@ function AppInner() {
             paymentHistory: resolvedPaymentHistory,
             attendance: snapData.attendance && typeof snapData.attendance === "object" ? snapData.attendance : (baseServerSnap.attendance || prev.attendance),
             attendanceTimes: snapData.attendanceTimes && typeof snapData.attendanceTimes === "object" ? snapData.attendanceTimes : (baseServerSnap.attendanceTimes || prev.attendanceTimes),
+            attendanceLeaveTimes: snapData.attendanceLeaveTimes && typeof snapData.attendanceLeaveTimes === "object" ? snapData.attendanceLeaveTimes : (baseServerSnap.attendanceLeaveTimes || prev.attendanceLeaveTimes),
             results: snapData.results && typeof snapData.results === "object" ? snapData.results : (baseServerSnap.results || prev.results),
             loans: Array.isArray(snapData.loans) ? snapData.loans : (baseServerSnap.loans || prev.loans),
             admissions: resolvedAdmissions,
@@ -21663,6 +22217,7 @@ function AppInner() {
     if (cur.attendance && Object.keys(cur.attendance).length > 0) {
       fullChanges.attendance = cur.attendance;
       fullChanges.attendanceTimes = cur.attendanceTimes || {};
+      fullChanges.attendanceLeaveTimes = cur.attendanceLeaveTimes || {};
     }
     if (cur.results && Object.keys(cur.results).length > 0) {
       const cleanRes = {};

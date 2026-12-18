@@ -594,6 +594,15 @@ export function cascadeDeleteClassInYear(prevData, { classId, className, activeY
       nextAttendanceTimes[tk] = tv;
     }
   }
+  const prevLeaves = prevData?.attendanceLeaveTimes && typeof prevData.attendanceLeaveTimes === "object" ? prevData.attendanceLeaveTimes : {};
+  const nextAttendanceLeaveTimes = {};
+  for (const [tk, tv] of Object.entries(prevLeaves)) {
+    const sep = tk.indexOf("|");
+    const sid = sep >= 0 ? tk.slice(sep + 1) : "";
+    if (!removedStudentIds.has(sid)) {
+      nextAttendanceLeaveTimes[tk] = tv;
+    }
+  }
 
   // Results
   const prevRes = prevData?.results && typeof prevData.results === "object" ? prevData.results : {};
@@ -700,6 +709,7 @@ export function cascadeDeleteClassInYear(prevData, { classId, className, activeY
       loans: nextLoans,
       attendance: nextAttendance,
       attendanceTimes: nextAttendanceTimes,
+      attendanceLeaveTimes: nextAttendanceLeaveTimes,
       results: nextResults,
       admissions: nextAdmissions,
       studentFeePayments: nextStudentFeePayments,
@@ -811,6 +821,15 @@ export function cascadeDeleteSectionInYear(prevData, { classId, className, secti
     const sid = sep >= 0 ? tk.slice(sep + 1) : "";
     if (!removedStudentIds.has(sid)) {
       nextAttendanceTimes[tk] = tv;
+    }
+  }
+  const prevLeaves = prevData?.attendanceLeaveTimes && typeof prevData.attendanceLeaveTimes === "object" ? prevData.attendanceLeaveTimes : {};
+  const nextAttendanceLeaveTimes = {};
+  for (const [tk, tv] of Object.entries(prevLeaves)) {
+    const sep = tk.indexOf("|");
+    const sid = sep >= 0 ? tk.slice(sep + 1) : "";
+    if (!removedStudentIds.has(sid)) {
+      nextAttendanceLeaveTimes[tk] = tv;
     }
   }
 
@@ -930,6 +949,7 @@ export function cascadeDeleteSectionInYear(prevData, { classId, className, secti
       loans: nextLoans,
       attendance: nextAttendance,
       attendanceTimes: nextAttendanceTimes,
+      attendanceLeaveTimes: nextAttendanceLeaveTimes,
       results: nextResults,
       admissions: nextAdmissions,
       studentFeePayments: nextStudentFeePayments,
@@ -1719,6 +1739,15 @@ export function cascadeDeleteStudentRecordsInYear(prevData, { studentIds = [], a
       nextAttendanceTimes[tk] = tv;
     }
   }
+  const prevLeaves = prevData?.attendanceLeaveTimes && typeof prevData.attendanceLeaveTimes === "object" ? prevData.attendanceLeaveTimes : {};
+  const nextAttendanceLeaveTimes = {};
+  for (const [tk, tv] of Object.entries(prevLeaves)) {
+    const sep = tk.indexOf("|");
+    const sid = sep >= 0 ? tk.slice(sep + 1) : "";
+    if (!stuIdSet.has(String(sid))) {
+      nextAttendanceLeaveTimes[tk] = tv;
+    }
+  }
 
   const prevRes = prevData?.results && typeof prevData.results === "object" ? prevData.results : {};
   const nextResults = {};
@@ -1758,6 +1787,7 @@ export function cascadeDeleteStudentRecordsInYear(prevData, { studentIds = [], a
       loans: nextLoans,
       attendance: nextAttendance,
       attendanceTimes: nextAttendanceTimes,
+      attendanceLeaveTimes: nextAttendanceLeaveTimes,
       results: nextResults,
       admissions: nextAdmissions,
       studentFeePayments: nextStudentFeePayments,
