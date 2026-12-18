@@ -5582,6 +5582,9 @@ function Console({
   const [openSecKey, setOpenSecKey] = useState(() =>
     typeof initialSecKey === "string" && initialSecKey && !initialSecKey.startsWith("mod:") ? initialSecKey : null
   );
+  const [fullViewClassId, setFullViewClassId] = useState(() =>
+    typeof initialSecKey === "string" && initialSecKey && !initialSecKey.startsWith("mod:") ? String(initialSecKey).split("::")[0] : null
+  );
   const [secSubFilter, setSecSubFilter] = useState("সব");
   const [secSubDraft, setSecSubDraft] = useState(null);
   useEffect(() => {
@@ -5592,6 +5595,8 @@ function Console({
         return;
       }
       setMod("classes");
+      const clsFromSec = String(initialSecKey).split("::")[0] || null;
+      if (clsFromSec) setFullViewClassId(clsFromSec);
       setOpenSecKey(initialSecKey);
       setSecSubFilter("সব");
       if (clearInitialSecKey) clearInitialSecKey();
@@ -5904,6 +5909,65 @@ function Console({
     if (removedSubjectId) {
       setSelectedSubjectIds(prev => prev.filter(id => id !== removedSubjectId));
     }
+  };
+  const toggleHideClassRecord = clsObj => {
+    if (!clsObj) return;
+    const isHiddenCls = isClassHidden(clsObj);
+    const nextHidden = !isHiddenCls;
+    const { nextClasses: nextClassesList } = toggleClassHiddenInClasses(data.classes, clsObj.id);
+    setData(prev => ({
+      ...prev,
+      classes: toggleClassHiddenInClasses(prev.classes, clsObj.id).nextClasses,
+      ...(curYr === "2026" ? { seed2026Done: true, _userModified2026: true } : {}),
+    }));
+    if (nextHidden) {
+      syncFiltersAfterCascade({ removedClass: clsObj.name, nextClasses: nextClassesList });
+    }
+    if (onMarkYearStateDirty) onMarkYearStateDirty();
+    if (onFlushSyncNow) onFlushSyncNow();
+    toast(
+      nextHidden
+        ? L(
+            `"${clsObj.name}" শ্রেণি সকল অ্যাকাডেমিক অপশন থেকে হাইড করা হয়েছে — অফিস অ্যাক্টিভিটিস ও আর্থিক হিসাব অক্ষত আছে`,
+            `Class "${tClass(clsObj.name, "en")}" hidden from academic options — Office Activities & financial accounts remain intact`
+          )
+        : L(
+            `"${clsObj.name}" শ্রেণি পুনরায় অ্যাকাডেমিক অপশনে দেখানো হচ্ছে`,
+            `Class "${tClass(clsObj.name, "en")}" is now visible again in academic options`
+          )
+    );
+  };
+  const toggleHideSectionRecord = (clsObj, secIdx) => {
+    if (!clsObj) return;
+    const secs = normalizeClassSections(clsObj, { includeHidden: true });
+    const targetSec = secs[secIdx];
+    if (!targetSec) return;
+    const result = toggleSectionHiddenInClasses(data.classes, clsObj.id, secIdx);
+    setData(prev => ({
+      ...prev,
+      classes: toggleSectionHiddenInClasses(prev.classes, clsObj.id, secIdx).nextClasses,
+      ...(curYr === "2026" ? { seed2026Done: true, _userModified2026: true } : {}),
+    }));
+    if (result.nextHidden) {
+      syncFiltersAfterCascade({
+        removedClass: clsObj.name,
+        removedSection: targetSec.name,
+        nextClasses: result.nextClasses,
+      });
+    }
+    if (onMarkYearStateDirty) onMarkYearStateDirty();
+    if (onFlushSyncNow) onFlushSyncNow();
+    toast(
+      result.nextHidden
+        ? L(
+            `"${clsObj.name} (${targetSec.name})" শাখা সকল অ্যাকাডেমিক অপশন ও ওয়েবসাইট থেকে হাইড করা হয়েছে — অফিস অ্যাক্টিভিটিস ও আর্থিক হিসাব সম্পূর্ণ সক্রিয় আছে`,
+            `Section "${tClass(clsObj.name, "en")} (${tSection(targetSec.name, "en")})" hidden from academic options & website — Office Activities & financial accounts remain active`
+          )
+        : L(
+            `"${clsObj.name} (${targetSec.name})" শাখা পুনরায় অ্যাকাডেমিক অপশনে ও ওয়েবসাইটে দেখানো হচ্ছে`,
+            `Section "${tClass(clsObj.name, "en")} (${tSection(targetSec.name, "en")})" is now visible again in academic options & website`
+          )
+    );
   };
   const requestClassDelete = clsObj => {
     if (!clsObj) return;
@@ -11225,556 +11289,116 @@ function Console({
               <button className="btn btn-brand" onClick={() => { setEditClass(null); setClassForm(true); }}>{L("+ শ্রেণি যোগ", "+ Add Class")}</button>
             </div>
           )}
-          <div className="grid2">
-            <div className="card"><h3 style={{ marginTop: 0 }}>{L("শ্রেণিসমূহ", "Classes")}</h3>
-              {data.classes.length === 0 && <p style={{ color: "var(--muted)" }}>{L("কোনো শ্রেণি নেই।", "No classes yet.")}</p>}
-              {data.classes.map(c => {
-                const isHiddenCls = isClassHidden(c);
-                const secs = normalizeClassSections(c, { includeHidden: true });
-                const hiddenSecCount = secs.filter(s => isSectionHidden(s)).length;
-                const books = normalizeBoardBooks(c);
-                const activities = normalizeExtraActivities(c);
-                const isStream = isGroupClass(c.name) || secs.some(s => GROUP_SECTION_NAMES.includes(s.name));
-                const totalCap = secs.reduce((a, s) => a + (+s.capacity || 0), 0);
-                const stuCount = data.students.filter(x => x.cls === c.name).length;
-                const bookGroups = isStream ? ["আবশ্যিক", "সাইন্স", "ইকমার্স", "মানবিক"] : ["সাধারণ"];
-                const deleteSectionAt = idx => {
-                  const delSec = secs[idx];
-                  if (!delSec) return;
-                  requestSectionDelete(c, delSec);
-                };
-                const saveSectionSubjects = (secIdx, nextSubs, nextSubjectsList) => {
-                  const nextSecs = secs.map((s, i) => i === secIdx ? { ...s, subjects: nextSubs } : s);
-                  const nextCls = buildClassRecord(c.id, c.name, nextSecs, books, activities, { hidden: isHiddenCls });
-                  const nextPatch = { classes: data.classes.map(x => x.id === c.id ? nextCls : x) };
-                  if (Array.isArray(nextSubjectsList)) nextPatch.subjects = nextSubjectsList;
-                  patch(nextPatch);
-                };
-                const toggleHideThisClass = () => {
-                  const nextHidden = !isHiddenCls;
-                  const { nextClasses: nextClassesList } = toggleClassHiddenInClasses(data.classes, c.id);
-                  setData(prev => ({
-                    ...prev,
-                    classes: toggleClassHiddenInClasses(prev.classes, c.id).nextClasses,
-                    ...(curYr === "2026" ? { seed2026Done: true, _userModified2026: true } : {}),
-                  }));
-                  if (nextHidden) {
-                    syncFiltersAfterCascade({ removedClass: c.name, nextClasses: nextClassesList });
-                  }
-                  if (onMarkYearStateDirty) onMarkYearStateDirty();
-                  if (onFlushSyncNow) onFlushSyncNow();
-                  toast(
-                    nextHidden
-                      ? L(
-                          `"${c.name}" শ্রেণি সকল অ্যাকাডেমিক অপশন থেকে হাইড করা হয়েছে — অফিস অ্যাক্টিভিটিস ও আর্থিক হিসাব অক্ষত আছে`,
-                          `Class "${tClass(c.name, "en")}" hidden from academic options — Office Activities & financial accounts remain intact`
-                        )
-                      : L(
-                          `"${c.name}" শ্রেণি পুনরায় অ্যাকাডেমিক অপশনে দেখানো হচ্ছে`,
-                          `Class "${tClass(c.name, "en")}" is now visible again in academic options`
-                        )
-                  );
-                };
-                const toggleHideThisSection = secIdx => {
-                  const targetSec = secs[secIdx];
-                  if (!targetSec) return;
-                  const result = toggleSectionHiddenInClasses(data.classes, c.id, secIdx);
-                  setData(prev => ({
-                    ...prev,
-                    classes: toggleSectionHiddenInClasses(prev.classes, c.id, secIdx).nextClasses,
-                    ...(curYr === "2026" ? { seed2026Done: true, _userModified2026: true } : {}),
-                  }));
-                  if (result.nextHidden) {
-                    syncFiltersAfterCascade({
-                      removedClass: c.name,
-                      removedSection: targetSec.name,
-                      nextClasses: result.nextClasses,
-                    });
-                  }
-                  if (onMarkYearStateDirty) onMarkYearStateDirty();
-                  if (onFlushSyncNow) onFlushSyncNow();
-                  toast(
-                    result.nextHidden
-                      ? L(
-                          `"${c.name} (${targetSec.name})" শাখা সকল অ্যাকাডেমিক অপশন ও ওয়েবসাইট থেকে হাইড করা হয়েছে — অফিস অ্যাক্টিভিটিস ও আর্থিক হিসাব সম্পূর্ণ সক্রিয় আছে`,
-                          `Section "${tClass(c.name, "en")} (${tSection(targetSec.name, "en")})" hidden from academic options & website — Office Activities & financial accounts remain active`
-                        )
-                      : L(
-                          `"${c.name} (${targetSec.name})" শাখা পুনরায় অ্যাকাডেমিক অপশনে ও ওয়েবসাইটে দেখানো হচ্ছে`,
-                          `Section "${tClass(c.name, "en")} (${tSection(targetSec.name, "en")})" is now visible again in academic options & website`
-                        )
-                  );
-                };
-                const subjectSuggestions = Array.from(new Set([
-                  ...data.subjects.filter(sb => sb.classes === c.name || sb.classes === "সব শ্রেণি").map(sb => sb.name),
-                  ...books.map(b => b.title),
-                  ...DEFAULT_EXTRA_ACTIVITIES
-                ].filter(Boolean)));
-                return (
-                  <div className="notice-item" key={c.id} style={{ alignItems: "flex-start", ...(isHiddenCls ? { opacity: 0.84, borderColor: "var(--warn)", background: "var(--surface2)" } : {}) }}>
-                    <div style={{ flex: 1 }}>
-                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8, flexWrap: "wrap" }}>
-                        <h3 style={{ margin: 0 }}>
-                          {L(`${tClass(c.name, lang)} শ্রেণি`, `Class ${tClass(c.name, lang)}`)}{" "}
-                          <span className="pill pill-info">
-                            {L(
-                              `${fmtNum(secs.length, lang)}টি শাখা · আসন ${fmtNum(totalCap, lang)} · শিক্ষার্থী ${fmtNum(stuCount, lang)}`,
-                              `${fmtNum(secs.length, lang)} sections · Seats ${fmtNum(totalCap, lang)} · ${fmtNum(stuCount, lang)} students`
-                            )}
-                          </span>
-                          {isHiddenCls ? (
-                            <span className="pill pill-warn" style={{ marginLeft: 6 }}>
-                              🙈 {L("লুকানো", "Hidden")}
-                            </span>
-                          ) : hiddenSecCount > 0 ? (
-                            <span className="pill pill-warn" style={{ marginLeft: 6 }}>
-                              🙈 {L(`${fmtNum(hiddenSecCount, lang)}টি লুকানো`, `${fmtNum(hiddenSecCount, lang)} hidden`)}
-                            </span>
-                          ) : null}
-                        </h3>
-                        <span style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
-                          {canEditMod("classes") && (
-                            <button
-                              type="button"
-                              className="mini-btn"
-                              style={isHiddenCls ? { background: "var(--brand-soft)", color: "var(--brand-dark)", borderColor: "var(--brand)" } : { background: "var(--accent-soft)", color: "var(--ink)", borderColor: "var(--warn)" }}
-                              onClick={toggleHideThisClass}
-                              title={isHiddenCls
-                                ? L("সকল অ্যাকাডেমিক অপশনে পুনরায় দেখান", "Unhide class in all academic modules")
-                                : L("সকল অ্যাকাডেমিক অপশন থেকে হাইড করুন (অফিস আর্থিক হিসাব থাকবে)", "Hide from academic modules (keep Office financial accounts)")}
-                            >
-                              {isHiddenCls ? L("👁 দেখান", "👁 Unhide") : L("🙈 হাইড", "🙈 Hide")}
-                            </button>
-                          )}
-                          {canEditMod("classes") && <button className="mini-btn" onClick={() => setSectionModal({ clsId: c.id, idx: -1, initial: null })}>{L("+ শাখা যোগ", "+ Add Section")}</button>}
-                          {canEditMod("classes") && <button className="mini-btn" onClick={() => { setEditClass(c); setClassForm(true); }}>{L("সম্পাদনা", "Edit")}</button>}
-                          <EditHistoryBadge collectionKey="classes" recordId={c.id} label={c.name} />
-                          {canDeleteMod("classes") && <button className="mini-btn red" onClick={() => requestClassDelete(c)}>{L("মুছুন", "Delete")}</button>}
-                        </span>
-                      </div>
-                      <div style={{ display: "grid", gap: 6, marginTop: 8 }}>
-                        {secs.length === 0 && <div style={{ fontSize: "13px", color: "var(--muted)" }}>{L("কোনো শাখা নেই।", "No sections.")}</div>}
-                        {secs.map((sec, idx) => {
-                          const secKey = c.id + "::" + idx;
-                          const isExpanded = openSecKey === secKey;
-                          const isHiddenSec = isSectionHidden(sec);
-                          const secSubs = normalizeSectionSubjects(c, sec, data.subjects);
-                          const acadSubs = secSubs.filter(sub => sub.group !== "এক্সট্রা অ্যাকটিভিটিস");
-                          const actSubs = secSubs.filter(sub => sub.group === "এক্সট্রা অ্যাকটিভিটিস");
-                          const visibleSecSubs = secSubFilter === "পাঠ্যবিষয়"
-                            ? acadSubs
-                            : secSubFilter === "এক্সট্রা অ্যাকটিভিটিস"
-                              ? actSubs
-                              : secSubs;
-                          const defaultSecGrp = isStream && inferStreamForSection(sec.name) ? inferStreamForSection(sec.name) : (isStream ? "আবশ্যিক" : "সাধারণ");
-                          const normalizedSecTeachers = (data.teachers || []).map(t => normalizeTeacherRecord(t, true));
-                          const secClassTeacher = normalizedSecTeachers.find(t => t.classTeacherClass === c.name && (t.classTeacherSection || "ক") === sec.name);
-                          const toggleExpand = () => {
-                            setOpenSecKey(prev => prev === secKey ? null : secKey);
-                            setSecSubFilter("সব");
-                            if (secSubDraft && secSubDraft.key !== secKey) setSecSubDraft(null);
-                          };
-                          const startAddSub = e => {
-                            if (e) e.stopPropagation();
-                            setOpenSecKey(secKey);
-                            setSecSubFilter("সব");
-                            setSecSubDraft({ key: secKey, mode: "add", subIdx: -1, name: "", code: "", group: defaultSecGrp });
-                          };
-                          return (
-                            <div key={idx} data-sec-key={secKey} style={{
-                              borderRadius: 7, background: "var(--surface2)",
-                              opacity: isHiddenSec ? 0.82 : 1,
-                              border: isExpanded ? "2px solid var(--brand)" : (isHiddenSec ? "1.5px solid var(--warn)" : "1px solid var(--line)")
-                            }}>
-                              <div
-                                role="button"
-                                tabIndex={0}
-                                onClick={toggleExpand}
-                                onKeyDown={e => {
-                                  if (e.key === "Enter" || e.key === " ") {
-                                    e.preventDefault();
-                                    toggleExpand();
-                                  }
-                                }}
-                                style={{
-                                  display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap",
-                                  padding: "7px 9px", cursor: "pointer",
-                                  fontSize: "13.5px", color: isStream ? "var(--brand-dark)" : "var(--ink2)"
-                                }}
-                                title={L("এই শাখার সকল বিষয় দেখতে, যোগ করতে, এডিট ও ডিলিট করতে ক্লিক করুন", "Click to view, add, edit or delete subjects for this section")}
-                              >
-                                <span style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                                  <b>{isExpanded ? "▾ " : "▸ "}{isStream ? L("বিভাগ: ", "Group: ") : L("শাখা ", "Section ")}{tSection(sec.name, lang)}</b>
-                                  <span>— {L("রুম নং", "Room")}: {fmtNum(sec.room, lang)} · {L("আসন সংখ্যা", "Seats")}: {fmtNum(sec.capacity, lang)}</span>
-                                  {isHiddenSec && (
-                                    <span className="pill pill-warn" style={{ fontSize: "11px" }}>
-                                      🙈 {L("লুকানো (অ্যাকাডেমিক)", "Hidden (Academic)")}
-                                    </span>
-                                  )}
+          <div style={{ display: "grid", gap: 16 }}>
+            <div className="card">
+              <h3 style={{ marginTop: 0 }}>{L("শ্রেণিসমূহ", "Classes")} ({fmtNum(data.classes.length, lang)})</h3>
+              {data.classes.length === 0 ? (
+                <div className="empty"><b>{L("কোনো শ্রেণি নেই।", "No classes yet.")}</b></div>
+              ) : (
+                <div className="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th style={{ width: 42 }}>#</th>
+                        <th>{L("শ্রেণি", "Class")}</th>
+                        <th>{L("শাখা", "Sections")}</th>
+                        <th>{L("শিক্ষার্থী / আসন", "Students / Seats")}</th>
+                        <th>{L("বই ও অ্যাকটিভিটিস", "Books & Activities")}</th>
+                        <th>{L("অবস্থা", "Status")}</th>
+                        <th>{L("অ্যাকশন", "Actions")}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {data.classes.map((c, idx) => {
+                        const isHiddenCls = isClassHidden(c);
+                        const secs = normalizeClassSections(c, { includeHidden: true });
+                        const hiddenSecCount = secs.filter(s => isSectionHidden(s)).length;
+                        const books = normalizeBoardBooks(c);
+                        const activities = normalizeExtraActivities(c);
+                        const totalCap = secs.reduce((a, s) => a + (+s.capacity || 0), 0);
+                        const stuCount = data.students.filter(x => x.cls === c.name).length;
+                        return (
+                          <tr
+                            key={c.id}
+                            style={isHiddenCls ? { opacity: 0.85, background: "var(--surface2)" } : undefined}
+                          >
+                            <td>{fmtNum(idx + 1, lang)}</td>
+                            <td>
+                              <div style={{ cursor: "pointer" }} onClick={() => setFullViewClassId(c.id)}>
+                                <b>{L(`${tClass(c.name, lang)} শ্রেণি`, `Class ${tClass(c.name, lang)}`)}</b>
+                                <div style={{ fontSize: "12px", color: "var(--muted)" }}>
+                                  {secs.length > 0
+                                    ? secs.map(s => tSection(s.name, lang)).join(", ")
+                                    : L("কোনো শাখা নেই", "No sections")}
+                                </div>
+                              </div>
+                            </td>
+                            <td>
+                              <span>{fmtNum(secs.length, lang)}{L("টি", "")}</span>
+                              {hiddenSecCount > 0 && (
+                                <span className="pill pill-warn" style={{ marginLeft: 6, fontSize: "11px" }}>
+                                  🙈 {fmtNum(hiddenSecCount, lang)}
+                                </span>
+                              )}
+                            </td>
+                            <td>
+                              <b>{fmtNum(stuCount, lang)}</b> / {fmtNum(totalCap, lang)}
+                            </td>
+                            <td style={{ fontSize: "13px", color: "var(--ink2)" }}>
+                              {L("বই:", "Books:")} <b>{fmtNum(books.length, lang)}</b> · {L("অ্যাকটিভিটিস:", "Act:")} <b>{fmtNum(activities.length, lang)}</b>
+                            </td>
+                            <td>
+                              {isHiddenCls ? (
+                                <span className="pill pill-warn">🙈 {L("লুকানো", "Hidden")}</span>
+                              ) : (
+                                <span className="pill pill-ok">{L("সক্রিয়", "Active")}</span>
+                              )}
+                            </td>
+                            <td onClick={e => e.stopPropagation()}>
+                              <div className="row-actions">
+                                <button
+                                  type="button"
+                                  className="mini-btn"
+                                  style={{ background: "var(--brand)", color: "#fff", borderColor: "var(--brand)", fontWeight: 700 }}
+                                  onClick={() => setFullViewClassId(c.id)}
+                                >
+                                  👁 {L("ফুল ভিউ", "Full View")}
+                                </button>
+                                {canEditMod("classes") && (
                                   <button
                                     type="button"
-                                    onClick={e => { e.stopPropagation(); toggleExpand(); }}
-                                    style={{
-                                      fontSize: "12px", fontWeight: 700, padding: "2px 8px", borderRadius: 5,
-                                      border: "1px solid var(--brand)",
-                                      background: isExpanded ? "var(--brand)" : "var(--brand-soft)",
-                                      color: isExpanded ? "#fff" : "var(--brand-dark)"
-                                    }}
+                                    className="mini-btn"
+                                    style={isHiddenCls ? { background: "var(--brand-soft)", color: "var(--brand-dark)", borderColor: "var(--brand)" } : { background: "var(--accent-soft)", color: "var(--ink)", borderColor: "var(--warn)" }}
+                                    onClick={() => toggleHideClassRecord(c)}
                                   >
-                                    {isExpanded ? "▾ " : "▸ "}{L(`যুক্ত বিষয় (${fmtNum(secSubs.length, lang)})`, `Subjects (${fmtNum(secSubs.length, lang)})`)}
+                                    {isHiddenCls ? L("👁 দেখান", "👁 Unhide") : L("🙈 হাইড", "🙈 Hide")}
                                   </button>
-                                </span>
-                                <span style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }} onClick={e => e.stopPropagation()}>
-                                  <span className="sec-ct-wrap">
-                                    <span style={{ fontSize: "12px", fontWeight: 700, color: secClassTeacher ? "var(--brand-dark)" : "var(--muted)" }}>
-                                      {L("শ্রেণি শিক্ষক:", "Class Teacher:")}
-                                    </span>
-                                    <select
-                                      className="sec-ct-select"
-                                      disabled={!canEditMod("classes")}
-                                      aria-label={L(`${tClass(c.name, lang)} ${tSection(sec.name, lang)} শাখার শ্রেণি শিক্ষক নির্বাচন`, `Select class teacher for ${tClass(c.name, lang)} ${tSection(sec.name, lang)}`)}
-                                      value={secClassTeacher ? secClassTeacher.id : ""}
-                                      onChange={e => canEditMod("classes") && assignClassTeacherSlot(e.target.value, c.name, sec.name)}
-                                    >
-                                      <option value="">{L("— শ্রেণি শিক্ষক নির্বাচন করুন —", "— Select Class Teacher —")}</option>
-                                      {normalizedSecTeachers.map(t => (
-                                        <option key={t.id} value={t.id}>
-                                          {t.name} ({tSubject(t.subject, lang)})
-                                        </option>
-                                      ))}
-                                    </select>
-                                  </span>
-                                  {canEditMod("classes") && (
-                                    <button
-                                      type="button"
-                                      className="mini-btn"
-                                      style={isHiddenSec ? { background: "var(--brand-soft)", color: "var(--brand-dark)", borderColor: "var(--brand)" } : { background: "var(--accent-soft)", color: "var(--ink)", borderColor: "var(--warn)" }}
-                                      onClick={() => toggleHideThisSection(idx)}
-                                      title={isHiddenSec
-                                        ? L("এই শাখাটি পুনরায় সকল অ্যাকাডেমিক অপশন ও ওয়েবসাইটে দেখান", "Unhide section in all academic options & website")
-                                        : L("এই শাখাটি সকল অ্যাকাডেমিক অপশন ও ওয়েবসাইট থেকে হাইড করুন (অফিস আর্থিক হিসাব থাকবে)", "Hide section from academic options & website (keep Office financial accounts)")}
-                                    >
-                                      {isHiddenSec ? L("👁 দেখান", "👁 Unhide") : L("🙈 হাইড", "🙈 Hide")}
-                                    </button>
-                                  )}
-                                  {canEditMod("classes") && <button type="button" className="mini-btn" onClick={() => setSectionModal({ clsId: c.id, idx, initial: sec })}>{L("সম্পাদনা", "Edit")}</button>}
-                                  {canDeleteMod("classes") && <button type="button" className="mini-btn red" onClick={() => deleteSectionAt(idx)}>{L("মুছুন", "Delete")}</button>}
-                                </span>
+                                )}
+                                {canEditMod("classes") && (
+                                  <button type="button" className="mini-btn" onClick={() => setSectionModal({ clsId: c.id, idx: -1, initial: null })}>
+                                    {L("+ শাখা", "+ Section")}
+                                  </button>
+                                )}
+                                {canEditMod("classes") && (
+                                  <button type="button" className="mini-btn" onClick={() => { setEditClass(c); setClassForm(true); }}>
+                                    {L("সম্পাদনা", "Edit")}
+                                  </button>
+                                )}
+                                <EditHistoryBadge collectionKey="classes" recordId={c.id} label={c.name} />
+                                {canDeleteMod("classes") && (
+                                  <button type="button" className="mini-btn red" onClick={() => requestClassDelete(c)}>
+                                    {L("মুছুন", "Delete")}
+                                  </button>
+                                )}
                               </div>
-                              {isExpanded && (
-                                <div style={{
-                                  padding: "10px", borderTop: "1px dashed var(--line)",
-                                  background: "var(--surface)", borderRadius: "0 0 7px 7px", display: "grid", gap: 8
-                                }}>
-                                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                                    <span style={{ fontSize: "13.5px", fontWeight: 700, color: "var(--ink)" }}>
-                                      {L(
-                                        `${L("সকল বিষয়", "All Subjects")} (${fmtNum(secSubs.length, lang)}${L("টি", "")})`
-                                      )}
-                                    </span>
-                                    {canEditMod("classes") && (
-                                      <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
-                                        {Array.isArray(sec.subjects) && (
-                                          <button
-                                            type="button"
-                                            className="mini-btn"
-                                            onClick={() => {
-                                              const resetList = defaultSectionSubjectsFor(c, sec, data.subjects);
-                                              saveSectionSubjects(idx, resetList);
-                                              toast(L("শ্রেণির বোর্ড বই ও এক্সট্রা অ্যাকটিভিটিস লোড হয়েছে", "Default board books & extra activities loaded"));
-                                            }}
-                                          >{L("ডিফল্ট রিসেট", "Reset Default")}</button>
-                                        )}
-                                        <button type="button" className="mini-btn" style={{ background: "var(--brand)", color: "#fff" }} onClick={startAddSub}>{L("+ বিষয় যোগ", "+ Add Subject")}</button>
-                                      </div>
-                                    )}
-                                  </div>
-                                  <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
-                                    {[
-                                      { id: "সব", label: L("সব (" + fmtNum(secSubs.length, lang) + ")", "All (" + fmtNum(secSubs.length, lang) + ")") },
-                                      { id: "পাঠ্যবিষয়", label: L("বোর্ড বই ও বিষয় (" + fmtNum(acadSubs.length, lang) + ")", "Board Books & Subjects (" + fmtNum(acadSubs.length, lang) + ")") },
-                                      { id: "এক্সট্রা অ্যাকটিভিটিস", label: L("এক্সট্রা অ্যাকটিভিটিস (" + fmtNum(actSubs.length, lang) + ")", "Extra Activities (" + fmtNum(actSubs.length, lang) + ")") }
-                                    ].map(tab => (
-                                      <button
-                                        key={tab.id}
-                                        type="button"
-                                        className="mini-btn"
-                                        onClick={() => setSecSubFilter(tab.id)}
-                                        style={secSubFilter === tab.id ? { background: "var(--brand)", color: "#fff", borderColor: "var(--brand)" } : undefined}
-                                      >{tab.label}</button>
-                                    ))}
-                                  </div>
-                                  {secSubDraft && secSubDraft.key === secKey && secSubDraft.mode === "add" && (
-                                    <form
-                                      onSubmit={e => {
-                                        e.preventDefault();
-                                        const nm = secSubDraft.name.trim();
-                                        if (!nm) return;
-                                        const newId = uid();
-                                        const cd = secSubDraft.code.trim();
-                                        const grp = secSubDraft.group || "সাধারণ";
-                                        const nextSubs = [...secSubs, {
-                                          id: newId,
-                                          name: nm,
-                                          code: cd,
-                                          group: grp,
-                                          sectionOnly: true
-                                        }];
-                                        const nextSubjectsList = [...data.subjects, {
-                                          id: newId,
-                                          name: nm,
-                                          code: cd,
-                                          classes: c.name,
-                                          section: sec.name,
-                                          group: grp
-                                        }];
-                                        saveSectionSubjects(idx, nextSubs, nextSubjectsList);
-                                        setSecSubDraft(null);
-                                        toast(L(tSection(sec.name, lang) + " শাখায় নতুন বিষয় যোগ হয়েছে", "New subject added to section " + tSection(sec.name, lang)));
-                                      }}
-                                      style={{
-                                        display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center",
-                                        padding: 8, borderRadius: 6, background: "var(--brand-soft)", border: "1px solid var(--brand)"
-                                      }}
-                                    >
-                                      <input
-                                        list={"sec-sub-dl-" + c.id}
-                                        value={secSubDraft.name}
-                                        onChange={e => setSecSubDraft(prev => ({ ...prev, name: e.target.value }))}
-                                        placeholder={L("বিষয়ের নাম লিখুন *", "Subject name *")}
-                                        style={{ flex: "2 1 150px", minHeight: 36, padding: "5px 8px", fontSize: "13.5px" }}
-                                        autoFocus
-                                        required
-                                      />
-                                      <datalist id={"sec-sub-dl-" + c.id}>
-                                        {subjectSuggestions.map(nm => <option key={nm} value={nm} />)}
-                                      </datalist>
-                                      <input
-                                        value={secSubDraft.code}
-                                        onChange={e => setSecSubDraft(prev => ({ ...prev, code: e.target.value }))}
-                                        placeholder={L("কোড", "Code")}
-                                        style={{ flex: "1 1 70px", minHeight: 36, padding: "5px 8px", fontSize: "13.5px" }}
-                                      />
-                                      <select
-                                        value={secSubDraft.group}
-                                        onChange={e => setSecSubDraft(prev => ({ ...prev, group: e.target.value }))}
-                                        style={{ flex: "1 1 110px", minHeight: 36, padding: "5px 8px", fontSize: "13.5px" }}
-                                      >
-                                        <option value="সাধারণ">{tGroup("সাধারণ", lang)}</option>
-                                        <option value="আবশ্যিক">{tGroup("আবশ্যিক", lang)}</option>
-                                        <option value="সাইন্স">{tGroup("সাইন্স", lang)}</option>
-                                        <option value="ইকমার্স">{tGroup("ইকমার্স", lang)}</option>
-                                        <option value="মানবিক">{tGroup("মানবিক", lang)}</option>
-                                        <option value="ঐচ্ছিক">{tGroup("ঐচ্ছিক", lang)}</option>
-                                        <option value="এক্সট্রা অ্যাকটিভিটিস">{tGroup("এক্সট্রা অ্যাকটিভিটিস", lang)}</option>
-                                      </select>
-                                      <button type="submit" className="mini-btn" style={{ background: "var(--brand)", color: "#fff" }}>{L("যোগ", "Add")}</button>
-                                      <button type="button" className="mini-btn" onClick={() => setSecSubDraft(null)}>{L("বাতিল", "Cancel")}</button>
-                                    </form>
-                                  )}
-                                  {visibleSecSubs.length === 0 && (
-                                    <div style={{ fontSize: "12.5px", color: "var(--muted)" }}>
-                                      {L("কোনো বিষয় নেই।", "No subjects.")}
-                                    </div>
-                                  )}
-                                  <div style={{ display: "grid", gap: 4 }}>
-                                    {visibleSecSubs.map((sub, vIdx) => {
-                                      const subIdx = secSubs.findIndex(item => item === sub);
-                                      const isEditingSub = secSubDraft && secSubDraft.key === secKey && secSubDraft.mode === "edit" && secSubDraft.subIdx === subIdx;
-                                      if (isEditingSub) {
-                                        return (
-                                          <form
-                                            key={sub.id || vIdx}
-                                            onSubmit={e => {
-                                              e.preventDefault();
-                                              const nm = secSubDraft.name.trim();
-                                              if (!nm) return;
-                                              const cd = secSubDraft.code.trim();
-                                              const grp = secSubDraft.group || "সাধারণ";
-                                              const oldSubName = String(sub.name || "").trim();
-                                              const nextSubs = secSubs.map((item, i) => i === subIdx ? {
-                                                ...item,
-                                                name: nm,
-                                                code: cd,
-                                                group: grp
-                                              } : item);
-                                              const hasSecSpecific = data.subjects.some(sb => sb.id === sub.id && sb.classes === c.name && sb.section === sec.name);
-                                              const nextSubjectsList = hasSecSpecific
-                                                ? data.subjects.map(sb => (sb.id === sub.id && sb.classes === c.name && sb.section === sec.name)
-                                                    ? { ...sb, name: nm, code: cd, group: grp }
-                                                    : sb)
-                                                : null;
-                                              const nextSecs = secs.map((s, i) => i === idx ? { ...s, subjects: nextSubs } : s);
-                                              const nextCls = buildClassRecord(c.id, c.name, nextSecs, books, activities, { hidden: isHiddenCls });
-                                              setData(prev => {
-                                                let working = {
-                                                  ...prev,
-                                                  classes: (prev.classes || []).map(x => x.id === c.id ? nextCls : x),
-                                                  ...(Array.isArray(nextSubjectsList) ? { subjects: nextSubjectsList } : {}),
-                                                  ...(curYr === "2026" ? { seed2026Done: true, _userModified2026: true } : {}),
-                                                };
-                                                if (oldSubName && nm && oldSubName !== nm) {
-                                                  working = {
-                                                    ...working,
-                                                    ...cascadeRenameSubjectInYear(working, {
-                                                      oldName: oldSubName,
-                                                      newName: nm,
-                                                      clsScope: c.name,
-                                                      secScope: sec.name,
-                                                      activeYear: curYr,
-                                                    }),
-                                                  };
-                                                }
-                                                return working;
-                                              });
-                                              if (onMarkYearStateDirty) onMarkYearStateDirty();
-                                              setSecSubDraft(null);
-                                              toast(L("শাখার বিষয় আপডেট হয়েছে", "Section subject updated"));
-                                            }}
-                                            style={{
-                                              display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center",
-                                              padding: 7, borderRadius: 6, background: "var(--surface2)", border: "1px solid var(--brand)"
-                                            }}
-                                          >
-                                            <input
-                                              list={"sec-sub-dl-" + c.id}
-                                              value={secSubDraft.name}
-                                              onChange={e => setSecSubDraft(prev => ({ ...prev, name: e.target.value }))}
-                                              placeholder={L("বিষয়ের নাম *", "Subject name *")}
-                                              style={{ flex: "2 1 150px", minHeight: 36, padding: "5px 8px", fontSize: "13.5px" }}
-                                              autoFocus
-                                              required
-                                            />
-                                            <input
-                                              value={secSubDraft.code}
-                                              onChange={e => setSecSubDraft(prev => ({ ...prev, code: e.target.value }))}
-                                              placeholder={L("কোড", "Code")}
-                                              style={{ flex: "1 1 70px", minHeight: 36, padding: "5px 8px", fontSize: "13.5px" }}
-                                            />
-                                            <select
-                                              value={secSubDraft.group}
-                                              onChange={e => setSecSubDraft(prev => ({ ...prev, group: e.target.value }))}
-                                              style={{ flex: "1 1 110px", minHeight: 36, padding: "5px 8px", fontSize: "13.5px" }}
-                                            >
-                                              <option value="সাধারণ">{tGroup("সাধারণ", lang)}</option>
-                                              <option value="আবশ্যিক">{tGroup("আবশ্যিক", lang)}</option>
-                                              <option value="সাইন্স">{tGroup("সাইন্স", lang)}</option>
-                                              <option value="ইকমার্স">{tGroup("ইকমার্স", lang)}</option>
-                                              <option value="মানবিক">{tGroup("মানবিক", lang)}</option>
-                                              <option value="ঐচ্ছিক">{tGroup("ঐচ্ছিক", lang)}</option>
-                                              <option value="এক্সট্রা অ্যাকটিভিটিস">{tGroup("এক্সট্রা অ্যাকটিভিটিস", lang)}</option>
-                                            </select>
-                                            <button type="submit" className="mini-btn" style={{ background: "var(--brand)", color: "#fff" }}>{L("সংরক্ষণ", "Save")}</button>
-                                            <button type="button" className="mini-btn" onClick={() => setSecSubDraft(null)}>{L("বাতিল", "Cancel")}</button>
-                                          </form>
-                                        );
-                                      }
-                                      const matchedTeachers = normalizedSecTeachers.filter(t => teacherCoversSubject(t, sub.name));
-                                      return (
-                                        <div
-                                          key={sub.id || vIdx}
-                                          style={{
-                                            display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap",
-                                            padding: "6px 8px", borderRadius: 6,
-                                            background: sub.group === "এক্সট্রা অ্যাকটিভিটিস" ? "var(--accent-soft)" : "var(--surface2)",
-                                            fontSize: "13px"
-                                          }}
-                                        >
-                                          <div style={{ display: "grid", gap: 2 }}>
-                                            <span>
-                                              <b>{tSubject(sub.name, lang)}</b>
-                                              {sub.code ? <span style={{ color: "var(--muted)" }}> · {L("কোড", "Code")}: {fmtNum(sub.code, lang)}</span> : null}
-                                              {sub.group ? <span style={{ color: sub.group === "এক্সট্রা অ্যাকটিভিটিস" ? "var(--accent)" : "var(--brand)", fontWeight: 600 }}> · {tGroup(sub.group, lang)}</span> : null}
-                                              {sub.sectionOnly ? <span style={{ fontSize: "11px", marginLeft: 5, padding: "1px 5px", borderRadius: 4, background: "var(--brand-soft)", color: "var(--brand-dark)", fontWeight: 600 }}>{L("শাখা", "Sec")}: {tSection(sec.name, lang)}</span> : null}
-                                            </span>
-                                            <span style={{ fontSize: "11.5px", color: matchedTeachers.length ? "var(--brand-dark)" : "var(--muted)" }}>
-                                              <b>{L("শিক্ষক:", "Teacher:")}</b> {matchedTeachers.length ? matchedTeachers.map(t => t.name).join(", ") : L("নির্ধারিত নয়", "Unassigned")}
-                                            </span>
-                                          </div>
-                                          <span style={{ display: "flex", gap: 4, alignItems: "center", flexWrap: "wrap" }}>
-                                            {canEditMod("classes") && (
-                                              <select
-                                                className="sec-ct-select"
-                                                aria-label={L(`${tSubject(sub.name, lang)} বিষয়ে শিক্ষক যুক্ত করুন`, `Assign teacher to ${tSubject(sub.name, lang)}`)}
-                                                value=""
-                                                onChange={e => {
-                                                  if (e.target.value) assignSubjectToTeacher(e.target.value, sub.name);
-                                                }}
-                                              >
-                                                <option value="">{L("+ শিক্ষককে এই বিষয় দিন…", "+ Assign to teacher…")}</option>
-                                                {normalizedSecTeachers.map(t => (
-                                                  <option key={t.id} value={t.id}>
-                                                    {t.name} ({tSubject(t.subject, lang)})
-                                                  </option>
-                                                ))}
-                                              </select>
-                                            )}
-                                            {canEditMod("classes") && (
-                                              <button
-                                                type="button"
-                                                className="mini-btn"
-                                                onClick={() => setSecSubDraft({
-                                                  key: secKey, mode: "edit", subIdx,
-                                                  name: sub.name, code: sub.code || "", group: sub.group || "সাধারণ"
-                                                })}
-                                              >{L("সম্পাদনা", "Edit")}</button>
-                                            )}
-                                            {canDeleteMod("classes") && (
-                                              <button
-                                                type="button"
-                                                className="mini-btn red"
-                                                onClick={() => {
-                                                  const nextSubs = secSubs.filter((_, i) => i !== subIdx);
-                                                  requestSubjectDelete({
-                                                    subjectId: sub.id || "",
-                                                    subjectName: sub.name,
-                                                    clsScope: c.name,
-                                                    secScope: sec.name,
-                                                    groupScope: sub.group || "",
-                                                    fromSectionOnly: true,
-                                                    explicitSectionSubjects: nextSubs,
-                                                    secKeyToClear: secKey,
-                                                  });
-                                                }}
-                                              >{L("মুছুন", "Delete")}</button>
-                                            )}
-                                          </span>
-                                        </div>
-                                      );
-                                    })}
-                                  </div>
-                                </div>
-                              )}
-                            </div>
-                          );
-                        })}
-                      </div>
-                      {books.length > 0 && (
-                        <div style={{ marginTop: 8, paddingTop: 6, borderTop: "1px dashed var(--line)" }}>
-                          <div style={{ fontSize: "12.5px", fontWeight: 700, color: "var(--ink)" }}>{L(`বোর্ড বই (${fmtNum(books.length, lang)}টি):`, `Board Books (${fmtNum(books.length, lang)}):`)}</div>
-                          {bookGroups.map(grp => {
-                            const grpBooks = books.filter(b => b.group === grp);
-                            if (grpBooks.length === 0) return null;
-                            return (
-                              <div key={grp} style={{ fontSize: "12.5px", color: "var(--ink2)", marginTop: 2 }}>
-                                {isStream && <b style={{ color: "var(--brand)" }}>{tGroup(grp, lang)}: </b>}
-                                <span>{grpBooks.map(b => tSubject(b.title, lang)).join(", ")}</span>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      )}
-                      {activities.length > 0 && (
-                        <div style={{ marginTop: 6, paddingTop: 6, borderTop: "1px dashed var(--line)" }}>
-                          <div style={{ fontSize: "12.5px", fontWeight: 700, color: "var(--accent)" }}>{L(`এক্সট্রা অ্যাকটিভিটিস (${fmtNum(activities.length, lang)}টি):`, `Extra Activities (${fmtNum(activities.length, lang)}):`)}</div>
-                          <div style={{ fontSize: "12.5px", color: "var(--ink2)", marginTop: 2 }}>{activities.map(a => tSubject(a, lang)).join(", ")}</div>
-                        </div>
-                      )}
-                      <p style={{ marginTop: 5, fontSize: "13px", color: "var(--muted)" }}>{L(`বর্তমান শিক্ষার্থী: ${fmtNum(stuCount, lang)} জন`, `Current Students: ${fmtNum(stuCount, lang)}`)}</p>
-                    </div>
-                  </div>
-                );
-              })}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </div>
             <div className="card">
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 10, flexWrap: "wrap" }}>
@@ -14571,6 +14195,545 @@ function Console({
             close={() => setIdCardTeacherId(null)}
             toast={toast}
           />
+        );
+      })()}
+      {fullViewClassId && (() => {
+        const c = (data.classes || []).find(x => x.id === fullViewClassId);
+        if (!c) return null;
+        const isHiddenCls = isClassHidden(c);
+        const secs = normalizeClassSections(c, { includeHidden: true });
+        const hiddenSecCount = secs.filter(s => isSectionHidden(s)).length;
+        const books = normalizeBoardBooks(c);
+        const activities = normalizeExtraActivities(c);
+        const isStream = isGroupClass(c.name) || secs.some(s => GROUP_SECTION_NAMES.includes(s.name));
+        const totalCap = secs.reduce((a, s) => a + (+s.capacity || 0), 0);
+        const clsStudents = (data.students || []).filter(x => x.cls === c.name);
+        const stuCount = clsStudents.length;
+        const bookGroups = isStream ? ["আবশ্যিক", "সাইন্স", "ইকমার্স", "মানবিক"] : ["সাধারণ"];
+        const deleteSectionAt = idx => {
+          const delSec = secs[idx];
+          if (!delSec) return;
+          requestSectionDelete(c, delSec);
+        };
+        const saveSectionSubjects = (secIdx, nextSubs, nextSubjectsList) => {
+          const nextSecs = secs.map((s, i) => i === secIdx ? { ...s, subjects: nextSubs } : s);
+          const nextCls = buildClassRecord(c.id, c.name, nextSecs, books, activities, { hidden: isHiddenCls });
+          const nextPatch = { classes: data.classes.map(x => x.id === c.id ? nextCls : x) };
+          if (Array.isArray(nextSubjectsList)) nextPatch.subjects = nextSubjectsList;
+          patch(nextPatch);
+        };
+        const subjectSuggestions = Array.from(new Set([
+          ...data.subjects.filter(sb => sb.classes === c.name || sb.classes === "সব শ্রেণি").map(sb => sb.name),
+          ...books.map(b => b.title),
+          ...DEFAULT_EXTRA_ACTIVITIES
+        ].filter(Boolean)));
+        const normalizedSecTeachers = (data.teachers || []).map(t => normalizeTeacherRecord(t, true));
+        return (
+          <div className="modal-bg" onClick={e => { if (e.target === e.currentTarget) setFullViewClassId(null); }}>
+            <div className="modal xl">
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10, flexWrap: "wrap", marginBottom: 12 }}>
+                <div>
+                  <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                    <h2 style={{ margin: 0 }}>{L(`${tClass(c.name, lang)} শ্রেণির সম্পূর্ণ তথ্য`, `Class ${tClass(c.name, lang)} — Full Info`)}</h2>
+                    {isHiddenCls ? (
+                      <span className="pill pill-warn">🙈 {L("লুকানো", "Hidden")}</span>
+                    ) : (
+                      <span className="pill pill-ok">{L("সক্রিয়", "Active")}</span>
+                    )}
+                    {!isHiddenCls && hiddenSecCount > 0 && (
+                      <span className="pill pill-warn">🙈 {L(`${fmtNum(hiddenSecCount, lang)}টি শাখা লুকানো`, `${fmtNum(hiddenSecCount, lang)} hidden`)}</span>
+                    )}
+                  </div>
+                  <p className="sub" style={{ margin: "2px 0 0" }}>{S.name} · {fmtYear(curYr, lang)}</p>
+                </div>
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+                  {canEditMod("classes") && (
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      style={isHiddenCls ? { background: "var(--brand-soft)", color: "var(--brand-dark)", borderColor: "var(--brand)" } : { background: "var(--accent-soft)", color: "var(--ink)", borderColor: "var(--warn)" }}
+                      onClick={() => toggleHideClassRecord(c)}
+                    >
+                      {isHiddenCls ? L("👁 দেখান", "👁 Unhide") : L("🙈 হাইড", "🙈 Hide")}
+                    </button>
+                  )}
+                  {canEditMod("classes") && (
+                    <button type="button" className="btn btn-accent btn-sm" onClick={() => setSectionModal({ clsId: c.id, idx: -1, initial: null })}>
+                      {L("+ শাখা যোগ", "+ Add Section")}
+                    </button>
+                  )}
+                  {canEditMod("classes") && (
+                    <button type="button" className="btn btn-brand btn-sm" onClick={() => { setEditClass(c); setClassForm(true); }}>
+                      ✏ {L("সম্পাদনা", "Edit")}
+                    </button>
+                  )}
+                  <EditHistoryBadge collectionKey="classes" recordId={c.id} label={c.name} />
+                  {canDeleteMod("classes") && (
+                    <button type="button" className="btn btn-danger btn-sm" onClick={() => requestClassDelete(c)}>
+                      {L("মুছুন", "Delete")}
+                    </button>
+                  )}
+                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => setFullViewClassId(null)}>
+                    {L("বন্ধ করুন", "Close")}
+                  </button>
+                </div>
+              </div>
+
+              <div className="hist-stats" style={{ marginBottom: 14 }}>
+                <div className="hist-stat">
+                  <span>{L("মোট শাখা", "Total Sections")}</span>
+                  <b>{fmtNum(secs.length, lang)}</b>
+                </div>
+                <div className="hist-stat">
+                  <span>{L("মোট আসন সংখ্যা", "Total Seats")}</span>
+                  <b>{fmtNum(totalCap, lang)}</b>
+                </div>
+                <div className="hist-stat">
+                  <span>{L("বর্তমান শিক্ষার্থী", "Current Students")}</span>
+                  <b style={{ color: "var(--brand)" }}>{fmtNum(stuCount, lang)}</b>
+                </div>
+                <div className="hist-stat">
+                  <span>{L("বোর্ড বই ও অ্যাকটিভিটিস", "Books & Activities")}</span>
+                  <b>{fmtNum(books.length, lang)} + {fmtNum(activities.length, lang)}</b>
+                </div>
+              </div>
+
+              <div className="card" style={{ marginBottom: 14 }}>
+                <h3 style={{ margin: "0 0 10px", fontSize: 16 }}>
+                  {L("শাখা ও বিষয়সমূহ", "Sections & Subjects")} ({fmtNum(secs.length, lang)})
+                </h3>
+                <div style={{ display: "grid", gap: 8 }}>
+                  {secs.length === 0 && (
+                    <div style={{ fontSize: "13.5px", color: "var(--muted)" }}>{L("কোনো শাখা নেই।", "No sections.")}</div>
+                  )}
+                  {secs.map((sec, idx) => {
+                    const secKey = c.id + "::" + idx;
+                    const isExpanded = openSecKey === secKey;
+                    const isHiddenSec = isSectionHidden(sec);
+                    const secSubs = normalizeSectionSubjects(c, sec, data.subjects);
+                    const acadSubs = secSubs.filter(sub => sub.group !== "এক্সট্রা অ্যাকটিভিটিস");
+                    const actSubs = secSubs.filter(sub => sub.group === "এক্সট্রা অ্যাকটিভিটিস");
+                    const visibleSecSubs = secSubFilter === "পাঠ্যবিষয়"
+                      ? acadSubs
+                      : secSubFilter === "এক্সট্রা অ্যাকটিভিটিস"
+                        ? actSubs
+                        : secSubs;
+                    const defaultSecGrp = isStream && inferStreamForSection(sec.name) ? inferStreamForSection(sec.name) : (isStream ? "আবশ্যিক" : "সাধারণ");
+                    const secClassTeacher = normalizedSecTeachers.find(t => t.classTeacherClass === c.name && (t.classTeacherSection || "ক") === sec.name);
+                    const secStuCount = clsStudents.filter(st => (st.section || "ক") === sec.name).length;
+                    const toggleExpand = () => {
+                      setOpenSecKey(prev => prev === secKey ? null : secKey);
+                      setSecSubFilter("সব");
+                      if (secSubDraft && secSubDraft.key !== secKey) setSecSubDraft(null);
+                    };
+                    const startAddSub = e => {
+                      if (e) e.stopPropagation();
+                      setOpenSecKey(secKey);
+                      setSecSubFilter("সব");
+                      setSecSubDraft({ key: secKey, mode: "add", subIdx: -1, name: "", code: "", group: defaultSecGrp });
+                    };
+                    return (
+                      <div key={idx} data-sec-key={secKey} style={{
+                        borderRadius: 8, background: "var(--surface2)",
+                        opacity: isHiddenSec ? 0.82 : 1,
+                        border: isExpanded ? "2px solid var(--brand)" : (isHiddenSec ? "1.5px solid var(--warn)" : "1px solid var(--line)")
+                      }}>
+                        <div
+                          role="button"
+                          tabIndex={0}
+                          onClick={toggleExpand}
+                          onKeyDown={e => {
+                            if (e.key === "Enter" || e.key === " ") {
+                              e.preventDefault();
+                              toggleExpand();
+                            }
+                          }}
+                          style={{
+                            display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap",
+                            padding: "8px 10px", cursor: "pointer",
+                            fontSize: "13.5px", color: isStream ? "var(--brand-dark)" : "var(--ink2)"
+                          }}
+                        >
+                          <span style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                            <b>{isExpanded ? "▾ " : "▸ "}{isStream ? L("বিভাগ: ", "Group: ") : L("শাখা ", "Section ")}{tSection(sec.name, lang)}</b>
+                            <span>— {L("রুম নং", "Room")}: {fmtNum(sec.room, lang)} · {L("শিক্ষার্থী", "Students")}: {fmtNum(secStuCount, lang)}/{fmtNum(sec.capacity, lang)}</span>
+                            {isHiddenSec && (
+                              <span className="pill pill-warn" style={{ fontSize: "11px" }}>
+                                🙈 {L("লুকানো", "Hidden")}
+                              </span>
+                            )}
+                            <button
+                              type="button"
+                              onClick={e => { e.stopPropagation(); toggleExpand(); }}
+                              style={{
+                                fontSize: "12px", fontWeight: 700, padding: "2px 8px", borderRadius: 5,
+                                border: "1px solid var(--brand)",
+                                background: isExpanded ? "var(--brand)" : "var(--brand-soft)",
+                                color: isExpanded ? "#fff" : "var(--brand-dark)"
+                              }}
+                            >
+                              {isExpanded ? "▾ " : "▸ "}{L(`যুক্ত বিষয় (${fmtNum(secSubs.length, lang)})`, `Subjects (${fmtNum(secSubs.length, lang)})`)}
+                            </button>
+                          </span>
+                          <span style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }} onClick={e => e.stopPropagation()}>
+                            <span className="sec-ct-wrap">
+                              <span style={{ fontSize: "12px", fontWeight: 700, color: secClassTeacher ? "var(--brand-dark)" : "var(--muted)" }}>
+                                {L("শ্রেণি শিক্ষক:", "Class Teacher:")}
+                              </span>
+                              <select
+                                className="sec-ct-select"
+                                disabled={!canEditMod("classes")}
+                                aria-label={L(`${tClass(c.name, lang)} ${tSection(sec.name, lang)} শাখার শ্রেণি শিক্ষক নির্বাচন`, `Select class teacher for ${tClass(c.name, lang)} ${tSection(sec.name, lang)}`)}
+                                value={secClassTeacher ? secClassTeacher.id : ""}
+                                onChange={e => canEditMod("classes") && assignClassTeacherSlot(e.target.value, c.name, sec.name)}
+                              >
+                                <option value="">{L("— শ্রেণি শিক্ষক নির্বাচন করুন —", "— Select Class Teacher —")}</option>
+                                {normalizedSecTeachers.map(t => (
+                                  <option key={t.id} value={t.id}>
+                                    {t.name} ({tSubject(t.subject, lang)})
+                                  </option>
+                                ))}
+                              </select>
+                            </span>
+                            {canEditMod("classes") && (
+                              <button
+                                type="button"
+                                className="mini-btn"
+                                style={isHiddenSec ? { background: "var(--brand-soft)", color: "var(--brand-dark)", borderColor: "var(--brand)" } : { background: "var(--accent-soft)", color: "var(--ink)", borderColor: "var(--warn)" }}
+                                onClick={() => toggleHideSectionRecord(c, idx)}
+                              >
+                                {isHiddenSec ? L("👁 দেখান", "👁 Unhide") : L("🙈 হাইড", "🙈 Hide")}
+                              </button>
+                            )}
+                            {canEditMod("classes") && <button type="button" className="mini-btn" onClick={() => setSectionModal({ clsId: c.id, idx, initial: sec })}>{L("সম্পাদনা", "Edit")}</button>}
+                            {canDeleteMod("classes") && <button type="button" className="mini-btn red" onClick={() => deleteSectionAt(idx)}>{L("মুছুন", "Delete")}</button>}
+                          </span>
+                        </div>
+                        {isExpanded && (
+                          <div style={{
+                            padding: "10px", borderTop: "1px dashed var(--line)",
+                            background: "var(--surface)", borderRadius: "0 0 8px 8px", display: "grid", gap: 8
+                          }}>
+                            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                              <span style={{ fontSize: "13.5px", fontWeight: 700, color: "var(--ink)" }}>
+                                {L("সকল বিষয়", "All Subjects")} ({fmtNum(secSubs.length, lang)}{L("টি", "")})
+                              </span>
+                              {canEditMod("classes") && (
+                                <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
+                                  {Array.isArray(sec.subjects) && (
+                                    <button
+                                      type="button"
+                                      className="mini-btn"
+                                      onClick={() => {
+                                        const resetList = defaultSectionSubjectsFor(c, sec, data.subjects);
+                                        saveSectionSubjects(idx, resetList);
+                                        toast(L("শ্রেণির বোর্ড বই ও এক্সট্রা অ্যাকটিভিটিস লোড হয়েছে", "Default board books & extra activities loaded"));
+                                      }}
+                                    >{L("ডিফল্ট রিসেট", "Reset Default")}</button>
+                                  )}
+                                  <button type="button" className="mini-btn" style={{ background: "var(--brand)", color: "#fff" }} onClick={startAddSub}>{L("+ বিষয় যোগ", "+ Add Subject")}</button>
+                                </div>
+                              )}
+                            </div>
+                            <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
+                              {[
+                                { id: "সব", label: L("সব (" + fmtNum(secSubs.length, lang) + ")", "All (" + fmtNum(secSubs.length, lang) + ")") },
+                                { id: "পাঠ্যবিষয়", label: L("বোর্ড বই ও বিষয় (" + fmtNum(acadSubs.length, lang) + ")", "Board Books & Subjects (" + fmtNum(acadSubs.length, lang) + ")") },
+                                { id: "এক্সট্রা অ্যাকটিভিটিস", label: L("এক্সট্রা অ্যাকটিভিটিস (" + fmtNum(actSubs.length, lang) + ")", "Extra Activities (" + fmtNum(actSubs.length, lang) + ")") }
+                              ].map(tab => (
+                                <button
+                                  key={tab.id}
+                                  type="button"
+                                  className="mini-btn"
+                                  onClick={() => setSecSubFilter(tab.id)}
+                                  style={secSubFilter === tab.id ? { background: "var(--brand)", color: "#fff", borderColor: "var(--brand)" } : undefined}
+                                >{tab.label}</button>
+                              ))}
+                            </div>
+                            {secSubDraft && secSubDraft.key === secKey && secSubDraft.mode === "add" && (
+                              <form
+                                onSubmit={e => {
+                                  e.preventDefault();
+                                  const nm = secSubDraft.name.trim();
+                                  if (!nm) return;
+                                  const newId = uid();
+                                  const cd = secSubDraft.code.trim();
+                                  const grp = secSubDraft.group || "সাধারণ";
+                                  const nextSubs = [...secSubs, {
+                                    id: newId,
+                                    name: nm,
+                                    code: cd,
+                                    group: grp,
+                                    sectionOnly: true
+                                  }];
+                                  const nextSubjectsList = [...data.subjects, {
+                                    id: newId,
+                                    name: nm,
+                                    code: cd,
+                                    classes: c.name,
+                                    section: sec.name,
+                                    group: grp
+                                  }];
+                                  saveSectionSubjects(idx, nextSubs, nextSubjectsList);
+                                  setSecSubDraft(null);
+                                  toast(L(tSection(sec.name, lang) + " শাখায় নতুন বিষয় যোগ হয়েছে", "New subject added to section " + tSection(sec.name, lang)));
+                                }}
+                                style={{
+                                  display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center",
+                                  padding: 8, borderRadius: 6, background: "var(--brand-soft)", border: "1px solid var(--brand)"
+                                }}
+                              >
+                                <input
+                                  list={"sec-sub-dl-" + c.id}
+                                  value={secSubDraft.name}
+                                  onChange={e => setSecSubDraft(prev => ({ ...prev, name: e.target.value }))}
+                                  placeholder={L("বিষয়ের নাম লিখুন *", "Subject name *")}
+                                  style={{ flex: "2 1 150px", minHeight: 36, padding: "5px 8px", fontSize: "13.5px" }}
+                                  autoFocus
+                                  required
+                                />
+                                <datalist id={"sec-sub-dl-" + c.id}>
+                                  {subjectSuggestions.map(nm => <option key={nm} value={nm} />)}
+                                </datalist>
+                                <input
+                                  value={secSubDraft.code}
+                                  onChange={e => setSecSubDraft(prev => ({ ...prev, code: e.target.value }))}
+                                  placeholder={L("কোড", "Code")}
+                                  style={{ flex: "1 1 70px", minHeight: 36, padding: "5px 8px", fontSize: "13.5px" }}
+                                />
+                                <select
+                                  value={secSubDraft.group}
+                                  onChange={e => setSecSubDraft(prev => ({ ...prev, group: e.target.value }))}
+                                  style={{ flex: "1 1 110px", minHeight: 36, padding: "5px 8px", fontSize: "13.5px" }}
+                                >
+                                  <option value="সাধারণ">{tGroup("সাধারণ", lang)}</option>
+                                  <option value="আবশ্যিক">{tGroup("আবশ্যিক", lang)}</option>
+                                  <option value="সাইন্স">{tGroup("সাইন্স", lang)}</option>
+                                  <option value="ইকমার্স">{tGroup("ইকমার্স", lang)}</option>
+                                  <option value="মানবিক">{tGroup("মানবিক", lang)}</option>
+                                  <option value="ঐচ্ছিক">{tGroup("ঐচ্ছিক", lang)}</option>
+                                  <option value="এক্সট্রা অ্যাকটিভিটিস">{tGroup("এক্সট্রা অ্যাকটিভিটিস", lang)}</option>
+                                </select>
+                                <button type="submit" className="mini-btn" style={{ background: "var(--brand)", color: "#fff" }}>{L("যোগ", "Add")}</button>
+                                <button type="button" className="mini-btn" onClick={() => setSecSubDraft(null)}>{L("বাতিল", "Cancel")}</button>
+                              </form>
+                            )}
+                            {visibleSecSubs.length === 0 && (
+                              <div style={{ fontSize: "12.5px", color: "var(--muted)" }}>
+                                {L("কোনো বিষয় নেই।", "No subjects.")}
+                              </div>
+                            )}
+                            <div style={{ display: "grid", gap: 4 }}>
+                              {visibleSecSubs.map((sub, vIdx) => {
+                                const subIdx = secSubs.findIndex(item => item === sub);
+                                const isEditingSub = secSubDraft && secSubDraft.key === secKey && secSubDraft.mode === "edit" && secSubDraft.subIdx === subIdx;
+                                if (isEditingSub) {
+                                  return (
+                                    <form
+                                      key={sub.id || vIdx}
+                                      onSubmit={e => {
+                                        e.preventDefault();
+                                        const nm = secSubDraft.name.trim();
+                                        if (!nm) return;
+                                        const cd = secSubDraft.code.trim();
+                                        const grp = secSubDraft.group || "সাধারণ";
+                                        const oldSubName = String(sub.name || "").trim();
+                                        const nextSubs = secSubs.map((item, i) => i === subIdx ? {
+                                          ...item,
+                                          name: nm,
+                                          code: cd,
+                                          group: grp
+                                        } : item);
+                                        const hasSecSpecific = data.subjects.some(sb => sb.id === sub.id && sb.classes === c.name && sb.section === sec.name);
+                                        const nextSubjectsList = hasSecSpecific
+                                          ? data.subjects.map(sb => (sb.id === sub.id && sb.classes === c.name && sb.section === sec.name)
+                                              ? { ...sb, name: nm, code: cd, group: grp }
+                                              : sb)
+                                          : null;
+                                        const nextSecs = secs.map((s, i) => i === idx ? { ...s, subjects: nextSubs } : s);
+                                        const nextCls = buildClassRecord(c.id, c.name, nextSecs, books, activities, { hidden: isHiddenCls });
+                                        setData(prev => {
+                                          let working = {
+                                            ...prev,
+                                            classes: (prev.classes || []).map(x => x.id === c.id ? nextCls : x),
+                                            ...(Array.isArray(nextSubjectsList) ? { subjects: nextSubjectsList } : {}),
+                                            ...(curYr === "2026" ? { seed2026Done: true, _userModified2026: true } : {}),
+                                          };
+                                          if (oldSubName && nm && oldSubName !== nm) {
+                                            working = {
+                                              ...working,
+                                              ...cascadeRenameSubjectInYear(working, {
+                                                oldName: oldSubName,
+                                                newName: nm,
+                                                clsScope: c.name,
+                                                secScope: sec.name,
+                                                activeYear: curYr,
+                                              }),
+                                            };
+                                          }
+                                          return working;
+                                        });
+                                        if (onMarkYearStateDirty) onMarkYearStateDirty();
+                                        setSecSubDraft(null);
+                                        toast(L("শাখার বিষয় আপডেট হয়েছে", "Section subject updated"));
+                                      }}
+                                      style={{
+                                        display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center",
+                                        padding: 7, borderRadius: 6, background: "var(--surface2)", border: "1px solid var(--brand)"
+                                      }}
+                                    >
+                                      <input
+                                        list={"sec-sub-dl-" + c.id}
+                                        value={secSubDraft.name}
+                                        onChange={e => setSecSubDraft(prev => ({ ...prev, name: e.target.value }))}
+                                        placeholder={L("বিষয়ের নাম *", "Subject name *")}
+                                        style={{ flex: "2 1 150px", minHeight: 36, padding: "5px 8px", fontSize: "13.5px" }}
+                                        autoFocus
+                                        required
+                                      />
+                                      <input
+                                        value={secSubDraft.code}
+                                        onChange={e => setSecSubDraft(prev => ({ ...prev, code: e.target.value }))}
+                                        placeholder={L("কোড", "Code")}
+                                        style={{ flex: "1 1 70px", minHeight: 36, padding: "5px 8px", fontSize: "13.5px" }}
+                                      />
+                                      <select
+                                        value={secSubDraft.group}
+                                        onChange={e => setSecSubDraft(prev => ({ ...prev, group: e.target.value }))}
+                                        style={{ flex: "1 1 110px", minHeight: 36, padding: "5px 8px", fontSize: "13.5px" }}
+                                      >
+                                        <option value="সাধারণ">{tGroup("সাধারণ", lang)}</option>
+                                        <option value="আবশ্যিক">{tGroup("আবশ্যিক", lang)}</option>
+                                        <option value="সাইন্স">{tGroup("সাইন্স", lang)}</option>
+                                        <option value="ইকমার্স">{tGroup("ইকমার্স", lang)}</option>
+                                        <option value="মানবিক">{tGroup("মানবিক", lang)}</option>
+                                        <option value="ঐচ্ছিক">{tGroup("ঐচ্ছিক", lang)}</option>
+                                        <option value="এক্সট্রা অ্যাকটিভিটিস">{tGroup("এক্সট্রা অ্যাকটিভিটিস", lang)}</option>
+                                      </select>
+                                      <button type="submit" className="mini-btn" style={{ background: "var(--brand)", color: "#fff" }}>{L("সংরক্ষণ", "Save")}</button>
+                                      <button type="button" className="mini-btn" onClick={() => setSecSubDraft(null)}>{L("বাতিল", "Cancel")}</button>
+                                    </form>
+                                  );
+                                }
+                                const matchedTeachers = normalizedSecTeachers.filter(t => teacherCoversSubject(t, sub.name));
+                                return (
+                                  <div
+                                    key={sub.id || vIdx}
+                                    style={{
+                                      display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap",
+                                      padding: "6px 8px", borderRadius: 6,
+                                      background: sub.group === "এক্সট্রা অ্যাকটিভিটিস" ? "var(--accent-soft)" : "var(--surface2)",
+                                      fontSize: "13px"
+                                    }}
+                                  >
+                                    <div style={{ display: "grid", gap: 2 }}>
+                                      <span>
+                                        <b>{tSubject(sub.name, lang)}</b>
+                                        {sub.code ? <span style={{ color: "var(--muted)" }}> · {L("কোড", "Code")}: {fmtNum(sub.code, lang)}</span> : null}
+                                        {sub.group ? <span style={{ color: sub.group === "এক্সট্রা অ্যাকটিভিটিস" ? "var(--accent)" : "var(--brand)", fontWeight: 600 }}> · {tGroup(sub.group, lang)}</span> : null}
+                                        {sub.sectionOnly ? <span style={{ fontSize: "11px", marginLeft: 5, padding: "1px 5px", borderRadius: 4, background: "var(--brand-soft)", color: "var(--brand-dark)", fontWeight: 600 }}>{L("শাখা", "Sec")}: {tSection(sec.name, lang)}</span> : null}
+                                      </span>
+                                      <span style={{ fontSize: "11.5px", color: matchedTeachers.length ? "var(--brand-dark)" : "var(--muted)" }}>
+                                        <b>{L("শিক্ষক:", "Teacher:")}</b> {matchedTeachers.length ? matchedTeachers.map(t => t.name).join(", ") : L("নির্ধারিত নয়", "Unassigned")}
+                                      </span>
+                                    </div>
+                                    <span style={{ display: "flex", gap: 4, alignItems: "center", flexWrap: "wrap" }}>
+                                      {canEditMod("classes") && (
+                                        <select
+                                          className="sec-ct-select"
+                                          aria-label={L(`${tSubject(sub.name, lang)} বিষয়ে শিক্ষক যুক্ত করুন`, `Assign teacher to ${tSubject(sub.name, lang)}`)}
+                                          value=""
+                                          onChange={e => {
+                                            if (e.target.value) assignSubjectToTeacher(e.target.value, sub.name);
+                                          }}
+                                        >
+                                          <option value="">{L("+ শিক্ষককে এই বিষয় দিন…", "+ Assign to teacher…")}</option>
+                                          {normalizedSecTeachers.map(t => (
+                                            <option key={t.id} value={t.id}>
+                                              {t.name} ({tSubject(t.subject, lang)})
+                                            </option>
+                                          ))}
+                                        </select>
+                                      )}
+                                      {canEditMod("classes") && (
+                                        <button
+                                          type="button"
+                                          className="mini-btn"
+                                          onClick={() => setSecSubDraft({
+                                            key: secKey, mode: "edit", subIdx,
+                                            name: sub.name, code: sub.code || "", group: sub.group || "সাধারণ"
+                                          })}
+                                        >{L("সম্পাদনা", "Edit")}</button>
+                                      )}
+                                      {canDeleteMod("classes") && (
+                                        <button
+                                          type="button"
+                                          className="mini-btn red"
+                                          onClick={() => {
+                                            const nextSubs = secSubs.filter((_, i) => i !== subIdx);
+                                            requestSubjectDelete({
+                                              subjectId: sub.id || "",
+                                              subjectName: sub.name,
+                                              clsScope: c.name,
+                                              secScope: sec.name,
+                                              groupScope: sub.group || "",
+                                              fromSectionOnly: true,
+                                              explicitSectionSubjects: nextSubs,
+                                              secKeyToClear: secKey,
+                                            });
+                                          }}
+                                        >{L("মুছুন", "Delete")}</button>
+                                      )}
+                                    </span>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {(books.length > 0 || activities.length > 0) && (
+                <div className="grid2">
+                  {books.length > 0 && (
+                    <div className="card">
+                      <h3 style={{ margin: "0 0 8px", fontSize: 15.5 }}>
+                        📚 {L("বোর্ড বই", "Board Books")} ({fmtNum(books.length, lang)})
+                      </h3>
+                      <div style={{ display: "grid", gap: 6 }}>
+                        {bookGroups.map(grp => {
+                          const grpBooks = books.filter(b => b.group === grp);
+                          if (grpBooks.length === 0) return null;
+                          return (
+                            <div key={grp} style={{ fontSize: "13px", color: "var(--ink2)" }}>
+                              {isStream && <b style={{ color: "var(--brand)" }}>{tGroup(grp, lang)}: </b>}
+                              <span>{grpBooks.map(b => tSubject(b.title, lang)).join(", ")}</span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                  {activities.length > 0 && (
+                    <div className="card">
+                      <h3 style={{ margin: "0 0 8px", fontSize: 15.5 }}>
+                        🎨 {L("এক্সট্রা অ্যাকটিভিটিস", "Extra Activities")} ({fmtNum(activities.length, lang)})
+                      </h3>
+                      <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                        {activities.map((a, idx) => (
+                          <span key={idx} className="sub-badge warn">{tSubject(a, lang)}</span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
         );
       })()}
       {classForm && <ClassForm initial={editClass} close={() => { setClassForm(false); setEditClass(null); }}
