@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useEffect } from "react";
 import { useLang, fmtNum, fmtDate, fmtShortDate } from "./i18n.js";
 import { useElasticIndicator } from "./motion";
+import { EditHistoryBadge } from "./AuditLogModule.jsx";
 
 export const CIRCULAR_CATEGORIES = [
   { id: "ভর্তি", bn: "ভর্তি সার্কুলার", en: "Admission Circular" },
@@ -794,6 +795,11 @@ export default function CircularsModule({
                   </div>
                 </div>
                 <div className="circular-actions">
+                  <EditHistoryBadge
+                    collectionKey="circulars"
+                    recordId={item.id}
+                    label={item.title}
+                  />
                   {hasFile && (
                     <button type="button" className="mini-btn" onClick={() => openPreview(item)}>
                       {L("দেখুন", "View")}

@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useEffect } from "react";
 import { useLang, fmtNum, fmtDate, fmtYear } from "./i18n.js";
 import { useElasticIndicator } from "./motion";
+import { EditHistoryBadge } from "./AuditLogModule.jsx";
 
 export const ACHIEVEMENT_CATEGORIES = [
   { id: "result", bn: "রেজাল্ট / একাডেমিক সাফল্য", en: "Results & Academic" },
@@ -1124,7 +1125,12 @@ export default function AchievementsModule({
                   </div>
                   <h3 className="ach-card-title">{item.title}</h3>
                   {item.description && <p className="ach-card-desc">{item.description}</p>}
-                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 12 }}>
+                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", marginTop: 12 }}>
+                    <EditHistoryBadge
+                      collectionKey="achievements"
+                      recordId={item.id}
+                      label={item.title}
+                    />
                     <button
                       type="button"
                       className="mini-btn"

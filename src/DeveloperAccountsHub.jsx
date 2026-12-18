@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from "react";
 import { useLang, fmtNum, fmtDate, fmtYear, tClass, tSection, tDesignation } from "./i18n.js";
+import { EditHistoryBadge } from "./AuditLogModule.jsx";
 
 const DEFAULT_FAVICON_SVG_URL =
   "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%230b5ed7'/%3E%3Cstop offset='1' stop-color='%230ea5e9'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23g)'/%3E%3Cpath d='M32 14L10 25l22 11 22-11-22-11zm-14 16v12c0 4 6.3 8 14 8s14-4 14-8V30l-14 7-14-7z' fill='%23fff'/%3E%3C/svg%3E";
@@ -1612,7 +1613,12 @@ export default function DeveloperAccountsHub({
                           <span className="pill pill-info">{fmtNum(permCount, lang)} {L("টি মডিউল", "modules")}</span>
                         </td>
                         <td>
-                          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+                            <EditHistoryBadge
+                              collectionKey="staffAccounts"
+                              recordId={acc.id}
+                              label={acc.name || acc.id}
+                            />
                             <button type="button" className="mini-btn" onClick={() => openEditStaff(acc)}>✏ {L("এডিট", "Edit")}</button>
                             <button type="button" className="mini-btn" onClick={() => toggleStaffActive(acc)}>
                               {acc.active !== false ? L("⏸ স্থগিত", "Suspend") : L("▶ সক্রিয়", "Activate")}

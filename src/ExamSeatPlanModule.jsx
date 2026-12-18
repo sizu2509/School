@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useEffect } from "react";
 import { useElasticIndicator } from "./motion";
+import { EditHistoryBadge } from "./AuditLogModule.jsx";
 import {
   useLang,
   fmtNum,
@@ -1376,6 +1377,14 @@ export default function ExamSeatPlanModule({
           <h1 style={{ margin: 0 }}>🪑 {L("পরীক্ষার সীট প্লান ও রুটিন", "Exam Seat Plan & Routine")} ({fmtYear(curYr, lang)})</h1>
         </div>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+          {activePlan?.id && (
+            <EditHistoryBadge
+              collectionKey="examSeatPlans"
+              recordId={activePlan.id}
+              label={activePlan.name || L("পরীক্ষার সীট প্লান", "Exam Seat Plan")}
+              compact={false}
+            />
+          )}
           <select
             aria-label={L("পরীক্ষা নির্বাচন", "Select Exam")}
             style={{ width: "auto", minWidth: 210, fontWeight: 700 }}

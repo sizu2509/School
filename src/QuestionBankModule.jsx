@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useEffect } from "react";
+import { EditHistoryBadge } from "./AuditLogModule.jsx";
 import {
   useLang,
   fmtNum,
@@ -825,7 +826,12 @@ export default function QuestionBankModule({
                                 </label>
                               )}
                               {items.map(it => (
-                                <div key={it.id} style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
+                                <div key={it.id} style={{ display: "flex", gap: 5, flexWrap: "wrap", alignItems: "center" }}>
+                                  <EditHistoryBadge
+                                    collectionKey="questionBank"
+                                    recordId={it.id}
+                                    label={it.title || it.subject}
+                                  />
                                   <button type="button" className="mini-btn" onClick={() => openPreview(it)}>
                                     👁 {L("দেখুন", "View")}
                                   </button>
@@ -988,7 +994,12 @@ export default function QuestionBankModule({
                             )}
                           </td>
                           <td>
-                            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                            <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+                              <EditHistoryBadge
+                                collectionKey="questionBank"
+                                recordId={item.id}
+                                label={item.title || item.subject}
+                              />
                               <button type="button" className="mini-btn" onClick={() => openPreview(item)}>
                                 👁 {L("দেখুন", "Preview")}
                               </button>

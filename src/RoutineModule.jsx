@@ -1,5 +1,6 @@
 import React, { useMemo, useState, useEffect } from "react";
 import { useElasticIndicator } from "./motion";
+import { EditHistoryBadge } from "./AuditLogModule.jsx";
 import {
   ROUTINE_ALL_DAYS,
   toBnStr,
@@ -1089,15 +1090,24 @@ function RoutineSlotModal({
               {mergedRange ? ` (${mergedRange})` : ""}
             </p>
           </div>
-          {existingEntry && canDelete && (
-            <button
-              type="button"
-              className="mini-btn red"
-              onClick={() => onDelete({ day: targetDaysList[0], days: targetDaysList, secKey, period, oldCommonId: existingEntry.commonId || "" })}
-            >
-              {isAllDays ? L("সব দিনের এই ক্লাস মুছুন", "Delete for All Days") : L("এই ক্লাস মুছুন", "Delete Slot")}
-            </button>
-          )}
+          <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+            {existingEntry && !isAllDays && (
+              <EditHistoryBadge
+                collectionKey="routineEntries"
+                recordId={cellSlotKey(day, secKey, period)}
+                label={`${curMeta ? `${tClass(curMeta.clsName, lang)} (${tSection(curMeta.secName, lang)}) · ` : ""}${tDay(day, lang)}`}
+              />
+            )}
+            {existingEntry && canDelete && (
+              <button
+                type="button"
+                className="mini-btn red"
+                onClick={() => onDelete({ day: targetDaysList[0], days: targetDaysList, secKey, period, oldCommonId: existingEntry.commonId || "" })}
+              >
+                {isAllDays ? L("সব দিনের এই ক্লাস মুছুন", "Delete for All Days") : L("এই ক্লাস মুছুন", "Delete Slot")}
+              </button>
+            )}
+          </div>
         </div>
 
         {/* অবস্থান ও পিরিয়ড মার্জ (Multi-period span) */}
@@ -2190,6 +2200,12 @@ export default function RoutineModule({
           </h1>
         </div>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+          <EditHistoryBadge
+            collectionKey="routineConfig"
+            recordId="routine_config"
+            label={L("রুটিন সময় ও বিরতি সেটিংস", "Routine Schedule Config")}
+            compact={false}
+          />
           <button type="button" className="btn btn-ghost btn-sm" onClick={downloadRoutineHtml}>
             {L("HTML ডাউনলোড", "Download HTML")}
           </button>
@@ -2387,6 +2403,11 @@ export default function RoutineModule({
               <h3 style={{ margin: 0 }}>{L("সময়, পিরিয়ড ও বিরতি", "Schedule, Periods & Breaks")}</h3>
             </div>
             <div style={{ display: "flex", gap: 7, flexWrap: "wrap", alignItems: "center" }}>
+              <EditHistoryBadge
+                collectionKey="routineConfig"
+                recordId="routine_config"
+                label={L("রুটিন সময় ও বিরতি সেটিংস", "Routine Schedule Config")}
+              />
               <button
                 type="button"
                 className="btn btn-accent btn-sm"

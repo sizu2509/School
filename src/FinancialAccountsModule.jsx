@@ -13,6 +13,7 @@ import {
   normalizeYearId,
 } from "./i18n.js";
 import { useElasticIndicator } from "./motion";
+import { EditHistoryBadge } from "./AuditLogModule.jsx";
 import { isTransportPaymentRow, isTransportExpenseRow } from "./themeUtils.js";
 import {
   BD_MONTH_NAMES,
@@ -2531,15 +2532,23 @@ export default function FinancialAccountsModule({
                   </span>
                 )}
               </div>
-              {canEdit && (
-                <button
-                  type="button"
-                  className="mini-btn"
-                  onClick={() => openAddOptionModal(activeTab)}
-                >
-                  + {L("নতুন অপশন যোগ", "Add Option")}
-                </button>
-              )}
+              <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                <EditHistoryBadge
+                  collectionKey="financialAccounts"
+                  recordId="__fin_option_config_v1__"
+                  label={L("আর্থিক হিসাব সাব-ক্যাটাগরি অপশনসমূহ", "Financial Sub-Category Options")}
+                  compact={false}
+                />
+                {canEdit && (
+                  <button
+                    type="button"
+                    className="mini-btn"
+                    onClick={() => openAddOptionModal(activeTab)}
+                  >
+                    + {L("নতুন অপশন যোগ", "Add Option")}
+                  </button>
+                )}
+              </div>
             </div>
 
             <div className="fin-tab-opts-chips">
@@ -2766,6 +2775,21 @@ export default function FinancialAccountsModule({
                       </td>
                       <td className="no-print">
                         <div className="row-actions">
+                          <EditHistoryBadge
+                            collectionKeys={
+                              entry.source === "fees"
+                                ? ["paymentHistory", "studentFeePayments"]
+                                : [
+                                    entry.source === "expenses"
+                                      ? "expenses"
+                                      : entry.source === "payroll"
+                                      ? "payroll"
+                                      : "financialAccounts",
+                                  ]
+                            }
+                            recordId={entry.rawId || entry.id}
+                            label={entry.title || entry.subHead || entry.head}
+                          />
                           {entry.editable ? (
                             <>
                               {canEdit && (

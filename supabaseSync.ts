@@ -1027,7 +1027,9 @@ export async function loadFullSnapshot(includeOfficeSensitive: boolean) {
                 id !== "__class_visibility_v1__" &&
                 cat !== "__system_class_visibility__" &&
                 id !== "__seed_2026_full10_v1__" &&
-                cat !== "__system_seed__"
+                cat !== "__system_seed__" &&
+                !cat.startsWith("__system_") &&
+                id !== "__audit_logs_v1__"
               );
             }
           )
@@ -2155,7 +2157,9 @@ export async function syncSlicesToSupabase(
             id !== "__class_visibility_v1__" &&
             cat !== "__system_class_visibility__" &&
             id !== "__seed_2026_full10_v1__" &&
-            cat !== "__system_seed__"
+            cat !== "__system_seed__" &&
+            !cat.startsWith("__system_") &&
+            id !== "__audit_logs_v1__"
           );
         }
       );
@@ -5106,6 +5110,171 @@ export async function saveSiteBillingControlToSupabase(
     return false;
   }
 }
+
+export interface AuditChangedField {
+  field: string;
+  label: string;
+  before: string;
+  after: string;
+}
+
+export interface AuditLogEntry {
+  id: string;
+  kind: "edit" | "delete";
+  moduleId: string;
+  collectionKey: string;
+  recordId: string;
+  recordLabel: string;
+  summary: string;
+  changedFields: AuditChangedField[];
+  beforeData: unknown;
+  afterData: unknown;
+  actorId: string;
+  actorRole: string;
+  actorName: string;
+  timestamp: string;
+  status: "pending" | "approved" | "disapproved";
+  reviewedBy: string;
+  reviewedRole: string;
+  reviewedAt: string;
+  signature: string;
+  reviewNote: string;
+  year?: string;
+}
+
+function sanitizeAuditChangedFields(raw: unknown): AuditChangedField[] {
+  if (!Array.isArray(raw)) return [];
+  const out: AuditChangedField[] = [];
+  for (const item of raw.slice(0, 40)) {
+    if (!item || typeof item !== "object") continue;
+    const obj = item as Record<string, unknown>;
+    const field = typeof obj.field === "string" ? obj.field.trim().slice(0, 80) : "";
+    if (!field) continue;
+    out.push({
+      field,
+      label: typeof obj.label === "string" ? obj.label.trim().slice(0, 120) : field,
+      before: typeof obj.before === "string" ? obj.before.slice(0, 600) : String(obj.before ?? "").slice(0, 600),
+      after: typeof obj.after === "string" ? obj.after.slice(0, 600) : String(obj.after ?? "").slice(0, 600),
+    });
+  }
+  return out;
+}
+
+function stripSensitiveAuditFields(val: unknown): unknown {
+  if (!val || typeof val !== "object") return val;
+  if (Array.isArray(val)) return val.map(stripSensitiveAuditFields);
+  const obj = val as Record<string, unknown>;
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(obj)) {
+    if (k === "salt" || k === "hash" || k === "encPassword" || k === "passwordPlain" || k === "password") {
+      continue;
+    }
+    out[k] = v;
+  }
+  return out;
+}
+
+export function sanitizeAuditLogEntry(raw: unknown): AuditLogEntry | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const s = raw as Record<string, unknown>;
+  const id = typeof s.id === "string" && s.id.trim() ? s.id.trim().slice(0, 120) : "";
+  const kind = s.kind === "delete" ? "delete" : "edit";
+  const collectionKey = typeof s.collectionKey === "string" ? s.collectionKey.trim().slice(0, 80) : "";
+  const recordId = typeof s.recordId === "string" ? s.recordId.trim().slice(0, 180) : "";
+  if (!id || !collectionKey || !recordId) return null;
+  const statusRaw = String(s.status || "pending").trim();
+  const status: "pending" | "approved" | "disapproved" =
+    statusRaw === "approved" || statusRaw === "disapproved" ? statusRaw : "pending";
+  return {
+    id,
+    kind,
+    moduleId: typeof s.moduleId === "string" ? s.moduleId.trim().slice(0, 80) : collectionKey,
+    collectionKey,
+    recordId,
+    recordLabel: typeof s.recordLabel === "string" ? s.recordLabel.trim().slice(0, 220) : recordId,
+    summary: typeof s.summary === "string" ? s.summary.trim().slice(0, 400) : "",
+    changedFields: sanitizeAuditChangedFields(s.changedFields),
+    beforeData: s.beforeData !== undefined ? stripSensitiveAuditFields(s.beforeData) : null,
+    afterData: s.afterData !== undefined ? stripSensitiveAuditFields(s.afterData) : null,
+    actorId: typeof s.actorId === "string" ? s.actorId.trim().slice(0, 160) : "",
+    actorRole: typeof s.actorRole === "string" ? s.actorRole.trim().slice(0, 40) : "",
+    actorName: typeof s.actorName === "string" ? s.actorName.trim().slice(0, 160) : "",
+    timestamp: typeof s.timestamp === "string" && s.timestamp.trim() ? s.timestamp.trim().slice(0, 64) : new Date().toISOString(),
+    status,
+    reviewedBy: typeof s.reviewedBy === "string" ? s.reviewedBy.trim().slice(0, 160) : "",
+    reviewedRole: typeof s.reviewedRole === "string" ? s.reviewedRole.trim().slice(0, 40) : "",
+    reviewedAt: typeof s.reviewedAt === "string" ? s.reviewedAt.trim().slice(0, 64) : "",
+    signature: typeof s.signature === "string" ? s.signature.trim().slice(0, 200) : "",
+    reviewNote: typeof s.reviewNote === "string" ? s.reviewNote.trim().slice(0, 400) : "",
+    year: typeof s.year === "string" ? s.year.trim().slice(0, 16) : "",
+  };
+}
+
+export function sanitizeAuditLogs(raw: unknown): AuditLogEntry[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: AuditLogEntry[] = [];
+  for (const item of raw) {
+    const clean = sanitizeAuditLogEntry(item);
+    if (!clean || seen.has(clean.id)) continue;
+    seen.add(clean.id);
+    out.push(clean);
+    if (out.length >= 1200) break;
+  }
+  return out;
+}
+
+export async function loadAuditLogsFromSupabase(
+  clientArg?: SupabaseClient | null
+): Promise<AuditLogEntry[] | null> {
+  const client = clientArg || getSupabaseClient();
+  if (!client) return null;
+  try {
+    const { data, error } = await client
+      .from("office_docs")
+      .select("id, category, note")
+      .eq("id", "__audit_logs_v1__")
+      .maybeSingle();
+    if (error || !data || String(data.category || "") !== "__system_audit_logs__") {
+      return null;
+    }
+    const parsed = JSON.parse(String(data.note || "null"));
+    if (!parsed || typeof parsed !== "object") return [];
+    const list = Array.isArray((parsed as Record<string, unknown>).logs)
+      ? (parsed as Record<string, unknown>).logs
+      : [];
+    return sanitizeAuditLogs(list);
+  } catch {
+    return null;
+  }
+}
+
+export async function saveAuditLogsToSupabase(
+  logs: AuditLogEntry[],
+  clientArg?: SupabaseClient | null
+): Promise<boolean> {
+  const client = clientArg || getSupabaseClient();
+  if (!client) return false;
+  try {
+    const now = new Date().toISOString();
+    const clean = sanitizeAuditLogs(logs);
+    const { error } = await client.from("office_docs").upsert(
+      {
+        id: "__audit_logs_v1__",
+        title: "System Edit History Logs & Recycle Bin",
+        category: "__system_audit_logs__",
+        doc_date: now.slice(0, 10),
+        note: JSON.stringify({ updatedAt: now, logs: clean }),
+        updated_at: now,
+      },
+      { onConflict: "id" }
+    );
+    return !error;
+  } catch {
+    return false;
+  }
+}
+
 
 
 

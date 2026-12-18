@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from "react";
 import { useLang, fmtNum, fmtDate } from "./i18n.js";
 import { useElasticIndicator } from "./motion";
+import { EditHistoryBadge } from "./AuditLogModule.jsx";
 
 export const RECRUITMENT_DESIGNATION_OPTIONS = [
   { v: "সহকারী শিক্ষক", bn: "সহকারী শিক্ষক (Teachers)", en: "Assistant Teacher (Teachers)" },
@@ -1807,6 +1808,11 @@ export function RecruitmentAdminModule({
                       </div>
                     )}
                     <div className="row-actions" style={{ justifyContent: "flex-end", flexWrap: "wrap" }}>
+                      <EditHistoryBadge
+                        collectionKey="recruitmentApplications"
+                        recordId={app.id}
+                        label={app.nameBn || app.nameEn || app.id}
+                      />
                       <button
                         type="button"
                         className="mini-btn"

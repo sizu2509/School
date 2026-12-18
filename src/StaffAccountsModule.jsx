@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useEffect } from "react";
 import { useLang, fmtNum, fmtDate, tDesignation } from "./i18n.js";
+import { EditHistoryBadge } from "./AuditLogModule.jsx";
 
 function safePhotoSrc(raw) {
   if (typeof raw !== "string") return "";
@@ -1422,6 +1423,11 @@ export default function StaffAccountsModule({
                       <td>{acc.createdAt ? fmtDate(acc.createdAt.slice(0, 10), lang) : "—"}</td>
                       <td>
                         <div className="row-actions">
+                          <EditHistoryBadge
+                            collectionKey="staffAccounts"
+                            recordId={acc.id}
+                            label={acc.name || acc.id}
+                          />
                           <button
                             type="button"
                             className="mini-btn"

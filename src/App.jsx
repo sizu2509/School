@@ -41,6 +41,9 @@ const ThemeCustomizerPanel = React.lazy(() =>
 const ThemeCustomizerModal = React.lazy(() =>
   import("./ThemeCustomizerPanel.jsx").then(m => ({ default: m.ThemeCustomizerModal }))
 );
+const AuditLogRecycleBinPanel = React.lazy(() => import("./AuditLogModule.jsx"));
+import { diffDataChange, applyAuditRevertOrRestore, applyAuditForwardApprove } from "./auditLogUtils.js";
+import { AuditLogContext, EditHistoryBadge, ItemEditHistoryModal } from "./AuditLogModule.jsx";
 
 function LazyModuleFallback({ compact = false }) {
   return (
@@ -5373,6 +5376,7 @@ const MODULES = [
   { id: "tasks", label: "অফিসের কাজ", labelEn: "Office Tasks", icon: "✅", office: true },
   { id: "transport", label: "পরিবহন", labelEn: "Transport", icon: "🚌", office: true },
   { id: "office-docs", label: "নথি ও অফিস নোটিশ", labelEn: "Docs & Office Notices", icon: "🗂", office: true },
+  { id: "audit-logs", label: "রিসাইকেল বিন ও লগ", labelEn: "Recycle Bin & Logs", icon: "♻️", office: true },
   { id: "settings", label: "সেটিংস", labelEn: "Settings", icon: "⚙", office: true },
 ];
 
@@ -5403,7 +5407,8 @@ function Console({
   studentPasswords = {}, onUpdateStudentPassword,
   onUpdateRecruitmentApplication, onDeleteRecruitmentApplication, onFinalApproveRecruitmentApplication, onRefreshRecruitmentApplications,
   staffAccounts = [], onStaffAccountsChange, onUpdateSession,
-  siteBillingControl = { billingNotice: false, finalLock: false }, onUpdateSiteBillingControl, siteControlBusy = false
+  siteBillingControl = { billingNotice: false, finalLock: false }, onUpdateSiteBillingControl, siteControlBusy = false,
+  auditLogs = [], onAuditDecision, onDeleteAuditLog, onBulkDeleteAuditLogs, onRefreshAuditLogs
 }) {
   const { lang, L } = useLang();
   const curYr = normalizeYearId(activeYear || data.activeYear || DEFAULT_ACTIVE_YEAR);
@@ -5425,13 +5430,13 @@ function Console({
       if (mp) {
         const s = new Set(
           Object.entries(mp)
-            .filter(([k, lvl]) => k !== "staff-ids" && VALID_STAFF_PERMS.includes(lvl))
+            .filter(([k, lvl]) => k !== "staff-ids" && k !== "audit-logs" && VALID_STAFF_PERMS.includes(lvl))
             .map(([k]) => k)
         );
         return s;
       }
       if (Array.isArray(user.allowedModules)) {
-        return new Set(user.allowedModules.filter(id => id !== "staff-ids"));
+        return new Set(user.allowedModules.filter(id => id !== "staff-ids" && id !== "audit-logs"));
       }
       return new Set();
     }
@@ -5848,6 +5853,17 @@ function Console({
   const pendingOtherYears = Array.from(new Set(pendingAdm.map(admYearOf))).filter(y => y !== curYr);
   const issuedLoans = data.loans.filter(l => !l.returned);
   const pendingLeaves = data.leaves.filter(l => l.status === "pending");
+  const pendingRecycleCount = useMemo(
+    () => (auditLogs || []).filter(x => x && x.kind === "delete" && x.status === "pending").length,
+    [auditLogs]
+  );
+  const pendingEditAuditCount = useMemo(
+    () => (auditLogs || []).filter(x => x && x.kind === "edit" && x.status === "pending").length,
+    [auditLogs]
+  );
+  const pendingAuditCount = pendingRecycleCount + pendingEditAuditCount;
+  const [auditInitialTab, setAuditInitialTab] = useState("recycle");
+  const [historyTarget, setHistoryTarget] = useState(null);
   const empName = id => { const e = data.employees.find(x => x.id === id); return e ? e.name : "—"; };
   const oAttMap = oAttDraft && oAttDraft.key === oAttDate ? oAttDraft.map : (data.officeAttendance[oAttDate] || {});
   const toggleOAtt = id => { const cur = oAttMap[id] || "P"; setOAttDraft({ key: oAttDate, map: { ...oAttMap, [id]: cur === "P" ? "A" : "P" } }); };
@@ -8702,7 +8718,7 @@ function Console({
           {officeModules.length > 0 && (() => {
             const isOpen = openAdminGroup === "office";
             const hasActive = officeModules.some(m => m.id === mod);
-            const officeBadge = pendingAdm.length + pendingRecruitment.length + pendingLeaves.length;
+            const officeBadge = pendingAdm.length + pendingRecruitment.length + pendingLeaves.length + (isMaster ? pendingAuditCount : 0);
             return (
               <div className="side-group-wrap">
                 <button
@@ -8734,6 +8750,7 @@ function Console({
                         {m.id === "admissions" && pendingAdm.length > 0 && <span className="pill pill-warn" style={{ marginLeft: "auto" }}>{fmtNum(pendingAdm.length, lang)}</span>}
                         {m.id === "recruitment" && pendingRecruitment.length > 0 && <span className="pill pill-warn" style={{ marginLeft: "auto" }}>{fmtNum(pendingRecruitment.length, lang)}</span>}
                         {m.id === "leaves" && pendingLeaves.length > 0 && <span className="pill pill-warn" style={{ marginLeft: "auto" }}>{fmtNum(pendingLeaves.length, lang)}</span>}
+                        {m.id === "audit-logs" && pendingAuditCount > 0 && <span className="pill pill-warn" style={{ marginLeft: "auto" }}>{fmtNum(pendingAuditCount, lang)}</span>}
                       </button>
                     ))}
                   </div>
@@ -9148,6 +9165,9 @@ function Console({
                 <div className="dev-tools-grid">
                   <button type="button" className="btn btn-brand" onClick={() => setMod("staff-ids")}>
                     🪪 {L("অ্যাডমিন ও স্টাফ আইডি কন্ট্রোল", "Manage Admin & Staff IDs")}
+                  </button>
+                  <button type="button" className="btn btn-ghost" onClick={() => { setAuditInitialTab("recycle"); setMod("audit-logs"); }}>
+                    ♻️ {L("রিসাইকেল বিন ও এডিট লগ", "Recycle Bin & Logs")} ({fmtNum(pendingAuditCount, lang)})
                   </button>
                   <button type="button" className="btn btn-ghost" onClick={() => { setFinFocusTab("all"); setMod("financial-accounts"); }}>
                     💹 {L("আর্থিক হিসাব ও লেজার", "Financial Accounts Ledger")}
@@ -10069,6 +10089,7 @@ function Console({
                         <button className="mini-btn" style={{ background: "var(--accent-soft)", color: "var(--ink)", borderColor: "var(--accent)" }} onClick={() => setIdCardStudentId(x.id)}>{L("আইডি কার্ড", "ID Card")}</button>
                         {(isMaster || allowedSet.has("student-costs")) && <button className="mini-btn" onClick={() => { setCostStudentId(x.id); setMod("student-costs"); }}>{L("বার্ষিক খরচ", "Annual Costs")}</button>}
                         {canEditMod("students") && <button className="mini-btn" onClick={() => { setEditStudent(x); setShowStudentForm(true); }}>{L("সম্পাদনা", "Edit")}</button>}
+                        <EditHistoryBadge collectionKey="students" recordId={x.id} label={x.name} />
                         {canDeleteMod("students") && <button className="mini-btn red" onClick={() => delStudent(x.id)}>{L("মুছুন", "Delete")}</button>}
                       </div></td></tr>);
                     })}
@@ -10689,6 +10710,7 @@ function Console({
                           <div className="row-actions">
                             <button type="button" className="mini-btn" onClick={() => openViewAdmModal(a, "profile")}>{L("সকল তথ্য", "View All")}</button>
                             {canEditMod("students") && <button type="button" className="mini-btn" style={{ background: "var(--accent-soft)", color: "var(--ink)", borderColor: "var(--accent)" }} onClick={() => setEditAdm(a)}>{L("এডিট", "Edit")}</button>}
+                            <EditHistoryBadge collectionKey="admissions" recordId={a.id} label={a.name} />
                             {canEditMod("students") && <button type="button" className="mini-btn" style={{ background: "var(--brand)", color: "#fff", borderColor: "var(--brand)" }} onClick={() => approveAdmission(a)}>{L("অ্যাপ্রুভ", "Approve")}</button>}
                             {canDeleteMod("students") && (isConfirmDel ? (
                               <>
@@ -10917,6 +10939,7 @@ function Console({
                             <button type="button" className="mini-btn" onClick={() => openViewAdmModal({ ...entry.editableAdmission, _entryId: entry.id }, "profile")}>{L("ফুল তথ্য দেখুন", "Full View")}</button>
                             <button type="button" className="mini-btn" style={{ background: "var(--brand-soft)", color: "var(--brand-dark)", borderColor: "var(--brand)" }} onClick={() => openViewAdmModal({ ...entry.editableAdmission, _entryId: entry.id }, "payment")}>💳 {canEditMod("students") ? L("পেমেন্ট", "Pay") : L("পেমেন্ট দেখুন", "Receipts")}</button>
                             {canEditMod("students") && <button type="button" className="mini-btn" style={{ background: "var(--accent-soft)", color: "var(--ink)", borderColor: "var(--accent)" }} onClick={() => setEditAdm(entry.editableAdmission)}>{L("এডিট", "Edit")}</button>}
+                            <EditHistoryBadge collectionKeys={["admissions", "students"]} recordIds={[entry.admissionId, entry.linkedStudentId].filter(Boolean)} label={entry.name} />
                             <button type="button" className="mini-btn" style={{ background: "var(--brand-soft)", color: "var(--brand-dark)", borderColor: "var(--brand)" }} title={L("একক শিক্ষার্থীর তথ্য ডাউনলোড", "Download student full info")} onClick={() => { setFullInfoDownloadTargetId(entry.id); setFullInfoDownloadOpen(true); }}>⬇</button>
                             {canDeleteMod("students") && (isConfirmDel ? (
                               <>
@@ -11176,6 +11199,7 @@ function Console({
                           <button type="button" className="mini-btn" style={{ background: "var(--brand-soft)", color: "var(--brand-dark)", borderColor: "var(--brand)" }} onClick={() => setProfileTeacherId(t.id)}>👤 {L("প্রোফাইল", "Profile")}</button>
                           <button type="button" className="mini-btn" style={{ background: "var(--accent-soft)", color: "var(--ink)", borderColor: "var(--accent)" }} onClick={() => setIdCardTeacherId(t.id)}>🪪 {L("আইডি কার্ড", "ID Card")}</button>
                           {canEditMod("teachers") && <button type="button" className="mini-btn" onClick={() => { setEditTeacher(t); setTeacherPresetSubject(""); setTeacherForm(true); }}>{L("সম্পাদনা", "Edit")}</button>}
+                          <EditHistoryBadge collectionKey="teachers" recordId={t.id} label={t.name} />
                           {canDeleteMod("teachers") && <button type="button" className="mini-btn red" onClick={() => removeTeacher(t.id)}>{L("মুছুন", "Delete")}</button>}
                         </div>
                       </div>
@@ -11317,6 +11341,7 @@ function Console({
                           )}
                           {canEditMod("classes") && <button className="mini-btn" onClick={() => setSectionModal({ clsId: c.id, idx: -1, initial: null })}>{L("+ শাখা যোগ", "+ Add Section")}</button>}
                           {canEditMod("classes") && <button className="mini-btn" onClick={() => { setEditClass(c); setClassForm(true); }}>{L("সম্পাদনা", "Edit")}</button>}
+                          <EditHistoryBadge collectionKey="classes" recordId={c.id} label={c.name} />
                           {canDeleteMod("classes") && <button className="mini-btn red" onClick={() => requestClassDelete(c)}>{L("মুছুন", "Delete")}</button>}
                         </span>
                       </div>
@@ -11908,7 +11933,8 @@ function Console({
                                 {sb.group && sb.group !== "সাধারণ" ? " · " + L("ধরন/বিভাগ", "Type/Group") + ": " + tGroup(sb.group, lang) : ""}
                               </p>
                             </div>
-                            <span style={{ marginLeft: "auto", display: "flex", gap: 5 }}>
+                            <span style={{ marginLeft: "auto", display: "flex", gap: 5, flexWrap: "wrap", alignItems: "center" }}>
+                              <EditHistoryBadge collectionKey="subjects" recordId={sb.id} label={sb.name} />
                               {canEditMod("classes") && <button className="mini-btn" onClick={() => { setEditSubject(sb); setSubjectForm(true); }}>{L("সম্পাদনা", "Edit")}</button>}
                               {canDeleteMod("classes") && (
                                 <button
@@ -12179,7 +12205,7 @@ function Console({
             <div className="card" style={{ marginTop: 16 }}><h3 style={{ marginTop: 0 }}>{L("হাজিরার ইতিহাস", "Attendance History")}</h3>
               {attHistory.length === 0 && <p style={{ color: "var(--muted)", margin: 0 }}>{L("এখনো কোনো হাজিরা সংরক্ষণ হয়নি।", "No attendance saved yet.")}</p>}
               {attHistory.map(k => { const [dt, cl] = k.split("|"); const m = data.attendance[k]; const p = Object.values(m).filter(v => v === "P").length;
-                return <div className="notice-item" key={k}><div><h3>{L(`${tClass(cl, lang)} শ্রেণি`, `Class ${tClass(cl, lang)}`)} — {fmtDate(dt, lang)}</h3><p>{L(`উপস্থিত ${fmtNum(p, lang)} জন · অনুপস্থিত ${fmtNum(Object.keys(m).length - p, lang)} জন`, `Present ${fmtNum(p, lang)} · Absent ${fmtNum(Object.keys(m).length - p, lang)}`)}</p></div></div>; })}
+                return <div className="notice-item" key={k}><div><h3>{L(`${tClass(cl, lang)} শ্রেণি`, `Class ${tClass(cl, lang)}`)} — {fmtDate(dt, lang)}</h3><p>{L(`উপস্থিত ${fmtNum(p, lang)} জন · অনুপস্থিত ${fmtNum(Object.keys(m).length - p, lang)} জন`, `Present ${fmtNum(p, lang)} · Absent ${fmtNum(Object.keys(m).length - p, lang)}`)}</p></div><span style={{ marginLeft: "auto" }}><EditHistoryBadge collectionKey="attendance" recordId={k} label={`${tClass(cl, lang)} — ${fmtDate(dt, lang)}`} /></span></div>; })}
             </div>
           </div>;
         })()}
@@ -12873,6 +12899,7 @@ function Console({
                         <div className="row-actions no-print">
                           <button type="button" className="mini-btn" onClick={() => { setViewResultMode(resExamType); setViewResultStudentId(x.id); }}>{L("👁 ছবিসহ মার্কশিট", "👁 Marksheet")}</button>
                           {!isStudent && canEditMod("results") && <button type="button" className="mini-btn" onClick={() => openMarks(x.id, resExamType, ctNumberNormalized)}>{L("✏ নম্বর যোগ / এডিট", "✏ Edit Marks")}</button>}
+                          <EditHistoryBadge collectionKey="results" recordIds={[x.id, `ct|${x.id}`]} label={x.name} />
                           <button type="button" className="mini-btn" onClick={() => downloadResult(x, resExamType, ctNumberNormalized)}>{L("⬇ ডাউনলোড", "⬇ Download")}</button>
                         </div>
                       </div>
@@ -12901,6 +12928,7 @@ function Console({
                 <td><div className="row-actions">
                   {canEditMod("fees") && <button className="mini-btn" onClick={() => openCollectFeeModal(x)}>{L("ফি জমা নিন", "Collect Fee")}</button>}
                   <button className="mini-btn" onClick={() => setHistoryStudentId(x.id)}>{L("হিস্টোরি", "History")}</button>
+                  <EditHistoryBadge collectionKey="students" recordId={x.id} label={x.name} />
                 </div></td></tr>); })}
               </tbody></table></div>}
         </div>}
@@ -12924,12 +12952,11 @@ function Console({
                       </div>
                     )}
                   </div>
-                  {(canEditMod("notices") || canDeleteMod("notices")) && (
-                    <span style={{ marginLeft: "auto", display: "flex", gap: 6, flexWrap: "wrap" }}>
-                      {canEditMod("notices") && <button className="mini-btn" onClick={() => { setEditNotice(n); setNoticeForm(true); }}>{L("সম্পাদনা", "Edit")}</button>}
-                      {canDeleteMod("notices") && <button className="mini-btn red" onClick={() => patch({ notices: data.notices.filter(x => x.id !== n.id) })}>{L("মুছুন", "Delete")}</button>}
-                    </span>
-                  )}
+                  <span style={{ marginLeft: "auto", display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+                    <EditHistoryBadge collectionKey="notices" recordId={n.id} label={n.title} />
+                    {canEditMod("notices") && <button className="mini-btn" onClick={() => { setEditNotice(n); setNoticeForm(true); }}>{L("সম্পাদনা", "Edit")}</button>}
+                    {canDeleteMod("notices") && <button className="mini-btn red" onClick={() => patch({ notices: data.notices.filter(x => x.id !== n.id) })}>{L("মুছুন", "Delete")}</button>}
+                  </span>
                 </div>
               );
             })}
@@ -13064,13 +13091,13 @@ function Console({
               {data.books.length === 0 && <p style={{ color: "var(--muted)" }}>{L("কোনো বই নেই।", "No books yet.")}</p>}
               {data.books.map(b => { const out = data.loans.filter(l => l.bookId === b.id && !l.returned).length; return (
                 <div className="notice-item" key={b.id}><div><h3>{b.title}</h3><p>{L("লেখক:", "Author:")} {b.author} · {L("কপি:", "Copies:")} {fmtNum(b.copies, lang)} · {L("ধারে:", "Issued:")} {fmtNum(out, lang)}{L("টি", "")}</p></div>
-                {canDeleteMod("library") && <span style={{ marginLeft: "auto" }}><button className="mini-btn red" onClick={() => patch({ books: data.books.filter(x => x.id !== b.id) })}>{L("মুছুন", "Delete")}</button></span>}</div>); })}
+                <span style={{ marginLeft: "auto", display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}><EditHistoryBadge collectionKey="books" recordId={b.id} label={b.title} />{canDeleteMod("library") && <button className="mini-btn red" onClick={() => patch({ books: data.books.filter(x => x.id !== b.id) })}>{L("মুছুন", "Delete")}</button>}</span></div>); })}
             </div>
             <div className="card"><h3 style={{ marginTop: 0 }}>{L("ধার দেওয়া বই", "Issued Books")}</h3>
               {issuedLoans.length === 0 && <p style={{ color: "var(--muted)" }}>{L("এখন কোনো বই ধারে নেই।", "No books currently issued.")}</p>}
               {issuedLoans.map(l => { const b = data.books.find(x => x.id === l.bookId); const st = data.students.find(x => x.id === l.studentId); return (
                 <div className="notice-item" key={l.id}><div><h3>{b ? b.title : L("বই", "Book")}</h3><p>{L("শিক্ষার্থী:", "Student:")} {st ? st.name : "—"} · {L("তারিখ:", "Date:")} {fmtDate(l.date, lang)}</p></div>
-                {canEditMod("library") && <span style={{ marginLeft: "auto" }}><button className="mini-btn" onClick={() => patch({ loans: data.loans.map(x => x.id === l.id ? { ...x, returned: true } : x) })}>{L("ফেরত নিন", "Return")}</button></span>}</div>); })}
+                <span style={{ marginLeft: "auto", display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}><EditHistoryBadge collectionKey="loans" recordId={l.id} label={b ? b.title : L("বই", "Book")} />{canEditMod("library") && <button className="mini-btn" onClick={() => patch({ loans: data.loans.map(x => x.id === l.id ? { ...x, returned: true } : x) })}>{L("ফেরত নিন", "Return")}</button>}</span></div>); })}
             </div>
           </div>
         </div>}
@@ -13136,7 +13163,10 @@ function Console({
               : <div className="grid3">{data.routes.map(r => (
                 <div className="card" key={r.id}><h3 style={{ margin: "0 0 4px" }}>🚌 {r.name}</h3>
                   <p style={{ margin: 0, color: "var(--ink2)", fontSize: "14.5px" }}>{L("যান:", "Vehicle:")} {r.vehicle}<br />{L("চালক:", "Driver:")} {r.driver}<br />{L("স্টপেজ:", "Stops:")} {r.stops}</p>
-                  {canDeleteMod("transport") && <button className="mini-btn red" style={{ marginTop: 10 }} onClick={() => patch({ routes: data.routes.filter(x => x.id !== r.id) })}>{L("মুছুন", "Delete")}</button>}</div>))}
+                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", marginTop: 10 }}>
+                    <EditHistoryBadge collectionKey="routes" recordId={r.id} label={r.name} />
+                    {canDeleteMod("transport") && <button className="mini-btn red" onClick={() => patch({ routes: data.routes.filter(x => x.id !== r.id) })}>{L("মুছুন", "Delete")}</button>}
+                  </div></div>))}
                 </div>}
           </div>;
         })()}
@@ -13179,6 +13209,7 @@ function Console({
                       <button className="mini-btn" onClick={() => openViewAdmModal(a, "profile")}>{L("বিস্তারিত", "Details")}</button>
                       <button className="mini-btn" style={{ background: "var(--brand-soft)", color: "var(--brand-dark)", borderColor: "var(--brand)" }} onClick={() => setAdmFormPdfTarget({ admission: a, initialBlank: false })}>📄 {L("ফরম PDF", "Form PDF")}</button>
                       {canEditMod("admissions") && <button className="mini-btn" style={{ background: "var(--accent-soft)", color: "var(--ink)", borderColor: "var(--accent)" }} onClick={() => setEditAdm(a)}>{L("এডিট", "Edit")}</button>}
+                      <EditHistoryBadge collectionKey="admissions" recordId={a.id} label={a.name} />
                       {canEditMod("admissions") && a.status === "pending" && <>
                         <button className="mini-btn" style={{ background: "var(--brand)", color: "#fff", borderColor: "var(--brand)" }} onClick={() => approveAdmission(a)}>{L("অনুমোদন", "Approve")}</button>
                         <button className="mini-btn red" onClick={() => patch({ admissions: data.admissions.map(x => x.id === a.id ? { ...x, status: "rejected" } : x) })}>{L("বাতিল", "Reject")}</button>
@@ -13231,6 +13262,7 @@ function Console({
                 <td><div className="row-actions">
                   <button className="mini-btn" style={{ background: "var(--brand-soft)", color: "var(--brand-dark)", borderColor: "var(--brand)" }} onClick={() => setProfileEmpId(x.id)}>{L("প্রোফাইল", "Profile")}</button>
                   {canEditMod("employees") && <button className="mini-btn" onClick={() => { setEditEmp(x); setEmpForm(true); }}>{L("সম্পাদনা", "Edit")}</button>}
+                  <EditHistoryBadge collectionKey="employees" recordId={x.id} label={x.name} />
                   {canDeleteMod("employees") && <button className="mini-btn red" onClick={() => patch({ employees: data.employees.filter(e2 => e2.id !== x.id) })}>{L("মুছুন", "Delete")}</button>}
                 </div></td></tr>))}
               </tbody></table></div>}
@@ -13259,7 +13291,10 @@ function Console({
             : <div className="grid3">{data.departments.map(dp => (
               <div className="card" key={dp.id}><h3 style={{ margin: "0 0 4px" }}>🏢 {dp.name}</h3>
                 <p style={{ margin: 0, color: "var(--ink2)", fontSize: "14.5px" }}>{L("বিভাগ প্রধান:", "Head:")} {dp.head || "—"}<br />{L("কর্মী:", "Staff:")} {fmtNum(data.employees.filter(e => e.dept === dp.name).length, lang)}{L(" জন", "")}{dp.note ? <br /> : null}{dp.note || ""}</p>
-                {canDeleteMod("departments") && <button className="mini-btn red" style={{ marginTop: 10 }} onClick={() => patch({ departments: data.departments.filter(x => x.id !== dp.id) })}>{L("মুছুন", "Delete")}</button>}</div>))}
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", marginTop: 10 }}>
+                  <EditHistoryBadge collectionKey="departments" recordId={dp.id} label={dp.name} />
+                  {canDeleteMod("departments") && <button className="mini-btn red" onClick={() => patch({ departments: data.departments.filter(x => x.id !== dp.id) })}>{L("মুছুন", "Delete")}</button>}
+                </div></div>))}
               </div>}
         </div>}
 
@@ -13280,7 +13315,7 @@ function Console({
           <div className="card" style={{ marginTop: 16 }}><h3 style={{ marginTop: 0 }}>{L("অফিস হাজিরার ইতিহাস", "Office Attendance History")}</h3>
             {Object.keys(data.officeAttendance).length === 0 && <p style={{ color: "var(--muted)", margin: 0 }}>{L("এখনো কোনো অফিস হাজিরা সংরক্ষণ হয়নি।", "No office attendance saved yet.")}</p>}
             {Object.keys(data.officeAttendance).sort().reverse().map(dt => { const m = data.officeAttendance[dt]; const pc = Object.values(m).filter(v => v === "P").length;
-              return <div className="notice-item" key={dt}><div><h3>{fmtDate(dt, lang)}</h3><p>{L(`উপস্থিত ${fmtNum(pc, lang)} জন · অনুপস্থিত ${fmtNum(Object.keys(m).length - pc, lang)} জন`, `Present ${fmtNum(pc, lang)} · Absent ${fmtNum(Object.keys(m).length - pc, lang)}`)}</p></div></div>; })}
+              return <div className="notice-item" key={dt}><div><h3>{fmtDate(dt, lang)}</h3><p>{L(`উপস্থিত ${fmtNum(pc, lang)} জন · অনুপস্থিত ${fmtNum(Object.keys(m).length - pc, lang)} জন`, `Present ${fmtNum(pc, lang)} · Absent ${fmtNum(Object.keys(m).length - pc, lang)}`)}</p></div><span style={{ marginLeft: "auto" }}><EditHistoryBadge collectionKey="officeAttendance" recordId={dt} label={fmtDate(dt, lang)} /></span></div>; })}
           </div>
         </div>}
 
@@ -13293,12 +13328,12 @@ function Console({
               {data.leaves.map(l => (
                 <tr key={l.id}><td><b>{empName(l.empId)}</b></td><td>{tStatus(l.type, lang)}</td><td>{fmtDate(l.from, lang)} — {fmtDate(l.to, lang)}</td><td>{l.reason || "—"}</td>
                 <td>{l.status === "pending" ? <span className="pill pill-warn">{L("অপেক্ষমাণ", "Pending")}</span> : l.status === "approved" ? <span className="pill pill-ok">{L("অনুমোদিত", "Approved")}</span> : <span className="pill pill-bad">{L("বাতিল", "Rejected")}</span>}</td>
-                <td>{l.status === "pending"
-                  ? (canEditMod("leaves") ? <div className="row-actions">
+                <td><div className="row-actions">{l.status === "pending"
+                  ? (canEditMod("leaves") ? <>
                       <button className="mini-btn" onClick={() => { patch({ leaves: data.leaves.map(x => x.id === l.id ? { ...x, status: "approved" } : x) }); toast(L("ছুটি অনুমোদিত হয়েছে", "Leave approved")); }}>{L("অনুমোদন", "Approve")}</button>
                       <button className="mini-btn red" onClick={() => patch({ leaves: data.leaves.map(x => x.id === l.id ? { ...x, status: "rejected" } : x) })}>{L("বাতিল", "Reject")}</button>
-                    </div> : <span style={{ fontSize: 12, color: "var(--muted)" }}>—</span>)
-                  : (canDeleteMod("leaves") ? <button className="mini-btn red" onClick={() => patch({ leaves: data.leaves.filter(x => x.id !== l.id) })}>{L("মুছুন", "Delete")}</button> : <span style={{ fontSize: 12, color: "var(--muted)" }}>—</span>)}</td></tr>))}
+                    </> : <span style={{ fontSize: 12, color: "var(--muted)" }}>—</span>)
+                  : (canDeleteMod("leaves") ? <button className="mini-btn red" onClick={() => patch({ leaves: data.leaves.filter(x => x.id !== l.id) })}>{L("মুছুন", "Delete")}</button> : null)}<EditHistoryBadge collectionKey="leaves" recordId={l.id} label={empName(l.empId)} /></div></td></tr>))}
               </tbody></table></div>}
         </div>}
 
@@ -13315,7 +13350,7 @@ function Console({
             : <div className="table-wrap"><table><thead><tr><th>{L("কর্মী", "Staff")}</th><th>{L("মূল বেতন", "Basic")}</th><th>{L("ভাতা", "Allowance")}</th><th>{L("কর্তন", "Deduction")}</th><th>{L("নিট বেতন", "Net Pay")}</th>{canDeleteMod("payroll") && <th>{L("অ্যাকশন", "Action")}</th>}</tr></thead><tbody>
               {monthPayroll.map(x2 => (
                 <tr key={x2.id}><td><b>{empName(x2.empId)}</b></td><td>{taka(x2.basic)}</td><td>{taka(x2.allowance)}</td><td>{taka(x2.deduction)}</td>
-                <td><b>{taka((+x2.basic || 0) + (+x2.allowance || 0) - (+x2.deduction || 0))}</b></td>
+                <td><div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}><b>{taka((+x2.basic || 0) + (+x2.allowance || 0) - (+x2.deduction || 0))}</b><EditHistoryBadge collectionKey="payroll" recordId={x2.id} label={empName(x2.empId)} /></div></td>
                 {canDeleteMod("payroll") && <td><button className="mini-btn red" onClick={() => patch({ payroll: data.payroll.filter(y => y.id !== x2.id) })}>{L("মুছুন", "Delete")}</button></td>}</tr>))}
               </tbody></table></div>}
         </div>}
@@ -13330,12 +13365,11 @@ function Console({
                 <div className="notice-item" key={t.id}>
                   <div><h3 style={t.status === "সম্পন্ন" ? { textDecoration: "line-through" } : undefined}>{t.title}</h3>
                   <p>{L("দায়িত্বে:", "Assigned to:")} {empName(t.empId)} · {L("শেষ তারিখ:", "Due:")} {t.due ? fmtDate(t.due, lang) : "—"} · {L("অগ্রাধিকার:", "Priority:")} {tStatus(t.priority || "মাঝারি", lang)} · {L("অবস্থা:", "Status:")} {tStatus(t.status, lang)}</p></div>
-                  {(canEditMod("tasks") || canDeleteMod("tasks")) && (
-                    <span style={{ marginLeft: "auto", display: "flex", gap: 6, flexWrap: "wrap" }}>
-                      {canEditMod("tasks") && <button className="mini-btn" onClick={() => patch({ tasks: data.tasks.map(x => x.id === t.id ? { ...x, status: x.status === "সম্পন্ন" ? "চলমান" : "সম্পন্ন" } : x) })}>{t.status === "সম্পন্ন" ? L("আবার খুলুন", "Reopen") : L("✓ সম্পন্ন করুন", "✓ Mark Done")}</button>}
-                      {canDeleteMod("tasks") && <button className="mini-btn red" onClick={() => patch({ tasks: data.tasks.filter(x => x.id !== t.id) })}>{L("মুছুন", "Delete")}</button>}
-                    </span>
-                  )}
+                  <span style={{ marginLeft: "auto", display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+                    <EditHistoryBadge collectionKey="tasks" recordId={t.id} label={t.title} />
+                    {canEditMod("tasks") && <button className="mini-btn" onClick={() => patch({ tasks: data.tasks.map(x => x.id === t.id ? { ...x, status: x.status === "সম্পন্ন" ? "চলমান" : "সম্পন্ন" } : x) })}>{t.status === "সম্পন্ন" ? L("আবার খুলুন", "Reopen") : L("✓ সম্পন্ন করুন", "✓ Mark Done")}</button>}
+                    {canDeleteMod("tasks") && <button className="mini-btn red" onClick={() => patch({ tasks: data.tasks.filter(x => x.id !== t.id) })}>{L("মুছুন", "Delete")}</button>}
+                  </span>
                 </div>))}
             </div>}
         </div>}
@@ -13356,7 +13390,7 @@ function Console({
             ? <div className="card empty"><b>{L("কোনো খরচের এন্ট্রি নেই", "No Expense Entries")}</b></div>
             : <div className="table-wrap"><table><thead><tr><th>{L("খরচের খাত", "Expense Head")}</th><th>{L("ধরন", "Category")}</th><th>{L("তারিখ", "Date")}</th><th>{L("পরিমাণ", "Amount")}</th><th>{L("নোট", "Note")}</th>{canDeleteMod("expenses") && <th>{L("অ্যাকশন", "Action")}</th>}</tr></thead><tbody>
               {data.expenses.map(x => (
-                <tr key={x.id}><td><b>{x.title}</b></td><td>{tStatus(x.category, lang) || "—"}</td><td>{x.date ? fmtDate(x.date, lang) : "—"}</td><td>{taka(x.amount)}</td><td>{x.note || "—"}</td>
+                <tr key={x.id}><td><div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}><b>{x.title}</b><EditHistoryBadge collectionKey="expenses" recordId={x.id} label={x.title} /></div></td><td>{tStatus(x.category, lang) || "—"}</td><td>{x.date ? fmtDate(x.date, lang) : "—"}</td><td>{taka(x.amount)}</td><td>{x.note || "—"}</td>
                 {canDeleteMod("expenses") && <td><button className="mini-btn red" onClick={() => patch({ expenses: data.expenses.filter(e2 => e2.id !== x.id) })}>{L("মুছুন", "Delete")}</button></td>}</tr>))}
               </tbody></table></div>}
         </div>}
@@ -13406,7 +13440,7 @@ function Console({
               ) : (
                 <div className="table-wrap"><table><thead><tr><th>{L("খরচের খাত", "Cost Head")}</th><th>{L("পরিমাণ", "Amount")}</th><th>{L("জমা", "Paid")}</th><th>{L("বকেয়া", "Due")}</th><th>{L("অবস্থা", "Status")}</th>{(canEditMod("student-costs") || canDeleteMod("student-costs")) && <th>{L("অ্যাকশন", "Action")}</th>}</tr></thead><tbody>
                   {list.map(c => { const due = Math.max(0, (+c.amount || 0) - (+c.paid || 0)); return (
-                    <tr key={c.id}><td><b>{tCostHead(c.name, lang)}</b></td><td>{taka(c.amount)}</td><td>{taka(c.paid)}</td><td>{due > 0 ? taka(due) : "—"}</td>
+                    <tr key={c.id}><td><div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}><b>{tCostHead(c.name, lang)}</b><EditHistoryBadge collectionKey="studentCosts" recordId={c.id} label={`${st.name} · ${tCostHead(c.name, lang)}`} /></div></td><td>{taka(c.amount)}</td><td>{taka(c.paid)}</td><td>{due > 0 ? taka(due) : "—"}</td>
                     <td>{due <= 0 ? <span className="pill pill-ok">{L("পরিশোধিত", "Paid")}</span> : (+c.paid || 0) > 0 ? <span className="pill pill-info">{L("আংশিক", "Partial")}</span> : <span className="pill pill-warn">{L("বকেয়া", "Due")}</span>}</td>
                     {(canEditMod("student-costs") || canDeleteMod("student-costs")) && <td><div className="row-actions">
                       {canEditMod("student-costs") && <button className="mini-btn" onClick={() => { setCostPayFor(c); setCostPayAmt(""); }}>{L("জমা নিন", "Collect")}</button>}
@@ -13425,7 +13459,7 @@ function Console({
             </div>
             <div className="table-wrap"><table><thead><tr><th>{L("খরচের খাত", "Cost Head")}</th><th>{L("পরিমাণ (বার্ষিক)", "Annual Amount")}</th><th>{L("ধরন", "Type")}</th>{(canEditMod("student-costs") || canDeleteMod("student-costs")) && <th>{L("অ্যাকশন", "Action")}</th>}</tr></thead><tbody>
               {costTypes.map(t => (
-                <tr key={t.id}><td><b>{tCostHead(t.name, lang)}</b></td><td>{taka(t.amount)}</td>
+                <tr key={t.id}><td><div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}><b>{tCostHead(t.name, lang)}</b><EditHistoryBadge collectionKey="costTypes" recordId={t.id} label={tCostHead(t.name, lang)} /></div></td><td>{taka(t.amount)}</td>
                 <td>{t.isCustom ? <span className="pill pill-info">{L("কাস্টম", "Custom")}</span> : <span className="pill pill-ok">{L("নির্ধারিত", "Default")}</span>}</td>
                 {(canEditMod("student-costs") || canDeleteMod("student-costs")) && <td><div className="row-actions">
                   {canEditMod("student-costs") && <button className="mini-btn" onClick={() => { setEditCostType(t); setCostTypeForm(true); }}>{L("সম্পাদনা", "Edit")}</button>}
@@ -13444,7 +13478,7 @@ function Console({
                   <tr key={x.id}><td><b>{x.name}</b></td><td>{tClass(x.cls, lang)}</td><td>{tSection(x.section, lang)}</td><td>{fmtNum(x.roll, lang)}</td><td>{taka(t.total)}</td><td>{taka(t.paid)}</td>
                   <td>{t.due > 0 ? taka(t.due) : "—"}</td>
                   <td>{t.due <= 0 ? <span className="pill pill-ok">{L("পরিশোধিত", "Paid")}</span> : t.paid > 0 ? <span className="pill pill-info">{L("আংশিক জমা", "Partial")}</span> : <span className="pill pill-warn">{L("বকেয়া", "Due")}</span>}</td>
-                  <td><button className="mini-btn" onClick={() => setCostStudentId(costStudentId === x.id ? "" : x.id)}>{costStudentId === x.id ? L("বন্ধ করুন", "Close") : L("বিস্তারিত খরচ", "View Breakdown")}</button></td></tr>); })}
+                  <td><div className="row-actions"><button className="mini-btn" onClick={() => setCostStudentId(costStudentId === x.id ? "" : x.id)}>{costStudentId === x.id ? L("বন্ধ করুন", "Close") : L("বিস্তারিত খরচ", "View Breakdown")}</button><EditHistoryBadge collectionKey="students" recordId={x.id} label={x.name} /></div></td></tr>); })}
                 </tbody></table></div>}
           </div>
 
@@ -13489,7 +13523,7 @@ function Console({
               <div className="notice-item" key={d.id}>
                 <div className="notice-date">{sd && typeof sd === "object" ? sd.day : "—"}<small>{sd && typeof sd === "object" ? sd.month : ""}</small></div>
                 <div><h3>{d.title} <span className="pill pill-info">{tStatus(d.category || "নথি", lang)}</span></h3><p>{d.note || ""}</p></div>
-                {canDeleteMod("office-docs") && <span style={{ marginLeft: "auto" }}><button className="mini-btn red" onClick={() => patch({ officeDocs: data.officeDocs.filter(x => x.id !== d.id) })}>{L("মুছুন", "Delete")}</button></span>}
+                <span style={{ marginLeft: "auto", display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}><EditHistoryBadge collectionKey="officeDocs" recordId={d.id} label={d.title} />{canDeleteMod("office-docs") && <button className="mini-btn red" onClick={() => patch({ officeDocs: data.officeDocs.filter(x => x.id !== d.id) })}>{L("মুছুন", "Delete")}</button>}</span>
               </div>);
             })}
           </div>
@@ -13605,11 +13639,14 @@ function Console({
                         <img src={m.fileUrl} alt={m.title || L("ক্যাম্পাস", "Campus")} />
                       )}
                       <div className="media-body">
-                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
                           <span className={m.mediaType === "video" ? "pill pill-warn" : "pill pill-ok"}>
                             {m.mediaType === "video" ? L("ভিডিও", "Video") : L("ফটো", "Photo")} · {tStatus(m.category || "গ্যালারি", lang)}
                           </span>
-                          {canDeleteMod("media") && <button type="button" className="mini-btn red" onClick={() => onDeleteMedia(m)}>{L("মুছুন", "Delete")}</button>}
+                          <span style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                            <EditHistoryBadge collectionKey="media" recordId={m.id} label={m.title || L("মিডিয়া", "Media")} />
+                            {canDeleteMod("media") && <button type="button" className="mini-btn red" onClick={() => onDeleteMedia(m)}>{L("মুছুন", "Delete")}</button>}
+                          </span>
                         </div>
                         <b>{m.title || L("শিরোনামহীন", "Untitled")}</b>
                         {m.description && <div style={{ fontSize: "13px", color: "var(--muted)" }}>{m.description}</div>}
@@ -13636,8 +13673,27 @@ function Console({
           })()}
         </div>}
 
+        {mod === "audit-logs" && isMaster && (
+          <Suspense fallback={<LazyModuleFallback />}>
+            <AuditLogRecycleBinPanel
+              logs={auditLogs}
+              user={user}
+              canApprove={isMaster}
+              canDeleteLogs={isDeveloper}
+              onDecision={onAuditDecision}
+              onDeleteLog={onDeleteAuditLog}
+              onBulkDeleteLogs={onBulkDeleteAuditLogs}
+              onRefreshLogs={onRefreshAuditLogs}
+              initialSubTab={auditInitialTab}
+            />
+          </Suspense>
+        )}
+
         {mod === "settings" && <div>
-          <h1>{L("সেটিংস", "Settings")}</h1>
+          <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 8 }}>
+            <h1 style={{ margin: 0 }}>{L("সেটিংস", "Settings")}</h1>
+            <EditHistoryBadge collectionKey="settings" recordId="school_settings" label={L("ওয়েবসাইট ও প্রতিষ্ঠান সেটিংস", "Website & Settings")} compact={false} />
+          </div>
           <SettingsForm data={data} setData={setData} activeYear={curYr} authToken={authToken} canEdit={canEditMod("settings")} canDelete={canDeleteMod("settings")} toast={toast} onPhoto={onPhoto} photoErr={photoErr} downloadBackup={downloadBackup} importBackup={importBackup} syncStatus={syncStatus} onForceSync={onForceSync} onSaveSettings={onSaveSettings} onRefreshFromDb={onRefreshFromDb} />
         </div>}
 
@@ -15209,6 +15265,7 @@ function Console({
           </div>
         </div>
       )}
+      <ItemEditHistoryModal target={historyTarget} onClose={() => setHistoryTarget(null)} />
     </div>
   );
 }
@@ -19597,6 +19654,11 @@ function AppInner() {
   const [staffAccounts, setStaffAccounts] = useState([]);
   const [siteBillingControl, setSiteBillingControl] = useState({ billingNotice: false, finalLock: false, updatedAt: "", updatedBy: "" });
   const [siteControlBusy, setSiteControlBusy] = useState(false);
+  const [auditLogs, setAuditLogs] = useState([]);
+  const [historyTargetModal, setHistoryTargetModal] = useState(null);
+  const auditBaselineDataRef = useRef(initialBoot.initData);
+  const suppressAuditNextCommitRef = useRef(false);
+  const didMountAuditRef = useRef(false);
   const [loginOpen, setLoginOpen] = useState(false);
   const [admissionOpen, setAdmissionOpen] = useState(false);
   const [admPdfModal, setAdmPdfModal] = useState(null);
@@ -19861,6 +19923,7 @@ function AppInner() {
     const nextAvail = sortYearList([...availableYearsRef.current, ...serverAvail, ...Object.keys(serverSnaps), serverActive, curYr]);
 
     applyingServerSnapRef.current = true;
+    suppressAuditNextCommitRef.current = true;
     setData(prev => {
       const baseServerSnap = serverSnaps[serverActive] && typeof serverSnaps[serverActive] === "object" ? serverSnaps[serverActive] : {};
       const rawTeachers = Array.isArray(snapData.teachers) ? snapData.teachers : [];
@@ -20047,6 +20110,7 @@ function AppInner() {
     const nextAvail = sortYearList([...availableYearsRef.current, ...serverAvail, ...Object.keys(serverSnaps), serverActive, curYr]);
 
     applyingServerSnapRef.current = true;
+    suppressAuditNextCommitRef.current = true;
     setData(prev => {
       const rawTeachers = Array.isArray(snapData.teachers) ? snapData.teachers : [];
       const baseServerSnap = serverSnaps[serverActive] && typeof serverSnaps[serverActive] === "object" ? serverSnaps[serverActive] : {};
@@ -20518,6 +20582,7 @@ function AppInner() {
         const offlineMerged = { ...offlineBaseSet, ...offlineLeader, ...offlineBrand, ...offlineDev };
         if (Object.keys(offlineMerged).length > 0) {
           applyingServerSnapRef.current = true;
+          suppressAuditNextCommitRef.current = true;
           setData(prev => {
             const next = {
               ...prev,
@@ -20538,6 +20603,29 @@ function AppInner() {
     }
   };
 
+  const loadAuditLogs = async (showNotice = false) => {
+    const token = authTokenRef.current;
+    const curU = userRef.current;
+    if (!token || !curU || curU.role === "student") return;
+    try {
+      const res = await fetchJsonWithTimeout(
+        "/api/audit-logs",
+        { headers: { Authorization: "Bearer " + token }, cache: "no-store" },
+        9000
+      );
+      if (res && res.ok && Array.isArray(res.logs)) {
+        setAuditLogs(res.logs);
+        if (showNotice) {
+          toast(L("রিসাইকেল বিন ও এডিট লগ আপডেট হয়েছে", "Recycle Bin & Audit Logs refreshed"));
+        }
+      }
+    } catch {
+      if (showNotice) {
+        toast(L("লগ তালিকা লোড করা যায়নি", "Failed to load audit logs"), true);
+      }
+    }
+  };
+
   useEffect(() => {
     refreshFromDb(false);
     let es = null;
@@ -20554,6 +20642,13 @@ function AppInner() {
               })
               .catch(() => {});
             return;
+          }
+          if (parsed && parsed.action === "audit-logs") {
+            loadAuditLogs(false);
+            return;
+          }
+          if (parsed && parsed.action === "staff-accounts") {
+            loadAuditLogs(false);
           }
         } catch {
           // Ignore non-JSON SSE payload
@@ -20577,8 +20672,200 @@ function AppInner() {
   useEffect(() => {
     if (authToken) {
       refreshFromDb(false, true);
+      loadAuditLogs(false);
+    } else {
+      setAuditLogs([]);
     }
   }, [authToken]);
+
+  useEffect(() => {
+    const prevSnap = auditBaselineDataRef.current;
+    auditBaselineDataRef.current = data;
+    if (!didMountAuditRef.current) {
+      didMountAuditRef.current = true;
+      return;
+    }
+    if (suppressAuditNextCommitRef.current) {
+      suppressAuditNextCommitRef.current = false;
+      return;
+    }
+    const curU = userRef.current;
+    const token = authTokenRef.current;
+    if (!token || !curU || curU.role === "student" || isNonDevSiteLockedRef.current) {
+      return;
+    }
+    if (!prevSnap || prevSnap === data) return;
+    const generated = diffDataChange(prevSnap, data, { year: activeYearRef.current });
+    if (!generated || generated.length === 0) return;
+
+    const optimistic = generated.map(e => ({
+      ...e,
+      actorId: curU.id || "",
+      actorRole: curU.role || "",
+      actorName: curU.name || curU.id || "",
+      status: "pending",
+      reviewedBy: "",
+      reviewedRole: "",
+      reviewedAt: "",
+      signature: "",
+      reviewNote: "",
+    }));
+    setAuditLogs(prev => [...optimistic, ...prev].slice(0, 1200));
+
+    fetch("/api/audit-logs/record", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: "Bearer " + token,
+      },
+      body: JSON.stringify({ entries: generated }),
+    })
+      .then(r => r.json().catch(() => null))
+      .then(json => {
+        if (json && json.ok && Array.isArray(json.logs)) {
+          setAuditLogs(json.logs);
+        }
+      })
+      .catch(() => {});
+  }, [data]);
+
+  const handleAuditDecision = async (logEntry, decision, opts = {}) => {
+    const token = authTokenRef.current;
+    const curU = userRef.current;
+    if (!token || !curU || (!curU.isMasterAdmin && !curU.isSuper)) {
+      toast(L("শুধুমাত্র মাস্টার অ্যাডমিন বা ডেভেলপার অনুমোদন বা বাতিল করতে পারবেন।", "Only Master Admin or Developer can approve or disapprove."), true);
+      return false;
+    }
+    try {
+      const res = await fetch(`/api/audit-logs/${encodeURIComponent(logEntry.id)}/decision`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer " + token,
+        },
+        body: JSON.stringify({
+          decision,
+          signature: opts.signature || "",
+          reviewNote: opts.reviewNote || "",
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.ok) {
+        toast(json.message || L("সিদ্ধান্ত সংরক্ষণ করা যায়নি।", "Failed to save decision."), true);
+        return false;
+      }
+      if (Array.isArray(json.logs)) setAuditLogs(json.logs);
+
+      if (logEntry.collectionKey === "staffAccounts") {
+        if (json.staffRestored) {
+          const staffRes = await fetchJsonWithTimeout(
+            "/api/school/staff-accounts",
+            { headers: { Authorization: "Bearer " + token }, cache: "no-store" },
+            8000
+          ).catch(() => null);
+          if (staffRes && staffRes.ok && Array.isArray(staffRes.accounts)) {
+            setStaffAccounts(staffRes.accounts);
+          }
+          toast(L("স্টাফ আইডি পূর্বের অবস্থায় ফেরত আনা হয়েছে।", "Staff ID restored to previous state."));
+        } else {
+          toast(
+            decision === "approved"
+              ? L("স্বাক্ষরসহ অনুমোদন সম্পন্ন হয়েছে।", "Approved with sign-off.")
+              : L("বাতিল (Disapprove) চিহ্নিত হয়েছে।", "Marked as disapproved.")
+          );
+        }
+        return true;
+      }
+
+      if (decision === "disapproved") {
+        const { nextData, applied } = applyAuditRevertOrRestore(dataRef.current, logEntry);
+        if (applied) {
+          suppressAuditNextCommitRef.current = true;
+          flushSyncRef.current = true;
+          lastLocalWriteAtRef.current = Date.now();
+          setData(nextData);
+          toast(
+            logEntry.kind === "delete"
+              ? L("বাতিল (Disapprove) করা হয়েছে ও তথ্যটি পূর্বের অবস্থায় ফেরত এসেছে!", "Disapproved — deleted item restored!")
+              : L("বাতিল (Disapprove) করা হয়েছে ও এডিট পূর্বের অবস্থায় ফিরে গেছে!", "Disapproved — reverted to previous state!")
+          );
+        } else {
+          toast(L("বাতিল (Disapprove) করা হয়েছে।", "Disapproved."));
+        }
+      } else {
+        if (logEntry.status === "disapproved") {
+          const { nextData, applied } = applyAuditForwardApprove(dataRef.current, logEntry);
+          if (applied) {
+            suppressAuditNextCommitRef.current = true;
+            flushSyncRef.current = true;
+            lastLocalWriteAtRef.current = Date.now();
+            setData(nextData);
+          }
+        }
+        toast(L("স্বাক্ষরসহ অনুমোদিত হয়েছে!", "Approved with Master Admin sign-off!"));
+      }
+      return true;
+    } catch {
+      toast(L("সার্ভারের সাথে সংযোগ ব্যর্থ হয়েছে।", "Could not connect to server."), true);
+      return false;
+    }
+  };
+
+  const handleDeleteAuditLog = async logId => {
+    const token = authTokenRef.current;
+    const curU = userRef.current;
+    if (!token || !curU || curU.role !== "developer") {
+      toast(L("শুধুমাত্র ডেভেলপার লগ হিস্টোরি মুছতে পারবেন।", "Only Developer can delete audit history logs."), true);
+      return false;
+    }
+    try {
+      const res = await fetch(`/api/audit-logs/${encodeURIComponent(logId)}`, {
+        method: "DELETE",
+        headers: { Authorization: "Bearer " + token },
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.ok) {
+        toast(json.message || L("লগ মুছে ফেলা যায়নি।", "Failed to delete log."), true);
+        return false;
+      }
+      if (Array.isArray(json.logs)) setAuditLogs(json.logs);
+      toast(L("লগ হিস্টোরি স্থায়ীভাবে মুছে ফেলা হয়েছে।", "Audit log permanently deleted."));
+      return true;
+    } catch {
+      toast(L("সার্ভারের সাথে সংযোগ ব্যর্থ হয়েছে।", "Could not connect to server."), true);
+      return false;
+    }
+  };
+
+  const handleBulkDeleteAuditLogs = async ({ mode = "resolved", ids = [] } = {}) => {
+    const token = authTokenRef.current;
+    const curU = userRef.current;
+    if (!token || !curU || curU.role !== "developer") {
+      toast(L("শুধুমাত্র ডেভেলপার লগ হিস্টোরি মুছতে পারবেন।", "Only Developer can delete audit history logs."), true);
+      return false;
+    }
+    try {
+      const res = await fetch("/api/audit-logs/bulk-delete", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer " + token,
+        },
+        body: JSON.stringify({ mode, ids }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.ok) {
+        toast(json.message || L("লগ মুছে ফেলা যায়নি।", "Failed to delete logs."), true);
+        return false;
+      }
+      if (Array.isArray(json.logs)) setAuditLogs(json.logs);
+      toast(L("নির্বাচিত লগ হিস্টোরি মুছে ফেলা হয়েছে।", "Audit logs cleared."));
+      return true;
+    } catch {
+      toast(L("সার্ভারের সাথে সংযোগ ব্যর্থ হয়েছে।", "Could not connect to server."), true);
+      return false;
+    }
+  };
 
   const sendSyncPayload = (changes, removals, nextRefSnapshot) => {
     const runSync = async () => {
@@ -20869,6 +21156,7 @@ function AppInner() {
     setActiveYear(targetYr);
     setAvailableYears(nextAvail);
     setYearSnapshots(nextSnaps);
+    suppressAuditNextCommitRef.current = true;
     setData(targetData);
     saveLocalYearArchive({ activeYear: targetYr, availableYears: nextAvail, yearSnapshots: nextSnaps });
     if (authTokenRef.current && userRef.current && (userRef.current.isMasterAdmin || userRef.current.isSuper)) {
@@ -20946,6 +21234,7 @@ function AppInner() {
     availableYearsRef.current = nextAvail;
     setYearSnapshots(nextSnaps);
     setAvailableYears(nextAvail);
+    suppressAuditNextCommitRef.current = true;
     if (toYr === activeYearRef.current) {
       setData(buildYearData(toYr, mergedSnap, dataRef.current.settings, nextAvail, nextSnaps));
     } else {
@@ -21021,6 +21310,7 @@ function AppInner() {
       : (curData.admissions || []);
 
     let nextDataObj = curData;
+    suppressAuditNextCommitRef.current = true;
     if (targetYr === curYr) {
       nextDataObj = buildYearData(curYr, { ...result.nextSnapshot, admissions: nextAdmissionsUnified }, curData.settings, nextAvail, nextSnaps);
       setData(nextDataObj);
@@ -21105,6 +21395,7 @@ function AppInner() {
       ...curData,
       settings: { ...curData.settings, availableYears: nextAvail, yearSnapshots: nextSnaps },
     };
+    suppressAuditNextCommitRef.current = true;
     setData(nextDataObj);
     saveLocalYearArchive({ activeYear: curYr, availableYears: nextAvail, yearSnapshots: nextSnaps });
     if (authTokenRef.current && userRef.current && userRef.current.role !== "student") {
@@ -21171,6 +21462,7 @@ function AppInner() {
       ...curData,
       settings: { ...curData.settings, availableYears: nextAvail, yearSnapshots: nextSnaps },
     };
+    suppressAuditNextCommitRef.current = true;
     setData(nextDataObj);
     saveLocalYearArchive({ activeYear: curYr, availableYears: nextAvail, yearSnapshots: nextSnaps });
     if (authTokenRef.current && userRef.current && userRef.current.role !== "student") {
@@ -21363,6 +21655,7 @@ function AppInner() {
       studentPhotoUrl: safeFormFields.studentPhotoDataUrl || safeFormFields.studentPhotoUrl || "",
       paymentReceiptUrl: safeFormFields.paymentReceiptDataUrl || safeFormFields.paymentReceiptUrl || "",
     };
+    suppressAuditNextCommitRef.current = true;
     setData(prev => ({ ...prev, admissions: [...prev.admissions, localAdm] }));
     if (targetYr !== activeYearRef.current) {
       const baseSnap = yearSnapshotsRef.current[targetYr] || buildFreshYearSnapshot(targetYr, dataRef.current);
@@ -21379,6 +21672,7 @@ function AppInner() {
       availableYearsRef.current = nextAvail;
       setYearSnapshots(nextSnaps);
       setAvailableYears(nextAvail);
+      suppressAuditNextCommitRef.current = true;
       setData(prev => ({
         ...prev,
         settings: { ...prev.settings, availableYears: nextAvail, yearSnapshots: nextSnaps },
@@ -21400,6 +21694,7 @@ function AppInner() {
           delete finalAdm.birthCertificateDataUrl;
           delete finalAdm.studentPhotoDataUrl;
           delete finalAdm.paymentReceiptDataUrl;
+          suppressAuditNextCommitRef.current = true;
           setData(prev => ({
             ...prev,
             admissions: prev.admissions.map(x => x.id === localId ? finalAdm : x),
@@ -21435,6 +21730,7 @@ function AppInner() {
         return;
       }
       // Remove tentative optimistic admission on validation/server error
+      suppressAuditNextCommitRef.current = true;
       setData(prev => ({
         ...prev,
         admissions: prev.admissions.filter(x => x.id !== localId),
@@ -21785,7 +22081,22 @@ function AppInner() {
     return true;
   };
 
+  const auditContextValue = useMemo(() => ({
+    auditLogs,
+    canApprove: Boolean(user && (user.isMasterAdmin || user.isSuper)),
+    canDeleteLogs: Boolean(user && user.role === "developer"),
+    currentUser: user,
+    openItemHistory: (collectionKey, recordId, label = "") => {
+      setHistoryTargetModal({ collectionKey, recordId, label });
+    },
+    onDecision: handleAuditDecision,
+    onDeleteLog: handleDeleteAuditLog,
+    onBulkDeleteLogs: handleBulkDeleteAuditLogs,
+    onRefreshLogs: loadAuditLogs,
+  }), [auditLogs, user]);
+
   return (
+    <AuditLogContext.Provider value={auditContextValue}>
     <div>
       <LiquidGlassBackdrop themeSettings={view === "landing" || !user ? data.settings : null} />
       {view === "console" && user && authToken
@@ -21822,6 +22133,11 @@ function AppInner() {
             siteBillingControl={siteBillingControl}
             onUpdateSiteBillingControl={updateSiteBillingControl}
             siteControlBusy={siteControlBusy}
+            auditLogs={auditLogs}
+            onAuditDecision={handleAuditDecision}
+            onDeleteAuditLog={handleDeleteAuditLog}
+            onBulkDeleteAuditLogs={handleBulkDeleteAuditLogs}
+            onRefreshAuditLogs={loadAuditLogs}
             onUpdateSession={(nextToken, nextUser) => {
               if (nextToken) setAuthToken(nextToken);
               if (nextUser) setUser(nextUser);
@@ -21914,8 +22230,12 @@ function AppInner() {
           />
         </Suspense>
       )}
+      {historyTargetModal && (
+        <ItemEditHistoryModal target={historyTargetModal} onClose={() => setHistoryTargetModal(null)} />
+      )}
       {toastMsg && <div className={"toast" + (toastMsg.isErr ? " err" : "")}>{toastMsg.msg}</div>}
     </div>
+    </AuditLogContext.Provider>
   );
 }
 

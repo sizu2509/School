@@ -4489,3 +4489,214 @@ code.inline{font-family:var(--mono);background:var(--surface2);padding:1px 6px;b
     background:#ffffff;
   }
 }
+
+/* ===== Audit Log, Edit History & Recycle Bin ===== */
+.audit-panel-wrap{
+  display:grid;
+  gap:10px;
+}
+.audit-subtabs{
+  display:flex;
+  gap:8px;
+  flex-wrap:wrap;
+  margin-bottom:4px;
+}
+.audit-subtab-btn{
+  display:inline-flex;
+  align-items:center;
+  gap:8px;
+  padding:9px 14px;
+  border-radius:11px;
+  border:1px solid var(--line);
+  background:var(--surface);
+  color:var(--ink);
+  font-weight:700;
+  font-size:13px;
+  cursor:pointer;
+  transition:all .16s ease;
+}
+.audit-subtab-btn:hover{
+  border-color:var(--brand);
+  background:var(--surface2);
+}
+.audit-subtab-btn.active{
+  background:var(--brand);
+  border-color:var(--brand);
+  color:#ffffff;
+  box-shadow:0 4px 12px rgba(15,118,110,.18);
+}
+.audit-subtab-btn.active .pill{
+  background:rgba(255,255,255,.22);
+  color:#ffffff;
+  border-color:rgba(255,255,255,.32);
+}
+.audit-inline-chip{
+  display:inline-flex;
+  align-items:center;
+  gap:4px;
+  padding:3px 9px;
+  border-radius:999px;
+  font-size:11.5px;
+  font-weight:700;
+  border:1px solid #cbd5e1;
+  background:#f8fafc;
+  color:#334155;
+  cursor:pointer;
+  line-height:1.25;
+  white-space:nowrap;
+  transition:all .15s ease;
+}
+.audit-inline-chip.is-compact{
+  padding:2px 7px;
+  font-size:11px;
+}
+.audit-inline-chip.is-pending{
+  background:#fffbeb;
+  border-color:#fcd34d;
+  color:#b45309;
+}
+.audit-inline-chip.is-reviewed{
+  background:#eff6ff;
+  border-color:#bfdbfe;
+  color:#1d4ed8;
+}
+.audit-inline-chip:hover{
+  transform:translateY(-1px);
+  box-shadow:0 2px 6px rgba(15,23,42,.1);
+}
+.audit-notice-strip{
+  display:flex;
+  align-items:flex-start;
+  gap:8px;
+  padding:9px 12px;
+  border-radius:10px;
+  background:#eff6ff;
+  border:1px solid #bfdbfe;
+  color:#1e3a8a;
+  font-size:12.5px;
+  line-height:1.45;
+  margin-top:10px;
+}
+.audit-sign-bar{
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(200px,1fr));
+  gap:8px;
+  margin-top:10px;
+}
+.audit-timeline-list{
+  display:grid;
+  gap:10px;
+  margin-top:12px;
+}
+.audit-entry-card{
+  background:var(--surface);
+  border:1px solid var(--line);
+  border-left:4px solid #94a3b8;
+  border-radius:12px;
+  padding:12px 14px;
+  box-shadow:0 1px 4px rgba(15,23,42,.04);
+}
+.audit-entry-card.is-pending{
+  border-left-color:#d97706;
+  background:#fffdf7;
+}
+.audit-entry-card.is-approved{
+  border-left-color:#059669;
+}
+.audit-entry-card.is-disapproved{
+  border-left-color:#be123c;
+  background:#fffafa;
+}
+.audit-entry-head{
+  display:flex;
+  justify-content:space-between;
+  align-items:flex-start;
+  gap:10px;
+  flex-wrap:wrap;
+}
+.audit-actor-line{
+  margin-top:5px;
+  font-size:12.5px;
+  color:var(--muted);
+}
+.audit-entry-actions{
+  display:flex;
+  gap:6px;
+  flex-wrap:wrap;
+  align-items:center;
+}
+.audit-diff-table-wrap{
+  margin-top:10px;
+  overflow-x:auto;
+  border:1px solid var(--line);
+  border-radius:9px;
+}
+.audit-diff-table{
+  width:100%;
+  border-collapse:collapse;
+  font-size:12.5px;
+}
+.audit-diff-table th,
+.audit-diff-table td{
+  padding:7px 10px;
+  border-bottom:1px solid var(--line);
+  text-align:left;
+  vertical-align:top;
+}
+.audit-diff-table th{
+  background:var(--surface2);
+  font-weight:700;
+  color:var(--muted);
+  font-size:11.5px;
+}
+.audit-diff-table tr:last-child td{
+  border-bottom:none;
+}
+.audit-diff-table td.diff-before{
+  background:#fff1f2;
+  color:#9f1239;
+  word-break:break-word;
+}
+.audit-diff-table td.diff-after{
+  background:#ecfdf5;
+  color:#065f46;
+  word-break:break-word;
+}
+.audit-snap-grid{
+  display:grid;
+  grid-template-columns:repeat(auto-fill,minmax(170px,1fr));
+  gap:8px;
+}
+.audit-snap-cell{
+  background:var(--surface2);
+  border:1px solid var(--line);
+  border-radius:8px;
+  padding:6px 9px;
+  display:flex;
+  flex-direction:column;
+  gap:2px;
+}
+.audit-snap-cell small{
+  font-size:11px;
+  color:var(--muted);
+  font-weight:700;
+}
+.audit-snap-cell span{
+  font-size:12.5px;
+  color:var(--ink);
+  word-break:break-word;
+}
+.audit-review-meta{
+  margin-top:9px;
+  padding-top:8px;
+  border-top:1px dashed var(--line);
+  font-size:12px;
+  color:var(--muted);
+  display:flex;
+  flex-wrap:wrap;
+  gap:6px;
+}
+@media (max-width:640px){
+  .audit-entry-card{padding:10px 11px}
+  .audit-subtab-btn{width:100%;justify-content:space-between}
+}

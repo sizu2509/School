@@ -68,6 +68,11 @@ import {
   sanitizeSiteBillingControl,
   loadSiteBillingControlFromSupabase,
   saveSiteBillingControlToSupabase,
+  type AuditLogEntry,
+  sanitizeAuditLogEntry,
+  sanitizeAuditLogs,
+  loadAuditLogsFromSupabase,
+  saveAuditLogsToSupabase,
   type StudentAuthEntry,
   type StudentFeePaymentEntry,
   type RecruitmentEducationItem,
@@ -115,10 +120,13 @@ const ALL_MODULES = [
   "student-costs",
   "financial-accounts",
   "office-docs",
+  "audit-logs",
   "settings",
 ];
 
-const STAFF_ASSIGNABLE_MODULES = ALL_MODULES.filter((m) => m !== "staff-ids");
+const STAFF_ASSIGNABLE_MODULES = ALL_MODULES.filter(
+  (m) => m !== "staff-ids" && m !== "audit-logs"
+);
 const STAFF_ASSIGNABLE_SET = new Set(STAFF_ASSIGNABLE_MODULES);
 const VALID_PERM_LEVELS = new Set<StaffPermissionLevel>([
   "view",
@@ -173,6 +181,8 @@ const LEADERSHIP_PROFILES_FILE = path.join(AUTH_DATA_DIR, "leadership-profiles.j
 const SITE_BRANDING_FILE = path.join(AUTH_DATA_DIR, "site-branding.json");
 const CREDENTIAL_VAULT_FILE = path.join(AUTH_DATA_DIR, "credential-vault.json");
 const SITE_BILLING_CONTROL_FILE = path.join(AUTH_DATA_DIR, "site-billing-control.json");
+const AUDIT_LOGS_FILE = path.join(AUTH_DATA_DIR, "audit-logs.json");
+const STAFF_ARCHIVE_FILE = path.join(AUTH_DATA_DIR, "staff-recycle-archive.json");
 
 interface ClaimedMaster {
   email: string;
@@ -1834,6 +1844,43 @@ async function persistSiteBillingControl(
   }
   broadcastSchoolUpdate("site-billing-control", ["settings"]);
   return next;
+}
+
+let auditLogWriteQueue: Promise<unknown> = Promise.resolve();
+
+function queueAuditMutation<T>(fn: () => Promise<T>): Promise<T> {
+  const next = auditLogWriteQueue.catch(() => undefined).then(fn);
+  auditLogWriteQueue = next.catch(() => undefined);
+  return next;
+}
+
+async function resolveAuditLogs(): Promise<AuditLogEntry[]> {
+  if (getSupabaseConfig().configured) {
+    const dbLogs = await loadAuditLogsFromSupabase();
+    if (Array.isArray(dbLogs)) {
+      writeJsonFile(AUDIT_LOGS_FILE, { logs: dbLogs, updatedAt: new Date().toISOString() });
+      return dbLogs;
+    }
+  }
+  const localObj = readJsonFile<{ logs?: unknown[] }>(AUDIT_LOGS_FILE, { logs: [] });
+  return sanitizeAuditLogs(localObj?.logs);
+}
+
+async function persistAuditLogs(logs: AuditLogEntry[]): Promise<AuditLogEntry[]> {
+  const clean = sanitizeAuditLogs(logs).slice(0, 1200);
+  writeJsonFile(AUDIT_LOGS_FILE, { logs: clean, updatedAt: new Date().toISOString() });
+  if (getSupabaseConfig().configured) {
+    await saveAuditLogsToSupabase(clean);
+  }
+  return clean;
+}
+
+function readStaffArchiveMap(): Record<string, StaffAuthAccount> {
+  return readJsonFile<Record<string, StaffAuthAccount>>(STAFF_ARCHIVE_FILE, {});
+}
+
+function writeStaffArchiveMap(map: Record<string, StaffAuthAccount>): void {
+  writeJsonFile(STAFF_ARCHIVE_FILE, map);
 }
 
 async function getOptionalAuthUser(req: Request): Promise<TokenPayload | null> {
@@ -6006,6 +6053,41 @@ export function createApiApp(): express.Express {
       revokedStaffBefore.set(nextEmail, nowRevoke);
     }
     const respSecret = u.role === "developer" ? await resolveSessionSecret() : "";
+    await queueAuditMutation(async () => {
+      const logId = `aud-stf-${Date.now()}-${crypto.randomUUID().slice(0, 6)}`;
+      const archive = readStaffArchiveMap();
+      archive[logId] = existing;
+      writeStaffArchiveMap(archive);
+      const changedFields = [];
+      if (existing.name !== updated.name) changedFields.push({ field: "name", label: "Name", before: existing.name, after: updated.name });
+      if (existing.designation !== updated.designation) changedFields.push({ field: "designation", label: "Designation", before: existing.designation, after: updated.designation });
+      if (existing.email !== updated.email) changedFields.push({ field: "email", label: "Email / User ID", before: existing.email, after: updated.email });
+      if (existing.phone !== updated.phone) changedFields.push({ field: "phone", label: "Phone", before: existing.phone, after: updated.phone });
+      if (Boolean(existing.active) !== Boolean(updated.active)) changedFields.push({ field: "active", label: "Active", before: existing.active ? "Active" : "Inactive", after: updated.active ? "Active" : "Inactive" });
+      if (newPassword) changedFields.push({ field: "password", label: "Password", before: "••••••", after: "•••••• (Updated)" });
+      if (permsChanged) changedFields.push({ field: "modulePermissions", label: "Permissions", before: JSON.stringify(prevPerms), after: JSON.stringify(modulePermissions) });
+      const curLogs = await resolveAuditLogs();
+      const entry = sanitizeAuditLogEntry({
+        id: logId,
+        kind: "edit",
+        moduleId: "staff-ids",
+        collectionKey: "staffAccounts",
+        recordId: existing.id,
+        recordLabel: `${updated.name} (${updated.email})`,
+        summary: `Staff ID edited (${changedFields.map((c) => c.label).join(", ") || "details"})`,
+        changedFields,
+        beforeData: sanitizeStaffAccount(existing),
+        afterData: sanitizeStaffAccount(updated),
+        actorId: u.id,
+        actorRole: u.role,
+        actorName: u.name || u.id,
+        timestamp: new Date().toISOString(),
+        status: "pending",
+      });
+      if (entry) {
+        await persistAuditLogs([entry, ...curLogs]);
+      }
+    });
     broadcastSchoolUpdate("staff-accounts", ["office_docs"]);
     return res.json({
       ok: true,
@@ -6052,6 +6134,33 @@ export function createApiApp(): express.Express {
       if (target.email) {
         revokedStaffBefore.set(target.email.trim().toLowerCase(), Date.now());
       }
+      await queueAuditMutation(async () => {
+        const logId = `aud-stf-del-${Date.now()}-${crypto.randomUUID().slice(0, 6)}`;
+        const archive = readStaffArchiveMap();
+        archive[logId] = target;
+        writeStaffArchiveMap(archive);
+        const curLogs = await resolveAuditLogs();
+        const entry = sanitizeAuditLogEntry({
+          id: logId,
+          kind: "delete",
+          moduleId: "staff-ids",
+          collectionKey: "staffAccounts",
+          recordId: target.id,
+          recordLabel: `${target.name} (${target.email})`,
+          summary: `Staff ID moved to Recycle Bin`,
+          changedFields: [],
+          beforeData: sanitizeStaffAccount(target),
+          afterData: null,
+          actorId: u.id,
+          actorRole: u.role,
+          actorName: u.name || u.id,
+          timestamp: new Date().toISOString(),
+          status: "pending",
+        });
+        if (entry) {
+          await persistAuditLogs([entry, ...curLogs]);
+        }
+      });
       broadcastSchoolUpdate("staff-accounts", ["office_docs"]);
       return res.json({ ok: true });
     }
@@ -6719,6 +6828,235 @@ export function createApiApp(): express.Express {
       }
       const control = await persistSiteBillingControl({ ...current, ...patch }, u.id);
       return res.json({ ok: true, control });
+    }
+  );
+
+  // ============================================================
+  // SYSTEM EDIT HISTORY LOGS & RECYCLE BIN
+  // ============================================================
+
+  app.get(
+    "/api/audit-logs",
+    requireAuth,
+    async (req: AuthedRequest, res: Response) => {
+      const u = req.authUser!;
+      if (u.role === "student") {
+        return res.status(403).json({
+          ok: false,
+          message: "লগ হিস্টোরি ও রিসাইকেল বিন দেখার অনুমতি শিক্ষার্থীদের জন্য প্রযোজ্য নয়।",
+        });
+      }
+      const logs = await resolveAuditLogs();
+      return res.json({ ok: true, logs });
+    }
+  );
+
+  app.post(
+    "/api/audit-logs/record",
+    requireAuth,
+    express.json({ limit: "12mb" }),
+    async (req: AuthedRequest, res: Response) => {
+      const u = req.authUser!;
+      if (await rejectIfSiteLocked(req, res, u)) return;
+      if (u.role === "student") {
+        return res.status(403).json({
+          ok: false,
+          message: "লগ সংরক্ষণের অনুমতি নেই।",
+        });
+      }
+      const rawEntries = Array.isArray(req.body?.entries) ? req.body.entries : [];
+      if (rawEntries.length === 0) {
+        return res.json({ ok: true, added: [] });
+      }
+      const nowIso = new Date().toISOString();
+      const added: AuditLogEntry[] = [];
+      for (const item of rawEntries.slice(0, 60)) {
+        if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+        const obj = item as Record<string, unknown>;
+        const clean = sanitizeAuditLogEntry({
+          ...obj,
+          id: typeof obj.id === "string" && obj.id.trim()
+            ? obj.id.trim()
+            : `aud-${Date.now()}-${crypto.randomUUID().slice(0, 8)}`,
+          // Derive actor & initial pending status strictly on the server
+          actorId: u.id,
+          actorRole: u.role,
+          actorName: u.name || u.id,
+          timestamp: nowIso,
+          status: "pending",
+          reviewedBy: "",
+          reviewedRole: "",
+          reviewedAt: "",
+          signature: "",
+          reviewNote: "",
+        });
+        if (clean) added.push(clean);
+      }
+      if (added.length === 0) {
+        return res.json({ ok: true, added: [] });
+      }
+      const nextLogs = await queueAuditMutation(async () => {
+        const cur = await resolveAuditLogs();
+        const existingIds = new Set(cur.map((x) => x.id));
+        const uniqueNew = added.filter((x) => !existingIds.has(x.id));
+        if (uniqueNew.length === 0) return cur;
+        return persistAuditLogs([...uniqueNew, ...cur]);
+      });
+      broadcastSchoolUpdate("audit-logs", ["office_docs"]);
+      return res.json({ ok: true, added, logs: nextLogs });
+    }
+  );
+
+  app.post(
+    "/api/audit-logs/:id/decision",
+    requireAuth,
+    express.json({ limit: "256kb" }),
+    async (req: AuthedRequest, res: Response) => {
+      const u = req.authUser!;
+      if (await rejectIfSiteLocked(req, res, u)) return;
+      if (!isMasterAdminUser(u)) {
+        return res.status(403).json({
+          ok: false,
+          message: "অনুমোদন বা বাতিল (Disapprove) করার অনুমতি শুধুমাত্র মাস্টার অ্যাডমিন বা ডেভেলপারের আছে।",
+        });
+      }
+      const id = String(req.params.id || "").trim();
+      const decisionRaw = String(req.body?.decision || "").trim().toLowerCase();
+      if (decisionRaw !== "approved" && decisionRaw !== "disapproved") {
+        return res.status(400).json({
+          ok: false,
+          message: "সঠিক সিদ্ধান্ত (approved বা disapproved) নির্বাচন করুন।",
+        });
+      }
+      const reviewNote = typeof req.body?.reviewNote === "string"
+        ? req.body.reviewNote.trim().slice(0, 400)
+        : "";
+      const signatureInput = typeof req.body?.signature === "string" && req.body.signature.trim()
+        ? req.body.signature.trim().slice(0, 200)
+        : `${u.name || u.id} (${u.role === "developer" ? "Developer" : "Master Admin"})`;
+
+      let targetEntry: AuditLogEntry | null = null;
+      let staffRestored = false;
+      const updatedLogs = await queueAuditMutation(async () => {
+        const cur = await resolveAuditLogs();
+        const idx = cur.findIndex((x) => x.id === id);
+        if (idx < 0) return null;
+        const found = cur[idx];
+        const nextEntry: AuditLogEntry = {
+          ...found,
+          status: decisionRaw as "approved" | "disapproved",
+          reviewedBy: u.id,
+          reviewedRole: u.role,
+          reviewedAt: new Date().toISOString(),
+          signature: signatureInput,
+          reviewNote,
+        };
+        targetEntry = nextEntry;
+
+        if (found.collectionKey === "staffAccounts" && decisionRaw === "disapproved") {
+          const archive = readStaffArchiveMap();
+          const archivedStaff = archive[found.id];
+          if (archivedStaff) {
+            const curStaff = await resolveStaffAccounts();
+            const existsIdx = curStaff.findIndex((s) => s.id === archivedStaff.id);
+            const nextStaff = existsIdx >= 0
+              ? curStaff.map((s) => (s.id === archivedStaff.id ? archivedStaff : s))
+              : [archivedStaff, ...curStaff];
+            await persistStaffAccounts(nextStaff);
+            staffRestored = true;
+            broadcastSchoolUpdate("staff-accounts", ["office_docs"]);
+          }
+        }
+
+        const nextList = [...cur];
+        nextList[idx] = nextEntry;
+        return persistAuditLogs(nextList);
+      });
+
+      if (!updatedLogs || !targetEntry) {
+        return res.status(404).json({ ok: false, message: "লগ এন্ট্রিটি পাওয়া যায়নি।" });
+      }
+      broadcastSchoolUpdate("audit-logs", ["office_docs"]);
+      return res.json({
+        ok: true,
+        entry: targetEntry,
+        logs: updatedLogs,
+        staffRestored,
+      });
+    }
+  );
+
+  app.delete(
+    "/api/audit-logs/:id",
+    requireAuth,
+    async (req: AuthedRequest, res: Response) => {
+      const u = req.authUser!;
+      if (u.role !== "developer") {
+        return res.status(403).json({
+          ok: false,
+          message: "লগ হিস্টোরি বা রিসাইকেল বিন এন্ট্রি ডিলিট করার অনুমতি শুধুমাত্র ডেভেলপারের আছে।",
+        });
+      }
+      const id = String(req.params.id || "").trim();
+      const result = await queueAuditMutation(async () => {
+        const cur = await resolveAuditLogs();
+        const exists = cur.some((x) => x.id === id);
+        if (!exists) return null;
+        const archive = readStaffArchiveMap();
+        if (archive[id]) {
+          delete archive[id];
+          writeStaffArchiveMap(archive);
+        }
+        return persistAuditLogs(cur.filter((x) => x.id !== id));
+      });
+      if (!result) {
+        return res.status(404).json({ ok: false, message: "লগ এন্ট্রিটি পাওয়া যায়নি।" });
+      }
+      broadcastSchoolUpdate("audit-logs", ["office_docs"]);
+      return res.json({ ok: true, logs: result });
+    }
+  );
+
+  app.post(
+    "/api/audit-logs/bulk-delete",
+    requireAuth,
+    express.json({ limit: "256kb" }),
+    async (req: AuthedRequest, res: Response) => {
+      const u = req.authUser!;
+      if (u.role !== "developer") {
+        return res.status(403).json({
+          ok: false,
+          message: "লগ হিস্টোরি ডিলিট করার অনুমতি শুধুমাত্র ডেভেলপারের আছে।",
+        });
+      }
+      const mode = String(req.body?.mode || "ids").trim().toLowerCase();
+      const ids = Array.isArray(req.body?.ids)
+        ? new Set(req.body.ids.map((x: unknown) => String(x || "").trim()).filter(Boolean))
+        : new Set<string>();
+      const nextLogs = await queueAuditMutation(async () => {
+        const cur = await resolveAuditLogs();
+        const archive = readStaffArchiveMap();
+        let kept: AuditLogEntry[];
+        if (mode === "all") {
+          kept = [];
+          writeStaffArchiveMap({});
+        } else if (mode === "resolved") {
+          kept = cur.filter((x) => x.status === "pending");
+          for (const x of cur) {
+            if (x.status !== "pending" && archive[x.id]) delete archive[x.id];
+          }
+          writeStaffArchiveMap(archive);
+        } else {
+          kept = cur.filter((x) => !ids.has(x.id));
+          for (const id of ids) {
+            if (archive[id]) delete archive[id];
+          }
+          writeStaffArchiveMap(archive);
+        }
+        return persistAuditLogs(kept);
+      });
+      broadcastSchoolUpdate("audit-logs", ["office_docs"]);
+      return res.json({ ok: true, logs: nextLogs });
     }
   );
 

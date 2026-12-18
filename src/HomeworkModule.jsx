@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useEffect } from "react";
 import { useLang, fmtNum, fmtDate, fmtShortDate, fmtYear, tClass, tSection, tSubject, tDay } from "./i18n.js";
+import { EditHistoryBadge } from "./AuditLogModule.jsx";
 
 const HW_IDB_NAME = "school_homework_files_v1";
 const HW_IDB_STORE = "files";
@@ -1422,6 +1423,11 @@ export default function HomeworkModule({
                   </div>
                 </div>
                 <div className="circular-actions">
+                  <EditHistoryBadge
+                    collectionKey="homework"
+                    recordId={item.id}
+                    label={item.title || item.subject}
+                  />
                   <button type="button" className="mini-btn" onClick={() => openPreview(item)}>
                     {L("দেখুন", "View")}
                   </button>
