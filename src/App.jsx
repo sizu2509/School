@@ -10936,6 +10936,37 @@ function Console({
             patch({ teachers: next });
             toast(L("শিক্ষকের তথ্য মুছে ফেলা হয়েছে", "Teacher removed"));
           };
+          const tSelectedSet = new Set(selectedTeacherIds);
+          const tSelectedInView = filteredTeachers.filter(t => tSelectedSet.has(t.id)).length;
+          const allTeachersInViewSelected = filteredTeachers.length > 0 && tSelectedInView === filteredTeachers.length;
+          const resolvedTYear = resolveTargetYearInput(teacherCopyYear, teacherCopyCustomYear);
+          const tYearOpts = Array.from(new Set([...yearList, suggestNextYear(curYr, yearList)])).sort((a, b) => Number(a) - Number(b));
+          const toggleSelectAllTeachers = () => {
+            if (allTeachersInViewSelected) {
+              const visSet = new Set(filteredTeachers.map(t => t.id));
+              setSelectedTeacherIds(prev => prev.filter(id => !visSet.has(id)));
+            } else {
+              setSelectedTeacherIds(prev => Array.from(new Set([...prev, ...filteredTeachers.map(t => t.id)])));
+            }
+          };
+          const handleCopyTeachers = async () => {
+            if (!onCopyTeachersToYear) return;
+            const chosenIds = filteredTeachers.filter(t => tSelectedSet.has(t.id)).map(t => t.id);
+            const ids = chosenIds.length > 0 ? chosenIds : selectedTeacherIds;
+            if (ids.length === 0) {
+              toast(L("কপি করার জন্য অন্তত ১ জন শিক্ষক সিলেক্ট করুন", "Select at least 1 teacher to copy"), true);
+              return;
+            }
+            if (!resolvedTYear || resolvedTYear === curYr) {
+              toast(L("ভিন্ন একটি ৪ সংখ্যার গন্তব্য সাল নির্বাচন করুন (যেমন: 2027)", "Select a different 4-digit target year"), true);
+              return;
+            }
+            const res = await onCopyTeachersToYear({ teacherIds: ids, targetYearRaw: resolvedTYear });
+            if (res && res.ok) {
+              setSelectedTeacherIds([]);
+              setTeacherCopyBanner(res);
+            }
+          };
           return <div>
             <h1>{L("শিক্ষকবৃন্দ", "Teachers")} ({fmtYear(curYr, lang)})</h1>
 
@@ -10979,43 +11010,8 @@ function Console({
               {canEditMod("teachers") && <button type="button" className="btn btn-brand" onClick={() => { setEditTeacher(null); setTeacherPresetSubject(""); setTeacherForm(true); }}>+ {L("নতুন শিক্ষক", "New Teacher")}</button>}
             </div>
 
-            {(() => {
-              const tSelectedSet = new Set(selectedTeacherIds);
-              const tSelectedInView = filteredTeachers.filter(t => tSelectedSet.has(t.id)).length;
-              const allTeachersInViewSelected = filteredTeachers.length > 0 && tSelectedInView === filteredTeachers.length;
-              const resolvedTYear = resolveTargetYearInput(teacherCopyYear, teacherCopyCustomYear);
-              const tYearOpts = Array.from(new Set([...yearList, suggestNextYear(curYr, yearList)])).sort((a, b) => Number(a) - Number(b));
-              const toggleSelectAllTeachers = () => {
-                if (allTeachersInViewSelected) {
-                  const visSet = new Set(filteredTeachers.map(t => t.id));
-                  setSelectedTeacherIds(prev => prev.filter(id => !visSet.has(id)));
-                } else {
-                  setSelectedTeacherIds(prev => Array.from(new Set([...prev, ...filteredTeachers.map(t => t.id)])));
-                }
-              };
-              const handleCopyTeachers = async () => {
-                if (!onCopyTeachersToYear) return;
-                const chosenIds = filteredTeachers.filter(t => tSelectedSet.has(t.id)).map(t => t.id);
-                const ids = chosenIds.length > 0 ? chosenIds : selectedTeacherIds;
-                if (ids.length === 0) {
-                  toast(L("কপি করার জন্য অন্তত ১ জন শিক্ষক সিলেক্ট করুন", "Select at least 1 teacher to copy"), true);
-                  return;
-                }
-                if (!resolvedTYear || resolvedTYear === curYr) {
-                  toast(L("ভিন্ন একটি ৪ সংখ্যার গন্তব্য সাল নির্বাচন করুন (যেমন: 2027)", "Select a different 4-digit target year"), true);
-                  return;
-                }
-                const res = await onCopyTeachersToYear({ teacherIds: ids, targetYearRaw: resolvedTYear });
-                if (res && res.ok) {
-                  setSelectedTeacherIds([]);
-                  setTeacherCopyBanner(res);
-                }
-              };
-
-              return (
-                <>
-                  {canEditMod("teachers") && (
-                    <div className="year-copy-bar">
+            {canEditMod("teachers") && (
+              <div className="year-copy-bar">
                       <div className="year-copy-actions">
                         <button
                           type="button"
@@ -11072,12 +11068,8 @@ function Console({
                           📅 {L(`${fmtYear(teacherCopyBanner.targetYear, "bn")} সালে দেখুন →`, `View in ${teacherCopyBanner.targetYear} →`)}
                         </button>
                       )}
-                    </div>
-                  )}
-                </>
-              );
-            })()}
-
+                  </div>
+                )}
             {filteredTeachers.length === 0
               ? <div className="card empty"><b>{L("কোনো শিক্ষক পাওয়া যায়নি", "No Teachers Found")}</b></div>
               : <div className="table-wrap">
