@@ -8941,7 +8941,7 @@ function Console({
                 <button
                   type="button"
                   aria-expanded={isOpen}
-                  className={`side-main-btn${isOpen ? " is-open" : ""}${hasActive ? " has-active" : ""}`}
+                  className={`side-main-btn is-academic${isOpen ? " is-open" : ""}${hasActive ? " has-active" : ""}`}
                   onClick={() => setOpenAdminGroup(prev => (prev === "academic" ? null : "academic"))}
                 >
                   <span className="side-main-left">
@@ -8955,7 +8955,7 @@ function Console({
                   </span>
                 </button>
                 {isOpen && (
-                  <div className="side-sub-list">
+                  <div className="side-sub-list is-academic">
                     {academicModules.map(m => (
                       <button
                         key={m.id}
@@ -8986,7 +8986,7 @@ function Console({
                 <button
                   type="button"
                   aria-expanded={isOpen}
-                  className={`side-main-btn${isOpen ? " is-open" : ""}${hasActive ? " has-active" : ""}`}
+                  className={`side-main-btn is-office${isOpen ? " is-open" : ""}${hasActive ? " has-active" : ""}`}
                   onClick={() => setOpenAdminGroup(prev => (prev === "office" ? null : "office"))}
                 >
                   <span className="side-main-left">
@@ -9000,7 +9000,7 @@ function Console({
                   </span>
                 </button>
                 {isOpen && (
-                  <div className="side-sub-list">
+                  <div className="side-sub-list is-office">
                     {officeModules.map(m => (
                       <button
                         key={m.id}
