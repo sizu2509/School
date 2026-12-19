@@ -5695,6 +5695,7 @@ function Console({
   const [leaveForm, setLeaveForm] = useState(false);
   const [payrollForm, setPayrollForm] = useState(false);
   const [editPayroll, setEditPayroll] = useState(null);
+  const [payPdfBusy, setPayPdfBusy] = useState(false);
   const [taskForm, setTaskForm] = useState(false);
   const [expenseForm, setExpenseForm] = useState(false);
   const [expPdfBusy, setExpPdfBusy] = useState(false);
@@ -14860,78 +14861,486 @@ function Console({
               </tbody></table></div>}
         </div>}
 
-        {mod === "payroll" && <div>
-          <h1>{L("বেতন / পেরোল", "Payroll")}</h1>
-          <div className="toolbar">
-            <input type="month" style={{ maxWidth: 200 }} value={payMonth} onChange={e => setPayMonth(e.target.value)} />
-            <span style={{ fontWeight: 700 }}>{L("মোট নিট বেতন (চলতি মাসের অবশিষ্ট):", "Total Net Pay (Rest of Month):")} {taka(monthPayTotal)}</span>
-            <span className="sp"></span>
-            {canEditMod("payroll") && <button className="btn btn-brand" onClick={() => { setEditPayroll(null); setPayrollForm(true); }}>{L("+ বেতন এন্ট্রি", "+ Add Payroll")}</button>}
-          </div>
-          {monthPayroll.length === 0
-            ? <div className="card empty"><b>{L("এই মাসে বেতন এন্ট্রি নেই", "No Payroll Entries")}</b></div>
-            : <div className="table-wrap"><table><thead><tr>
-                <th>{L("কর্মী", "Staff")}</th>
-                <th>{L("মূল বেতন", "Basic")}</th>
-                <th>{L("কর্তন (%)", "Deduction (%)")}</th>
-                <th>{L("অবশিষ্ট মূল", "Rest Basic")}</th>
-                <th>{L("ভাতা (%)", "Allowance (%)")}</th>
-                <th>{L("মোট বেতন", "Total Salary")}</th>
-                <th>{L("অগ্রিম", "Advance")}</th>
-                <th>{L("চলতি মাসের অবশিষ্ট", "Net Payable")}</th>
-                {(canEditMod("payroll") || canDeleteMod("payroll")) && <th>{L("অ্যাকশন", "Action")}</th>}
-              </tr></thead><tbody>
-              {monthPayroll.map(x2 => {
-                const basic = +x2.basic || 0;
-                const ded = +x2.deduction || 0;
-                const allow = +x2.allowance || 0;
-                const adv = +x2.advanceSalary || 0;
-                const restBasic = basic - ded;
-                const totalSal = restBasic + allow;
-                const netPay = totalSal - adv;
-                const dB = x2.deductionBreakdown;
-                const dedHint = dB
-                  ? [
-                      dB.pfPct ? `${L("PF", "PF")} ${fmtNum(dB.pfPct, lang)}%` : "",
-                      dB.gratuityPct ? `${L("গ্র্যাচ.", "Grat.")} ${fmtNum(dB.gratuityPct, lang)}%` : "",
-                    ].filter(Boolean).join(", ")
-                  : "";
-                const aB = x2.allowanceBreakdown;
-                const allowHint = aB
-                  ? [
-                      aB.houseRentPct ? `${L("ভাড়া", "HR")} ${fmtNum(aB.houseRentPct, lang)}%` : "",
-                      aB.medicalAmt ? `${L("চিকিৎসা", "Med")} ${taka(aB.medicalAmt)}` : (aB.medicalPct ? `${L("চিকিৎসা", "Med")} ${fmtNum(aB.medicalPct, lang)}%` : ""),
-                      aB.educationAmt ? `${L("শিক্ষা", "Edu")} ${taka(aB.educationAmt)}` : (aB.educationPct ? `${L("শিক্ষা", "Edu")} ${fmtNum(aB.educationPct, lang)}%` : ""),
-                      aB.uniformAmt ? `${L("ইউনি.", "Uni")} ${taka(aB.uniformAmt)}` : (aB.uniformPct ? `${L("ইউনি.", "Uni")} ${fmtNum(aB.uniformPct, lang)}%` : ""),
-                      aB.eidPct ? `${L("ঈদ", "Eid")} ${fmtNum(aB.eidPct, lang)}%` : "",
-                      aB.boishakhiPct ? `${L("বৈশাখী", "Boi")} ${fmtNum(aB.boishakhiPct, lang)}%` : "",
-                      aB.othersAmt ? `${aB.othersName ? aB.othersName : L("অন্য.", "Oth")} ${taka(aB.othersAmt)}` : (aB.othersPct ? `${aB.othersName ? aB.othersName : L("অন্য.", "Oth")} ${fmtNum(aB.othersPct, lang)}%` : ""),
-                    ].filter(Boolean).join(", ")
-                  : "";
-                return (
-                <tr key={x2.id}>
-                  <td><b>{empName(x2.empId)}</b></td>
-                  <td>{taka(basic)}</td>
-                  <td style={{ color: ded > 0 ? "#b91c1c" : undefined }}>
-                    <div>{ded > 0 ? `− ${taka(ded)}` : taka(0)}</div>
-                    {dedHint && <div style={{ fontSize: "11px", color: "var(--muted)", marginTop: 2 }}>{dedHint}</div>}
-                  </td>
-                  <td style={{ fontWeight: 600 }}>{taka(restBasic)}</td>
-                  <td style={{ color: allow > 0 ? "#047857" : undefined }}>
-                    <div>{allow > 0 ? `+ ${taka(allow)}` : taka(0)}</div>
-                    {allowHint && <div style={{ fontSize: "11px", color: "var(--muted)", marginTop: 2 }}>{allowHint}</div>}
-                  </td>
-                  <td style={{ fontWeight: 700 }}>{taka(totalSal)}</td>
-                  <td style={{ color: adv > 0 ? "#b45309" : undefined }}>{adv > 0 ? `− ${taka(adv)}` : "—"}</td>
-                  <td><div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}><b style={{ color: "var(--brand)" }}>{taka(netPay)}</b><EditHistoryBadge collectionKey="payroll" recordId={x2.id} label={empName(x2.empId)} /></div></td>
-                  {(canEditMod("payroll") || canDeleteMod("payroll")) && <td><div className="row-actions">
-                    {canEditMod("payroll") && <button className="mini-btn" onClick={() => { setEditPayroll(x2); setPayrollForm(true); }}>{L("সম্পাদনা", "Edit")}</button>}
-                    {canDeleteMod("payroll") && <button className="mini-btn red" onClick={() => patch({ payroll: data.payroll.filter(y => y.id !== x2.id) })}>{L("মুছুন", "Delete")}</button>}
-                  </div></td>}
-                </tr>);
-              })}
-              </tbody></table></div>}
-        </div>}
+        {mod === "payroll" && (() => {
+          const sumBasic = monthPayroll.reduce((s, r) => s + (+r.basic || 0), 0);
+          const sumDed = monthPayroll.reduce((s, r) => s + (+r.deduction || 0), 0);
+          const sumRestBasic = sumBasic - sumDed;
+          const sumAllow = monthPayroll.reduce((s, r) => s + (+r.allowance || 0), 0);
+          const sumTotalSal = sumRestBasic + sumAllow;
+          const sumAdv = monthPayroll.reduce((s, r) => s + (+r.advanceSalary || 0), 0);
+
+          const buildDedHint = x2 => {
+            const dB = x2.deductionBreakdown;
+            if (!dB) return "";
+            return [
+              dB.pfPct ? `${L("PF", "PF")} ${fmtNum(dB.pfPct, lang)}%` : "",
+              dB.gratuityPct ? `${L("গ্র্যাচ.", "Grat.")} ${fmtNum(dB.gratuityPct, lang)}%` : "",
+            ].filter(Boolean).join(", ");
+          };
+          const buildAllowHint = x2 => {
+            const aB = x2.allowanceBreakdown;
+            if (!aB) return "";
+            return [
+              aB.houseRentPct ? `${L("ভাড়া", "HR")} ${fmtNum(aB.houseRentPct, lang)}%` : "",
+              aB.medicalAmt ? `${L("চিকিৎসা", "Med")} ${taka(aB.medicalAmt)}` : (aB.medicalPct ? `${L("চিকিৎসা", "Med")} ${fmtNum(aB.medicalPct, lang)}%` : ""),
+              aB.educationAmt ? `${L("শিক্ষা", "Edu")} ${taka(aB.educationAmt)}` : (aB.educationPct ? `${L("শিক্ষা", "Edu")} ${fmtNum(aB.educationPct, lang)}%` : ""),
+              aB.uniformAmt ? `${L("ইউনি.", "Uni")} ${taka(aB.uniformAmt)}` : (aB.uniformPct ? `${L("ইউনি.", "Uni")} ${fmtNum(aB.uniformPct, lang)}%` : ""),
+              aB.eidPct ? `${L("ঈদ", "Eid")} ${fmtNum(aB.eidPct, lang)}%` : "",
+              aB.boishakhiPct ? `${L("বৈশাখী", "Boi")} ${fmtNum(aB.boishakhiPct, lang)}%` : "",
+              aB.othersAmt ? `${aB.othersName ? aB.othersName : L("অন্য.", "Oth")} ${taka(aB.othersAmt)}` : (aB.othersPct ? `${aB.othersName ? aB.othersName : L("অন্য.", "Oth")} ${fmtNum(aB.othersPct, lang)}%` : ""),
+            ].filter(Boolean).join(", ");
+          };
+
+          const downloadPayrollPdf = async () => {
+            if (typeof window !== "undefined" && window.__SCHOOL_SITE_LOCKED__) {
+              window.__SCHOOL_SITE_LOCKED_NOTIFY__?.("download");
+              return;
+            }
+            if (payPdfBusy || monthPayroll.length === 0) return;
+            setPayPdfBusy(true);
+            let offscreenHost = null;
+            try {
+              if (document.fonts && document.fonts.ready) {
+                await Promise.race([
+                  document.fonts.ready.catch(() => {}),
+                  new Promise(resolve => setTimeout(resolve, 1000)),
+                ]);
+              }
+              const [{ jsPDF }, { default: html2canvas }] = await Promise.all([
+                import("jspdf"),
+                import("html2canvas"),
+              ]);
+
+              const toInlineDataUrl = async src => {
+                if (!src || String(src).startsWith("data:")) return src || "";
+                try {
+                  const res = await fetch(src, { credentials: "same-origin" });
+                  if (!res.ok) return "";
+                  const blob = await res.blob();
+                  return await new Promise(resolve => {
+                    const fr = new FileReader();
+                    fr.onload = () => resolve(typeof fr.result === "string" ? fr.result : "");
+                    fr.onerror = () => resolve("");
+                    fr.readAsDataURL(blob);
+                  });
+                } catch {
+                  return "";
+                }
+              };
+
+              const rawLogo = safeAssetUrl(S.headerLogo || S.idLogo || "");
+              const rawSig = safeAssetUrl(S.principalSignature || "");
+              const [logoUrl, sigUrl] = await Promise.all([
+                toInlineDataUrl(rawLogo),
+                toInlineDataUrl(rawSig),
+              ]);
+
+              const genDateStr = todayStr(curYr);
+              const monthLabel = (() => {
+                if (/^\d{4}-\d{2}$/.test(String(payMonth || ""))) {
+                  const [yy, mm] = String(payMonth).split("-");
+                  const dt = new Date(Number(yy), Number(mm) - 1, 1);
+                  const mName = dt.toLocaleString(lang === "en" ? "en-US" : "bn-BD", { month: "long" });
+                  return `${mName} ${fmtNum(yy, lang)}`;
+                }
+                return payMonth || fmtYear(curYr, lang);
+              })();
+
+              const pages = [];
+              const firstCap = 12;
+              const nextCap = 16;
+              if (monthPayroll.length <= firstCap) {
+                pages.push(monthPayroll);
+              } else {
+                pages.push(monthPayroll.slice(0, firstCap));
+                for (let i = firstCap; i < monthPayroll.length; i += nextCap) {
+                  pages.push(monthPayroll.slice(i, i + nextCap));
+                }
+              }
+
+              offscreenHost = document.createElement("div");
+              offscreenHost.style.position = "fixed";
+              offscreenHost.style.left = "-99999px";
+              offscreenHost.style.top = "0";
+              offscreenHost.style.width = "1123px";
+              offscreenHost.style.background = "#ffffff";
+              offscreenHost.style.pointerEvents = "none";
+              offscreenHost.style.zIndex = "-1";
+              document.body.appendChild(offscreenHost);
+
+              const makeEl = (tag, styles = {}, text = "") => {
+                const node = document.createElement(tag);
+                Object.assign(node.style, styles);
+                if (text !== undefined && text !== null && text !== "") node.textContent = String(text);
+                return node;
+              };
+
+              const pdf = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4", compress: true });
+              let rowCounter = 0;
+
+              for (let pIdx = 0; pIdx < pages.length; pIdx++) {
+                const chunk = pages[pIdx];
+                const isFirst = pIdx === 0;
+                const isLast = pIdx === pages.length - 1;
+                offscreenHost.replaceChildren();
+
+                const pageEl = makeEl("div", {
+                  width: "1123px",
+                  minHeight: "790px",
+                  boxSizing: "border-box",
+                  padding: "22px 26px 20px",
+                  background: "#ffffff",
+                  color: "#0f172a",
+                  fontFamily: "'Hind Siliguri', 'Noto Sans Bengali', system-ui, -apple-system, sans-serif",
+                  display: "flex",
+                  flexDirection: "column",
+                  justifyContent: "space-between",
+                });
+
+                const topWrap = makeEl("div");
+                if (isFirst) {
+                  const hdr = makeEl("div", {
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: "16px",
+                    borderBottom: "2.5px solid #0b5ed7",
+                    paddingBottom: "10px",
+                    marginBottom: "10px",
+                  });
+                  const brandLeft = makeEl("div", { display: "flex", alignItems: "center", gap: "12px" });
+                  if (logoUrl) {
+                    const img = document.createElement("img");
+                    img.src = logoUrl;
+                    img.alt = S.name || "Logo";
+                    Object.assign(img.style, { width: "52px", height: "52px", objectFit: "contain", borderRadius: "10px", border: "1px solid #e2e8f0", padding: "3px" });
+                    brandLeft.appendChild(img);
+                  }
+                  const titleBox = makeEl("div");
+                  titleBox.appendChild(makeEl("div", { fontSize: "21px", fontWeight: "800", color: "#0b3a82", lineHeight: "1.2" }, S.name || L("আদর্শ স্কুল", "Ideal School")));
+                  if (S.motto || S.address) {
+                    titleBox.appendChild(makeEl("div", { fontSize: "11.5px", color: "#475569", marginTop: "2px" }, [S.motto, S.address].filter(Boolean).join(" · ")));
+                  }
+                  brandLeft.appendChild(titleBox);
+                  hdr.appendChild(brandLeft);
+
+                  const badgeBox = makeEl("div", { textAlign: "right" });
+                  badgeBox.appendChild(makeEl("div", {
+                    display: "inline-block",
+                    padding: "4px 12px",
+                    borderRadius: "8px",
+                    background: "#eff6ff",
+                    border: "1px solid #bfdbfe",
+                    color: "#1d4ed8",
+                    fontSize: "13px",
+                    fontWeight: "800",
+                  }, L("কর্মীদের বেতন বিবরণী", "EMPLOYEE SALARY STATEMENT")));
+                  badgeBox.appendChild(makeEl("div", { fontSize: "12px", color: "#334155", marginTop: "4px", fontWeight: "700" }, `${L("মাস:", "Month:")} ${monthLabel}`));
+                  hdr.appendChild(badgeBox);
+                  topWrap.appendChild(hdr);
+
+                  const metaRow = makeEl("div", {
+                    display: "grid",
+                    gridTemplateColumns: "repeat(6, minmax(0, 1fr))",
+                    gap: "8px",
+                    marginBottom: "10px",
+                  });
+                  const metaItems = [
+                    [L("মোট কর্মী", "Employees"), fmtNum(monthPayroll.length, lang), "#f1f5f9", "#0f172a", "#cbd5e1"],
+                    [L("মোট মূল বেতন", "Total Basic"), taka(sumBasic), "#f8fafc", "#0f172a", "#cbd5e1"],
+                    [L("মোট কর্তন", "Total Deduction"), taka(sumDed), "#fef2f2", "#b91c1c", "#fecaca"],
+                    [L("মোট ভাতা", "Total Allowance"), taka(sumAllow), "#ecfdf5", "#047857", "#a7f3d0"],
+                    [L("মোট অগ্রিম", "Total Advance"), taka(sumAdv), "#fffbeb", "#b45309", "#fde68a"],
+                    [L("মোট নিট বেতন", "Net Payable"), taka(monthPayTotal), "#eff6ff", "#1d4ed8", "#93c5fd"],
+                  ];
+                  metaItems.forEach(([lbl, val, bg, clr, bdr]) => {
+                    const card = makeEl("div", {
+                      background: bg,
+                      border: `1px solid ${bdr}`,
+                      borderRadius: "8px",
+                      padding: "6px 9px",
+                    });
+                    card.appendChild(makeEl("div", { fontSize: "10px", color: "#475569", fontWeight: "700" }, lbl));
+                    card.appendChild(makeEl("div", { fontSize: "13px", color: clr, fontWeight: "800", marginTop: "2px" }, val));
+                    metaRow.appendChild(card);
+                  });
+                  topWrap.appendChild(metaRow);
+                } else {
+                  const contHdr = makeEl("div", {
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    borderBottom: "1.5px solid #cbd5e1",
+                    paddingBottom: "7px",
+                    marginBottom: "10px",
+                    fontSize: "12px",
+                    color: "#334155",
+                    fontWeight: "700",
+                  });
+                  contHdr.appendChild(makeEl("span", {}, `${S.name || ""} — ${L("কর্মীদের বেতন বিবরণী", "Employee Salary Statement")}`));
+                  contHdr.appendChild(makeEl("span", {}, monthLabel));
+                  topWrap.appendChild(contHdr);
+                }
+
+                const table = makeEl("table", {
+                  width: "100%",
+                  borderCollapse: "collapse",
+                  fontSize: "10.8px",
+                  tableLayout: "fixed",
+                });
+                const thead = makeEl("thead");
+                const trHead = makeEl("tr", { background: "#0b3a82", color: "#ffffff" });
+                const cols = lang === "en"
+                  ? ["SL", "Employee & Dept", "Basic Salary", "Deduction (%)", "Rest Basic", "Allowance (% & ৳)", "Total Salary", "Advance", "Net Payable", "Signature"]
+                  : ["ক্রমিক", "কর্মীর নাম ও বিভাগ", "মূল বেতন", "কর্তন (%)", "অবশিষ্ট মূল", "ভাতা (% ও ৳)", "মোট বেতন", "অগ্রিম", "নিট বেতন", "স্বাক্ষর"];
+                const colWidths = ["38px", "168px", "88px", "118px", "88px", "195px", "90px", "80px", "96px", "110px"];
+                cols.forEach((cTitle, ci) => {
+                  trHead.appendChild(makeEl("th", {
+                    padding: "7px 5px",
+                    textAlign: ci === 0 || ci === 9 ? "center" : (ci === 1 || ci === 3 || ci === 5 ? "left" : "right"),
+                    border: "1px solid #0b3a82",
+                    fontWeight: "700",
+                    width: colWidths[ci],
+                  }, cTitle));
+                });
+                thead.appendChild(trHead);
+                table.appendChild(thead);
+
+                const tbody = makeEl("tbody");
+                chunk.forEach((x2, idxInPage) => {
+                  rowCounter += 1;
+                  const empObj = (data.employees || []).find(e => e.id === x2.empId);
+                  const basic = +x2.basic || 0;
+                  const ded = +x2.deduction || 0;
+                  const allow = +x2.allowance || 0;
+                  const adv = +x2.advanceSalary || 0;
+                  const restBasic = basic - ded;
+                  const totalSal = restBasic + allow;
+                  const netPay = totalSal - adv;
+                  const dedHint = buildDedHint(x2);
+                  const allowHint = buildAllowHint(x2);
+
+                  const tr = makeEl("tr", {
+                    background: idxInPage % 2 === 1 ? "#f8fafc" : "#ffffff",
+                  });
+                  const cellBase = {
+                    padding: "6px 5px",
+                    border: "1px solid #cbd5e1",
+                    verticalAlign: "middle",
+                    lineHeight: "1.3",
+                    wordBreak: "break-word",
+                  };
+                  tr.appendChild(makeEl("td", { ...cellBase, textAlign: "center", fontWeight: "700" }, fmtNum(rowCounter, lang)));
+
+                  const empCell = makeEl("td", cellBase);
+                  empCell.appendChild(makeEl("div", { fontWeight: "800", color: "#0f172a" }, empObj?.name || empName(x2.empId)));
+                  const subMeta = [empObj?.designation || empObj?.role || "", empObj?.dept || ""].filter(Boolean).join(" · ");
+                  if (subMeta) {
+                    empCell.appendChild(makeEl("div", { fontSize: "9.5px", color: "#64748b" }, subMeta));
+                  }
+                  tr.appendChild(empCell);
+
+                  tr.appendChild(makeEl("td", { ...cellBase, textAlign: "right", fontWeight: "600" }, taka(basic)));
+
+                  const dedCell = makeEl("td", { ...cellBase, textAlign: "left" });
+                  dedCell.appendChild(makeEl("div", { fontWeight: "700", color: ded > 0 ? "#b91c1c" : "#64748b", textAlign: "right" }, ded > 0 ? `− ${taka(ded)}` : taka(0)));
+                  if (dedHint) dedCell.appendChild(makeEl("div", { fontSize: "9.2px", color: "#475569", marginTop: "2px" }, dedHint));
+                  tr.appendChild(dedCell);
+
+                  tr.appendChild(makeEl("td", { ...cellBase, textAlign: "right", fontWeight: "600" }, taka(restBasic)));
+
+                  const allowCell = makeEl("td", { ...cellBase, textAlign: "left" });
+                  allowCell.appendChild(makeEl("div", { fontWeight: "700", color: allow > 0 ? "#047857" : "#64748b", textAlign: "right" }, allow > 0 ? `+ ${taka(allow)}` : taka(0)));
+                  if (allowHint) allowCell.appendChild(makeEl("div", { fontSize: "9.2px", color: "#475569", marginTop: "2px" }, allowHint));
+                  tr.appendChild(allowCell);
+
+                  tr.appendChild(makeEl("td", { ...cellBase, textAlign: "right", fontWeight: "700" }, taka(totalSal)));
+                  tr.appendChild(makeEl("td", { ...cellBase, textAlign: "right", fontWeight: "700", color: adv > 0 ? "#b45309" : "#64748b" }, adv > 0 ? `− ${taka(adv)}` : "—"));
+                  tr.appendChild(makeEl("td", { ...cellBase, textAlign: "right", fontWeight: "800", color: "#1d4ed8", background: "#eff6ff" }, taka(netPay)));
+                  tr.appendChild(makeEl("td", { ...cellBase, height: "34px" }, ""));
+                  tbody.appendChild(tr);
+                });
+
+                if (isLast) {
+                  const totalRow = makeEl("tr", { background: "#e2e8f0", fontWeight: "800" });
+                  const totBase = {
+                    padding: "7px 5px",
+                    border: "1px solid #94a3b8",
+                    color: "#0b3a82",
+                    textAlign: "right",
+                  };
+                  const lblCell = makeEl("td", { ...totBase, textAlign: "right" }, `${L("সর্বমোট", "Grand Total")} (${fmtNum(monthPayroll.length, lang)} ${L("জন", "")})`);
+                  lblCell.colSpan = 2;
+                  totalRow.appendChild(lblCell);
+                  totalRow.appendChild(makeEl("td", totBase, taka(sumBasic)));
+                  totalRow.appendChild(makeEl("td", { ...totBase, color: "#b91c1c" }, sumDed > 0 ? `− ${taka(sumDed)}` : taka(0)));
+                  totalRow.appendChild(makeEl("td", totBase, taka(sumRestBasic)));
+                  totalRow.appendChild(makeEl("td", { ...totBase, color: "#047857" }, sumAllow > 0 ? `+ ${taka(sumAllow)}` : taka(0)));
+                  totalRow.appendChild(makeEl("td", totBase, taka(sumTotalSal)));
+                  totalRow.appendChild(makeEl("td", { ...totBase, color: "#b45309" }, sumAdv > 0 ? `− ${taka(sumAdv)}` : "—"));
+                  totalRow.appendChild(makeEl("td", { ...totBase, background: "#dbeafe", color: "#1e40af" }, taka(monthPayTotal)));
+                  totalRow.appendChild(makeEl("td", totBase, ""));
+                  tbody.appendChild(totalRow);
+                }
+
+                table.appendChild(tbody);
+                topWrap.appendChild(table);
+                pageEl.appendChild(topWrap);
+
+                const footer = makeEl("div", { marginTop: "14px" });
+                if (isLast) {
+                  const sigRow = makeEl("div", {
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "flex-end",
+                    paddingTop: "22px",
+                    marginBottom: "8px",
+                  });
+                  const accSig = makeEl("div", { textAlign: "center", width: "220px" });
+                  accSig.appendChild(makeEl("div", { borderTop: "1px solid #475569", paddingTop: "4px", fontSize: "11.5px", fontWeight: "700", color: "#334155" }, L("হিসাবরক্ষকের স্বাক্ষর", "Accountant Signature")));
+                  sigRow.appendChild(accSig);
+
+                  const prinSig = makeEl("div", { textAlign: "center", width: "220px" });
+                  if (sigUrl) {
+                    const simg = document.createElement("img");
+                    simg.src = sigUrl;
+                    simg.alt = "Signature";
+                    Object.assign(simg.style, { maxHeight: "34px", objectFit: "contain", marginBottom: "2px" });
+                    prinSig.appendChild(simg);
+                  }
+                  prinSig.appendChild(makeEl("div", { borderTop: "1px solid #475569", paddingTop: "4px", fontSize: "11.5px", fontWeight: "700", color: "#334155" }, L("প্রধান শিক্ষকের স্বাক্ষর", "Principal Signature")));
+                  sigRow.appendChild(prinSig);
+                  footer.appendChild(sigRow);
+                }
+
+                const pageMeta = makeEl("div", {
+                  display: "flex",
+                  justifyContent: "space-between",
+                  fontSize: "10.5px",
+                  color: "#64748b",
+                  borderTop: "1px solid #e2e8f0",
+                  paddingTop: "5px",
+                });
+                pageMeta.appendChild(makeEl("span", {}, `${L("প্রস্তুতকৃত:", "Generated:")} ${fmtDate(genDateStr, lang)}`));
+                pageMeta.appendChild(makeEl("span", {}, `${L("পৃষ্ঠা", "Page")} ${fmtNum(pIdx + 1, lang)} / ${fmtNum(pages.length, lang)}`));
+                footer.appendChild(pageMeta);
+                pageEl.appendChild(footer);
+
+                offscreenHost.appendChild(pageEl);
+                await new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 40)));
+
+                const canvas = await html2canvas(pageEl, {
+                  scale: 2,
+                  useCORS: true,
+                  allowTaint: false,
+                  backgroundColor: "#ffffff",
+                  width: 1123,
+                  height: pageEl.scrollHeight,
+                  windowWidth: 1123,
+                  logging: false,
+                });
+
+                if (pIdx > 0) pdf.addPage("a4", "landscape");
+                const marginX = 5;
+                const marginY = 5;
+                const maxW = 297 - marginX * 2;
+                const maxH = 210 - marginY * 2;
+                const scale = Math.min(maxW / canvas.width, maxH / canvas.height);
+                const renderW = canvas.width * scale;
+                const renderH = canvas.height * scale;
+                const offsetX = (297 - renderW) / 2;
+                pdf.addImage(canvas.toDataURL("image/jpeg", 0.96), "JPEG", offsetX, marginY, renderW, renderH, undefined, "FAST");
+              }
+
+              const safeMonth = String(payMonth || curYr).replace(/[^\w-]+/g, "-");
+              const fileName = `salary-statement-${safeMonth}.pdf`;
+              const pdfBlob = pdf.output("blob");
+              const blobUrl = URL.createObjectURL(pdfBlob);
+              const link = document.createElement("a");
+              link.href = blobUrl;
+              link.download = fileName;
+              document.body.appendChild(link);
+              link.click();
+              link.remove();
+              setTimeout(() => URL.revokeObjectURL(blobUrl), 15000);
+              toast(L("A4 বেতন বিবরণী PDF ডাউনলোড হয়েছে", "A4 Salary Statement PDF downloaded"));
+            } catch (err) {
+              console.error("Payroll PDF error:", err);
+              toast(L("PDF তৈরি করতে সমস্যা হয়েছে", "Failed to generate Salary Statement PDF"), true);
+            } finally {
+              if (offscreenHost && offscreenHost.parentNode) {
+                offscreenHost.parentNode.removeChild(offscreenHost);
+              }
+              setPayPdfBusy(false);
+            }
+          };
+
+          return (
+            <div>
+              <h1>{L("বেতন / পেরোল", "Payroll")}</h1>
+              <div className="toolbar">
+                <input type="month" style={{ maxWidth: 200 }} value={payMonth} onChange={e => setPayMonth(e.target.value)} />
+                <span style={{ fontWeight: 700 }}>{L("মোট নিট বেতন (চলতি মাসের অবশিষ্ট):", "Total Net Pay (Rest of Month):")} {taka(monthPayTotal)}</span>
+                <span className="sp"></span>
+                <button
+                  type="button"
+                  className="btn btn-brand btn-sm"
+                  onClick={downloadPayrollPdf}
+                  disabled={monthPayroll.length === 0 || payPdfBusy}
+                >
+                  {payPdfBusy ? L("⏳ PDF তৈরি হচ্ছে…", "⏳ Generating PDF…") : L("📄 বেতন বিবরণী PDF (A4)", "📄 Salary Statement PDF (A4)")}
+                </button>
+                {canEditMod("payroll") && <button className="btn btn-brand" onClick={() => { setEditPayroll(null); setPayrollForm(true); }}>{L("+ বেতন এন্ট্রি", "+ Add Payroll")}</button>}
+              </div>
+              {monthPayroll.length === 0
+                ? <div className="card empty"><b>{L("এই মাসে বেতন এন্ট্রি নেই", "No Payroll Entries")}</b></div>
+                : <div className="table-wrap"><table><thead><tr>
+                    <th>{L("কর্মী", "Staff")}</th>
+                    <th>{L("মূল বেতন", "Basic")}</th>
+                    <th>{L("কর্তন (%)", "Deduction (%)")}</th>
+                    <th>{L("অবশিষ্ট মূল", "Rest Basic")}</th>
+                    <th>{L("ভাতা (%)", "Allowance (%)")}</th>
+                    <th>{L("মোট বেতন", "Total Salary")}</th>
+                    <th>{L("অগ্রিম", "Advance")}</th>
+                    <th>{L("চলতি মাসের অবশিষ্ট", "Net Payable")}</th>
+                    {(canEditMod("payroll") || canDeleteMod("payroll")) && <th>{L("অ্যাকশন", "Action")}</th>}
+                  </tr></thead><tbody>
+                  {monthPayroll.map(x2 => {
+                    const basic = +x2.basic || 0;
+                    const ded = +x2.deduction || 0;
+                    const allow = +x2.allowance || 0;
+                    const adv = +x2.advanceSalary || 0;
+                    const restBasic = basic - ded;
+                    const totalSal = restBasic + allow;
+                    const netPay = totalSal - adv;
+                    const dedHint = buildDedHint(x2);
+                    const allowHint = buildAllowHint(x2);
+                    return (
+                    <tr key={x2.id}>
+                      <td><b>{empName(x2.empId)}</b></td>
+                      <td>{taka(basic)}</td>
+                      <td style={{ color: ded > 0 ? "#b91c1c" : undefined }}>
+                        <div>{ded > 0 ? `− ${taka(ded)}` : taka(0)}</div>
+                        {dedHint && <div style={{ fontSize: "11px", color: "var(--muted)", marginTop: 2 }}>{dedHint}</div>}
+                      </td>
+                      <td style={{ fontWeight: 600 }}>{taka(restBasic)}</td>
+                      <td style={{ color: allow > 0 ? "#047857" : undefined }}>
+                        <div>{allow > 0 ? `+ ${taka(allow)}` : taka(0)}</div>
+                        {allowHint && <div style={{ fontSize: "11px", color: "var(--muted)", marginTop: 2 }}>{allowHint}</div>}
+                      </td>
+                      <td style={{ fontWeight: 700 }}>{taka(totalSal)}</td>
+                      <td style={{ color: adv > 0 ? "#b45309" : undefined }}>{adv > 0 ? `− ${taka(adv)}` : "—"}</td>
+                      <td><div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}><b style={{ color: "var(--brand)" }}>{taka(netPay)}</b><EditHistoryBadge collectionKey="payroll" recordId={x2.id} label={empName(x2.empId)} /></div></td>
+                      {(canEditMod("payroll") || canDeleteMod("payroll")) && <td><div className="row-actions">
+                        {canEditMod("payroll") && <button className="mini-btn" onClick={() => { setEditPayroll(x2); setPayrollForm(true); }}>{L("সম্পাদনা", "Edit")}</button>}
+                        {canDeleteMod("payroll") && <button className="mini-btn red" onClick={() => patch({ payroll: data.payroll.filter(y => y.id !== x2.id) })}>{L("মুছুন", "Delete")}</button>}
+                      </div></td>}
+                    </tr>);
+                  })}
+                  </tbody></table></div>}
+            </div>
+          );
+        })()}
 
         {mod === "tasks" && <div>
           <h1>{L("অফিসের কাজ", "Office Tasks")}</h1>
