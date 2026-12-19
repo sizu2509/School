@@ -5699,6 +5699,9 @@ function Console({
   const [payPdfBusy, setPayPdfBusy] = useState(false);
   const [empPayPdfId, setEmpPayPdfId] = useState("");
   const [advForm, setAdvForm] = useState(false);
+  const [stmtEmpId, setStmtEmpId] = useState("");
+  const [stmtYear, setStmtYear] = useState("all");
+  const [empAllPdfBusy, setEmpAllPdfBusy] = useState(false);
   const [taskForm, setTaskForm] = useState(false);
   const [expenseForm, setExpenseForm] = useState(false);
   const [expPdfBusy, setExpPdfBusy] = useState(false);
@@ -15748,6 +15751,456 @@ function Console({
             toast(L("বেতন এন্ট্রি মুছে ফেলা হয়েছে", "Payroll entry deleted"));
           };
 
+          const allPayrollArr = Array.isArray(data.payroll) ? data.payroll : [];
+          const stmtYears = Array.from(
+            new Set(
+              allPayrollArr
+                .map(r => (r && /^\d{4}/.test(String(r.month || "")) ? String(r.month).slice(0, 4) : ""))
+                .filter(Boolean)
+            )
+          ).sort();
+          const stmtRows = stmtEmpId
+            ? allPayrollArr
+                .filter(r => r && String(r.empId || "") === String(stmtEmpId))
+                .filter(r => stmtYear === "all" || String(r.month || "").startsWith(stmtYear))
+                .slice()
+                .sort((a, b) => String(a.month || "").localeCompare(String(b.month || "")))
+            : [];
+
+          const downloadEmpAllMonthsPdf = async () => {
+            if (typeof window !== "undefined" && window.__SCHOOL_SITE_LOCKED__) {
+              window.__SCHOOL_SITE_LOCKED_NOTIFY__?.("download");
+              return;
+            }
+            if (empAllPdfBusy || !stmtEmpId || stmtRows.length === 0) return;
+            setEmpAllPdfBusy(true);
+            let offscreenHost = null;
+            try {
+              if (document.fonts && document.fonts.ready) {
+                await Promise.race([
+                  document.fonts.ready.catch(() => {}),
+                  new Promise(resolve => setTimeout(resolve, 1000)),
+                ]);
+              }
+              const [{ jsPDF }, { default: html2canvas }] = await Promise.all([
+                import("jspdf"),
+                import("html2canvas"),
+              ]);
+
+              const toInlineDataUrl = async src => {
+                if (!src || String(src).startsWith("data:")) return src || "";
+                try {
+                  const res = await fetch(src, { credentials: "same-origin" });
+                  if (!res.ok) return "";
+                  const blob = await res.blob();
+                  return await new Promise(resolve => {
+                    const fr = new FileReader();
+                    fr.onload = () => resolve(typeof fr.result === "string" ? fr.result : "");
+                    fr.onerror = () => resolve("");
+                    fr.readAsDataURL(blob);
+                  });
+                } catch {
+                  return "";
+                }
+              };
+
+              const rawLogo = safeAssetUrl(S.headerLogo || S.idLogo || "");
+              const rawSig = safeAssetUrl(S.principalSignature || "");
+              const [logoUrl, sigUrl] = await Promise.all([
+                toInlineDataUrl(rawLogo),
+                toInlineDataUrl(rawSig),
+              ]);
+
+              const empObj = (data.employees || []).find(e => e.id === stmtEmpId);
+              const eName = empObj?.name || empName(stmtEmpId);
+              const eRole = empObj?.designation || empObj?.role || "";
+              const eDept = empObj?.dept || "";
+              const ePhone = empObj?.phone || "";
+              const periodLabel = stmtYear === "all"
+                ? L("সকল মাস (সম্পূর্ণ বিবরণী)", "All Months (Complete History)")
+                : `${L("বছর:", "Year:")} ${fmtNum(stmtYear, lang)}`;
+
+              const fmtMonthLabel = mStr => {
+                if (/^\d{4}-\d{2}$/.test(String(mStr || ""))) {
+                  const [yy, mm] = String(mStr).split("-");
+                  const dt = new Date(Number(yy), Number(mm) - 1, 1);
+                  const mName = dt.toLocaleString(lang === "en" ? "en-US" : "bn-BD", { month: "long" });
+                  return `${mName} ${fmtNum(yy, lang)}`;
+                }
+                return mStr || "—";
+              };
+
+              const totBasic = stmtRows.reduce((s, r) => s + (+r.basic || 0), 0);
+              const totDed = stmtRows.reduce((s, r) => s + (+r.deduction || 0), 0);
+              const totRestBasic = totBasic - totDed;
+              const totAllow = stmtRows.reduce((s, r) => s + (+r.allowance || 0), 0);
+              const totTotalSal = totRestBasic + totAllow;
+              const totAdv = stmtRows.reduce((s, r) => s + (+r.advanceSalary || 0), 0);
+              const totNet = totTotalSal - totAdv;
+
+              const empPendingAdvs = allAdvances.filter(
+                a =>
+                  a &&
+                  String(a.empId || "") === String(stmtEmpId) &&
+                  a.status !== "deducted" &&
+                  (stmtYear === "all" || String(a.month || "").startsWith(stmtYear))
+              );
+              const empPendingAdvSum = empPendingAdvs.reduce((s, a) => s + (+a.amount || 0), 0);
+
+              const genDateStr = todayStr(curYr);
+              const pages = [];
+              const firstCap = 11;
+              const nextCap = 15;
+              if (stmtRows.length <= firstCap) {
+                pages.push(stmtRows);
+              } else {
+                pages.push(stmtRows.slice(0, firstCap));
+                for (let i = firstCap; i < stmtRows.length; i += nextCap) {
+                  pages.push(stmtRows.slice(i, i + nextCap));
+                }
+              }
+
+              offscreenHost = document.createElement("div");
+              offscreenHost.style.position = "fixed";
+              offscreenHost.style.left = "-99999px";
+              offscreenHost.style.top = "0";
+              offscreenHost.style.width = "1123px";
+              offscreenHost.style.background = "#ffffff";
+              offscreenHost.style.pointerEvents = "none";
+              offscreenHost.style.zIndex = "-1";
+              document.body.appendChild(offscreenHost);
+
+              const makeEl = (tag, styles = {}, text = "") => {
+                const node = document.createElement(tag);
+                Object.assign(node.style, styles);
+                if (text !== undefined && text !== null && text !== "") node.textContent = String(text);
+                return node;
+              };
+
+              const pdf = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4", compress: true });
+              let rowCounter = 0;
+
+              for (let pIdx = 0; pIdx < pages.length; pIdx++) {
+                const chunk = pages[pIdx];
+                const isFirst = pIdx === 0;
+                const isLast = pIdx === pages.length - 1;
+                offscreenHost.replaceChildren();
+
+                const pageEl = makeEl("div", {
+                  width: "1123px",
+                  minHeight: "790px",
+                  boxSizing: "border-box",
+                  padding: "22px 26px 20px",
+                  background: "#ffffff",
+                  color: "#0f172a",
+                  fontFamily: "'Hind Siliguri', 'Noto Sans Bengali', system-ui, -apple-system, sans-serif",
+                  display: "flex",
+                  flexDirection: "column",
+                  justifyContent: "space-between",
+                });
+
+                const topWrap = makeEl("div");
+                if (isFirst) {
+                  const hdr = makeEl("div", {
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: "16px",
+                    borderBottom: "2.5px solid #0b5ed7",
+                    paddingBottom: "10px",
+                    marginBottom: "10px",
+                  });
+                  const brandLeft = makeEl("div", { display: "flex", alignItems: "center", gap: "12px" });
+                  if (logoUrl) {
+                    const img = document.createElement("img");
+                    img.src = logoUrl;
+                    img.alt = S.name || "Logo";
+                    Object.assign(img.style, { width: "52px", height: "52px", objectFit: "contain", borderRadius: "10px", border: "1px solid #e2e8f0", padding: "3px" });
+                    brandLeft.appendChild(img);
+                  }
+                  const titleBox = makeEl("div");
+                  titleBox.appendChild(makeEl("div", { fontSize: "21px", fontWeight: "800", color: "#0b3a82", lineHeight: "1.2" }, S.name || L("আদর্শ স্কুল", "Ideal School")));
+                  if (S.motto || S.address) {
+                    titleBox.appendChild(makeEl("div", { fontSize: "11.5px", color: "#475569", marginTop: "2px" }, [S.motto, S.address].filter(Boolean).join(" · ")));
+                  }
+                  brandLeft.appendChild(titleBox);
+                  hdr.appendChild(brandLeft);
+
+                  const badgeBox = makeEl("div", { textAlign: "right" });
+                  badgeBox.appendChild(makeEl("div", {
+                    display: "inline-block",
+                    padding: "4px 12px",
+                    borderRadius: "8px",
+                    background: "#eff6ff",
+                    border: "1px solid #bfdbfe",
+                    color: "#1d4ed8",
+                    fontSize: "12.5px",
+                    fontWeight: "800",
+                  }, L("কর্মীর সকল মাসের বেতন বিবরণী", "ALL-MONTHS SALARY STATEMENT")));
+                  badgeBox.appendChild(makeEl("div", { fontSize: "11.5px", color: "#334155", marginTop: "4px", fontWeight: "700" }, periodLabel));
+                  hdr.appendChild(badgeBox);
+                  topWrap.appendChild(hdr);
+
+                  const empStrip = makeEl("div", {
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    gap: "12px",
+                    flexWrap: "wrap",
+                    background: "#f8fafc",
+                    border: "1px solid #cbd5e1",
+                    borderRadius: "9px",
+                    padding: "8px 14px",
+                    marginBottom: "10px",
+                    fontSize: "12.5px",
+                  });
+                  const empMeta = [eName, eRole, eDept, ePhone ? fmtNum(ePhone, lang) : ""].filter(Boolean).join("  ·  ");
+                  empStrip.appendChild(makeEl("div", { fontWeight: "800", color: "#0b3a82" }, `${L("কর্মী:", "Employee:")} ${empMeta}`));
+                  empStrip.appendChild(makeEl("div", { fontWeight: "700", color: "#334155" }, `${L("মোট মাস:", "Total Months:")} ${fmtNum(stmtRows.length, lang)}${empObj?.salary ? `  ·  ${L("নির্ধারিত মূল বেতন:", "Default Basic:")} ${taka(empObj.salary)}` : ""}`));
+                  topWrap.appendChild(empStrip);
+
+                  const metaRow = makeEl("div", {
+                    display: "grid",
+                    gridTemplateColumns: "repeat(6, minmax(0, 1fr))",
+                    gap: "8px",
+                    marginBottom: "10px",
+                  });
+                  const metaItems = [
+                    [L("মোট মাস", "Months"), fmtNum(stmtRows.length, lang), "#f1f5f9", "#0f172a", "#cbd5e1"],
+                    [L("মোট মূল বেতন", "Total Basic"), taka(totBasic), "#f8fafc", "#0f172a", "#cbd5e1"],
+                    [L("মোট কর্তন", "Total Deduction"), taka(totDed), "#fef2f2", "#b91c1c", "#fecaca"],
+                    [L("মোট ভাতা", "Total Allowance"), taka(totAllow), "#ecfdf5", "#047857", "#a7f3d0"],
+                    [L("মোট অগ্রিম", "Total Advance"), taka(totAdv), "#fffbeb", "#b45309", "#fde68a"],
+                    [L("সর্বমোট নিট বেতন", "Total Net Paid"), taka(totNet), "#eff6ff", "#1d4ed8", "#93c5fd"],
+                  ];
+                  metaItems.forEach(([lbl, val, bg, clr, bdr]) => {
+                    const card = makeEl("div", {
+                      background: bg,
+                      border: `1px solid ${bdr}`,
+                      borderRadius: "8px",
+                      padding: "6px 9px",
+                    });
+                    card.appendChild(makeEl("div", { fontSize: "10px", color: "#475569", fontWeight: "700" }, lbl));
+                    card.appendChild(makeEl("div", { fontSize: "13px", color: clr, fontWeight: "800", marginTop: "2px" }, val));
+                    metaRow.appendChild(card);
+                  });
+                  topWrap.appendChild(metaRow);
+                } else {
+                  const contHdr = makeEl("div", {
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    borderBottom: "1.5px solid #cbd5e1",
+                    paddingBottom: "7px",
+                    marginBottom: "10px",
+                    fontSize: "12px",
+                    color: "#334155",
+                    fontWeight: "700",
+                  });
+                  contHdr.appendChild(makeEl("span", {}, `${S.name || ""} — ${eName} (${L("সকল মাসের বেতন বিবরণী", "All-Months Salary Statement")})`));
+                  contHdr.appendChild(makeEl("span", {}, periodLabel));
+                  topWrap.appendChild(contHdr);
+                }
+
+                const table = makeEl("table", {
+                  width: "100%",
+                  borderCollapse: "collapse",
+                  fontSize: "10.8px",
+                  tableLayout: "fixed",
+                });
+                const thead = makeEl("thead");
+                const trHead = makeEl("tr", { background: "#0b3a82", color: "#ffffff" });
+                const cols = lang === "en"
+                  ? ["SL", "Month", "Basic Salary", "Deduction (%)", "Rest Basic", "Allowance (% & ৳)", "Total Salary", "Advance", "Net Payable"]
+                  : ["ক্রমিক", "মাস", "মূল বেতন", "কর্তন (%)", "অবশিষ্ট মূল", "ভাতা (% ও ৳)", "মোট বেতন", "অগ্রিম", "নিট বেতন"];
+                const colWidths = ["42px", "130px", "96px", "132px", "96px", "235px", "102px", "96px", "112px"];
+                cols.forEach((cTitle, ci) => {
+                  trHead.appendChild(makeEl("th", {
+                    padding: "7px 6px",
+                    textAlign: ci === 0 ? "center" : (ci === 1 || ci === 3 || ci === 5 ? "left" : "right"),
+                    border: "1px solid #0b3a82",
+                    fontWeight: "700",
+                    width: colWidths[ci],
+                  }, cTitle));
+                });
+                thead.appendChild(trHead);
+                table.appendChild(thead);
+
+                const tbody = makeEl("tbody");
+                chunk.forEach((x2, idxInPage) => {
+                  rowCounter += 1;
+                  const basic = +x2.basic || 0;
+                  const ded = +x2.deduction || 0;
+                  const allow = +x2.allowance || 0;
+                  const adv = +x2.advanceSalary || 0;
+                  const restBasic = basic - ded;
+                  const totalSal = restBasic + allow;
+                  const netPay = totalSal - adv;
+                  const dedHint = buildDedHint(x2);
+                  const allowHint = buildAllowHint(x2);
+
+                  const tr = makeEl("tr", { background: idxInPage % 2 === 1 ? "#f8fafc" : "#ffffff" });
+                  const cellBase = {
+                    padding: "6px 6px",
+                    border: "1px solid #cbd5e1",
+                    verticalAlign: "middle",
+                    lineHeight: "1.3",
+                    wordBreak: "break-word",
+                  };
+                  tr.appendChild(makeEl("td", { ...cellBase, textAlign: "center", fontWeight: "700" }, fmtNum(rowCounter, lang)));
+                  tr.appendChild(makeEl("td", { ...cellBase, fontWeight: "800", color: "#0f172a" }, fmtMonthLabel(x2.month)));
+                  tr.appendChild(makeEl("td", { ...cellBase, textAlign: "right", fontWeight: "600" }, taka(basic)));
+
+                  const dedCell = makeEl("td", { ...cellBase, textAlign: "left" });
+                  dedCell.appendChild(makeEl("div", { fontWeight: "700", color: ded > 0 ? "#b91c1c" : "#64748b", textAlign: "right" }, ded > 0 ? `− ${taka(ded)}` : taka(0)));
+                  if (dedHint) dedCell.appendChild(makeEl("div", { fontSize: "9.2px", color: "#475569", marginTop: "2px" }, dedHint));
+                  tr.appendChild(dedCell);
+
+                  tr.appendChild(makeEl("td", { ...cellBase, textAlign: "right", fontWeight: "600" }, taka(restBasic)));
+
+                  const allowCell = makeEl("td", { ...cellBase, textAlign: "left" });
+                  allowCell.appendChild(makeEl("div", { fontWeight: "700", color: allow > 0 ? "#047857" : "#64748b", textAlign: "right" }, allow > 0 ? `+ ${taka(allow)}` : taka(0)));
+                  if (allowHint) allowCell.appendChild(makeEl("div", { fontSize: "9.2px", color: "#475569", marginTop: "2px" }, allowHint));
+                  tr.appendChild(allowCell);
+
+                  tr.appendChild(makeEl("td", { ...cellBase, textAlign: "right", fontWeight: "700" }, taka(totalSal)));
+                  tr.appendChild(makeEl("td", { ...cellBase, textAlign: "right", fontWeight: "700", color: adv > 0 ? "#b45309" : "#64748b" }, adv > 0 ? `− ${taka(adv)}` : "—"));
+                  tr.appendChild(makeEl("td", { ...cellBase, textAlign: "right", fontWeight: "800", color: "#1d4ed8", background: "#eff6ff" }, taka(netPay)));
+                  tbody.appendChild(tr);
+                });
+
+                if (isLast) {
+                  const totalRow = makeEl("tr", { background: "#e2e8f0", fontWeight: "800" });
+                  const totBase = {
+                    padding: "7px 6px",
+                    border: "1px solid #94a3b8",
+                    color: "#0b3a82",
+                    textAlign: "right",
+                  };
+                  const lblCell = makeEl("td", { ...totBase, textAlign: "right" }, `${L("সর্বমোট", "Grand Total")} (${fmtNum(stmtRows.length, lang)} ${L("মাস", "mo")})`);
+                  lblCell.colSpan = 2;
+                  totalRow.appendChild(lblCell);
+                  totalRow.appendChild(makeEl("td", totBase, taka(totBasic)));
+                  totalRow.appendChild(makeEl("td", { ...totBase, color: "#b91c1c" }, totDed > 0 ? `− ${taka(totDed)}` : taka(0)));
+                  totalRow.appendChild(makeEl("td", totBase, taka(totRestBasic)));
+                  totalRow.appendChild(makeEl("td", { ...totBase, color: "#047857" }, totAllow > 0 ? `+ ${taka(totAllow)}` : taka(0)));
+                  totalRow.appendChild(makeEl("td", totBase, taka(totTotalSal)));
+                  totalRow.appendChild(makeEl("td", { ...totBase, color: "#b45309" }, totAdv > 0 ? `− ${taka(totAdv)}` : "—"));
+                  totalRow.appendChild(makeEl("td", { ...totBase, background: "#dbeafe", color: "#1e40af" }, taka(totNet)));
+                  tbody.appendChild(totalRow);
+                }
+
+                table.appendChild(tbody);
+                topWrap.appendChild(table);
+
+                if (isLast && empPendingAdvs.length > 0) {
+                  const advWarn = makeEl("div", {
+                    marginTop: "10px",
+                    padding: "8px 12px",
+                    background: "#fffbeb",
+                    border: "1px solid #fde68a",
+                    borderRadius: "8px",
+                    fontSize: "11px",
+                    color: "#92400e",
+                    fontWeight: "700",
+                  }, `${L("বকেয়া অগ্রিম বেতন (এখনও বেতন থেকে কর্তন হয়নি):", "Pending Advance Salary (not yet deducted in Payroll):")} ${taka(empPendingAdvSum)} (${fmtNum(empPendingAdvs.length, lang)})`);
+                  topWrap.appendChild(advWarn);
+                }
+
+                pageEl.appendChild(topWrap);
+
+                const footer = makeEl("div", { marginTop: "14px" });
+                if (isLast) {
+                  const sigRow = makeEl("div", {
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "flex-end",
+                    paddingTop: "22px",
+                    marginBottom: "8px",
+                  });
+                  const empSig = makeEl("div", { textAlign: "center", width: "210px" });
+                  empSig.appendChild(makeEl("div", { borderTop: "1px solid #475569", paddingTop: "4px", fontSize: "11.5px", fontWeight: "700", color: "#334155" }, L("কর্মীর স্বাক্ষর", "Employee Signature")));
+                  sigRow.appendChild(empSig);
+
+                  const accSig = makeEl("div", { textAlign: "center", width: "210px" });
+                  accSig.appendChild(makeEl("div", { borderTop: "1px solid #475569", paddingTop: "4px", fontSize: "11.5px", fontWeight: "700", color: "#334155" }, L("হিসাবরক্ষকের স্বাক্ষর", "Accountant Signature")));
+                  sigRow.appendChild(accSig);
+
+                  const prinSig = makeEl("div", { textAlign: "center", width: "210px" });
+                  if (sigUrl) {
+                    const simg = document.createElement("img");
+                    simg.src = sigUrl;
+                    simg.alt = "Signature";
+                    Object.assign(simg.style, { maxHeight: "34px", objectFit: "contain", marginBottom: "2px" });
+                    prinSig.appendChild(simg);
+                  }
+                  prinSig.appendChild(makeEl("div", { borderTop: "1px solid #475569", paddingTop: "4px", fontSize: "11.5px", fontWeight: "700", color: "#334155" }, L("প্রধান শিক্ষকের স্বাক্ষর", "Principal Signature")));
+                  sigRow.appendChild(prinSig);
+                  footer.appendChild(sigRow);
+                }
+
+                const pageMeta = makeEl("div", {
+                  display: "flex",
+                  justifyContent: "space-between",
+                  fontSize: "10.5px",
+                  color: "#64748b",
+                  borderTop: "1px solid #e2e8f0",
+                  paddingTop: "5px",
+                });
+                pageMeta.appendChild(makeEl("span", {}, `${L("প্রস্তুতকৃত:", "Generated:")} ${fmtDate(genDateStr, lang)}`));
+                pageMeta.appendChild(makeEl("span", {}, `${L("পৃষ্ঠা", "Page")} ${fmtNum(pIdx + 1, lang)} / ${fmtNum(pages.length, lang)}`));
+                footer.appendChild(pageMeta);
+                pageEl.appendChild(footer);
+
+                offscreenHost.appendChild(pageEl);
+                await new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 40)));
+
+                const canvas = await html2canvas(pageEl, {
+                  scale: 2,
+                  useCORS: true,
+                  allowTaint: false,
+                  backgroundColor: "#ffffff",
+                  width: 1123,
+                  height: pageEl.scrollHeight,
+                  windowWidth: 1123,
+                  logging: false,
+                });
+
+                if (pIdx > 0) pdf.addPage("a4", "landscape");
+                const marginX = 5;
+                const marginY = 5;
+                const maxW = 297 - marginX * 2;
+                const maxH = 210 - marginY * 2;
+                const scale = Math.min(maxW / canvas.width, maxH / canvas.height);
+                const renderW = canvas.width * scale;
+                const renderH = canvas.height * scale;
+                const offsetX = (297 - renderW) / 2;
+                pdf.addImage(canvas.toDataURL("image/jpeg", 0.96), "JPEG", offsetX, marginY, renderW, renderH, undefined, "FAST");
+              }
+
+              const safeEmp = String(eName || "employee").replace(/[^\w\u0980-\u09FF-]+/g, "-").replace(/^-+|-+$/g, "");
+              const fileName = `salary-all-months-${safeEmp}-${stmtYear}.pdf`;
+              const pdfBlob = pdf.output("blob");
+              const blobUrl = URL.createObjectURL(pdfBlob);
+              const link = document.createElement("a");
+              link.href = blobUrl;
+              link.download = fileName;
+              document.body.appendChild(link);
+              link.click();
+              link.remove();
+              setTimeout(() => URL.revokeObjectURL(blobUrl), 15000);
+              toast(L(`${eName}-এর সব মাসের বেতন বিবরণী PDF ডাউনলোড হয়েছে`, `${eName}'s all-months salary statement PDF downloaded`));
+            } catch (err) {
+              console.error("Employee All-Months Payroll PDF error:", err);
+              toast(L("সব মাসের বেতন PDF তৈরি করতে সমস্যা হয়েছে", "Failed to generate all-months salary PDF"), true);
+            } finally {
+              if (offscreenHost && offscreenHost.parentNode) {
+                offscreenHost.parentNode.removeChild(offscreenHost);
+              }
+              setEmpAllPdfBusy(false);
+            }
+          };
+
           return (
             <div>
               <h1>{L("বেতন / পেরোল", "Payroll")}</h1>
@@ -15774,6 +16227,57 @@ function Console({
                   </button>
                 )}
                 {canEditMod("payroll") && <button className="btn btn-brand" onClick={() => { setEditPayroll(null); setPayrollForm(true); }}>{L("+ বেতন এন্ট্রি", "+ Add Payroll")}</button>}
+              </div>
+
+              {/* Employee All-Months Salary Statement PDF Bar */}
+              <div className="card" style={{ marginBottom: 14, padding: "10px 14px", display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+                <b style={{ fontSize: "13.5px", color: "var(--ink)" }}>
+                  📊 {L("কর্মীর সকল মাসের বেতন বিবরণী (All Months):", "Employee All-Months Statement:")}
+                </b>
+                <select
+                  value={stmtEmpId}
+                  onChange={e => setStmtEmpId(e.target.value)}
+                  style={{ maxWidth: 230, minWidth: 170 }}
+                >
+                  <option value="">{L("— কর্মী নির্বাচন করুন —", "— Select Employee —")}</option>
+                  {(data.employees || []).map(emp => (
+                    <option key={emp.id} value={emp.id}>
+                      {emp.name}
+                    </option>
+                  ))}
+                </select>
+                {stmtYears.length > 1 && (
+                  <select
+                    value={stmtYear}
+                    onChange={e => setStmtYear(e.target.value)}
+                    style={{ maxWidth: 140 }}
+                  >
+                    <option value="all">{L("সকল বছর", "All Years")}</option>
+                    {stmtYears.map(yrOpt => (
+                      <option key={yrOpt} value={yrOpt}>
+                        {fmtNum(yrOpt, lang)}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                {stmtEmpId && (
+                  <span className={stmtRows.length > 0 ? "pill pill-info" : "pill pill-warn"}>
+                    {stmtRows.length > 0
+                      ? `${fmtNum(stmtRows.length, lang)} ${L("টি মাসের এন্ট্রি", "months found")}`
+                      : L("কোনো এন্ট্রি নেই", "No entries found")}
+                  </span>
+                )}
+                <span className="sp"></span>
+                <button
+                  type="button"
+                  className="btn btn-brand btn-sm"
+                  disabled={!stmtEmpId || stmtRows.length === 0 || empAllPdfBusy}
+                  onClick={downloadEmpAllMonthsPdf}
+                >
+                  {empAllPdfBusy
+                    ? L("⏳ PDF তৈরি হচ্ছে…", "⏳ Generating PDF…")
+                    : L("📄 সকল মাসের PDF (A4)", "📄 All-Months PDF (A4)")}
+                </button>
               </div>
               {monthPayroll.length === 0
                 ? <div className="card empty"><b>{L("এই মাসে বেতন এন্ট্রি নেই", "No Payroll Entries")}</b></div>
