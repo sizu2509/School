@@ -5652,6 +5652,11 @@ function Console({
   const [attSheetType, setAttSheetType] = useState("all");
   const [attSheetQ, setAttSheetQ] = useState("");
   const [attPdfBusy, setAttPdfBusy] = useState(false);
+  const [feeClsFilter, setFeeClsFilter] = useState("সব");
+  const [feeSecFilter, setFeeSecFilter] = useState("সব");
+  const [feeStatusFilter, setFeeStatusFilter] = useState("all");
+  const [feeSearchQ, setFeeSearchQ] = useState("");
+  const [feePdfBusy, setFeePdfBusy] = useState(false);
   const [qrAutoScanPayload, setQrAutoScanPayload] = useState(null);
   const [historyStudentId, setHistoryStudentId] = useState(null);
   const [idCardStudentId, setIdCardStudentId] = useState(null);
@@ -6059,6 +6064,7 @@ function Console({
       if (resClass === removedClass) { setResClass(""); setResSection(""); setResStudent(""); setMarks({}); setCtMarks({}); }
       if (resSheetCls === removedClass) { setResSheetCls("সব"); setResSheetSec("সব"); }
       if (attSheetCls === removedClass) { setAttSheetCls("সব"); setAttSheetSec("সব"); }
+      if (feeClsFilter === removedClass) { setFeeClsFilter("সব"); setFeeSecFilter("সব"); }
       setOpenSecKey(null);
       setSecSubDraft(null);
     } else if (removedClass && removedSection) {
@@ -6070,6 +6076,7 @@ function Console({
       if (resClass === removedClass && resSection === removedSection) { setResSection(""); setResStudent(""); setMarks({}); setCtMarks({}); }
       if (resSheetCls === removedClass && resSheetSec === removedSection) setResSheetSec("সব");
       if (attSheetCls === removedClass && attSheetSec === removedSection) setAttSheetSec("সব");
+      if (feeClsFilter === removedClass && feeSecFilter === removedSection) setFeeSecFilter("সব");
       setOpenSecKey(null);
       setSecSubDraft(null);
     }
@@ -13236,27 +13243,456 @@ function Console({
           </div>;
         })()}
 
-        {mod === "fees" && <div>
-          <h1>{L("ফি ও বকেয়া", "Fees & Dues")}</h1>
-          <div className="toolbar">
-            <span className="pill pill-ok">{L("আদায়:", "Collected:")} {taka(collected)}</span>
-            <span className="pill pill-warn">{L("বকেয়া:", "Due:")} {taka(dues)}</span>
-            <span className="sp"></span>
-            {(isMaster || allowedSet.has("student-costs")) && <button className="btn btn-ghost btn-sm" onClick={() => setMod("student-costs")}>{L("বার্ষিক খরচের হিসাব", "Annual Cost Ledger")}</button>}
-          </div>
-          {data.students.length === 0
-            ? <div className="card empty"><b>{L("শিক্ষার্থী নেই", "No Students")}</b></div>
-            : <div className="table-wrap"><table><thead><tr><th>{L("নাম", "Name")}</th><th>{L("শ্রেণি", "Class")}</th><th>{L("শাখা", "Section")}</th><th>{L("মোট ফি", "Total Fee")}</th><th>{L("জমা", "Paid")}</th><th>{L("বকেয়া", "Due")}</th><th>{L("অ্যাকশন", "Action")}</th></tr></thead><tbody>
-              {data.students.map(x => { const due = (+x.payable || 0) - (+x.paid || 0); return (
-                <tr key={x.id}><td><b>{x.name}</b></td><td>{tClass(x.cls, lang)}</td><td>{tSection(x.section, lang)}</td><td>{taka(x.payable)}</td><td>{taka(x.paid)}</td>
-                <td>{due > 0 ? <span className="pill pill-warn">{taka(due)}</span> : <span className="pill pill-ok">{L("পরিশোধিত", "Paid")}</span>}</td>
-                <td><div className="row-actions">
-                  {canEditMod("fees") && <button className="mini-btn" onClick={() => openCollectFeeModal(x)}>{L("ফি জমা নিন", "Collect Fee")}</button>}
-                  <button className="mini-btn" onClick={() => setHistoryStudentId(x.id)}>{L("হিস্টোরি", "History")}</button>
-                  <EditHistoryBadge collectionKey="students" recordId={x.id} label={x.name} />
-                </div></td></tr>); })}
-              </tbody></table></div>}
-        </div>}
+        {mod === "fees" && (() => {
+          const allFeeStudents = (data.students || []).slice();
+          const clsOrder = classOptionsOf(data);
+          const feeClassOpts = Array.from(new Set([...clsOrder, ...allFeeStudents.map(st => st.cls).filter(Boolean)]));
+          const feeSectionSet = new Set();
+          if (feeClsFilter !== "সব") {
+            const clsObj = (data.classes || []).find(c => c && c.name === feeClsFilter);
+            if (clsObj) {
+              normalizeClassSections(clsObj).forEach(sec => {
+                if (sec?.name) feeSectionSet.add(sec.name);
+              });
+            }
+            allFeeStudents
+              .filter(st => st.cls === feeClsFilter)
+              .forEach(st => feeSectionSet.add(st.section || "ক"));
+          } else {
+            allFeeStudents.forEach(st => feeSectionSet.add(st.section || "ক"));
+          }
+          const feeSections = Array.from(feeSectionSet).filter(Boolean);
+          const fq = feeSearchQ.trim().toLowerCase();
+
+          const filteredFeeStudents = allFeeStudents
+            .filter(x => {
+              const secName = x.section || "ক";
+              const due = Math.max(0, (+x.payable || 0) - (+x.paid || 0));
+              if (feeClsFilter !== "সব" && x.cls !== feeClsFilter) return false;
+              if (feeSecFilter !== "সব" && secName !== feeSecFilter) return false;
+              if (feeStatusFilter === "due" && due <= 0) return false;
+              if (feeStatusFilter === "paid" && due > 0) return false;
+              if (fq) {
+                const hay = `${x.name || ""} ${x.roll || ""} ${x.id || ""} ${x.guardian || ""} ${x.phone || ""}`.toLowerCase();
+                if (!hay.includes(fq)) return false;
+              }
+              return true;
+            })
+            .sort((a, b) => {
+              const idxA = clsOrder.indexOf(a.cls);
+              const idxB = clsOrder.indexOf(b.cls);
+              const clsDiff = (idxA === -1 ? 999 : idxA) - (idxB === -1 ? 999 : idxB);
+              if (clsDiff !== 0) return clsDiff;
+              const secDiff = String(a.section || "ক").localeCompare(String(b.section || "ক"));
+              if (secDiff !== 0) return secDiff;
+              return (+a.roll || 0) - (+b.roll || 0);
+            });
+
+          const fTotalPayable = filteredFeeStudents.reduce((s, x) => s + (+x.payable || 0), 0);
+          const fTotalPaid = filteredFeeStudents.reduce((s, x) => s + (+x.paid || 0), 0);
+          const fTotalDue = filteredFeeStudents.reduce((s, x) => s + Math.max(0, (+x.payable || 0) - (+x.paid || 0)), 0);
+
+          const downloadFeesPdf = async () => {
+            if (feePdfBusy || filteredFeeStudents.length === 0) return;
+            setFeePdfBusy(true);
+            let offscreenHost = null;
+            try {
+              if (document.fonts && document.fonts.ready) {
+                await Promise.race([
+                  document.fonts.ready.catch(() => {}),
+                  new Promise(resolve => setTimeout(resolve, 1000)),
+                ]);
+              }
+              const [{ jsPDF }, { default: html2canvas }] = await Promise.all([
+                import("jspdf"),
+                import("html2canvas"),
+              ]);
+
+              const toInlineDataUrl = async src => {
+                if (!src || String(src).startsWith("data:")) return src || "";
+                try {
+                  const res = await fetch(src, { credentials: "same-origin" });
+                  if (!res.ok) return "";
+                  const blob = await res.blob();
+                  return await new Promise(resolve => {
+                    const fr = new FileReader();
+                    fr.onload = () => resolve(typeof fr.result === "string" ? fr.result : "");
+                    fr.onerror = () => resolve("");
+                    fr.readAsDataURL(blob);
+                  });
+                } catch {
+                  return "";
+                }
+              };
+
+              const rawLogo = safeAssetUrl(S.headerLogo || S.idLogo || "");
+              const rawSig = safeAssetUrl(S.principalSignature || "");
+              const [logoUrl, sigUrl] = await Promise.all([
+                toInlineDataUrl(rawLogo),
+                toInlineDataUrl(rawSig),
+              ]);
+
+              const clsLabel = feeClsFilter === "সব" ? L("সকল শ্রেণি", "All Classes") : tClass(feeClsFilter, lang);
+              const secLabel = feeSecFilter === "সব" ? L("সকল শাখা", "All Sections") : tSection(feeSecFilter, lang);
+              const statusLabel = feeStatusFilter === "due"
+                ? L("শুধু বকেয়া", "Due Only")
+                : feeStatusFilter === "paid"
+                  ? L("শুধু পরিশোধিত", "Paid Only")
+                  : L("সকল শিক্ষার্থী", "All Students");
+              const genDateStr = todayStr(curYr);
+
+              const pages = [];
+              const firstCap = 20;
+              const nextCap = 25;
+              if (filteredFeeStudents.length <= firstCap) {
+                pages.push(filteredFeeStudents);
+              } else {
+                pages.push(filteredFeeStudents.slice(0, firstCap));
+                for (let i = firstCap; i < filteredFeeStudents.length; i += nextCap) {
+                  pages.push(filteredFeeStudents.slice(i, i + nextCap));
+                }
+              }
+
+              offscreenHost = document.createElement("div");
+              offscreenHost.style.position = "fixed";
+              offscreenHost.style.left = "-99999px";
+              offscreenHost.style.top = "0";
+              offscreenHost.style.width = "794px";
+              offscreenHost.style.background = "#ffffff";
+              offscreenHost.style.pointerEvents = "none";
+              offscreenHost.style.zIndex = "-1";
+              document.body.appendChild(offscreenHost);
+
+              const makeEl = (tag, styles = {}, text = "") => {
+                const node = document.createElement(tag);
+                Object.assign(node.style, styles);
+                if (text !== undefined && text !== null && text !== "") node.textContent = String(text);
+                return node;
+              };
+
+              const pdf = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4", compress: true });
+              let rowCounter = 0;
+
+              for (let pIdx = 0; pIdx < pages.length; pIdx++) {
+                const chunk = pages[pIdx];
+                const isFirst = pIdx === 0;
+                const isLast = pIdx === pages.length - 1;
+                offscreenHost.replaceChildren();
+
+                const pageEl = makeEl("div", {
+                  width: "794px",
+                  minHeight: "1120px",
+                  boxSizing: "border-box",
+                  padding: "24px 28px 22px",
+                  background: "#ffffff",
+                  color: "#0f172a",
+                  fontFamily: "'Hind Siliguri', 'Noto Sans Bengali', system-ui, -apple-system, sans-serif",
+                  display: "flex",
+                  flexDirection: "column",
+                  justifyContent: "space-between",
+                });
+
+                const topWrap = makeEl("div");
+                if (isFirst) {
+                  const hdr = makeEl("div", {
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: "14px",
+                    borderBottom: "2.5px solid #0b5ed7",
+                    paddingBottom: "12px",
+                    marginBottom: "12px",
+                  });
+                  const brandLeft = makeEl("div", { display: "flex", alignItems: "center", gap: "12px" });
+                  if (logoUrl) {
+                    const img = document.createElement("img");
+                    img.src = logoUrl;
+                    img.alt = S.name || "Logo";
+                    Object.assign(img.style, { width: "54px", height: "54px", objectFit: "contain", borderRadius: "10px", border: "1px solid #e2e8f0", padding: "3px" });
+                    brandLeft.appendChild(img);
+                  }
+                  const titleBox = makeEl("div");
+                  titleBox.appendChild(makeEl("div", { fontSize: "20px", fontWeight: "800", color: "#0b3a82", lineHeight: "1.2" }, S.name || L("আদর্শ স্কুল", "Ideal School")));
+                  if (S.motto || S.address) {
+                    titleBox.appendChild(makeEl("div", { fontSize: "11.5px", color: "#475569", marginTop: "2px" }, [S.motto, S.address].filter(Boolean).join(" · ")));
+                  }
+                  brandLeft.appendChild(titleBox);
+                  hdr.appendChild(brandLeft);
+
+                  const badgeBox = makeEl("div", { textAlign: "right" });
+                  badgeBox.appendChild(makeEl("div", {
+                    display: "inline-block",
+                    padding: "4px 10px",
+                    borderRadius: "8px",
+                    background: "#fffbeb",
+                    border: "1px solid #fde68a",
+                    color: "#b45309",
+                    fontSize: "12px",
+                    fontWeight: "800",
+                  }, L("ফি ও বকেয়া শিট", "FEES & DUES SHEET")));
+                  badgeBox.appendChild(makeEl("div", { fontSize: "11.5px", color: "#334155", marginTop: "4px", fontWeight: "600" }, `${L("শিক্ষাবর্ষ:", "Year:")} ${fmtYear(curYr, lang)} · ${statusLabel}`));
+                  hdr.appendChild(badgeBox);
+                  topWrap.appendChild(hdr);
+
+                  const metaRow = makeEl("div", {
+                    display: "grid",
+                    gridTemplateColumns: "repeat(5, minmax(0, 1fr))",
+                    gap: "8px",
+                    marginBottom: "12px",
+                  });
+                  const metaItems = [
+                    [L("শ্রেণি ও শাখা", "Class & Sec"), `${clsLabel} · ${secLabel}`, "#f8fafc", "#0f172a", "#cbd5e1"],
+                    [L("মোট শিক্ষার্থী", "Students"), fmtNum(filteredFeeStudents.length, lang), "#f1f5f9", "#0f172a", "#cbd5e1"],
+                    [L("মোট ফি", "Total Fee"), taka(fTotalPayable), "#eff6ff", "#1d4ed8", "#bfdbfe"],
+                    [L("মোট আদায়", "Collected"), taka(fTotalPaid), "#ecfdf5", "#047857", "#a7f3d0"],
+                    [L("মোট বকেয়া", "Total Due"), taka(fTotalDue), "#fef2f2", "#b91c1c", "#fecaca"],
+                  ];
+                  metaItems.forEach(([lbl, val, bg, clr, bdr]) => {
+                    const card = makeEl("div", {
+                      background: bg,
+                      border: `1px solid ${bdr}`,
+                      borderRadius: "8px",
+                      padding: "6px 9px",
+                    });
+                    card.appendChild(makeEl("div", { fontSize: "10.5px", color: "#475569", fontWeight: "600" }, lbl));
+                    card.appendChild(makeEl("div", { fontSize: "12.5px", color: clr, fontWeight: "800", marginTop: "2px" }, val));
+                    metaRow.appendChild(card);
+                  });
+                  topWrap.appendChild(metaRow);
+                } else {
+                  const contHdr = makeEl("div", {
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    borderBottom: "1.5px solid #cbd5e1",
+                    paddingBottom: "8px",
+                    marginBottom: "10px",
+                    fontSize: "12px",
+                    color: "#334155",
+                    fontWeight: "700",
+                  });
+                  contHdr.appendChild(makeEl("span", {}, `${S.name || ""} — ${L("ফি ও বকেয়া শিট", "Fees & Dues Sheet")}`));
+                  contHdr.appendChild(makeEl("span", {}, `${fmtYear(curYr, lang)} · ${clsLabel} (${secLabel})`));
+                  topWrap.appendChild(contHdr);
+                }
+
+                const table = makeEl("table", {
+                  width: "100%",
+                  borderCollapse: "collapse",
+                  fontSize: "11.5px",
+                });
+                const thead = makeEl("thead");
+                const trHead = makeEl("tr", { background: "#0b3a82", color: "#ffffff" });
+                const cols = lang === "en"
+                  ? ["SL", "Roll", "Student Name", "Class & Section", "Total Fee", "Paid", "Due", "Status"]
+                  : ["ক্রমিক", "রোল", "শিক্ষার্থীর নাম", "শ্রেণি ও শাখা", "মোট ফি", "জমা", "বকেয়া", "অবস্থা"];
+                const colWidths = ["36px", "42px", "186px", "114px", "88px", "88px", "88px", "96px"];
+                cols.forEach((cTitle, ci) => {
+                  trHead.appendChild(makeEl("th", {
+                    padding: "7px 6px",
+                    textAlign: ci <= 1 ? "center" : (ci >= 4 && ci <= 6 ? "right" : "left"),
+                    border: "1px solid #0b3a82",
+                    fontWeight: "700",
+                    width: colWidths[ci],
+                  }, cTitle));
+                });
+                thead.appendChild(trHead);
+                table.appendChild(thead);
+
+                const tbody = makeEl("tbody");
+                chunk.forEach((x, idxInPage) => {
+                  rowCounter += 1;
+                  const payable = +x.payable || 0;
+                  const paid = +x.paid || 0;
+                  const due = Math.max(0, payable - paid);
+                  const tr = makeEl("tr", {
+                    background: idxInPage % 2 === 1 ? "#f8fafc" : "#ffffff",
+                  });
+                  const cellBase = {
+                    padding: "6px 6px",
+                    border: "1px solid #cbd5e1",
+                    verticalAlign: "middle",
+                    lineHeight: "1.3",
+                  };
+                  tr.appendChild(makeEl("td", { ...cellBase, textAlign: "center", fontWeight: "700" }, fmtNum(rowCounter, lang)));
+                  tr.appendChild(makeEl("td", { ...cellBase, textAlign: "center", fontWeight: "800" }, x.roll ? fmtNum(x.roll, lang) : "—"));
+
+                  const nameCell = makeEl("td", { ...cellBase });
+                  nameCell.appendChild(makeEl("div", { fontWeight: "700", color: "#0f172a" }, x.name || ""));
+                  const subMeta = [
+                    x.guardian ? `${L("অভিভাবক:", "Guardian:")} ${x.guardian}` : "",
+                    x.phone ? fmtNum(x.phone, lang) : "",
+                  ].filter(Boolean).join(" · ");
+                  if (subMeta) {
+                    nameCell.appendChild(makeEl("div", { fontSize: "10px", color: "#64748b" }, subMeta));
+                  }
+                  tr.appendChild(nameCell);
+
+                  tr.appendChild(makeEl("td", cellBase, `${tClass(x.cls, lang)} (${tSection(x.section || "ক", lang)})`));
+                  tr.appendChild(makeEl("td", { ...cellBase, textAlign: "right", fontWeight: "600" }, taka(payable)));
+                  tr.appendChild(makeEl("td", { ...cellBase, textAlign: "right", fontWeight: "700", color: "#047857" }, taka(paid)));
+                  tr.appendChild(makeEl("td", { ...cellBase, textAlign: "right", fontWeight: "800", color: due > 0 ? "#b91c1c" : "#64748b" }, due > 0 ? taka(due) : "—"));
+                  tr.appendChild(makeEl("td", {
+                    ...cellBase,
+                    textAlign: "center",
+                    fontWeight: "800",
+                    color: due > 0 ? "#b45309" : "#047857",
+                  }, due > 0 ? L("বকেয়া", "Due") : L("পরিশোধিত", "Paid")));
+                  tbody.appendChild(tr);
+                });
+
+                if (isLast) {
+                  const totalRow = makeEl("tr", { background: "#eff6ff", fontWeight: "800" });
+                  const totBase = {
+                    padding: "7px 6px",
+                    border: "1px solid #94a3b8",
+                    color: "#0b3a82",
+                  };
+                  const lblCell = makeEl("td", { ...totBase, textAlign: "right" }, `${L("সর্বমোট", "Grand Total")} (${fmtNum(filteredFeeStudents.length, lang)} ${L("জন", "")})`);
+                  lblCell.colSpan = 4;
+                  totalRow.appendChild(lblCell);
+                  totalRow.appendChild(makeEl("td", { ...totBase, textAlign: "right" }, taka(fTotalPayable)));
+                  totalRow.appendChild(makeEl("td", { ...totBase, textAlign: "right", color: "#047857" }, taka(fTotalPaid)));
+                  totalRow.appendChild(makeEl("td", { ...totBase, textAlign: "right", color: "#b91c1c" }, taka(fTotalDue)));
+                  totalRow.appendChild(makeEl("td", { ...totBase, textAlign: "center", color: fTotalDue > 0 ? "#b45309" : "#047857" }, fTotalDue > 0 ? L("বকেয়া আছে", "Due Pending") : L("সব পরিশোধিত", "All Paid")));
+                  tbody.appendChild(totalRow);
+                }
+
+                table.appendChild(tbody);
+                topWrap.appendChild(table);
+                pageEl.appendChild(topWrap);
+
+                const footer = makeEl("div", { marginTop: "16px" });
+                if (isLast) {
+                  const sigRow = makeEl("div", {
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "flex-end",
+                    paddingTop: "24px",
+                    marginBottom: "10px",
+                  });
+                  const accSig = makeEl("div", { textAlign: "center", width: "200px" });
+                  accSig.appendChild(makeEl("div", { borderTop: "1px solid #475569", paddingTop: "4px", fontSize: "11.5px", fontWeight: "700", color: "#334155" }, L("হিসাবরক্ষকের স্বাক্ষর", "Accountant Signature")));
+                  sigRow.appendChild(accSig);
+
+                  const prinSig = makeEl("div", { textAlign: "center", width: "200px" });
+                  if (sigUrl) {
+                    const simg = document.createElement("img");
+                    simg.src = sigUrl;
+                    simg.alt = "Signature";
+                    Object.assign(simg.style, { maxHeight: "34px", objectFit: "contain", marginBottom: "2px" });
+                    prinSig.appendChild(simg);
+                  }
+                  prinSig.appendChild(makeEl("div", { borderTop: "1px solid #475569", paddingTop: "4px", fontSize: "11.5px", fontWeight: "700", color: "#334155" }, L("প্রধান শিক্ষকের স্বাক্ষর", "Principal Signature")));
+                  sigRow.appendChild(prinSig);
+                  footer.appendChild(sigRow);
+                }
+
+                const pageMeta = makeEl("div", {
+                  display: "flex",
+                  justifyContent: "space-between",
+                  fontSize: "10.5px",
+                  color: "#64748b",
+                  borderTop: "1px solid #e2e8f0",
+                  paddingTop: "6px",
+                });
+                pageMeta.appendChild(makeEl("span", {}, `${L("প্রস্তুতকৃত:", "Generated:")} ${fmtDate(genDateStr, lang)}`));
+                pageMeta.appendChild(makeEl("span", {}, `${L("পৃষ্ঠা", "Page")} ${fmtNum(pIdx + 1, lang)} / ${fmtNum(pages.length, lang)}`));
+                footer.appendChild(pageMeta);
+                pageEl.appendChild(footer);
+
+                offscreenHost.appendChild(pageEl);
+                await new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 40)));
+
+                const canvas = await html2canvas(pageEl, {
+                  scale: 2,
+                  useCORS: true,
+                  allowTaint: false,
+                  backgroundColor: "#ffffff",
+                  width: 794,
+                  height: pageEl.scrollHeight,
+                  windowWidth: 794,
+                  logging: false,
+                });
+
+                if (pIdx > 0) pdf.addPage("a4", "portrait");
+                const marginX = 5;
+                const marginY = 5;
+                const maxW = 210 - marginX * 2;
+                const maxH = 297 - marginY * 2;
+                const scale = Math.min(maxW / canvas.width, maxH / canvas.height);
+                const renderW = canvas.width * scale;
+                const renderH = canvas.height * scale;
+                const offsetX = (210 - renderW) / 2;
+                pdf.addImage(canvas.toDataURL("image/jpeg", 0.96), "JPEG", offsetX, marginY, renderW, renderH, undefined, "FAST");
+              }
+
+              const safeSlug = v => String(v || "all").replace(/[^\w\u0980-\u09FF-]+/g, "-");
+              const fileName = `fees-dues-${curYr}-${safeSlug(feeClsFilter)}-${safeSlug(feeSecFilter)}.pdf`;
+              const pdfBlob = pdf.output("blob");
+              const blobUrl = URL.createObjectURL(pdfBlob);
+              const link = document.createElement("a");
+              link.href = blobUrl;
+              link.download = fileName;
+              document.body.appendChild(link);
+              link.click();
+              link.remove();
+              setTimeout(() => URL.revokeObjectURL(blobUrl), 15000);
+              toast(L("A4 ফি ও বকেয়া শিট PDF ডাউনলোড হয়েছে", "A4 Fees & Dues Sheet PDF downloaded"));
+            } catch (err) {
+              console.error("Fees & Dues PDF error:", err);
+              toast(L("PDF তৈরি করতে সমস্যা হয়েছে", "Failed to generate Fees & Dues PDF"), true);
+            } finally {
+              if (offscreenHost && offscreenHost.parentNode) offscreenHost.parentNode.removeChild(offscreenHost);
+              setFeePdfBusy(false);
+            }
+          };
+
+          return <div>
+            <h1>{L("ফি ও বকেয়া", "Fees & Dues")}</h1>
+            <div className="card" style={{ marginBottom: 14 }}>
+              <div className="hist-stats" style={{ marginBottom: 12 }}>
+                <div className="hist-stat"><span>{L("মোট শিক্ষার্থী", "Students")}</span><b>{fmtNum(filteredFeeStudents.length, lang)}</b></div>
+                <div className="hist-stat"><span>{L("মোট ফি", "Total Fee")}</span><b style={{ color: "var(--brand)" }}>{taka(fTotalPayable)}</b></div>
+                <div className="hist-stat"><span>{L("আদায়", "Collected")}</span><b style={{ color: "var(--ok)" }}>{taka(fTotalPaid)}</b></div>
+                <div className="hist-stat"><span>{L("বকেয়া", "Due")}</span><b style={{ color: "var(--danger)" }}>{taka(fTotalDue)}</b></div>
+              </div>
+              <div className="toolbar no-print" style={{ marginBottom: 0 }}>
+                <select style={{ maxWidth: 160 }} value={feeClsFilter} onChange={e => { setFeeClsFilter(e.target.value); setFeeSecFilter("সব"); }}>
+                  <option value="সব">{L("সকল শ্রেণি", "All Classes")}</option>
+                  {feeClassOpts.map(c => <option key={c} value={c}>{tClass(c, lang)}</option>)}
+                </select>
+                <select style={{ maxWidth: 145 }} value={feeSecFilter} onChange={e => setFeeSecFilter(e.target.value)}>
+                  <option value="সব">{L("সকল শাখা", "All Sections")}</option>
+                  {feeSections.map(sec => <option key={sec} value={sec}>{tSection(sec, lang)}</option>)}
+                </select>
+                <select style={{ maxWidth: 160 }} value={feeStatusFilter} onChange={e => setFeeStatusFilter(e.target.value)}>
+                  <option value="all">{L("সব অবস্থা", "All Status")}</option>
+                  <option value="due">{L("শুধু বকেয়া", "Due Only")}</option>
+                  <option value="paid">{L("শুধু পরিশোধিত", "Paid Only")}</option>
+                </select>
+                <input type="search" placeholder={L("নাম, রোল বা আইডি খুঁজুন…", "Search name, roll, or ID…")} value={feeSearchQ} onChange={e => setFeeSearchQ(e.target.value)} />
+                <span className="sp"></span>
+                <button type="button" className="btn btn-brand btn-sm" onClick={downloadFeesPdf} disabled={filteredFeeStudents.length === 0 || feePdfBusy}>
+                  {feePdfBusy ? L("⏳ PDF তৈরি হচ্ছে…", "⏳ Generating PDF…") : L("📄 PDF ডাউনলোড (A4)", "📄 Download PDF (A4)")}
+                </button>
+                {(isMaster || allowedSet.has("student-costs")) && <button type="button" className="btn btn-ghost btn-sm" onClick={() => setMod("student-costs")}>{L("বার্ষিক খরচের হিসাব", "Annual Cost Ledger")}</button>}
+              </div>
+            </div>
+            {filteredFeeStudents.length === 0
+              ? <div className="card empty"><b>{data.students.length === 0 ? L("শিক্ষার্থী নেই", "No Students") : L("নির্বাচিত শ্রেণি বা শাখায় কোনো শিক্ষার্থী পাওয়া যায়নি", "No students match the selected class or section")}</b></div>
+              : <div className="table-wrap"><table><thead><tr><th>{L("রোল", "Roll")}</th><th>{L("নাম", "Name")}</th><th>{L("শ্রেণি", "Class")}</th><th>{L("শাখা", "Section")}</th><th>{L("মোট ফি", "Total Fee")}</th><th>{L("জমা", "Paid")}</th><th>{L("বকেয়া", "Due")}</th><th>{L("অ্যাকশন", "Action")}</th></tr></thead><tbody>
+                {filteredFeeStudents.map(x => { const due = (+x.payable || 0) - (+x.paid || 0); return (
+                  <tr key={x.id}><td className="tabular-nums">{x.roll ? fmtNum(x.roll, lang) : "—"}</td><td><b>{x.name}</b></td><td>{tClass(x.cls, lang)}</td><td>{tSection(x.section || "ক", lang)}</td><td className="tabular-nums">{taka(x.payable)}</td><td className="tabular-nums">{taka(x.paid)}</td>
+                  <td className="tabular-nums">{due > 0 ? <span className="pill pill-warn">{taka(due)}</span> : <span className="pill pill-ok">{L("পরিশোধিত", "Paid")}</span>}</td>
+                  <td><div className="row-actions">
+                    {canEditMod("fees") && <button className="mini-btn" onClick={() => openCollectFeeModal(x)}>{L("ফি জমা নিন", "Collect Fee")}</button>}
+                    <button className="mini-btn" onClick={() => setHistoryStudentId(x.id)}>{L("হিস্টোরি", "History")}</button>
+                    <EditHistoryBadge collectionKey="students" recordId={x.id} label={x.name} />
+                  </div></td></tr>); })}
+                </tbody></table></div>}
+          </div>;
+        })()}
 
         {mod === "notices" && <div>
           <h1>{L("নোটিশ বোর্ড", "Notice Board")}</h1>
