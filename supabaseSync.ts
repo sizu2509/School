@@ -762,6 +762,34 @@ export async function loadFullSnapshot(includeOfficeSensitive: boolean) {
         officeAttendance[dt][eid] = String(r.status || "P");
       }
     }
+    let officeAttendanceTimes: Record<string, string> = {};
+    let officeAttendanceLeaveTimes: Record<string, string> = {};
+    const officeAttDocRow = includeOfficeSensitive
+      ? docsRes.rows.find((r) => String(r.id || "") === "__office_staff_attendance_v1__")
+      : null;
+    if (officeAttDocRow && officeAttDocRow.note) {
+      try {
+        const parsed = JSON.parse(String(officeAttDocRow.note || "{}")) as Record<string, unknown>;
+        if (parsed && typeof parsed === "object") {
+          const docAtt =
+            parsed.officeAttendance && typeof parsed.officeAttendance === "object"
+              ? (parsed.officeAttendance as Record<string, Record<string, string>>)
+              : {};
+          for (const [dt, m] of Object.entries(docAtt)) {
+            if (!m || typeof m !== "object") continue;
+            officeAttendance[dt] = { ...(officeAttendance[dt] || {}), ...m };
+          }
+          if (parsed.officeAttendanceTimes && typeof parsed.officeAttendanceTimes === "object") {
+            officeAttendanceTimes = parsed.officeAttendanceTimes as Record<string, string>;
+          }
+          if (parsed.officeAttendanceLeaveTimes && typeof parsed.officeAttendanceLeaveTimes === "object") {
+            officeAttendanceLeaveTimes = parsed.officeAttendanceLeaveTimes as Record<string, string>;
+          }
+        }
+      } catch {
+        // Ignore malformed JSON
+      }
+    }
 
     const rawTeacherRows = await fetchAllRows(client, "teachers", "*", "id").catch(() => ({ rows: [] as Record<string, unknown>[], error: null }));
     const metaDocRow = docsRes.rows.find((r) => String(r.id || "") === "__teacher_profiles_v1__");
@@ -960,6 +988,8 @@ export async function loadFullSnapshot(includeOfficeSensitive: boolean) {
           status: String(r.status || "সক্রিয়"),
         })),
         officeAttendance,
+        officeAttendanceTimes,
+        officeAttendanceLeaveTimes,
         leaves: leavesRes.rows.map((r) => ({
           id: String(r.id || ""),
           empId: String(r.emp_id || ""),
@@ -1039,6 +1069,8 @@ export async function loadFullSnapshot(includeOfficeSensitive: boolean) {
                 cat !== "__system_class_visibility__" &&
                 id !== "__seed_2026_full10_v1__" &&
                 cat !== "__system_seed__" &&
+                id !== "__office_staff_attendance_v1__" &&
+                cat !== "__system_office_attendance__" &&
                 !cat.startsWith("__system_") &&
                 id !== "__audit_logs_v1__"
               );
@@ -2003,12 +2035,27 @@ export async function syncSlicesToSupabase(
       touchedTables.push("employees");
     }
 
-    if (canEditSlice("officeAttendance") && changes.officeAttendance && typeof changes.officeAttendance === "object") {
-      const oa = changes.officeAttendance as Record<string, Record<string, string>>;
+    if (
+      canEditSlice("officeAttendance") &&
+      ((changes.officeAttendance && typeof changes.officeAttendance === "object") ||
+        (changes.officeAttendanceTimes && typeof changes.officeAttendanceTimes === "object") ||
+        (changes.officeAttendanceLeaveTimes && typeof changes.officeAttendanceLeaveTimes === "object"))
+    ) {
+      const oa =
+        changes.officeAttendance && typeof changes.officeAttendance === "object"
+          ? (changes.officeAttendance as Record<string, Record<string, string>>)
+          : {};
+      const validEmpIds = new Set<string>();
+      const empIdRes = await fetchAllRows(client, "employees", "id", "id").catch(() => ({ rows: [] as Record<string, unknown>[] }));
+      for (const er of empIdRes.rows) {
+        const eid = String(er.id || "").trim();
+        if (eid) validEmpIds.add(eid);
+      }
       const rows: Record<string, unknown>[] = [];
       for (const [dt, empMap] of Object.entries(oa)) {
         if (!empMap || typeof empMap !== "object") continue;
         for (const [eid, st] of Object.entries(empMap)) {
+          if (!validEmpIds.has(eid)) continue;
           rows.push({
             id: `${dt}|${eid}`,
             att_date: dt,
@@ -2018,8 +2065,66 @@ export async function syncSlicesToSupabase(
           });
         }
       }
-      await upsertInChunks(client, "office_attendance", rows);
-      touchedTables.push("office_attendance");
+      if (rows.length > 0) {
+        await upsertInChunks(client, "office_attendance", rows);
+        touchedTables.push("office_attendance");
+      }
+
+      // Persist unified Teacher + Staff attendance, scan times, and leave times in office_docs
+      const { data: existingDoc } = await client
+        .from("office_docs")
+        .select("note")
+        .eq("id", "__office_staff_attendance_v1__")
+        .maybeSingle();
+      let mergedDoc: {
+        officeAttendance: Record<string, Record<string, string>>;
+        officeAttendanceTimes: Record<string, string>;
+        officeAttendanceLeaveTimes: Record<string, string>;
+      } = {
+        officeAttendance: {},
+        officeAttendanceTimes: {},
+        officeAttendanceLeaveTimes: {},
+      };
+      if (existingDoc && typeof existingDoc.note === "string") {
+        try {
+          const parsed = JSON.parse(existingDoc.note) as Record<string, unknown>;
+          if (parsed && typeof parsed === "object") {
+            if (parsed.officeAttendance && typeof parsed.officeAttendance === "object") {
+              mergedDoc.officeAttendance = parsed.officeAttendance as Record<string, Record<string, string>>;
+            }
+            if (parsed.officeAttendanceTimes && typeof parsed.officeAttendanceTimes === "object") {
+              mergedDoc.officeAttendanceTimes = parsed.officeAttendanceTimes as Record<string, string>;
+            }
+            if (parsed.officeAttendanceLeaveTimes && typeof parsed.officeAttendanceLeaveTimes === "object") {
+              mergedDoc.officeAttendanceLeaveTimes = parsed.officeAttendanceLeaveTimes as Record<string, string>;
+            }
+          }
+        } catch {
+          // Reset malformed doc
+        }
+      }
+      for (const [dt, m] of Object.entries(oa)) {
+        if (!m || typeof m !== "object") continue;
+        mergedDoc.officeAttendance[dt] = { ...(mergedDoc.officeAttendance[dt] || {}), ...m };
+      }
+      if (changes.officeAttendanceTimes && typeof changes.officeAttendanceTimes === "object") {
+        mergedDoc.officeAttendanceTimes = changes.officeAttendanceTimes as Record<string, string>;
+      }
+      if (changes.officeAttendanceLeaveTimes && typeof changes.officeAttendanceLeaveTimes === "object") {
+        mergedDoc.officeAttendanceLeaveTimes = changes.officeAttendanceLeaveTimes as Record<string, string>;
+      }
+      await client.from("office_docs").upsert(
+        {
+          id: "__office_staff_attendance_v1__",
+          title: "Office Teacher & Staff Attendance Records",
+          category: "__system_office_attendance__",
+          doc_date: now.slice(0, 10),
+          note: JSON.stringify(mergedDoc),
+          updated_at: now,
+        },
+        { onConflict: "id" }
+      );
+      touchedTables.push("office_docs");
     }
 
     if (canDeleteSlice("leaves") && Array.isArray(removals.leaves) && removals.leaves.length) {
@@ -2127,7 +2232,8 @@ export async function syncSlicesToSupabase(
           s !== "__school_years_v1__" &&
           s !== "__school_financial_accounts_v1__" &&
           s !== "__class_visibility_v1__" &&
-          s !== "__seed_2026_full10_v1__"
+          s !== "__seed_2026_full10_v1__" &&
+          s !== "__office_staff_attendance_v1__"
         );
       });
       if (safeIds.length) {
@@ -2175,6 +2281,8 @@ export async function syncSlicesToSupabase(
             cat !== "__system_class_visibility__" &&
             id !== "__seed_2026_full10_v1__" &&
             cat !== "__system_seed__" &&
+            id !== "__office_staff_attendance_v1__" &&
+            cat !== "__system_office_attendance__" &&
             !cat.startsWith("__system_") &&
             id !== "__audit_logs_v1__"
           );

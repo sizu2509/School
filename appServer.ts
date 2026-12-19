@@ -819,6 +819,8 @@ interface LocalSchoolStore {
   departments?: Record<string, unknown>[];
   employees?: Record<string, unknown>[];
   officeAttendance?: Record<string, unknown>;
+  officeAttendanceTimes?: Record<string, unknown>;
+  officeAttendanceLeaveTimes?: Record<string, unknown>;
   leaves?: Record<string, unknown>[];
   payroll?: Record<string, unknown>[];
   tasks?: Record<string, unknown>[];
@@ -1497,6 +1499,8 @@ const SYNC_SLICE_TO_MODULES: Record<string, string[]> = {
   departments: ["departments"],
   employees: ["employees", "recruitment"],
   officeAttendance: ["office-attendance"],
+  officeAttendanceTimes: ["office-attendance"],
+  officeAttendanceLeaveTimes: ["office-attendance"],
   leaves: ["leaves"],
   payroll: ["payroll"],
   tasks: ["tasks"],
@@ -1602,7 +1606,11 @@ function filterYearStateForUser(yearStateRaw: unknown, u: AuthUser): unknown {
     if (!allowResults) snap.results = {};
     if (!allowDepartments) snap.departments = [];
     if (!allowEmployees) snap.employees = [];
-    if (!allowOfficeAtt) snap.officeAttendance = {};
+    if (!allowOfficeAtt) {
+      snap.officeAttendance = {};
+      snap.officeAttendanceTimes = {};
+      snap.officeAttendanceLeaveTimes = {};
+    }
     if (!allowLeaves) snap.leaves = [];
     if (!allowPayroll) snap.payroll = [];
     if (!allowTasks) snap.tasks = [];
@@ -3918,6 +3926,8 @@ export function createApiApp(): express.Express {
             departments: canViewAnyModule(u, ["departments", "employees"]) ? safeStaffD.departments : [],
             employees: allowEmployees ? safeStaffD.employees : [],
             officeAttendance: canViewAnyModule(u, ["office-attendance"]) ? safeStaffD.officeAttendance : {},
+            officeAttendanceTimes: canViewAnyModule(u, ["office-attendance"]) ? safeStaffD.officeAttendanceTimes : {},
+            officeAttendanceLeaveTimes: canViewAnyModule(u, ["office-attendance"]) ? safeStaffD.officeAttendanceLeaveTimes : {},
             leaves: canViewAnyModule(u, ["leaves"]) ? safeStaffD.leaves : [],
             payroll: canViewAnyModule(u, ["payroll", "financial-accounts"]) ? safeStaffD.payroll : [],
             tasks: canViewAnyModule(u, ["tasks"]) ? safeStaffD.tasks : [],
@@ -4044,6 +4054,8 @@ export function createApiApp(): express.Express {
           ...(Array.isArray(localStore.departments) ? { departments: localStore.departments } : {}),
           ...(Array.isArray(localStore.employees) ? { employees: localStore.employees } : {}),
           ...(localStore.officeAttendance ? { officeAttendance: localStore.officeAttendance } : {}),
+          ...(localStore.officeAttendanceTimes ? { officeAttendanceTimes: localStore.officeAttendanceTimes } : {}),
+          ...(localStore.officeAttendanceLeaveTimes ? { officeAttendanceLeaveTimes: localStore.officeAttendanceLeaveTimes } : {}),
           ...(Array.isArray(localStore.leaves) ? { leaves: localStore.leaves } : {}),
           ...(Array.isArray(localStore.payroll) ? { payroll: localStore.payroll } : {}),
           ...(Array.isArray(localStore.tasks) ? { tasks: localStore.tasks } : {}),
@@ -4580,6 +4592,12 @@ export function createApiApp(): express.Express {
       }
       if (changes.officeAttendance && typeof changes.officeAttendance === "object" && !Array.isArray(changes.officeAttendance)) {
         localStore.officeAttendance = changes.officeAttendance as Record<string, unknown>;
+      }
+      if (changes.officeAttendanceTimes && typeof changes.officeAttendanceTimes === "object" && !Array.isArray(changes.officeAttendanceTimes)) {
+        localStore.officeAttendanceTimes = changes.officeAttendanceTimes as Record<string, unknown>;
+      }
+      if (changes.officeAttendanceLeaveTimes && typeof changes.officeAttendanceLeaveTimes === "object" && !Array.isArray(changes.officeAttendanceLeaveTimes)) {
+        localStore.officeAttendanceLeaveTimes = changes.officeAttendanceLeaveTimes as Record<string, unknown>;
       }
       if (changes.routine && typeof changes.routine === "object" && !Array.isArray(changes.routine)) {
         localStore.routine = changes.routine as Record<string, unknown>;

@@ -1263,6 +1263,32 @@ function decodeTeacherQrPayload(raw, teachers) {
   }
   return null;
 }
+
+function decodeOfficePersonQrPayload(raw, teachers, employees) {
+  const txt = String(raw || "").trim();
+  if (!txt) return null;
+  const upper = txt.toUpperCase();
+  const tList = Array.isArray(teachers) ? teachers : [];
+  const eList = Array.isArray(employees) ? employees : [];
+
+  if (upper.startsWith("TCHID:")) {
+    const id = txt.slice(6).trim();
+    const tch = tList.find(t => t && (t.id === id || (t.teacherCode && String(t.teacherCode).trim() === id)));
+    if (tch) return { kind: "teacher", person: tch };
+    return null;
+  }
+  if (upper.startsWith("EMPID:") || upper.startsWith("STAFFID:")) {
+    const id = txt.slice(txt.indexOf(":") + 1).trim();
+    const emp = eList.find(e => e && (e.id === id || (e.empCode && String(e.empCode).trim() === id)));
+    if (emp) return { kind: "staff", person: emp };
+    return null;
+  }
+  const byTeacher = tList.find(t => t && (t.id === txt || (t.teacherCode && String(t.teacherCode).trim().toLowerCase() === txt.toLowerCase())));
+  if (byTeacher) return { kind: "teacher", person: byTeacher };
+  const byEmp = eList.find(e => e && (e.id === txt || (e.empCode && String(e.empCode).trim().toLowerCase() === txt.toLowerCase())));
+  if (byEmp) return { kind: "staff", person: byEmp };
+  return null;
+}
 /* ---------- শিক্ষার্থীর বার্ষিক খরচ (ভর্তি থেকে পুরো বছর) ---------- */
 const DEFAULT_COST_TYPES = [
   { id: "ct-admission", name: "ভর্তি ফি", amount: 5000 },
@@ -1557,7 +1583,7 @@ const FIN_ACCOUNTS_BACKUP_KEY = "school_financial_accounts_backup_v1";
 const YEAR_SCOPED_KEYS = [
   "settings", "students", "teachers", "classes", "subjects", "routine",
   "notices", "admissions", "attendance", "attendanceTimes", "attendanceLeaveTimes", "results",
-  "books", "loans", "routes", "employees", "departments", "officeAttendance",
+  "books", "loans", "routes", "employees", "departments", "officeAttendance", "officeAttendanceTimes", "officeAttendanceLeaveTimes",
   "leaves", "payroll", "tasks", "expenses", "officeDocs",
   "costTypes", "studentCosts", "paymentHistory", "media"
 ];
@@ -1733,6 +1759,8 @@ function buildFreshYearSnapshot(targetYear, baseData) {
     employees: [],
     departments: [],
     officeAttendance: {},
+    officeAttendanceTimes: {},
+    officeAttendanceLeaveTimes: {},
     leaves: [],
     payroll: [],
     tasks: [],
@@ -2130,7 +2158,7 @@ function emptyData(activeYear = DEFAULT_ACTIVE_YEAR) {
     routine: createDefaultRoutineData(classes, teachers, subjects),
     notices: [], admissions, attendance: {}, attendanceTimes: {}, attendanceLeaveTimes: {}, results: {},
     books: [], loans: [], routes: [],
-    employees: [], departments: [], officeAttendance: {}, leaves: [], payroll: [], tasks: [], expenses: [], officeDocs: [],
+    employees: [], departments: [], officeAttendance: {}, officeAttendanceTimes: {}, officeAttendanceLeaveTimes: {}, leaves: [], payroll: [], tasks: [], expenses: [], officeDocs: [],
     costTypes, studentCosts, paymentHistory, studentFeePayments: [], media: [], questionBank: [], circulars: [], homework: [], achievements: [], financialAccounts: [], recruitmentApplications: []
   };
 }
@@ -5351,7 +5379,7 @@ const MODULES = [
   { id: "staff-ids", label: "শিক্ষক ও কর্মচারী আইডি", labelEn: "Teacher & Staff IDs", icon: "🪪", office: true },
   { id: "recruitment", label: "রিকুইটমেন্ট", labelEn: "Recruitment", icon: "🧑‍🏫", office: true },
   { id: "departments", label: "বিভাগসমূহ", labelEn: "Departments", icon: "🏢", office: true },
-  { id: "office-attendance", label: "অফিস হাজিরা", labelEn: "Office Attendance", icon: "🗓", office: true },
+  { id: "office-attendance", label: "শিক্ষক ও স্টাফ হাজিরা", labelEn: "Teacher & Staff Attendance", icon: "🗓", office: true },
   { id: "leaves", label: "ছুটি ব্যবস্থাপনা", labelEn: "Leave Management", icon: "🌴", office: true },
   { id: "tasks", label: "অফিসের কাজ", labelEn: "Office Tasks", icon: "✅", office: true },
   { id: "transport", label: "পরিবহন", labelEn: "Transport", icon: "🚌", office: true },
@@ -5664,6 +5692,16 @@ function Console({
   const [docForm, setDocForm] = useState(false);
   const [oAttDate, setOAttDate] = useState(() => todayStr(curYr));
   const [oAttDraft, setOAttDraft] = useState(null);
+  const [oAttMode, setOAttMode] = useState("manual");
+  const [oAttRole, setOAttRole] = useState("all");
+  const [oAttDept, setOAttDept] = useState("সব");
+  const [oAttSheetRole, setOAttSheetRole] = useState("all");
+  const [oAttSheetDept, setOAttSheetDept] = useState("সব");
+  const [oAttSheetType, setOAttSheetType] = useState("all");
+  const [oAttSheetQ, setOAttSheetQ] = useState("");
+  const [oAttPdfBusy, setOAttPdfBusy] = useState(false);
+  const [idCardEmpId, setIdCardEmpId] = useState(null);
+  const oAttTabsRef = useElasticIndicator(`${oAttMode}|${mod}`);
   const [payMonth, setPayMonth] = useState(() => todayStr(curYr).slice(0, 7));
   const [costStudentId, setCostStudentId] = useState("");
   const [costTypeForm, setCostTypeForm] = useState(false);
@@ -5850,10 +5888,136 @@ function Console({
   const pendingAuditCount = pendingRecycleCount + pendingEditAuditCount;
   const [auditInitialTab, setAuditInitialTab] = useState("recycle");
   const [historyTarget, setHistoryTarget] = useState(null);
-  const empName = id => { const e = data.employees.find(x => x.id === id); return e ? e.name : "—"; };
-  const oAttMap = oAttDraft && oAttDraft.key === oAttDate ? oAttDraft.map : (data.officeAttendance[oAttDate] || {});
-  const toggleOAtt = id => { const cur = oAttMap[id] || "P"; setOAttDraft({ key: oAttDate, map: { ...oAttMap, [id]: cur === "P" ? "A" : "P" } }); };
-  const saveOAtt = () => { const full = {}; data.employees.forEach(x => { full[x.id] = oAttMap[x.id] || "P"; }); patch({ officeAttendance: { ...data.officeAttendance, [oAttDate]: full } }); setOAttDraft(null); toast(L("অফিস হাজিরা সংরক্ষিত হয়েছে — ", "Office attendance saved — ") + bnDate(oAttDate)); };
+  const empName = id => {
+    const e = (data.employees || []).find(x => x.id === id);
+    if (e) return e.name;
+    const t = (data.teachers || []).find(x => x.id === id);
+    return t ? t.name : "—";
+  };
+  const officePeople = useMemo(() => {
+    const tItems = (data.teachers || []).map(rawT => {
+      const t = normalizeTeacherRecord(rawT, true);
+      return {
+        id: t.id,
+        kind: "teacher",
+        name: t.name || "",
+        designation: t.designation || "শিক্ষক",
+        subject: t.subject || "",
+        dept: "শিক্ষক",
+        phone: t.phone || "",
+        photo: t.photo || "",
+        code: t.teacherCode || t.id,
+        raw: t,
+      };
+    });
+    const eItems = (data.employees || []).map(e => ({
+      id: e.id,
+      kind: "staff",
+      name: e.name || "",
+      designation: e.designation || "অফিস কর্মী",
+      subject: "",
+      dept: e.dept || "প্রশাসন",
+      phone: e.phone || "",
+      photo: e.photo || "",
+      code: e.empCode || e.id,
+      raw: e,
+    }));
+    return [...tItems, ...eItems];
+  }, [data.teachers, data.employees]);
+  const oAttMap = oAttDraft && oAttDraft.key === oAttDate
+    ? oAttDraft.map
+    : ((data.officeAttendance && data.officeAttendance[oAttDate]) || {});
+  const setOfficePersonAttendanceStatus = (person, nextStatus, targetDate = oAttDate) => {
+    const pid = typeof person === "string" ? person : (person && person.id);
+    if (!pid) return;
+    const dt = targetDate || oAttDate || todayStr(curYr);
+    const resolved = nextStatus === "A" ? "A" : "P";
+    setData(prev => {
+      const prevMap = (prev.officeAttendance && prev.officeAttendance[dt]) || {};
+      return {
+        ...prev,
+        officeAttendance: { ...(prev.officeAttendance || {}), [dt]: { ...prevMap, [pid]: resolved } },
+      };
+    });
+    setOAttDraft(prev => (prev && prev.key === dt ? null : prev));
+  };
+  const markOfficeQrAttendance = (rawCode, targetDate) => {
+    const dt = targetDate || oAttDate || todayStr(curYr);
+    const decoded = decodeOfficePersonQrPayload(rawCode, data.teachers, data.employees);
+    if (!decoded) return { ok: false, raw: rawCode };
+    const personObj = officePeople.find(p => p.id === decoded.person.id && p.kind === decoded.kind) || {
+      id: decoded.person.id,
+      kind: decoded.kind,
+      name: decoded.person.name || "",
+      designation: decoded.person.designation || "",
+      subject: decoded.person.subject || "",
+      dept: decoded.kind === "teacher" ? "শিক্ষক" : (decoded.person.dept || "প্রশাসন"),
+      phone: decoded.person.phone || "",
+      photo: decoded.person.photo || "",
+      code: decoded.person.teacherCode || decoded.person.empCode || decoded.person.id,
+      raw: decoded.person,
+    };
+    const scanTime = nowTimeBn();
+    setData(prev => {
+      const prevDayMap = (prev.officeAttendance && prev.officeAttendance[dt]) || {};
+      const nextOA = { ...(prev.officeAttendance || {}), [dt]: { ...prevDayMap, [personObj.id]: "P" } };
+      const nextTimes = { ...(prev.officeAttendanceTimes || {}), [dt + "|" + personObj.id]: scanTime };
+      return { ...prev, officeAttendance: nextOA, officeAttendanceTimes: nextTimes };
+    });
+    toast(L(
+      `${personObj.name} (${personObj.kind === "teacher" ? "শিক্ষক" : "স্টাফ"}) — হাজিরা শিটে জমা হয়েছে`,
+      `${personObj.name} (${personObj.kind === "teacher" ? "Teacher" : "Staff"}) — marked present`
+    ));
+    return { ok: true, person: personObj, date: dt, time: scanTime };
+  };
+  const markOfficePersonLeave = (person, customDate = oAttDate) => {
+    if (!person || !person.id) return;
+    const dt = customDate || oAttDate || todayStr(curYr);
+    const leaveTime = nowTimeBn();
+    const lk = dt + "|" + person.id;
+    setData(prev => {
+      const prevDayMap = (prev.officeAttendance && prev.officeAttendance[dt]) || {};
+      const nextOA = prevDayMap[person.id] === "P"
+        ? (prev.officeAttendance || {})
+        : { ...(prev.officeAttendance || {}), [dt]: { ...prevDayMap, [person.id]: "P" } };
+      return {
+        ...prev,
+        officeAttendance: nextOA,
+        officeAttendanceLeaveTimes: { ...(prev.officeAttendanceLeaveTimes || {}), [lk]: leaveTime },
+      };
+    });
+    toast(L(`${person.name} — ত্যাগ (Leave) সময়: ${leaveTime}`, `${person.name} — Leave recorded at ${leaveTime}`));
+  };
+  const clearOfficePersonLeave = (person, customDate = oAttDate) => {
+    if (!person || !person.id) return;
+    const dt = customDate || oAttDate || todayStr(curYr);
+    const lk = dt + "|" + person.id;
+    setData(prev => {
+      if (!prev.officeAttendanceLeaveTimes || !Object.prototype.hasOwnProperty.call(prev.officeAttendanceLeaveTimes, lk)) return prev;
+      const nextLeaveTimes = { ...prev.officeAttendanceLeaveTimes };
+      delete nextLeaveTimes[lk];
+      return { ...prev, officeAttendanceLeaveTimes: nextLeaveTimes };
+    });
+    toast(L("Leave রেকর্ড বাতিল হয়েছে", "Leave record cleared"));
+  };
+  const toggleOAtt = id => {
+    const cur = oAttMap[id] || "P";
+    setOfficePersonAttendanceStatus(id, cur === "P" ? "A" : "P", oAttDate);
+  };
+  const saveOAtt = (roleFilter = oAttRole, deptFilter = oAttDept) => {
+    const targets = officePeople.filter(p => {
+      if (roleFilter !== "all" && p.kind !== roleFilter) return false;
+      if (deptFilter !== "সব" && p.dept !== deptFilter) return false;
+      return true;
+    });
+    const nextDayMap = { ...((data.officeAttendance && data.officeAttendance[oAttDate]) || {}) };
+    targets.forEach(p => {
+      nextDayMap[p.id] = oAttMap[p.id] || nextDayMap[p.id] || "P";
+    });
+    patch({ officeAttendance: { ...(data.officeAttendance || {}), [oAttDate]: nextDayMap } });
+    setOAttDraft(null);
+    toast(L("শিক্ষক ও স্টাফ হাজিরা সংরক্ষিত হয়েছে — ", "Teacher & staff attendance saved — ") + bnDate(oAttDate));
+  };
   const monthPayroll = data.payroll.filter(x2 => x2.month === payMonth);
   const monthPayTotal = monthPayroll.reduce((a, x2) => a + (+x2.basic || 0) + (+x2.allowance || 0) - (+x2.deduction || 0), 0);
   const officeExpTotal = data.expenses.reduce((a, x2) => a + (+x2.amount || 0), 0);
@@ -13422,6 +13586,7 @@ function Console({
                 <td>{x.status === "ছুটিতে" ? <span className="pill pill-warn">{tStatus("ছুটিতে", lang)}</span> : <span className="pill pill-ok">{tStatus(x.status || "সক্রিয়", lang)}</span>}</td>
                 <td><div className="row-actions">
                   <button className="mini-btn" style={{ background: "var(--brand-soft)", color: "var(--brand-dark)", borderColor: "var(--brand)" }} onClick={() => setProfileEmpId(x.id)}>{L("প্রোফাইল", "Profile")}</button>
+                  <button className="mini-btn" onClick={() => setIdCardEmpId(x.id)}>🪪 {L("আইডি কার্ড", "ID Card")}</button>
                   {canEditMod("employees") && <button className="mini-btn" onClick={() => { setEditEmp(x); setEmpForm(true); }}>{L("সম্পাদনা", "Edit")}</button>}
                   <EditHistoryBadge collectionKey="employees" recordId={x.id} label={x.name} />
                   {canDeleteMod("employees") && <button className="mini-btn red" onClick={() => patch({ employees: data.employees.filter(e2 => e2.id !== x.id) })}>{L("মুছুন", "Delete")}</button>}
@@ -13459,26 +13624,783 @@ function Console({
               </div>}
         </div>}
 
-        {mod === "office-attendance" && <div>
-          <h1>{L("অফিস হাজিরা", "Office Attendance")}</h1>
-          <div className="toolbar">
-            <input type="date" style={{ maxWidth: 200 }} value={oAttDate} onChange={e => setOAttDate(e.target.value)} />
-            <span className="sp"></span>
-            {canEditMod("office-attendance") && <button className="btn btn-brand" onClick={saveOAtt} disabled={data.employees.length === 0}>{L("হাজিরা সংরক্ষণ করুন", "Save Attendance")}</button>}
-          </div>
-          {data.employees.length === 0
-            ? <div className="card empty"><b>{L("কোনো অফিস কর্মী নেই", "No Office Staff")}</b></div>
-            : <div className="table-wrap"><table><thead><tr><th>{L("নাম", "Name")}</th><th>{L("বিভাগ", "Department")}</th><th>{L("অবস্থা", "Status")}</th></tr></thead><tbody>
-              {data.employees.map(x => { const v = oAttMap[x.id] || "P"; return (
-                <tr key={x.id}><td><b>{x.name}</b></td><td>{x.dept || "—"}</td>
-                <td><button disabled={!canEditMod("office-attendance")} style={!canEditMod("office-attendance") ? { cursor: "default", opacity: 0.9 } : undefined} className={"att-toggle " + (v === "P" ? "p" : "a")} onClick={() => canEditMod("office-attendance") && toggleOAtt(x.id)}>{v === "P" ? L("✓ উপস্থিত", "✓ Present") : L("✗ অনুপস্থিত", "✗ Absent")}</button></td></tr>); })}
-              </tbody></table></div>}
-          <div className="card" style={{ marginTop: 16 }}><h3 style={{ marginTop: 0 }}>{L("অফিস হাজিরার ইতিহাস", "Office Attendance History")}</h3>
-            {Object.keys(data.officeAttendance).length === 0 && <p style={{ color: "var(--muted)", margin: 0 }}>{L("এখনো কোনো অফিস হাজিরা সংরক্ষণ হয়নি।", "No office attendance saved yet.")}</p>}
-            {Object.keys(data.officeAttendance).sort().reverse().map(dt => { const m = data.officeAttendance[dt]; const pc = Object.values(m).filter(v => v === "P").length;
-              return <div className="notice-item" key={dt}><div><h3>{fmtDate(dt, lang)}</h3><p>{L(`উপস্থিত ${fmtNum(pc, lang)} জন · অনুপস্থিত ${fmtNum(Object.keys(m).length - pc, lang)} জন`, `Present ${fmtNum(pc, lang)} · Absent ${fmtNum(Object.keys(m).length - pc, lang)}`)}</p></div><span style={{ marginLeft: "auto" }}><EditHistoryBadge collectionKey="officeAttendance" recordId={dt} label={fmtDate(dt, lang)} /></span></div>; })}
-          </div>
-        </div>}
+        {mod === "office-attendance" && (() => {
+          const dayMap = (data.officeAttendance && data.officeAttendance[oAttDate]) || {};
+          const explicitById = new Map();
+          const activeKinds = new Set();
+          const personById = new Map(officePeople.map(p => [p.id, p]));
+
+          Object.entries(dayMap).forEach(([pid, status]) => {
+            const p = personById.get(pid);
+            if (!p) return;
+            explicitById.set(pid, status === "A" ? "A" : "P");
+            activeKinds.add(p.kind);
+          });
+
+          const allSheetRows = [];
+          officePeople.forEach(p => {
+            const hasExplicit = explicitById.has(p.id);
+            const inActiveKind = activeKinds.has(p.kind);
+            const inSelectedRole = oAttSheetRole !== "all" && p.kind === oAttSheetRole;
+            const inSelectedDept = oAttSheetDept !== "সব" && p.dept === oAttSheetDept;
+            if (!hasExplicit && !inActiveKind && !inSelectedRole && !inSelectedDept) return;
+            const tk = `${oAttDate}|${p.id}`;
+            const scanTime = (data.officeAttendanceTimes && data.officeAttendanceTimes[tk]) || "";
+            const leaveTime = (data.officeAttendanceLeaveTimes && data.officeAttendanceLeaveTimes[tk]) || "";
+            const status = hasExplicit ? explicitById.get(p.id) : "A";
+            allSheetRows.push({
+              person: p,
+              status,
+              isRecorded: hasExplicit,
+              scanTime,
+              leaveTime,
+            });
+          });
+
+          allSheetRows.sort((a, b) => {
+            if (a.person.kind !== b.person.kind) return a.person.kind === "teacher" ? -1 : 1;
+            const deptDiff = String(a.person.dept || "").localeCompare(String(b.person.dept || ""));
+            if (deptDiff !== 0) return deptDiff;
+            return String(a.person.name || "").localeCompare(String(b.person.name || ""));
+          });
+
+          const allDepts = Array.from(new Set(officePeople.map(p => p.dept).filter(Boolean)));
+          const sheetQ = oAttSheetQ.trim().toLowerCase();
+          const filteredSheetRows = allSheetRows.filter(r => {
+            if (oAttSheetRole !== "all" && r.person.kind !== oAttSheetRole) return false;
+            if (oAttSheetDept !== "সব" && r.person.dept !== oAttSheetDept) return false;
+            if (oAttSheetType === "present" && r.status !== "P") return false;
+            if (oAttSheetType === "absent" && r.status !== "A") return false;
+            if (oAttSheetType === "leave" && !r.leaveTime) return false;
+            if (oAttSheetType === "qr" && !r.scanTime) return false;
+            if (sheetQ) {
+              const nm = (r.person.name || "").toLowerCase();
+              const ds = (r.person.designation || "").toLowerCase();
+              const ph = String(r.person.phone || "").toLowerCase();
+              const cd = String(r.person.code || "").toLowerCase();
+              const sb = String(r.person.subject || "").toLowerCase();
+              if (!nm.includes(sheetQ) && !ds.includes(sheetQ) && !ph.includes(sheetQ) && !cd.includes(sheetQ) && !sb.includes(sheetQ)) return false;
+            }
+            return true;
+          });
+
+          const qrCountAll = allSheetRows.filter(r => Boolean(r.scanTime)).length;
+          const presentCountAll = allSheetRows.filter(r => r.status === "P").length;
+          const absentCountAll = allSheetRows.length - presentCountAll;
+          const leaveCountAll = allSheetRows.filter(r => Boolean(r.leaveTime)).length;
+
+          const printOfficeAttendanceSheet = () => {
+            document.body.classList.add("printing-att-sheet");
+            setTimeout(() => {
+              window.print();
+              setTimeout(() => document.body.classList.remove("printing-att-sheet"), 400);
+            }, 60);
+          };
+
+          const exportOfficeAttendanceCsv = () => {
+            const esc = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
+            const header = lang === "en"
+              ? ["SL", "Date", "Name", "Type", "Designation / Subject", "Department", "Phone", "Attendance Time", "Status", "Leave Time"]
+              : ["ক্রমিক", "তারিখ", "নাম", "ধরন", "পদবি / বিষয়", "বিভাগ", "মোবাইল", "হাজিরার ধরন / স্ক্যান সময়", "অবস্থা", "ত্যাগের সময় (Leave)"];
+            const lines = [
+              header.map(esc).join(","),
+              ...filteredSheetRows.map((r, idx) => [
+                idx + 1,
+                oAttDate,
+                r.person.name,
+                r.person.kind === "teacher" ? L("শিক্ষক", "Teacher") : L("অফিস কর্মী", "Office Staff"),
+                r.person.kind === "teacher"
+                  ? `${tDesignation(r.person.designation, lang)}${r.person.subject ? ` (${tSubject(r.person.subject, lang)})` : ""}`
+                  : tDesignation(r.person.designation, lang),
+                r.person.dept || "—",
+                r.person.phone || "—",
+                r.scanTime ? `QR (${r.scanTime})` : (r.isRecorded ? L("ম্যানুয়াল", "Manual") : L("অপেক্ষমান", "Pending")),
+                r.status === "P" ? L("উপস্থিত", "Present") : L("অনুপস্থিত", "Absent"),
+                r.leaveTime || "—",
+              ].map(esc).join(","))
+            ];
+            const blob = new Blob(["\uFEFF" + lines.join("\n")], { type: "text/csv;charset=utf-8;" });
+            const a = document.createElement("a");
+            a.href = URL.createObjectURL(blob);
+            a.download = `office-attendance-sheet-${oAttDate}.csv`;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            toast(L("শিক্ষক ও স্টাফ হাজিরা শিট CSV ডাউনলোড হচ্ছে", "Downloading Teacher & Staff Attendance CSV"));
+          };
+
+          const downloadOfficeAttendancePdf = async () => {
+            if (oAttPdfBusy || filteredSheetRows.length === 0) return;
+            setOAttPdfBusy(true);
+            let offscreenHost = null;
+            try {
+              if (document.fonts && document.fonts.ready) {
+                await Promise.race([
+                  document.fonts.ready.catch(() => {}),
+                  new Promise(resolve => setTimeout(resolve, 1000)),
+                ]);
+              }
+              const [{ jsPDF }, { default: html2canvas }] = await Promise.all([
+                import("jspdf"),
+                import("html2canvas"),
+              ]);
+
+              const toInlineDataUrl = async src => {
+                if (!src || String(src).startsWith("data:")) return src || "";
+                try {
+                  const res = await fetch(src, { credentials: "same-origin" });
+                  if (!res.ok) return "";
+                  const blob = await res.blob();
+                  return await new Promise(resolve => {
+                    const fr = new FileReader();
+                    fr.onload = () => resolve(typeof fr.result === "string" ? fr.result : "");
+                    fr.onerror = () => resolve("");
+                    fr.readAsDataURL(blob);
+                  });
+                } catch {
+                  return "";
+                }
+              };
+
+              const rawLogo = safeAssetUrl(S.headerLogo || S.idLogo || "");
+              const rawSig = safeAssetUrl(S.principalSignature || "");
+              const [logoUrl, sigUrl] = await Promise.all([
+                toInlineDataUrl(rawLogo),
+                toInlineDataUrl(rawSig),
+              ]);
+
+              const roleLabel = oAttSheetRole === "teacher"
+                ? L("শিক্ষক", "Teachers")
+                : (oAttSheetRole === "staff" ? L("অফিস কর্মী", "Office Staff") : L("শিক্ষক ও স্টাফ", "Teachers & Staff"));
+              const deptLabel = oAttSheetDept === "সব" ? L("সকল বিভাগ", "All Departments") : oAttSheetDept;
+              const totalCount = filteredSheetRows.length;
+              const presentCount = filteredSheetRows.filter(r => r.status === "P").length;
+              const absentCount = totalCount - presentCount;
+              const leaveCount = filteredSheetRows.filter(r => Boolean(r.leaveTime)).length;
+              const qrCount = filteredSheetRows.filter(r => Boolean(r.scanTime)).length;
+
+              const pages = [];
+              const firstCap = 20;
+              const nextCap = 26;
+              if (filteredSheetRows.length <= firstCap) {
+                pages.push(filteredSheetRows);
+              } else {
+                pages.push(filteredSheetRows.slice(0, firstCap));
+                for (let i = firstCap; i < filteredSheetRows.length; i += nextCap) {
+                  pages.push(filteredSheetRows.slice(i, i + nextCap));
+                }
+              }
+
+              offscreenHost = document.createElement("div");
+              offscreenHost.style.position = "fixed";
+              offscreenHost.style.left = "-99999px";
+              offscreenHost.style.top = "0";
+              offscreenHost.style.width = "794px";
+              offscreenHost.style.background = "#ffffff";
+              offscreenHost.style.pointerEvents = "none";
+              offscreenHost.style.zIndex = "-1";
+              document.body.appendChild(offscreenHost);
+
+              const makeEl = (tag, styles = {}, text = "") => {
+                const node = document.createElement(tag);
+                Object.assign(node.style, styles);
+                if (text !== undefined && text !== null && text !== "") node.textContent = String(text);
+                return node;
+              };
+
+              const pdf = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4", compress: true });
+              let rowCounter = 0;
+
+              for (let pIdx = 0; pIdx < pages.length; pIdx++) {
+                const chunk = pages[pIdx];
+                const isFirst = pIdx === 0;
+                const isLast = pIdx === pages.length - 1;
+                offscreenHost.replaceChildren();
+
+                const pageEl = makeEl("div", {
+                  width: "794px",
+                  minHeight: "1120px",
+                  boxSizing: "border-box",
+                  padding: "24px 28px 22px",
+                  background: "#ffffff",
+                  color: "#0f172a",
+                  fontFamily: "'Hind Siliguri', 'Noto Sans Bengali', system-ui, -apple-system, sans-serif",
+                  display: "flex",
+                  flexDirection: "column",
+                  justifyContent: "space-between",
+                });
+
+                const topWrap = makeEl("div");
+                if (isFirst) {
+                  const hdr = makeEl("div", {
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: "14px",
+                    borderBottom: "2.5px solid #0b5ed7",
+                    paddingBottom: "12px",
+                    marginBottom: "12px",
+                  });
+                  const brandLeft = makeEl("div", { display: "flex", alignItems: "center", gap: "12px" });
+                  if (logoUrl) {
+                    const img = document.createElement("img");
+                    img.src = logoUrl;
+                    img.alt = S.name || "Logo";
+                    Object.assign(img.style, { width: "54px", height: "54px", objectFit: "contain", borderRadius: "10px", border: "1px solid #e2e8f0", padding: "3px" });
+                    brandLeft.appendChild(img);
+                  }
+                  const titleBox = makeEl("div");
+                  titleBox.appendChild(makeEl("div", { fontSize: "20px", fontWeight: "800", color: "#0b3a82", lineHeight: "1.2" }, S.name || L("আদর্শ স্কুল", "Ideal School")));
+                  if (S.motto || S.address) {
+                    titleBox.appendChild(makeEl("div", { fontSize: "11.5px", color: "#475569", marginTop: "2px" }, [S.motto, S.address].filter(Boolean).join(" · ")));
+                  }
+                  brandLeft.appendChild(titleBox);
+                  hdr.appendChild(brandLeft);
+
+                  const badgeBox = makeEl("div", { textAlign: "right" });
+                  badgeBox.appendChild(makeEl("div", {
+                    display: "inline-block",
+                    padding: "4px 10px",
+                    borderRadius: "8px",
+                    background: "#eff6ff",
+                    border: "1px solid #bfdbfe",
+                    color: "#1d4ed8",
+                    fontSize: "12px",
+                    fontWeight: "800",
+                  }, L("শিক্ষক ও স্টাফ হাজিরা শিট", "TEACHER & STAFF ATTENDANCE")));
+                  badgeBox.appendChild(makeEl("div", { fontSize: "11.5px", color: "#334155", marginTop: "4px", fontWeight: "600" }, `${L("তারিখ:", "Date:")} ${fmtDate(oAttDate, lang)}`));
+                  hdr.appendChild(badgeBox);
+                  topWrap.appendChild(hdr);
+
+                  const metaRow = makeEl("div", {
+                    display: "grid",
+                    gridTemplateColumns: "repeat(5, minmax(0, 1fr))",
+                    gap: "8px",
+                    marginBottom: "12px",
+                  });
+                  const metaItems = [
+                    [L("ধরন ও বিভাগ", "Group & Dept"), `${roleLabel} · ${deptLabel}`, "#f8fafc", "#0f172a", "#cbd5e1"],
+                    [L("মোট তালিকা", "Total"), fmtNum(totalCount, lang), "#f1f5f9", "#0f172a", "#cbd5e1"],
+                    [L("উপস্থিত", "Present"), `${fmtNum(presentCount, lang)} (QR: ${fmtNum(qrCount, lang)})`, "#ecfdf5", "#047857", "#a7f3d0"],
+                    [L("অনুপস্থিত", "Absent"), fmtNum(absentCount, lang), "#fef2f2", "#b91c1c", "#fecaca"],
+                    [L("ছুটি (Leave)", "On Leave"), fmtNum(leaveCount, lang), "#fffbeb", "#b45309", "#fde68a"],
+                  ];
+                  metaItems.forEach(([lbl, val, bg, clr, bdr]) => {
+                    const card = makeEl("div", {
+                      background: bg,
+                      border: `1px solid ${bdr}`,
+                      borderRadius: "8px",
+                      padding: "6px 9px",
+                    });
+                    card.appendChild(makeEl("div", { fontSize: "10.5px", color: "#475569", fontWeight: "600" }, lbl));
+                    card.appendChild(makeEl("div", { fontSize: "12.5px", color: clr, fontWeight: "800", marginTop: "2px" }, val));
+                    metaRow.appendChild(card);
+                  });
+                  topWrap.appendChild(metaRow);
+                } else {
+                  const contHdr = makeEl("div", {
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    borderBottom: "1.5px solid #cbd5e1",
+                    paddingBottom: "8px",
+                    marginBottom: "10px",
+                    fontSize: "12px",
+                    color: "#334155",
+                    fontWeight: "700",
+                  });
+                  contHdr.appendChild(makeEl("span", {}, `${S.name || ""} — ${L("শিক্ষক ও স্টাফ হাজিরা শিট", "Teacher & Staff Attendance Sheet")}`));
+                  contHdr.appendChild(makeEl("span", {}, `${fmtDate(oAttDate, lang)} · ${roleLabel}`));
+                  topWrap.appendChild(contHdr);
+                }
+
+                const table = makeEl("table", {
+                  width: "100%",
+                  borderCollapse: "collapse",
+                  fontSize: "11.5px",
+                });
+                const thead = makeEl("thead");
+                const trHead = makeEl("tr", { background: "#0b3a82", color: "#ffffff" });
+                const cols = lang === "en"
+                  ? ["SL", "Name", "Type", "Designation / Dept", "Attendance / Time", "Status", "Leave Time"]
+                  : ["ক্রমিক", "নাম", "ধরন", "পদবি ও বিভাগ", "হাজিরার ধরন / সময়", "অবস্থা", "ত্যাগের সময় (Leave)"];
+                const colWidths = ["38px", "185px", "74px", "145px", "118px", "82px", "96px"];
+                cols.forEach((cTitle, ci) => {
+                  trHead.appendChild(makeEl("th", {
+                    padding: "7px 8px",
+                    textAlign: ci === 0 ? "center" : "left",
+                    border: "1px solid #0b3a82",
+                    fontWeight: "700",
+                    width: colWidths[ci],
+                  }, cTitle));
+                });
+                thead.appendChild(trHead);
+                table.appendChild(thead);
+
+                const tbody = makeEl("tbody");
+                chunk.forEach((r, idxInPage) => {
+                  rowCounter += 1;
+                  const tr = makeEl("tr", {
+                    background: idxInPage % 2 === 1 ? "#f8fafc" : "#ffffff",
+                  });
+                  const cellBase = {
+                    padding: "6px 8px",
+                    border: "1px solid #cbd5e1",
+                    verticalAlign: "middle",
+                    lineHeight: "1.3",
+                  };
+                  tr.appendChild(makeEl("td", { ...cellBase, textAlign: "center", fontWeight: "700" }, fmtNum(rowCounter, lang)));
+
+                  const nameCell = makeEl("td", { ...cellBase });
+                  nameCell.appendChild(makeEl("div", { fontWeight: "700", color: "#0f172a" }, r.person.name || ""));
+                  if (r.person.phone) {
+                    nameCell.appendChild(makeEl("div", { fontSize: "10px", color: "#64748b" }, fmtNum(r.person.phone, lang)));
+                  }
+                  tr.appendChild(nameCell);
+
+                  tr.appendChild(makeEl("td", cellBase, r.person.kind === "teacher" ? L("শিক্ষক", "Teacher") : L("স্টাফ", "Staff")));
+                  const desText = r.person.kind === "teacher"
+                    ? `${tDesignation(r.person.designation, lang)}${r.person.subject ? ` · ${tSubject(r.person.subject, lang)}` : ""}`
+                    : `${tDesignation(r.person.designation, lang)} · ${r.person.dept || "—"}`;
+                  tr.appendChild(makeEl("td", cellBase, desText));
+                  tr.appendChild(makeEl("td", cellBase,
+                    r.scanTime
+                      ? `QR · ${fmtNum(r.scanTime, lang)}`
+                      : (r.isRecorded ? L("ম্যানুয়াল", "Manual") : L("QR স্ক্যান হয়নি", "Not Scanned"))
+                  ));
+                  tr.appendChild(makeEl("td", {
+                    ...cellBase,
+                    fontWeight: "800",
+                    color: r.status === "P" ? "#047857" : "#b91c1c",
+                  }, r.status === "P" ? L("✓ উপস্থিত", "✓ Present") : L("✗ অনুপস্থিত", "✗ Absent")));
+                  tr.appendChild(makeEl("td", {
+                    ...cellBase,
+                    fontWeight: r.leaveTime ? "700" : "400",
+                    color: r.leaveTime ? "#b45309" : "#64748b",
+                  }, r.leaveTime ? `Leave · ${fmtNum(r.leaveTime, lang)}` : "—"));
+                  tbody.appendChild(tr);
+                });
+                table.appendChild(tbody);
+                topWrap.appendChild(table);
+                pageEl.appendChild(topWrap);
+
+                const footer = makeEl("div", { marginTop: "16px" });
+                if (isLast) {
+                  const sigRow = makeEl("div", {
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "flex-end",
+                    paddingTop: "22px",
+                    marginBottom: "10px",
+                  });
+                  const adminSig = makeEl("div", { textAlign: "center", width: "190px" });
+                  adminSig.appendChild(makeEl("div", { borderTop: "1px solid #475569", paddingTop: "4px", fontSize: "11.5px", fontWeight: "700", color: "#334155" }, L("অফিস তত্ত্বাবধায়কের স্বাক্ষর", "Office Supervisor Signature")));
+                  sigRow.appendChild(adminSig);
+
+                  const prinSig = makeEl("div", { textAlign: "center", width: "190px" });
+                  if (sigUrl) {
+                    const simg = document.createElement("img");
+                    simg.src = sigUrl;
+                    simg.alt = "Signature";
+                    Object.assign(simg.style, { maxHeight: "34px", objectFit: "contain", marginBottom: "2px" });
+                    prinSig.appendChild(simg);
+                  }
+                  prinSig.appendChild(makeEl("div", { borderTop: "1px solid #475569", paddingTop: "4px", fontSize: "11.5px", fontWeight: "700", color: "#334155" }, L("প্রধান শিক্ষকের স্বাক্ষর", "Principal Signature")));
+                  sigRow.appendChild(prinSig);
+                  footer.appendChild(sigRow);
+                }
+
+                const pageMeta = makeEl("div", {
+                  display: "flex",
+                  justifyContent: "space-between",
+                  fontSize: "10.5px",
+                  color: "#64748b",
+                  borderTop: "1px solid #e2e8f0",
+                  paddingTop: "6px",
+                });
+                pageMeta.appendChild(makeEl("span", {}, `${L("প্রস্তুতকৃত:", "Generated:")} ${fmtDate(oAttDate, lang)}`));
+                pageMeta.appendChild(makeEl("span", {}, `${L("পৃষ্ঠা", "Page")} ${fmtNum(pIdx + 1, lang)} / ${fmtNum(pages.length, lang)}`));
+                footer.appendChild(pageMeta);
+                pageEl.appendChild(footer);
+
+                offscreenHost.appendChild(pageEl);
+                await new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 40)));
+
+                const canvas = await html2canvas(pageEl, {
+                  scale: 2,
+                  useCORS: true,
+                  allowTaint: false,
+                  backgroundColor: "#ffffff",
+                  width: 794,
+                  height: pageEl.scrollHeight,
+                  windowWidth: 794,
+                  logging: false,
+                });
+
+                if (pIdx > 0) pdf.addPage("a4", "portrait");
+                const marginX = 5;
+                const marginY = 5;
+                const maxW = 210 - marginX * 2;
+                const maxH = 297 - marginY * 2;
+                const scale = Math.min(maxW / canvas.width, maxH / canvas.height);
+                const renderW = canvas.width * scale;
+                const renderH = canvas.height * scale;
+                const offsetX = (210 - renderW) / 2;
+                pdf.addImage(canvas.toDataURL("image/jpeg", 0.96), "JPEG", offsetX, marginY, renderW, renderH, undefined, "FAST");
+              }
+
+              const safeSlug = v => String(v || "all").replace(/[^\w\u0980-\u09FF-]+/g, "-");
+              const fileName = `office-attendance-${oAttDate}-${safeSlug(oAttSheetRole)}-${safeSlug(oAttSheetDept)}.pdf`;
+              const pdfBlob = pdf.output("blob");
+              const blobUrl = URL.createObjectURL(pdfBlob);
+              const link = document.createElement("a");
+              link.href = blobUrl;
+              link.download = fileName;
+              document.body.appendChild(link);
+              link.click();
+              link.remove();
+              setTimeout(() => URL.revokeObjectURL(blobUrl), 15000);
+              toast(L("শিক্ষক ও স্টাফ হাজিরা PDF ডাউনলোড হয়েছে", "Teacher & Staff Attendance PDF downloaded"));
+            } catch (err) {
+              console.error("Office Attendance PDF error:", err);
+              toast(L("PDF তৈরি করতে সমস্যা হয়েছে", "Failed to generate PDF"), true);
+            } finally {
+              if (offscreenHost && offscreenHost.parentNode) offscreenHost.parentNode.removeChild(offscreenHost);
+              setOAttPdfBusy(false);
+            }
+          };
+
+          const filteredManualPeople = officePeople.filter(p => {
+            if (oAttRole !== "all" && p.kind !== oAttRole) return false;
+            if (oAttDept !== "সব" && p.dept !== oAttDept) return false;
+            return true;
+          });
+
+          const effectiveOAttMode = (!canEditMod("office-attendance") && oAttMode === "qr") ? "sheet" : oAttMode;
+          const oAttHistoryDates = Object.keys(data.officeAttendance || {}).sort().reverse();
+
+          return <div>
+            <h1>{L("শিক্ষক ও স্টাফ হাজিরা ও QR ডিভাইস", "Teacher & Staff Attendance & QR")}</h1>
+            <div ref={oAttTabsRef} className={canEditMod("office-attendance") ? "role-tabs three" : "role-tabs"} style={{ maxWidth: 680 }}>
+              {canEditMod("office-attendance") && (
+                <button type="button" className={effectiveOAttMode === "qr" ? "on" : ""} onClick={() => setOAttMode("qr")}>
+                  {L("📷 হাজিরা ডিভাইস (QR স্ক্যানার)", "📷 Attendance Device (QR Scanner)")}
+                </button>
+              )}
+              <button type="button" className={effectiveOAttMode === "sheet" ? "on" : ""} onClick={() => setOAttMode("sheet")}>
+                {L(`📋 হাজিরা শিট (${fmtNum(allSheetRows.length, lang)})`, `📋 Attendance Sheet (${fmtNum(allSheetRows.length, lang)})`)}
+              </button>
+              <button type="button" className={effectiveOAttMode === "manual" ? "on" : ""} onClick={() => setOAttMode("manual")}>
+                {L("✓ শিক্ষক ও স্টাফ হাজিরা", "✓ Role-wise Attendance")}
+              </button>
+            </div>
+
+            {effectiveOAttMode === "qr" && canEditMod("office-attendance") ? (
+              <OfficeQrAttendanceDevice
+                officePeople={officePeople}
+                officeAttendance={data.officeAttendance || {}}
+                officeAttendanceTimes={data.officeAttendanceTimes || {}}
+                attDate={oAttDate}
+                setAttDate={setOAttDate}
+                onScanCode={markOfficeQrAttendance}
+                onOpenProfile={person => {
+                  if (person.kind === "teacher") setProfileTeacherId(person.id);
+                  else setProfileEmpId(person.id);
+                }}
+                onOpenIdCard={person => {
+                  if (person.kind === "teacher") setIdCardTeacherId(person.id);
+                  else setIdCardEmpId(person.id);
+                }}
+                onOpenSheet={() => setOAttMode("sheet")}
+                toast={toast}
+                activeYear={curYr}
+              />
+            ) : effectiveOAttMode === "sheet" ? (
+              <div className="att-sheet-print-area">
+                <div className="card" style={{ marginBottom: 14 }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 10 }}>
+                    <div>
+                      <h2 style={{ margin: 0, fontSize: 19 }}>{S.name} — {L("শিক্ষক ও স্টাফ দৈনিক হাজিরা শিট", "Teacher & Staff Daily Attendance Sheet")}</h2>
+                      <p style={{ margin: "2px 0 0", color: "var(--muted)", fontSize: 13.5 }}>
+                        {L("তারিখ:", "Date:")} <b>{fmtDate(oAttDate, lang)}</b>
+                        {oAttSheetRole !== "all" && <> · {L("ধরন:", "Group:")} <b>{oAttSheetRole === "teacher" ? L("শিক্ষক", "Teachers") : L("অফিস কর্মী", "Office Staff")}</b></>}
+                        {oAttSheetDept !== "সব" && <> · {L("বিভাগ:", "Dept:")} <b>{oAttSheetDept}</b></>}
+                      </p>
+                    </div>
+                    <div className="no-print" style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                      <button type="button" className="btn btn-brand btn-sm" onClick={downloadOfficeAttendancePdf} disabled={filteredSheetRows.length === 0 || oAttPdfBusy}>
+                        {oAttPdfBusy ? L("⏳ PDF তৈরি হচ্ছে…", "⏳ Generating PDF…") : L("📄 PDF ডাউনলোড (A4)", "📄 Download PDF (A4)")}
+                      </button>
+                      <button type="button" className="btn btn-ghost btn-sm" onClick={printOfficeAttendanceSheet} disabled={filteredSheetRows.length === 0}>{L("🖨 প্রিন্ট", "🖨 Print")}</button>
+                      <button type="button" className="btn btn-ghost btn-sm" onClick={exportOfficeAttendanceCsv} disabled={filteredSheetRows.length === 0}>{L("⬇ CSV ডাউনলোড", "⬇ Download CSV")}</button>
+                      {canEditMod("office-attendance") && <button type="button" className="btn btn-accent btn-sm" onClick={() => setOAttMode("qr")}>{L("📷 QR স্ক্যান করুন", "📷 Scan QR")}</button>}
+                    </div>
+                  </div>
+                  <div className="hist-stats" style={{ marginBottom: 12 }}>
+                    <div className="hist-stat"><span>{L("মোট তালিকাভুক্ত", "Total Listed")}</span><b style={{ fontVariantNumeric: "tabular-nums" }}>{fmtNum(allSheetRows.length, lang)}</b></div>
+                    <div className="hist-stat"><span>{L("QR স্ক্যানকৃত", "QR Scanned")}</span><b style={{ color: "var(--brand)", fontVariantNumeric: "tabular-nums" }}>{fmtNum(qrCountAll, lang)}</b></div>
+                    <div className="hist-stat"><span>{L("উপস্থিত", "Present")}</span><b style={{ color: "var(--ok)", fontVariantNumeric: "tabular-nums" }}>{fmtNum(presentCountAll, lang)}</b></div>
+                    <div className="hist-stat"><span>{L("অনুপস্থিত", "Absent")}</span><b style={{ color: "var(--danger)", fontVariantNumeric: "tabular-nums" }}>{fmtNum(absentCountAll, lang)}</b></div>
+                    <div className="hist-stat"><span>{L("ছুটি (Leave)", "On Leave")}</span><b style={{ color: "#b45309", fontVariantNumeric: "tabular-nums" }}>{fmtNum(leaveCountAll, lang)}</b></div>
+                  </div>
+                  <div className="toolbar no-print" style={{ marginBottom: 0 }}>
+                    <input type="date" style={{ maxWidth: 175 }} value={oAttDate} onChange={e => setOAttDate(e.target.value)} />
+                    <select style={{ maxWidth: 165 }} value={oAttSheetRole} onChange={e => setOAttSheetRole(e.target.value)}>
+                      <option value="all">{L("সকল (শিক্ষক ও স্টাফ)", "All (Teacher & Staff)")}</option>
+                      <option value="teacher">{L("শুধু শিক্ষক", "Teachers Only")}</option>
+                      <option value="staff">{L("শুধু অফিস কর্মী", "Office Staff Only")}</option>
+                    </select>
+                    <select style={{ maxWidth: 155 }} value={oAttSheetDept} onChange={e => setOAttSheetDept(e.target.value)}>
+                      <option value="সব">{L("সকল বিভাগ", "All Departments")}</option>
+                      {allDepts.map(dp => <option key={dp} value={dp}>{dp}</option>)}
+                    </select>
+                    <select style={{ maxWidth: 175 }} value={oAttSheetType} onChange={e => setOAttSheetType(e.target.value)}>
+                      <option value="all">{L("সব তালিকা", "All Records")}</option>
+                      <option value="present">{L("শুধু উপস্থিত", "Present Only")}</option>
+                      <option value="absent">{L("শুধু অনুপস্থিত", "Absent Only")}</option>
+                      <option value="leave">{L("ছুটি নিয়েছে (Leave)", "On Leave")}</option>
+                      <option value="qr">{L("শুধু QR স্ক্যানকৃত", "QR Scanned Only")}</option>
+                    </select>
+                    <input type="search" placeholder={L("নাম, পদবি বা মোবাইল খুঁজুন…", "Search name, designation or phone…")} value={oAttSheetQ} onChange={e => setOAttSheetQ(e.target.value)} />
+                  </div>
+                </div>
+                {filteredSheetRows.length === 0 ? (
+                  <div className="card empty">
+                    <b>{L("কোনো শিক্ষক বা স্টাফ হাজিরা রেকর্ড নেই", "No teacher or staff attendance records")}</b>
+                  </div>
+                ) : (
+                  <div className="table-wrap">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>#</th>
+                          <th>{L("ছবি", "Photo")}</th>
+                          <th>{L("নাম", "Name")}</th>
+                          <th>{L("ধরন", "Type")}</th>
+                          <th>{L("পদবি / বিষয়", "Designation / Subject")}</th>
+                          <th>{L("বিভাগ", "Department")}</th>
+                          <th>{L("হাজিরার সময়", "Attendance Time")}</th>
+                          <th>{L("অবস্থা (প্রেজেন্ট / অ্যাবসেন্ট)", "Status (Present / Absent)")}</th>
+                          <th>{L("ত্যাগের সময় (Leave)", "Leave Time")}</th>
+                          <th className="no-print">{L("কার্যক্রম", "Actions")}</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {filteredSheetRows.map((r, idx) => (
+                          <tr key={`${r.person.kind}-${r.person.id}`}>
+                            <td style={{ fontVariantNumeric: "tabular-nums" }}>{fmtNum(idx + 1, lang)}</td>
+                            <td>
+                              {r.person.photo
+                                ? <img src={r.person.photo} alt={r.person.name} className="stu-ava-sm" style={{ width: 42, height: 42, borderRadius: 10 }} />
+                                : <span className="stu-ava-sm" style={{ width: 42, height: 42, borderRadius: 10 }}>{(r.person.name || L("শ", "T")).trim().charAt(0)}</span>}
+                            </td>
+                            <td>
+                              <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                                <b>{r.person.name}</b>
+                                {!r.leaveTime && canEditMod("office-attendance") && (
+                                  <button
+                                    type="button"
+                                    className="mini-btn no-print"
+                                    style={{ background: "#fffbeb", color: "#b45309", borderColor: "#fcd34d", fontWeight: 700, padding: "2px 8px", fontSize: 11.5 }}
+                                    onClick={() => markOfficePersonLeave(r.person)}
+                                  >
+                                    🚪 {L("Leave", "Leave")}
+                                  </button>
+                                )}
+                              </div>
+                              {r.person.phone && <div style={{ fontSize: "12px", color: "var(--muted)", fontVariantNumeric: "tabular-nums" }}>{fmtNum(r.person.phone, lang)}</div>}
+                              {r.leaveTime && (
+                                <div style={{ marginTop: 3, fontSize: "12px", fontWeight: 700, color: "#b45309" }}>
+                                  🚪 {L("প্রস্থান:", "Left:")} {fmtNum(r.leaveTime, lang)}
+                                </div>
+                              )}
+                            </td>
+                            <td>
+                              <span style={{ fontSize: "12.5px", fontWeight: 700, color: r.person.kind === "teacher" ? "var(--brand-dark)" : "var(--ink2)" }}>
+                                {r.person.kind === "teacher" ? L("শিক্ষক", "Teacher") : L("অফিস কর্মী", "Staff")}
+                              </span>
+                            </td>
+                            <td>
+                              <div style={{ fontSize: "13px", fontWeight: 600 }}>{tDesignation(r.person.designation, lang)}</div>
+                              {r.person.subject && <div style={{ fontSize: "12px", color: "var(--muted)" }}>{tSubject(r.person.subject, lang)}</div>}
+                            </td>
+                            <td>{r.person.dept || "—"}</td>
+                            <td style={{ fontVariantNumeric: "tabular-nums" }}>
+                              {r.scanTime
+                                ? <span style={{ fontSize: "12.5px", fontWeight: 700, color: "var(--ok)" }}>QR · {fmtNum(r.scanTime, lang)}</span>
+                                : (r.isRecorded
+                                  ? <span style={{ fontSize: "12.5px", color: "var(--ink2)" }}>{L("ম্যানুয়াল", "Manual")}</span>
+                                  : <span style={{ fontSize: "12.5px", color: "#b45309" }}>{L("স্ক্যান হয়নি", "Not Scanned")}</span>)}
+                            </td>
+                            <td>
+                              <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+                                <button
+                                  type="button"
+                                  disabled={!canEditMod("office-attendance")}
+                                  style={!canEditMod("office-attendance") ? { cursor: "default", opacity: 0.9 } : undefined}
+                                  className={"att-toggle " + (r.status === "P" ? "p" : "")}
+                                  onClick={() => canEditMod("office-attendance") && setOfficePersonAttendanceStatus(r.person, "P")}
+                                >
+                                  {L("✓ উপস্থিত", "✓ Present")}
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={!canEditMod("office-attendance")}
+                                  style={!canEditMod("office-attendance") ? { cursor: "default", opacity: 0.9 } : undefined}
+                                  className={"att-toggle " + (r.status === "A" ? "a" : "")}
+                                  onClick={() => canEditMod("office-attendance") && setOfficePersonAttendanceStatus(r.person, "A")}
+                                >
+                                  {L("✗ অনুপস্থিত", "✗ Absent")}
+                                </button>
+                              </div>
+                            </td>
+                            <td>
+                              {r.leaveTime ? (
+                                <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                                  <span style={{ fontSize: "12.5px", fontWeight: 700, color: "#b45309" }}>🚪 Leave · {fmtNum(r.leaveTime, lang)}</span>
+                                  {canEditMod("office-attendance") && (
+                                    <button
+                                      type="button"
+                                      className="mini-btn no-print"
+                                      title={L("Leave বাতিল করুন", "Clear Leave")}
+                                      onClick={() => clearOfficePersonLeave(r.person)}
+                                    >✕</button>
+                                  )}
+                                </div>
+                              ) : (
+                                canEditMod("office-attendance") ? (
+                                  <button
+                                    type="button"
+                                    className="mini-btn no-print"
+                                    style={{ background: "#fffbeb", color: "#b45309", borderColor: "#fcd34d", fontWeight: 700 }}
+                                    onClick={() => markOfficePersonLeave(r.person)}
+                                  >
+                                    🚪 {L("Leave", "Leave")}
+                                  </button>
+                                ) : (
+                                  <span style={{ color: "var(--muted)" }}>—</span>
+                                )
+                              )}
+                            </td>
+                            <td className="no-print">
+                              <div className="row-actions">
+                                <button
+                                  type="button"
+                                  className="mini-btn"
+                                  onClick={() => r.person.kind === "teacher" ? setProfileTeacherId(r.person.id) : setProfileEmpId(r.person.id)}
+                                >{L("প্রোফাইল", "Profile")}</button>
+                                <button
+                                  type="button"
+                                  className="mini-btn"
+                                  onClick={() => r.person.kind === "teacher" ? setIdCardTeacherId(r.person.id) : setIdCardEmpId(r.person.id)}
+                                >{L("আইডি কার্ড", "ID Card")}</button>
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <>
+                <div className="toolbar">
+                  <select style={{ maxWidth: 185 }} value={oAttRole} onChange={e => setOAttRole(e.target.value)}>
+                    <option value="all">{L("সকল (শিক্ষক ও স্টাফ)", "All (Teacher & Staff)")}</option>
+                    <option value="teacher">{L("শুধু শিক্ষক", "Teachers Only")}</option>
+                    <option value="staff">{L("শুধু অফিস কর্মী", "Office Staff Only")}</option>
+                  </select>
+                  <select style={{ maxWidth: 160 }} value={oAttDept} onChange={e => setOAttDept(e.target.value)}>
+                    <option value="সব">{L("সব বিভাগ", "All Departments")}</option>
+                    {allDepts.map(dp => <option key={dp} value={dp}>{dp}</option>)}
+                  </select>
+                  <input type="date" style={{ maxWidth: 185 }} value={oAttDate} onChange={e => setOAttDate(e.target.value)} />
+                  <span className="sp"></span>
+                  {canEditMod("office-attendance") && (
+                    <button type="button" className="btn btn-brand" onClick={() => saveOAtt(oAttRole, oAttDept)} disabled={filteredManualPeople.length === 0}>
+                      {L("সবাইকে সংরক্ষণ করুন", "Save All")}
+                    </button>
+                  )}
+                </div>
+                {filteredManualPeople.length === 0
+                  ? <div className="card empty"><b>{L("কোনো শিক্ষক বা অফিস কর্মী নেই", "No teachers or office staff")}</b></div>
+                  : <div className="table-wrap"><table><thead><tr>
+                      <th>{L("ছবি", "Photo")}</th>
+                      <th>{L("নাম", "Name")}</th>
+                      <th>{L("ধরন", "Type")}</th>
+                      <th>{L("পদবি / বিষয়", "Designation / Subject")}</th>
+                      <th>{L("বিভাগ", "Department")}</th>
+                      <th>{L("প্রেজেন্ট / অ্যাবসেন্ট", "Present / Absent")}</th>
+                    </tr></thead><tbody>
+                    {filteredManualPeople.map(p => {
+                      const v = oAttMap[p.id] || "";
+                      const qrTm = data.officeAttendanceTimes && data.officeAttendanceTimes[oAttDate + "|" + p.id];
+                      const lvTm = data.officeAttendanceLeaveTimes && data.officeAttendanceLeaveTimes[oAttDate + "|" + p.id];
+                      return (
+                        <tr key={`${p.kind}-${p.id}`}>
+                          <td>{p.photo ? <img src={p.photo} alt={p.name} className="stu-ava-sm" /> : <span className="stu-ava-sm">{(p.name || L("শ", "T")).trim().charAt(0)}</span>}</td>
+                          <td>
+                            <div>
+                              <b>{p.name}</b>
+                              {qrTm && <div style={{ fontSize: "11.5px", color: "var(--brand)" }}>{L("QR স্ক্যান:", "QR Scan:")} {fmtNum(qrTm, lang)}</div>}
+                              {lvTm && <div style={{ fontSize: "11.5px", color: "#b45309", fontWeight: 700 }}>🚪 Leave: {fmtNum(lvTm, lang)}</div>}
+                            </div>
+                          </td>
+                          <td>{p.kind === "teacher" ? L("শিক্ষক", "Teacher") : L("অফিস কর্মী", "Staff")}</td>
+                          <td>{tDesignation(p.designation, lang)}{p.subject ? ` · ${tSubject(p.subject, lang)}` : ""}</td>
+                          <td>{p.dept || "—"}</td>
+                          <td>
+                            <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+                              <button
+                                type="button"
+                                disabled={!canEditMod("office-attendance")}
+                                style={!canEditMod("office-attendance") ? { cursor: "default", opacity: 0.9 } : undefined}
+                                className={"att-toggle " + (v === "P" ? "p" : "")}
+                                onClick={() => canEditMod("office-attendance") && setOfficePersonAttendanceStatus(p, "P")}
+                              >
+                                {L("✓ উপস্থিত", "✓ Present")}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={!canEditMod("office-attendance")}
+                                style={!canEditMod("office-attendance") ? { cursor: "default", opacity: 0.9 } : undefined}
+                                className={"att-toggle " + (v === "A" ? "a" : "")}
+                                onClick={() => canEditMod("office-attendance") && setOfficePersonAttendanceStatus(p, "A")}
+                              >
+                                {L("✗ অনুপস্থিত", "✗ Absent")}
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                    </tbody></table></div>}
+              </>
+            )}
+
+            <div className="card" style={{ marginTop: 16 }}>
+              <h3 style={{ marginTop: 0 }}>{L("হাজিরার ইতিহাস (শিক্ষক ও স্টাফ)", "Attendance History (Teacher & Staff)")}</h3>
+              {oAttHistoryDates.length === 0 && <p style={{ color: "var(--muted)", margin: 0 }}>{L("এখনো কোনো অফিস হাজিরা সংরক্ষণ হয়নি।", "No office attendance saved yet.")}</p>}
+              {oAttHistoryDates.map(dt => {
+                const m = data.officeAttendance[dt] || {};
+                const keys = Object.keys(m);
+                const pc = Object.values(m).filter(v => v === "P").length;
+                return (
+                  <div className="notice-item" key={dt}>
+                    <div>
+                      <h3>{fmtDate(dt, lang)}</h3>
+                      <p>{L(`উপস্থিত ${fmtNum(pc, lang)} জন · অনুপস্থিত ${fmtNum(keys.length - pc, lang)} জন`, `Present ${fmtNum(pc, lang)} · Absent ${fmtNum(keys.length - pc, lang)}`)}</p>
+                    </div>
+                    <span style={{ marginLeft: "auto" }}>
+                      <EditHistoryBadge collectionKey="officeAttendance" recordId={dt} label={fmtDate(dt, lang)} />
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>;
+        })()}
 
         {mod === "leaves" && <div>
           <h1>{L("ছুটি ব্যবস্থাপনা", "Leave Management")}</h1>
@@ -14727,6 +15649,19 @@ function Console({
             photoErr={photoErr}
             onOpenProfile={() => { setIdCardTeacherId(null); setProfileTeacherId(tch.id); }}
             close={() => setIdCardTeacherId(null)}
+            toast={toast}
+          />
+        );
+      })()}
+      {idCardEmpId && (() => {
+        const emp = (data.employees || []).find(e => e.id === idCardEmpId);
+        if (!emp) return null;
+        return (
+          <StaffIdCardModal
+            staff={emp}
+            settings={S}
+            onOpenProfile={() => { setIdCardEmpId(null); setProfileEmpId(emp.id); }}
+            close={() => setIdCardEmpId(null)}
             toast={toast}
           />
         );
@@ -19301,6 +20236,426 @@ function QrAttendanceDevice({ data, attDate, setAttDate, onScanCode, autoPayload
   );
 }
 
+function StaffIdCardModal({ staff, settings, onOpenProfile, close, toast }) {
+  const { lang, L } = useLang();
+  const [qrUrl, setQrUrl] = useState("");
+  const qrPayload = "EMPID:" + staff.id;
+
+  useEffect(() => {
+    let active = true;
+    import("qrcode")
+      .then(({ default: QRCode }) =>
+        QRCode.toDataURL(qrPayload, { width: 240, margin: 1, errorCorrectionLevel: "M", color: { dark: "#0b3a82", light: "#ffffff" } })
+      )
+      .then(url => { if (active) setQrUrl(url); })
+      .catch(() => {});
+    return () => { active = false; };
+  }, [qrPayload]);
+
+  const printIdCard = () => {
+    document.body.classList.add("printing-id");
+    setTimeout(() => {
+      window.print();
+      setTimeout(() => document.body.classList.remove("printing-id"), 300);
+    }, 60);
+  };
+
+  const downloadQrPng = () => {
+    if (!qrUrl) return;
+    const a = document.createElement("a");
+    a.href = qrUrl;
+    a.download = `staff-qr-${staff.empCode || staff.id}.png`;
+    document.body.appendChild(a); a.click(); a.remove();
+    toast(L("কর্মীর QR কোড ডাউনলোড হচ্ছে", "Downloading staff QR code"));
+  };
+
+  return (
+    <div className="modal-bg" onClick={e => { if (e.target === e.currentTarget) close(); }}>
+      <div className="modal xl">
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10, flexWrap: "wrap" }}>
+          <div>
+            <h2>{L("অফিস কর্মীর আইডি কার্ড (QR সহ)", "Office Staff ID Card (with QR)")}</h2>
+            <p className="sub" style={{ margin: 0 }}>{staff.name} · {tDesignation(staff.designation || "অফিস কর্মী", lang)} · {staff.dept || "প্রশাসন"}</p>
+          </div>
+          <div style={{ display: "flex", gap: 7, flexWrap: "wrap" }}>
+            <button type="button" className="btn btn-brand btn-sm" onClick={onOpenProfile}>👤 {L("সম্পূর্ণ প্রোফাইল", "Full Profile")}</button>
+            <button type="button" className="btn btn-accent btn-sm" onClick={printIdCard}>🖨 {L("প্রিন্ট", "Print")}</button>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={downloadQrPng} disabled={!qrUrl}>⬇ QR PNG</button>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={close}>{L("বন্ধ করুন", "Close")}</button>
+          </div>
+        </div>
+        <div className="id-print-area">
+          <div className="id-card-pair">
+            <div className="id-card id-card-front">
+              <div className="id-card-head">
+                <div className="id-card-logo">
+                  {settings.idLogo ? <img src={settings.idLogo} alt={L("লোগো", "Logo")} /> : "🧑‍💼"}
+                </div>
+                <div className="id-card-school">
+                  <h3>{settings.name}</h3>
+                  <p>{settings.motto}</p>
+                </div>
+              </div>
+              <div className="id-card-tag" style={{ background: "#0b5ed7" }}>{L("স্টাফ পরিচয়পত্র · STAFF ID CARD", "STAFF IDENTITY CARD")}</div>
+              <div className="id-card-body">
+                <div className="id-photo-frame">
+                  {staff.photo ? <img src={staff.photo} alt={staff.name} /> : (staff.name || L("ক", "S")).trim().charAt(0)}
+                </div>
+                <h3 className="id-stu-name" style={{ marginBottom: 2 }}>{staff.name}</h3>
+                <div style={{ fontSize: "12px", fontWeight: 700, color: "#0b5ed7", marginBottom: 6 }}>{tDesignation(staff.designation || "অফিস কর্মী", lang)}</div>
+                <div className="id-meta">
+                  <div className="id-meta-row"><span>{L("বিভাগ:", "Department:")}</span><b>{staff.dept || "প্রশাসন"}</b></div>
+                  <div className="id-meta-row"><span>{L("মোবাইল:", "Phone:")}</span><b>{staff.phone || "—"}</b></div>
+                  <div className="id-meta-row"><span>{L("যোগদান:", "Joined:")}</span><b>{fmtDate(staff.joinDate, lang)}</b></div>
+                  <div className="id-meta-row"><span>{L("অবস্থা:", "Status:")}</span><b>{tStatus(staff.status || "সক্রিয়", lang)}</b></div>
+                </div>
+              </div>
+              <div className="id-card-foot">
+                <div style={{ fontSize: "11px", color: "#53634e" }}>ID: {staff.empCode || staff.id}</div>
+                <div className="id-sig-box">
+                  {settings.principalSignature && <img src={settings.principalSignature} alt={L("প্রধান শিক্ষকের স্বাক্ষর", "Principal signature")} className="id-sig-img" />}
+                  <div className="id-sig-line">
+                    {L("প্রিন্সিপাল / প্রধান শিক্ষক", "Principal / Head Teacher")}
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div className="id-card id-card-back">
+              <div className="id-card-head">
+                <div className="id-card-logo">
+                  {settings.idLogo ? <img src={settings.idLogo} alt={L("লোগো", "Logo")} /> : "🧑‍💼"}
+                </div>
+                <div className="id-card-school">
+                  <h3>{settings.name}</h3>
+                  <p>{L("অপর পৃষ্ঠা — স্টাফ হাজিরা QR", "Back Side — Staff Attendance QR")}</p>
+                </div>
+              </div>
+              <div className="id-back-body">
+                <div className="id-qr-box">
+                  {qrUrl ? <img src={qrUrl} alt={L("স্টাফ QR কোড", "Staff QR Code")} /> : <div style={{ width: 154, height: 154, display: "flex", alignItems: "center", justifyContent: "center" }}>{L("QR তৈরি হচ্ছে…", "Generating QR…")}</div>}
+                  <div style={{ fontSize: "11.5px", fontWeight: 700, color: "#0b3a82" }}>{L("হাজিরা ও ভেরিফিকেশন QR", "Attendance & Verification QR")}</div>
+                  <div style={{ fontSize: "10.5px", color: "#53634e" }}>{qrPayload}</div>
+                </div>
+                <div className="id-back-info">
+                  <div><b>{L("নাম:", "Name:")}</b> {staff.name}</div>
+                  <div><b>{L("বিভাগ:", "Department:")}</b> {staff.dept || "প্রশাসন"}</div>
+                  <div><b>{L("প্রতিষ্ঠানের ঠিকানা:", "School Address:")}</b> {settings.address || "—"}</div>
+                  <div><b>{L("জরুরি মোবাইল:", "Phone:")}</b> {settings.principalPhone || settings.phone || "—"}</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function OfficeQrAttendanceDevice({ officePeople, officeAttendance, officeAttendanceTimes, attDate, setAttDate, onScanCode, onOpenProfile, onOpenIdCard, onOpenSheet, toast, activeYear }) {
+  const { lang, L } = useLang();
+  const curYr = normalizeYearId(activeYear || DEFAULT_ACTIVE_YEAR);
+  const [camActive, setCamActive] = useState(false);
+  const [camError, setCamError] = useState("");
+  const [manualCode, setManualCode] = useState("");
+  const [quickRole, setQuickRole] = useState("all");
+  const [quickPersonId, setQuickPersonId] = useState("");
+  const [lastResult, setLastResult] = useState(null);
+  const [scanLogs, setScanLogs] = useState([]);
+  const videoRef = useRef(null);
+  const streamRef = useRef(null);
+  const rafRef = useRef(null);
+  const lastScanCooldownRef = useRef({ code: "", ts: 0 });
+
+  const combinedLogs = useMemo(() => {
+    const pById = new Map((officePeople || []).map(p => [p.id, p]));
+    const persisted = [];
+    const seen = new Set();
+    for (const item of scanLogs) {
+      if (item && item.date === attDate && item.person && !seen.has(item.person.id)) {
+        seen.add(item.person.id);
+        persisted.push(item);
+      }
+    }
+    const dayMap = (officeAttendance && officeAttendance[attDate]) || {};
+    const times = officeAttendanceTimes || {};
+    Object.entries(dayMap).forEach(([pid, status]) => {
+      if (status !== "P" || seen.has(pid)) return;
+      const tm = times[attDate + "|" + pid];
+      if (!tm) return;
+      const person = pById.get(pid);
+      if (!person) return;
+      seen.add(pid);
+      persisted.push({ ok: true, person, date: attDate, time: tm });
+    });
+    return persisted;
+  }, [scanLogs, officeAttendance, officeAttendanceTimes, officePeople, attDate]);
+
+  const handleDecoded = raw => {
+    const code = String(raw || "").trim();
+    if (!code) return;
+    const now = Date.now();
+    if (lastScanCooldownRef.current.code === code && now - lastScanCooldownRef.current.ts < 1800) {
+      return;
+    }
+    lastScanCooldownRef.current = { code, ts: now };
+    if (code.toUpperCase().startsWith("SCHID:")) {
+      setLastResult({ ok: false, isStudentCard: true, raw: code });
+      toast(L("এটি শিক্ষার্থীর আইডি কার্ড — শিক্ষক বা স্টাফের কার্ড স্ক্যান করুন", "This is a student ID card — scan a teacher or staff card"), true);
+      return;
+    }
+    const res = onScanCode(code, attDate);
+    if (res && res.ok) {
+      setLastResult(res);
+      setScanLogs(prev => [res, ...prev.filter(x => !(x.person.id === res.person.id && x.date === res.date))].slice(0, 50));
+    } else {
+      setLastResult({ ok: false, raw: code });
+      toast(L("QR কোড থেকে কোনো শিক্ষক বা অফিস কর্মী পাওয়া যায়নি", "No teacher or staff found for this QR code"), true);
+    }
+  };
+
+  const stopCamera = () => {
+    if (rafRef.current) { cancelAnimationFrame(rafRef.current); rafRef.current = null; }
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach(t => t.stop());
+      streamRef.current = null;
+    }
+    if (videoRef.current) videoRef.current.srcObject = null;
+    setCamActive(false);
+  };
+
+  useEffect(() => () => stopCamera(), []);
+
+  const startCamera = async () => {
+    setCamError("");
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      setCamError(L(
+        "এই ব্রাউজারে ক্যামেরা সাপোর্ট পাওয়া যায়নি — নিচের QR ছবি আপলোড বা স্ক্যান ইনপুট ব্যবহার করুন।",
+        "Camera is not supported in this browser — use QR image upload or manual scan input below."
+      ));
+      return;
+    }
+    try {
+      const [{ default: jsQR }, stream] = await Promise.all([
+        import("jsqr"),
+        navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } }),
+      ]);
+      streamRef.current = stream;
+      setCamActive(true);
+      setTimeout(() => {
+        if (!videoRef.current) return;
+        videoRef.current.srcObject = stream;
+        videoRef.current.play().catch(() => {});
+        const cv = document.createElement("canvas");
+        const ctx = cv.getContext("2d", { willReadFrequently: true });
+        const tick = () => {
+          const v = videoRef.current;
+          if (!v || !streamRef.current) return;
+          if (v.readyState === v.HAVE_ENOUGH_DATA && v.videoWidth > 0) {
+            cv.width = v.videoWidth;
+            cv.height = v.videoHeight;
+            ctx.drawImage(v, 0, 0, cv.width, cv.height);
+            const imgData = ctx.getImageData(0, 0, cv.width, cv.height);
+            const decoded = jsQR(imgData.data, imgData.width, imgData.height);
+            if (decoded && decoded.data) {
+              handleDecoded(decoded.data);
+            }
+          }
+          rafRef.current = requestAnimationFrame(tick);
+        };
+        rafRef.current = requestAnimationFrame(tick);
+      }, 60);
+    } catch {
+      setCamError(L(
+        "ক্যামেরা চালু করা যায়নি। USB QR স্ক্যানার বা QR ছবি আপলোড ব্যবহার করুন।",
+        "Unable to start camera. Use a USB QR scanner or QR image upload."
+      ));
+      setCamActive(false);
+    }
+  };
+
+  const onQrImageUpload = e => {
+    const file = e.target.files && e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = async () => {
+        try {
+          const { default: jsQR } = await import("jsqr");
+          const cv = document.createElement("canvas");
+          cv.width = img.width;
+          cv.height = img.height;
+          const ctx = cv.getContext("2d");
+          ctx.drawImage(img, 0, 0);
+          const imgData = ctx.getImageData(0, 0, cv.width, cv.height);
+          const decoded = jsQR(imgData.data, imgData.width, imgData.height);
+          if (decoded && decoded.data) {
+            handleDecoded(decoded.data);
+          } else {
+            toast(L("ছবির ভেতর বৈধ QR কোড পাওয়া যায়নি", "No valid QR code found in image"), true);
+          }
+        } catch {
+          toast(L("ছবির ভেতর বৈধ QR কোড পাওয়া যায়নি", "No valid QR code found in image"), true);
+        }
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+    e.target.value = "";
+  };
+
+  const quickOptions = (officePeople || []).filter(p => quickRole === "all" || p.kind === quickRole);
+
+  return (
+    <div className="qr-device-grid">
+      <div className="card">
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 10 }}>
+          <h3 style={{ margin: 0 }}>
+            {L("শিক্ষক ও স্টাফ QR স্ক্যানার", "Teacher & Staff QR Scanner")} · {fmtYear(curYr, lang)}
+          </h3>
+          <input type="date" style={{ maxWidth: 170, minHeight: 38 }} value={attDate} onChange={e => setAttDate(e.target.value)} />
+        </div>
+
+        <div className="qr-video-wrap">
+          {camActive ? (
+            <>
+              <video ref={videoRef} playsInline muted />
+              <div className="qr-scan-frame" />
+            </>
+          ) : (
+            <div style={{ padding: 20 }}>
+              <div style={{ fontSize: 38, marginBottom: 6 }}>📷</div>
+              <div style={{ fontWeight: 700, fontSize: 15.5 }}>{L("QR স্ক্যানার প্রস্তুত", "QR Scanner Ready")}</div>
+            </div>
+          )}
+        </div>
+
+        {camError && <div className="note-box" style={{ background: "var(--danger-soft)", color: "var(--danger)" }}>{camError}</div>}
+
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 12 }}>
+          {!camActive
+            ? <button type="button" className="btn btn-brand btn-sm" onClick={startCamera}>📷 {L("ক্যামেরা চালু করুন", "Start Camera")}</button>
+            : <button type="button" className="btn btn-danger btn-sm" onClick={stopCamera}>⏹ {L("ক্যামেরা বন্ধ করুন", "Stop Camera")}</button>}
+          <label className="btn btn-ghost btn-sm" style={{ margin: 0 }}>
+            🖼 {L("QR ছবি আপলোড স্ক্যান", "Scan QR Image Upload")}
+            <input type="file" accept="image/*" style={{ display: "none" }} onChange={onQrImageUpload} />
+          </label>
+        </div>
+
+        <form style={{ marginTop: 14 }} onSubmit={e => { e.preventDefault(); handleDecoded(manualCode); setManualCode(""); }}>
+          <label>{L("QR কোড ইনপুট (TCHID: / EMPID:)", "QR Code Input (TCHID: / EMPID:)")}</label>
+          <div style={{ display: "flex", gap: 8 }}>
+            <input
+              value={manualCode}
+              onChange={e => setManualCode(e.target.value)}
+              placeholder={L("যেমন: TCHID:t-1 বা EMPID:e-1", "e.g. TCHID:t-1 or EMPID:e-1")}
+            />
+            <button type="submit" className="btn btn-brand btn-sm">{L("স্ক্যান", "Scan")}</button>
+          </div>
+        </form>
+
+        <div style={{ marginTop: 12 }}>
+          <label>{L("দ্রুত QR পরীক্ষা", "Quick QR Test")}</label>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <select style={{ maxWidth: 145 }} value={quickRole} onChange={e => { setQuickRole(e.target.value); setQuickPersonId(""); }}>
+              <option value="all">{L("শিক্ষক ও স্টাফ", "All")}</option>
+              <option value="teacher">{L("শিক্ষক", "Teachers")}</option>
+              <option value="staff">{L("অফিস কর্মী", "Office Staff")}</option>
+            </select>
+            <select style={{ flex: 1, minWidth: 170 }} value={quickPersonId} onChange={e => setQuickPersonId(e.target.value)}>
+              <option value="">— {L("বাছুন", "Select")} —</option>
+              {quickOptions.map(p => (
+                <option key={`${p.kind}-${p.id}`} value={`${p.kind === "teacher" ? "TCHID:" : "EMPID:"}${p.id}`}>
+                  {p.name} ({p.kind === "teacher" ? L("শিক্ষক", "Teacher") : L("স্টাফ", "Staff")} · {tDesignation(p.designation, lang)})
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              className="btn btn-accent btn-sm"
+              disabled={!quickPersonId}
+              onClick={() => { if (quickPersonId) handleDecoded(quickPersonId); }}
+            >{L("স্ক্যান টেস্ট", "Test Scan")}</button>
+          </div>
+        </div>
+      </div>
+
+      <div className="card">
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 10 }}>
+          <h3 style={{ margin: 0 }}>{L("স্ক্যানকৃত ছবিসহ হাজিরা", "Scanned Attendance with Photo")}</h3>
+          {onOpenSheet && (
+            <button type="button" className="btn btn-ghost btn-sm" onClick={onOpenSheet}>
+              📋 {L("হাজিরা শিটে দেখুন", "View Attendance Sheet")} ({fmtNum(combinedLogs.length, lang)})
+            </button>
+          )}
+        </div>
+        {!lastResult ? (
+          <div className="empty">
+            <b>{L("এখনো কোনো কার্ড স্ক্যান হয়নি", "No card scanned yet")}</b>
+          </div>
+        ) : !lastResult.ok ? (
+          <div className="note-box" style={{ background: "var(--danger-soft)", color: "var(--danger)" }}>
+            <b>{lastResult.isStudentCard ? L("এটি শিক্ষার্থীর আইডি কার্ড:", "This is a student ID card:") : L("অবৈধ বা অজানা QR কোড:", "Invalid or unknown QR code:")}</b> {lastResult.raw}
+          </div>
+        ) : (
+          <div className="qr-result-card">
+            <div className="qr-result-photo">
+              {lastResult.person.photo
+                ? <img src={lastResult.person.photo} alt={lastResult.person.name} />
+                : (lastResult.person.name || L("শ", "T")).trim().charAt(0)}
+            </div>
+            <div style={{ flex: 1, minWidth: 190 }}>
+              <span style={{ fontSize: 12.5, fontWeight: 700, color: "var(--ok)" }}>✓ {L("উপস্থিত — হাজিরা শিটে জমা হয়েছে", "Present — Recorded in Attendance Sheet")}</span>
+              <h3 style={{ margin: "2px 0 4px", fontSize: 20, color: "var(--brand-dark)" }}>{lastResult.person.name}</h3>
+              <div style={{ fontSize: 14, color: "var(--ink)" }}>
+                {lastResult.person.kind === "teacher" ? L("শিক্ষক", "Teacher") : L("অফিস কর্মী", "Office Staff")} · <b>{tDesignation(lastResult.person.designation, lang)}</b>
+                {lastResult.person.dept ? ` · ${lastResult.person.dept}` : ""}
+              </div>
+              <div style={{ fontSize: 13.5, color: "var(--ink2)", marginTop: 2 }}>
+                {L("মোবাইল:", "Phone:")} <b>{lastResult.person.phone || "—"}</b>
+              </div>
+              <div style={{ fontSize: 13, color: "var(--brand-dark)", marginTop: 4, fontWeight: 600 }}>
+                {L("তারিখ:", "Date:")} {fmtDate(lastResult.date, lang)} · {L("সময়:", "Time:")} {lastResult.time}
+              </div>
+              <div style={{ display: "flex", gap: 6, marginTop: 10, flexWrap: "wrap" }}>
+                <button type="button" className="mini-btn" onClick={() => onOpenProfile(lastResult.person)}>{L("প্রোফাইল", "Profile")}</button>
+                <button type="button" className="mini-btn" onClick={() => onOpenIdCard(lastResult.person)}>{L("আইডি কার্ড", "ID Card")}</button>
+                {onOpenSheet && <button type="button" className="mini-btn" onClick={onOpenSheet}>{L("হাজিরা শিট দেখুন", "View Attendance Sheet")}</button>}
+              </div>
+            </div>
+          </div>
+        )}
+
+        <h4 style={{ margin: "16px 0 8px" }}>
+          {L(`জমা হওয়া QR স্ক্যান তালিকা (${fmtNum(combinedLogs.length, "bn")} জন)`, `Recorded QR Scan List (${combinedLogs.length})`)}
+        </h4>
+        {combinedLogs.length === 0 ? (
+          <p style={{ color: "var(--muted)", fontSize: 13.5, margin: 0 }}>
+            {L(`${fmtDate(attDate, "bn")} তারিখে এখনো কোনো QR স্ক্যান জমা হয়নি।`, `No QR scans recorded yet on ${fmtDate(attDate, "en")}.`)}
+          </p>
+        ) : (
+          <div className="qr-log-list">
+            {combinedLogs.map(item => (
+              <div key={`${item.person.kind}-${item.person.id}`} className="qr-log-item">
+                {item.person.photo
+                  ? <img src={item.person.photo} alt={item.person.name} className="stu-ava-sm" />
+                  : <span className="stu-ava-sm">{(item.person.name || L("শ", "T")).trim().charAt(0)}</span>}
+                <div style={{ flex: 1 }}>
+                  <b>{item.person.name}</b>
+                  <div style={{ fontSize: 12.5, color: "var(--muted)" }}>
+                    {item.person.kind === "teacher" ? L("শিক্ষক", "Teacher") : L("অফিস কর্মী", "Staff")} · {tDesignation(item.person.designation, lang)}
+                  </div>
+                </div>
+                <span style={{ fontSize: 12.5, fontWeight: 700, color: "var(--ok)", fontVariantNumeric: "tabular-nums" }}>{item.time}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function SettingsForm({ data, setData, activeYear, authToken = "", toast, onPhoto, photoErr, downloadBackup, importBackup, syncStatus, onForceSync, onSaveSettings, onRefreshFromDb, canEdit = true, canDelete = true }) {
   const { lang, setLang, L } = useLang();
   const curYr = normalizeYearId(activeYear || data.activeYear || DEFAULT_ACTIVE_YEAR);
@@ -20005,7 +21360,11 @@ function computeSliceDiff(prevSnap, nextSnap, omitDevKeys = false) {
     }
   }
 
-  if (prevSnap.officeAttendance !== nextSnap.officeAttendance) {
+  if (
+    prevSnap.officeAttendance !== nextSnap.officeAttendance ||
+    prevSnap.officeAttendanceTimes !== nextSnap.officeAttendanceTimes ||
+    prevSnap.officeAttendanceLeaveTimes !== nextSnap.officeAttendanceLeaveTimes
+  ) {
     const prevOA = prevSnap.officeAttendance || {};
     const nextOA = nextSnap.officeAttendance || {};
     const changedOA = {};
@@ -20016,8 +21375,14 @@ function computeSliceDiff(prevSnap, nextSnap, omitDevKeys = false) {
         oaChanged = true;
       }
     }
-    if (oaChanged) {
+    if (
+      oaChanged ||
+      prevSnap.officeAttendanceTimes !== nextSnap.officeAttendanceTimes ||
+      prevSnap.officeAttendanceLeaveTimes !== nextSnap.officeAttendanceLeaveTimes
+    ) {
       changes.officeAttendance = changedOA;
+      changes.officeAttendanceTimes = nextSnap.officeAttendanceTimes || {};
+      changes.officeAttendanceLeaveTimes = nextSnap.officeAttendanceLeaveTimes || {};
       hasAny = true;
     }
   }
@@ -20162,6 +21527,8 @@ function buildCompactYearStateForSync(activeYr, availList, snapsMap) {
       leaves: Array.isArray(s.leaves) ? s.leaves : [],
       tasks: Array.isArray(s.tasks) ? s.tasks : [],
       officeAttendance: s.officeAttendance && typeof s.officeAttendance === "object" ? s.officeAttendance : {},
+      officeAttendanceTimes: s.officeAttendanceTimes && typeof s.officeAttendanceTimes === "object" ? s.officeAttendanceTimes : {},
+      officeAttendanceLeaveTimes: s.officeAttendanceLeaveTimes && typeof s.officeAttendanceLeaveTimes === "object" ? s.officeAttendanceLeaveTimes : {},
       officeDocs: Array.isArray(s.officeDocs)
         ? s.officeDocs.map(doc => (doc && typeof doc.fileDataUrl === "string" ? { ...doc, fileDataUrl: compactPhotoForYearSync(doc.fileDataUrl) } : doc))
         : [],
@@ -20942,6 +22309,8 @@ function AppInner() {
             departments: Array.isArray(snapData.departments) ? snapData.departments : [],
             employees: Array.isArray(snapData.employees) ? snapData.employees : [],
             officeAttendance: snapData.officeAttendance && typeof snapData.officeAttendance === "object" ? snapData.officeAttendance : {},
+            officeAttendanceTimes: snapData.officeAttendanceTimes && typeof snapData.officeAttendanceTimes === "object" ? snapData.officeAttendanceTimes : {},
+            officeAttendanceLeaveTimes: snapData.officeAttendanceLeaveTimes && typeof snapData.officeAttendanceLeaveTimes === "object" ? snapData.officeAttendanceLeaveTimes : {},
             leaves: Array.isArray(snapData.leaves) ? snapData.leaves : [],
             payroll: Array.isArray(snapData.payroll) ? snapData.payroll : [],
             tasks: Array.isArray(snapData.tasks) ? snapData.tasks : [],
@@ -20972,6 +22341,8 @@ function AppInner() {
             departments: Array.isArray(snapData.departments) ? snapData.departments : (baseServerSnap.departments || prev.departments),
             employees: Array.isArray(snapData.employees) ? snapData.employees : (baseServerSnap.employees || prev.employees),
             officeAttendance: snapData.officeAttendance && typeof snapData.officeAttendance === "object" ? snapData.officeAttendance : (baseServerSnap.officeAttendance || prev.officeAttendance),
+            officeAttendanceTimes: snapData.officeAttendanceTimes && typeof snapData.officeAttendanceTimes === "object" ? snapData.officeAttendanceTimes : (baseServerSnap.officeAttendanceTimes || prev.officeAttendanceTimes),
+            officeAttendanceLeaveTimes: snapData.officeAttendanceLeaveTimes && typeof snapData.officeAttendanceLeaveTimes === "object" ? snapData.officeAttendanceLeaveTimes : (baseServerSnap.officeAttendanceLeaveTimes || prev.officeAttendanceLeaveTimes),
             leaves: Array.isArray(snapData.leaves) ? snapData.leaves : (baseServerSnap.leaves || prev.leaves),
             payroll: Array.isArray(snapData.payroll) ? snapData.payroll : (baseServerSnap.payroll || prev.payroll),
             tasks: Array.isArray(snapData.tasks) ? snapData.tasks : (baseServerSnap.tasks || prev.tasks),
@@ -22228,6 +23599,8 @@ function AppInner() {
     }
     if (cur.officeAttendance && Object.keys(cur.officeAttendance).length > 0) {
       fullChanges.officeAttendance = cur.officeAttendance;
+      fullChanges.officeAttendanceTimes = cur.officeAttendanceTimes || {};
+      fullChanges.officeAttendanceLeaveTimes = cur.officeAttendanceLeaveTimes || {};
     }
     if (cur.routine) {
       fullChanges.routine = cur.routine;
