@@ -367,6 +367,8 @@ export default function FinancialAccountsModule({
         setFlowMode(CATEGORY_BY_ID[initialTab].kind);
       }
       setSubHeadFilter("");
+      setLedgerClsFilter("সব");
+      setLedgerSecFilter("সব");
     }
   }, [initialTab]);
   const [search, setSearch] = useState("");
@@ -374,6 +376,9 @@ export default function FinancialAccountsModule({
   const [sourceFilter, setSourceFilter] = useState("all"); // all | manual | fees | payroll | expenses
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
+  const [ledgerClsFilter, setLedgerClsFilter] = useState("সব");
+  const [ledgerSecFilter, setLedgerSecFilter] = useState("সব");
+  const [finPdfBusy, setFinPdfBusy] = useState(false);
   const [formModal, setFormModal] = useState(null); // null | { mode: 'add' | 'edit', item }
   const [confirmDelId, setConfirmDelId] = useState("");
   const [optionModal, setOptionModal] = useState(null); // null | { mode: 'add' | 'edit', catId, ... }
@@ -539,6 +544,9 @@ export default function FinancialAccountsModule({
         id: `ph-${p.id || idx}`,
         rawId: p.id || "",
         studentId: sid,
+        studentCls: String((st && st.cls) || p.cls || "").trim(),
+        studentSection: String((st && st.section) || p.section || "").trim(),
+        studentRoll: st?.roll || "",
         categoryType: isTransFee ? "transport_income" : "student_income",
         kind: "income",
         source: "fees",
@@ -578,6 +586,9 @@ export default function FinancialAccountsModule({
           id: `stu-open-${st.id}`,
           rawId: st.id,
           studentId: String(st.id || ""),
+          studentCls: String(st.cls || "").trim(),
+          studentSection: String(st.section || "").trim(),
+          studentRoll: st.roll || "",
           categoryType: "student_income",
           kind: "income",
           source: "fees",
@@ -668,10 +679,14 @@ export default function FinancialAccountsModule({
       const dt = item.date && /^\d{4}-\d{2}-\d{2}/.test(String(item.date))
         ? String(item.date).slice(0, 10)
         : `${curYr}-01-01`;
+      const linkedStu = item.studentId ? studentById.get(String(item.studentId)) : null;
       list.push({
         id: String(item.id || `fin-row-${idx}`),
         rawId: String(item.id || ""),
         studentId: String(item.studentId || ""),
+        studentCls: String(item.studentCls || (linkedStu && linkedStu.cls) || "").trim(),
+        studentSection: String(item.studentSection || (linkedStu && linkedStu.section) || "").trim(),
+        studentRoll: linkedStu?.roll || "",
         categoryType: catMeta.id,
         kind: catMeta.kind,
         source: "manual",
@@ -1001,11 +1016,79 @@ export default function FinancialAccountsModule({
     return Array.from(keys).sort().reverse();
   }, [allEntries, curYr]);
 
+  const isStudentLedgerTab = activeTab === "student_income" || activeTab === "student_expense";
+
+  const ledgerClassOptions = useMemo(() => {
+    const seen = new Set();
+    const out = [];
+    const push = (name) => {
+      const clean = String(name || "").trim();
+      if (!clean || seen.has(clean)) return;
+      seen.add(clean);
+      out.push(clean);
+    };
+    FIN_CLASS_ORDER.forEach((cn) => {
+      if (classes.some((c) => c && String(c.name || "").trim() === cn)) push(cn);
+    });
+    classes.forEach((c) => push(c?.name));
+    allEntries.forEach((e) => {
+      if (e.categoryType === "student_income" || e.categoryType === "student_expense") {
+        push(e.studentCls);
+      }
+    });
+    students.forEach((st) => push(st?.cls));
+    return out;
+  }, [classes, allEntries, students]);
+
+  const ledgerSectionOptions = useMemo(() => {
+    const seen = new Set();
+    const out = [];
+    const push = (name) => {
+      const clean = String(name || "").trim();
+      if (!clean || seen.has(clean)) return;
+      seen.add(clean);
+      out.push(clean);
+    };
+    if (ledgerClsFilter !== "সব") {
+      const clsObj = classes.find((c) => c && String(c.name || "").trim() === ledgerClsFilter);
+      extractClassSections(clsObj, ledgerClsFilter).forEach(push);
+      allEntries.forEach((e) => {
+        if (
+          (e.categoryType === "student_income" || e.categoryType === "student_expense") &&
+          e.studentCls === ledgerClsFilter
+        ) {
+          push(e.studentSection || "ক");
+        }
+      });
+      students.forEach((st) => {
+        if (st && String(st.cls || "").trim() === ledgerClsFilter) push(st.section || "ক");
+      });
+    } else {
+      allEntries.forEach((e) => {
+        if (e.categoryType === "student_income" || e.categoryType === "student_expense") {
+          if (e.studentSection) push(e.studentSection);
+        }
+      });
+      students.forEach((st) => {
+        if (st?.section) push(st.section);
+      });
+      FIN_SECTION_DEFAULTS.forEach(push);
+    }
+    return out;
+  }, [ledgerClsFilter, classes, allEntries, students]);
+
   const filteredEntries = useMemo(() => {
     const q = search.trim().toLowerCase();
     const subLower = subHeadFilter.trim().toLowerCase();
     return allEntries.filter((e) => {
       if (activeTab !== "all" && e.categoryType !== activeTab) return false;
+      if (isStudentLedgerTab) {
+        if (ledgerClsFilter !== "সব" && String(e.studentCls || "").trim() !== ledgerClsFilter) return false;
+        if (ledgerSecFilter !== "সব") {
+          const entrySec = String(e.studentSection || "").trim();
+          if (entrySec !== ledgerSecFilter) return false;
+        }
+      }
       if (subLower) {
         const entrySub = String(e.subCategory || e.title || "").trim().toLowerCase();
         const catOpts = summary.optionRows[e.categoryType] || [];
@@ -1049,7 +1132,7 @@ export default function FinancialAccountsModule({
       }
       return true;
     });
-  }, [allEntries, activeTab, subHeadFilter, sourceFilter, monthFilter, dateFrom, dateTo, search, curYr, summary]);
+  }, [allEntries, activeTab, isStudentLedgerTab, ledgerClsFilter, ledgerSecFilter, subHeadFilter, sourceFilter, monthFilter, dateFrom, dateTo, search, curYr, summary]);
 
   const filteredSummary = useMemo(() => {
     let income = 0;
@@ -1067,7 +1150,13 @@ export default function FinancialAccountsModule({
   }, [filteredEntries]);
 
   const hasActiveFilters = Boolean(
-    search.trim() || subHeadFilter || monthFilter !== "all" || sourceFilter !== "all" || dateFrom || dateTo
+    search.trim() ||
+    subHeadFilter ||
+    monthFilter !== "all" ||
+    sourceFilter !== "all" ||
+    dateFrom ||
+    dateTo ||
+    (isStudentLedgerTab && (ledgerClsFilter !== "সব" || ledgerSecFilter !== "সব"))
   );
 
   const resetFilters = () => {
@@ -1077,6 +1166,8 @@ export default function FinancialAccountsModule({
     setSourceFilter("all");
     setDateFrom("");
     setDateTo("");
+    setLedgerClsFilter("সব");
+    setLedgerSecFilter("সব");
   };
 
   const persistCategoryOptions = (
@@ -1734,6 +1825,546 @@ export default function FinancialAccountsModule({
     }, 60);
   };
 
+  const handleDownloadLedgerPdf = async () => {
+    if (finPdfBusy || filteredEntries.length === 0) return;
+    setFinPdfBusy(true);
+    let offscreenHost = null;
+    try {
+      if (document.fonts && document.fonts.ready) {
+        await Promise.race([
+          document.fonts.ready.catch(() => {}),
+          new Promise((resolve) => setTimeout(resolve, 1000)),
+        ]);
+      }
+      const [{ jsPDF }, { default: html2canvas }] = await Promise.all([
+        import("jspdf"),
+        import("html2canvas"),
+      ]);
+
+      const safeAsset = (raw) => {
+        if (typeof raw !== "string") return "";
+        const t = raw.trim();
+        if (!t) return "";
+        if (t.startsWith("data:image/") || t.startsWith("/") || t.startsWith("blob:")) return t;
+        try {
+          const u = new URL(t);
+          return u.protocol === "https:" || u.protocol === "http:" ? u.toString() : "";
+        } catch {
+          return "";
+        }
+      };
+
+      const toInlineDataUrl = async (src) => {
+        if (!src || String(src).startsWith("data:")) return src || "";
+        try {
+          const res = await fetch(src, { credentials: "same-origin" });
+          if (!res.ok) return "";
+          const blob = await res.blob();
+          return await new Promise((resolve) => {
+            const fr = new FileReader();
+            fr.onload = () => resolve(typeof fr.result === "string" ? fr.result : "");
+            fr.onerror = () => resolve("");
+            fr.readAsDataURL(blob);
+          });
+        } catch {
+          return "";
+        }
+      };
+
+      const stSettings = data?.settings || {};
+      const [logoUrl, sigUrl] = await Promise.all([
+        toInlineDataUrl(safeAsset(stSettings.headerLogo || stSettings.idLogo || "")),
+        toInlineDataUrl(safeAsset(stSettings.principalSignature || "")),
+      ]);
+
+      const activeCat = CATEGORY_BY_ID[activeTab] || null;
+      const sheetTitle = activeCat
+        ? (lang === "en" ? activeCat.en : activeCat.bn)
+        : L("সকল আয় ও ব্যয়ের খাতা", "All Income & Expense Ledger");
+      const clsLabel = ledgerClsFilter === "সব" ? L("সকল শ্রেণি", "All Classes") : tClass(ledgerClsFilter, lang);
+      const secLabel = ledgerSecFilter === "সব" ? L("সকল শাখা", "All Sections") : tSection(ledgerSecFilter, lang);
+      const periodLabel = dateFrom || dateTo
+        ? `${dateFrom ? fmtDate(dateFrom, lang) : "…"} → ${dateTo ? fmtDate(dateTo, lang) : "…"}`
+        : monthFilter !== "all"
+          ? monthLabel(monthFilter)
+          : `${L("শিক্ষাবর্ষ", "Year")} ${fmtYear(curYr, lang)}`;
+      const genDateStr = getTodayIsoForYear(curYr);
+
+      const accentHex = activeCat
+        ? (activeCat.kind === "income" ? "#047857" : "#b91c1c")
+        : "#0b5ed7";
+      const badgeBg = activeCat
+        ? (activeCat.kind === "income" ? "#ecfdf5" : "#fef2f2")
+        : "#eff6ff";
+      const badgeBdr = activeCat
+        ? (activeCat.kind === "income" ? "#a7f3d0" : "#fecaca")
+        : "#bfdbfe";
+
+      const pages = [];
+      const firstCap = 18;
+      const nextCap = 24;
+      if (filteredEntries.length <= firstCap) {
+        pages.push(filteredEntries);
+      } else {
+        pages.push(filteredEntries.slice(0, firstCap));
+        for (let i = firstCap; i < filteredEntries.length; i += nextCap) {
+          pages.push(filteredEntries.slice(i, i + nextCap));
+        }
+      }
+
+      offscreenHost = document.createElement("div");
+      offscreenHost.style.position = "fixed";
+      offscreenHost.style.left = "-99999px";
+      offscreenHost.style.top = "0";
+      offscreenHost.style.width = "794px";
+      offscreenHost.style.background = "#ffffff";
+      offscreenHost.style.pointerEvents = "none";
+      offscreenHost.style.zIndex = "-1";
+      document.body.appendChild(offscreenHost);
+
+      const makeEl = (tag, styles = {}, text = "") => {
+        const node = document.createElement(tag);
+        Object.assign(node.style, styles);
+        if (text !== undefined && text !== null && text !== "") node.textContent = String(text);
+        return node;
+      };
+
+      const pdf = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4", compress: true });
+      let rowCounter = 0;
+
+      for (let pIdx = 0; pIdx < pages.length; pIdx++) {
+        const chunk = pages[pIdx];
+        const isFirst = pIdx === 0;
+        const isLast = pIdx === pages.length - 1;
+        offscreenHost.replaceChildren();
+
+        const pageEl = makeEl("div", {
+          width: "794px",
+          minHeight: "1120px",
+          boxSizing: "border-box",
+          padding: "24px 28px 22px",
+          background: "#ffffff",
+          color: "#0f172a",
+          fontFamily: "'Hind Siliguri', 'Noto Sans Bengali', system-ui, -apple-system, sans-serif",
+          display: "flex",
+          flexDirection: "column",
+          justifyContent: "space-between",
+        });
+
+        const topWrap = makeEl("div");
+        if (isFirst) {
+          const hdr = makeEl("div", {
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: "14px",
+            borderBottom: `2.5px solid ${accentHex}`,
+            paddingBottom: "12px",
+            marginBottom: "12px",
+          });
+          const brandLeft = makeEl("div", { display: "flex", alignItems: "center", gap: "12px" });
+          if (logoUrl) {
+            const img = document.createElement("img");
+            img.src = logoUrl;
+            img.alt = stSettings.name || "Logo";
+            Object.assign(img.style, {
+              width: "54px",
+              height: "54px",
+              objectFit: "contain",
+              borderRadius: "10px",
+              border: "1px solid #e2e8f0",
+              padding: "3px",
+            });
+            brandLeft.appendChild(img);
+          }
+          const titleBox = makeEl("div");
+          titleBox.appendChild(
+            makeEl(
+              "div",
+              { fontSize: "20px", fontWeight: "800", color: "#0b3a82", lineHeight: "1.2" },
+              stSettings.name || L("আদর্শ স্কুল", "Ideal School")
+            )
+          );
+          if (stSettings.motto || stSettings.address) {
+            titleBox.appendChild(
+              makeEl(
+                "div",
+                { fontSize: "11.5px", color: "#475569", marginTop: "2px" },
+                [stSettings.motto, stSettings.address].filter(Boolean).join(" · ")
+              )
+            );
+          }
+          brandLeft.appendChild(titleBox);
+          hdr.appendChild(brandLeft);
+
+          const badgeBox = makeEl("div", { textAlign: "right" });
+          badgeBox.appendChild(
+            makeEl(
+              "div",
+              {
+                display: "inline-block",
+                padding: "4px 10px",
+                borderRadius: "8px",
+                background: badgeBg,
+                border: `1px solid ${badgeBdr}`,
+                color: accentHex,
+                fontSize: "12px",
+                fontWeight: "800",
+              },
+              sheetTitle
+            )
+          );
+          badgeBox.appendChild(
+            makeEl(
+              "div",
+              { fontSize: "11.5px", color: "#334155", marginTop: "4px", fontWeight: "600" },
+              periodLabel + (isStudentLedgerTab ? ` · ${clsLabel} (${secLabel})` : "")
+            )
+          );
+          hdr.appendChild(badgeBox);
+          topWrap.appendChild(hdr);
+
+          const metaItems = activeTab === "all"
+            ? [
+                [L("মোট লেনদেন", "Entries"), fmtNum(filteredSummary.count, lang), "#f8fafc", "#0f172a", "#cbd5e1"],
+                [L("মোট আয়", "Total Income"), fmtMoney(filteredSummary.income, lang), "#ecfdf5", "#047857", "#a7f3d0"],
+                [L("মোট ব্যয়", "Total Expense"), fmtMoney(filteredSummary.expense, lang), "#fef2f2", "#b91c1c", "#fecaca"],
+                [
+                  L("নিট ব্যালেন্স", "Net Balance"),
+                  `${filteredSummary.net < 0 ? "−" : "+"}${fmtMoney(Math.abs(filteredSummary.net), lang)}`,
+                  filteredSummary.net >= 0 ? "#eff6ff" : "#fffbeb",
+                  filteredSummary.net >= 0 ? "#1d4ed8" : "#b45309",
+                  filteredSummary.net >= 0 ? "#bfdbfe" : "#fde68a",
+                ],
+              ]
+            : isStudentLedgerTab
+              ? [
+                  [L("শ্রেণি ও শাখা", "Class & Sec"), `${clsLabel} · ${secLabel}`, "#f8fafc", "#0f172a", "#cbd5e1"],
+                  [L("মোট লেনদেন", "Entries"), fmtNum(filteredSummary.count, lang), "#f1f5f9", "#0f172a", "#cbd5e1"],
+                  [L("সময়কাল", "Period"), periodLabel, "#eff6ff", "#1d4ed8", "#bfdbfe"],
+                  [
+                    activeCat?.kind === "income" ? L("মোট আয়", "Total Income") : L("মোট ব্যয়", "Total Expense"),
+                    fmtMoney(activeCat?.kind === "income" ? filteredSummary.income : filteredSummary.expense, lang),
+                    activeCat?.kind === "income" ? "#ecfdf5" : "#fef2f2",
+                    activeCat?.kind === "income" ? "#047857" : "#b91c1c",
+                    activeCat?.kind === "income" ? "#a7f3d0" : "#fecaca",
+                  ],
+                ]
+              : [
+                  [L("বিভাগ", "Category"), sheetTitle, "#f8fafc", "#0f172a", "#cbd5e1"],
+                  [L("মোট লেনদেন", "Entries"), fmtNum(filteredSummary.count, lang), "#f1f5f9", "#0f172a", "#cbd5e1"],
+                  [L("সময়কাল", "Period"), periodLabel, "#eff6ff", "#1d4ed8", "#bfdbfe"],
+                  [
+                    activeCat?.kind === "income" ? L("মোট আয়", "Total Income") : L("মোট ব্যয়", "Total Expense"),
+                    fmtMoney(activeCat?.kind === "income" ? filteredSummary.income : filteredSummary.expense, lang),
+                    activeCat?.kind === "income" ? "#ecfdf5" : "#fef2f2",
+                    activeCat?.kind === "income" ? "#047857" : "#b91c1c",
+                    activeCat?.kind === "income" ? "#a7f3d0" : "#fecaca",
+                  ],
+                ];
+
+          const metaRow = makeEl("div", {
+            display: "grid",
+            gridTemplateColumns: `repeat(${metaItems.length}, minmax(0, 1fr))`,
+            gap: "8px",
+            marginBottom: "12px",
+          });
+          metaItems.forEach(([lbl, val, bg, clr, bdr]) => {
+            const card = makeEl("div", {
+              background: bg,
+              border: `1px solid ${bdr}`,
+              borderRadius: "8px",
+              padding: "6px 9px",
+            });
+            card.appendChild(makeEl("div", { fontSize: "10.5px", color: "#475569", fontWeight: "600" }, lbl));
+            card.appendChild(makeEl("div", { fontSize: "12.5px", color: clr, fontWeight: "800", marginTop: "2px" }, val));
+            metaRow.appendChild(card);
+          });
+          topWrap.appendChild(metaRow);
+        } else {
+          const contHdr = makeEl("div", {
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            borderBottom: "1.5px solid #cbd5e1",
+            paddingBottom: "8px",
+            marginBottom: "10px",
+            fontSize: "12px",
+            color: "#334155",
+            fontWeight: "700",
+          });
+          contHdr.appendChild(makeEl("span", {}, `${stSettings.name || ""} — ${sheetTitle}`));
+          contHdr.appendChild(
+            makeEl(
+              "span",
+              {},
+              isStudentLedgerTab ? `${periodLabel} · ${clsLabel} (${secLabel})` : periodLabel
+            )
+          );
+          topWrap.appendChild(contHdr);
+        }
+
+        const table = makeEl("table", {
+          width: "100%",
+          borderCollapse: "collapse",
+          fontSize: "11px",
+        });
+        const thead = makeEl("thead");
+        const trHead = makeEl("tr", { background: "#0b3a82", color: "#ffffff" });
+        const cols = isStudentLedgerTab
+          ? (lang === "en"
+              ? ["SL", "Date", "Class & Sec", "Head & Details", "Source / Method", "Amount (৳)"]
+              : ["ক্রমিক", "তারিখ", "শ্রেণি ও শাখা", "খাত ও বিবরণ", "উৎস ও মাধ্যম", "পরিমাণ (৳)"])
+          : (lang === "en"
+              ? ["SL", "Date", "Category / Sub-Head", "Head & Details", "Source / Method", "Amount (৳)"]
+              : ["ক্রমিক", "তারিখ", "বিভাগ ও উপ-খাত", "খাত ও বিবরণ", "উৎস ও মাধ্যম", "পরিমাণ (৳)"]);
+        const colWidths = ["34px", "74px", "126px", "238px", "146px", "114px"];
+        cols.forEach((cTitle, ci) => {
+          trHead.appendChild(
+            makeEl(
+              "th",
+              {
+                padding: "7px 6px",
+                textAlign: ci === 0 ? "center" : ci === 5 ? "right" : "left",
+                border: "1px solid #0b3a82",
+                fontWeight: "700",
+                width: colWidths[ci],
+              },
+              cTitle
+            )
+          );
+        });
+        thead.appendChild(trHead);
+        table.appendChild(thead);
+
+        const tbody = makeEl("tbody");
+        chunk.forEach((entry, idxInPage) => {
+          rowCounter += 1;
+          const cat = CATEGORY_BY_ID[entry.categoryType] || FIN_CATEGORIES[0];
+          const isInc = entry.kind === "income";
+          const tr = makeEl("tr", {
+            background: idxInPage % 2 === 1 ? "#f8fafc" : "#ffffff",
+          });
+          const cellBase = {
+            padding: "5.5px 6px",
+            border: "1px solid #cbd5e1",
+            verticalAlign: "top",
+            lineHeight: "1.32",
+          };
+
+          tr.appendChild(makeEl("td", { ...cellBase, textAlign: "center", fontWeight: "700" }, fmtNum(rowCounter, lang)));
+          tr.appendChild(makeEl("td", { ...cellBase, whiteSpace: "nowrap" }, entry.displayDate ? fmtDate(entry.displayDate, lang) : fmtDate(entry.date, lang)));
+
+          if (isStudentLedgerTab) {
+            const clsTxt = entry.studentCls ? tClass(entry.studentCls, lang) : "—";
+            const secTxt = entry.studentSection ? tSection(entry.studentSection, lang) : "";
+            const csCell = makeEl("td", cellBase);
+            csCell.appendChild(makeEl("div", { fontWeight: "700", color: "#0f172a" }, secTxt ? `${clsTxt} (${secTxt})` : clsTxt));
+            if (entry.subCategory) {
+              csCell.appendChild(makeEl("div", { fontSize: "9.5px", color: "#475569" }, entry.subCategory));
+            }
+            tr.appendChild(csCell);
+          } else {
+            const catCell = makeEl("td", cellBase);
+            catCell.appendChild(makeEl("div", { fontWeight: "700", color: isInc ? "#047857" : "#b91c1c" }, lang === "en" ? cat.shortEn : cat.shortBn));
+            if (entry.subCategory) {
+              catCell.appendChild(makeEl("div", { fontSize: "9.5px", color: "#475569" }, entry.subCategory));
+            }
+            tr.appendChild(catCell);
+          }
+
+          const detailCell = makeEl("td", cellBase);
+          detailCell.appendChild(makeEl("div", { fontWeight: "700", color: "#0f172a" }, entry.title || ""));
+          const subLine = [entry.partyName, entry.note].filter(Boolean).join(" · ");
+          if (subLine) {
+            detailCell.appendChild(makeEl("div", { fontSize: "9.5px", color: "#64748b", marginTop: "1px" }, subLine));
+          }
+          tr.appendChild(detailCell);
+
+          const srcCell = makeEl("td", cellBase);
+          srcCell.appendChild(makeEl("div", { color: "#1e293b", fontWeight: "600" }, [lang === "en" ? entry.sourceEn : entry.sourceBn, entry.method ? tStatus(entry.method, lang) : ""].filter(Boolean).join(" · ")));
+          if (entry.voucherNo) {
+            srcCell.appendChild(makeEl("div", { fontSize: "9.5px", color: "#64748b", marginTop: "1px" }, `${L("ভাউচার:", "Ref:")} ${entry.voucherNo}`));
+          }
+          tr.appendChild(srcCell);
+
+          tr.appendChild(
+            makeEl(
+              "td",
+              {
+                ...cellBase,
+                textAlign: "right",
+                fontWeight: "800",
+                whiteSpace: "nowrap",
+                color: isInc ? "#047857" : "#b91c1c",
+              },
+              `${isInc ? "+" : "−"}${fmtMoney(entry.amount, lang)}`
+            )
+          );
+          tbody.appendChild(tr);
+        });
+
+        if (isLast) {
+          const totBase = {
+            padding: "7px 6px",
+            border: "1px solid #94a3b8",
+            background: "#eff6ff",
+            color: "#0b3a82",
+            fontWeight: "800",
+          };
+          if (activeTab === "all") {
+            const rInc = makeEl("tr");
+            const lInc = makeEl("td", { ...totBase, textAlign: "right", color: "#047857" }, L("মোট আয়", "Total Income"));
+            lInc.colSpan = 5;
+            rInc.appendChild(lInc);
+            rInc.appendChild(makeEl("td", { ...totBase, textAlign: "right", color: "#047857" }, `+${fmtMoney(filteredSummary.income, lang)}`));
+            tbody.appendChild(rInc);
+
+            const rExp = makeEl("tr");
+            const lExp = makeEl("td", { ...totBase, textAlign: "right", color: "#b91c1c" }, L("মোট ব্যয়", "Total Expense"));
+            lExp.colSpan = 5;
+            rExp.appendChild(lExp);
+            rExp.appendChild(makeEl("td", { ...totBase, textAlign: "right", color: "#b91c1c" }, `−${fmtMoney(filteredSummary.expense, lang)}`));
+            tbody.appendChild(rExp);
+
+            const rNet = makeEl("tr");
+            const lNet = makeEl("td", { ...totBase, textAlign: "right" }, `${L("নিট ব্যালেন্স", "Net Balance")} (${fmtNum(filteredSummary.count, lang)} ${L("টি", "")})`);
+            lNet.colSpan = 5;
+            rNet.appendChild(lNet);
+            rNet.appendChild(
+              makeEl(
+                "td",
+                { ...totBase, textAlign: "right", color: filteredSummary.net >= 0 ? "#1d4ed8" : "#b45309" },
+                `${filteredSummary.net < 0 ? "−" : "+"}${fmtMoney(Math.abs(filteredSummary.net), lang)}`
+              )
+            );
+            tbody.appendChild(rNet);
+          } else {
+            const isIncCat = activeCat?.kind === "income";
+            const totalRow = makeEl("tr");
+            const lblCell = makeEl(
+              "td",
+              { ...totBase, textAlign: "right" },
+              `${isIncCat ? L("সর্বমোট আয়", "Total Income") : L("সর্বমোট ব্যয়", "Total Expense")} (${fmtNum(filteredSummary.count, lang)} ${L("টি", "")})`
+            );
+            lblCell.colSpan = 5;
+            totalRow.appendChild(lblCell);
+            totalRow.appendChild(
+              makeEl(
+                "td",
+                { ...totBase, textAlign: "right", color: isIncCat ? "#047857" : "#b91c1c" },
+                `${isIncCat ? "+" : "−"}${fmtMoney(isIncCat ? filteredSummary.income : filteredSummary.expense, lang)}`
+              )
+            );
+            tbody.appendChild(totalRow);
+          }
+        }
+
+        table.appendChild(tbody);
+        topWrap.appendChild(table);
+        pageEl.appendChild(topWrap);
+
+        const footer = makeEl("div", { marginTop: "16px" });
+        if (isLast) {
+          const sigRow = makeEl("div", {
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "flex-end",
+            paddingTop: "24px",
+            marginBottom: "10px",
+          });
+          const accSig = makeEl("div", { textAlign: "center", width: "200px" });
+          accSig.appendChild(
+            makeEl(
+              "div",
+              { borderTop: "1px solid #475569", paddingTop: "4px", fontSize: "11.5px", fontWeight: "700", color: "#334155" },
+              L("হিসাবরক্ষকের স্বাক্ষর", "Accountant Signature")
+            )
+          );
+          sigRow.appendChild(accSig);
+
+          const prinSig = makeEl("div", { textAlign: "center", width: "200px" });
+          if (sigUrl) {
+            const simg = document.createElement("img");
+            simg.src = sigUrl;
+            simg.alt = "Signature";
+            Object.assign(simg.style, { maxHeight: "34px", objectFit: "contain", marginBottom: "2px" });
+            prinSig.appendChild(simg);
+          }
+          prinSig.appendChild(
+            makeEl(
+              "div",
+              { borderTop: "1px solid #475569", paddingTop: "4px", fontSize: "11.5px", fontWeight: "700", color: "#334155" },
+              L("প্রধান শিক্ষকের স্বাক্ষর", "Principal Signature")
+            )
+          );
+          sigRow.appendChild(prinSig);
+          footer.appendChild(sigRow);
+        }
+
+        const pageMeta = makeEl("div", {
+          display: "flex",
+          justifyContent: "space-between",
+          fontSize: "10.5px",
+          color: "#64748b",
+          borderTop: "1px solid #e2e8f0",
+          paddingTop: "6px",
+        });
+        pageMeta.appendChild(makeEl("span", {}, `${L("প্রস্তুতকৃত:", "Generated:")} ${fmtDate(genDateStr, lang)}`));
+        pageMeta.appendChild(makeEl("span", {}, `${L("পৃষ্ঠা", "Page")} ${fmtNum(pIdx + 1, lang)} / ${fmtNum(pages.length, lang)}`));
+        footer.appendChild(pageMeta);
+        pageEl.appendChild(footer);
+
+        offscreenHost.appendChild(pageEl);
+        await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 40)));
+
+        const canvas = await html2canvas(pageEl, {
+          scale: 2,
+          useCORS: true,
+          allowTaint: false,
+          backgroundColor: "#ffffff",
+          width: 794,
+          height: pageEl.scrollHeight,
+          windowWidth: 794,
+          logging: false,
+        });
+
+        if (pIdx > 0) pdf.addPage("a4", "portrait");
+        const marginX = 5;
+        const marginY = 5;
+        const maxW = 210 - marginX * 2;
+        const maxH = 297 - marginY * 2;
+        const scale = Math.min(maxW / canvas.width, maxH / canvas.height);
+        const renderW = canvas.width * scale;
+        const renderH = canvas.height * scale;
+        const offsetX = (210 - renderW) / 2;
+        pdf.addImage(canvas.toDataURL("image/jpeg", 0.96), "JPEG", offsetX, marginY, renderW, renderH, undefined, "FAST");
+      }
+
+      const safeSlug = (v) => String(v || "all").replace(/[^\w\u0980-\u09FF-]+/g, "-");
+      const tabSlug = safeSlug(activeTab.replace(/_/g, "-"));
+      const fileName = isStudentLedgerTab
+        ? `ledger-${tabSlug}-${curYr}-${safeSlug(ledgerClsFilter)}-${safeSlug(ledgerSecFilter)}.pdf`
+        : `ledger-${tabSlug}-${curYr}.pdf`;
+      const pdfBlob = pdf.output("blob");
+      const blobUrl = URL.createObjectURL(pdfBlob);
+      const link = document.createElement("a");
+      link.href = blobUrl;
+      link.download = fileName;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 15000);
+      if (toast) toast(L(`${sheetTitle} PDF ডাউনলোড হয়েছে`, `${sheetTitle} PDF downloaded`));
+    } catch (err) {
+      console.error("Financial Ledger PDF error:", err);
+      if (toast) toast(L("PDF তৈরি করতে সমস্যা হয়েছে", "Failed to generate PDF"), true);
+    } finally {
+      if (offscreenHost && offscreenHost.parentNode) offscreenHost.parentNode.removeChild(offscreenHost);
+      setFinPdfBusy(false);
+    }
+  };
+
   const monthLabel = (ym) => {
     const parts = String(ym || "").split("-");
     const idx = Math.max(0, Math.min(11, (parseInt(parts[1], 10) || 1) - 1));
@@ -2210,8 +2841,17 @@ export default function FinancialAccountsModule({
               ) : null}
             </p>
           </div>
-          {canEdit && (
-            <div className="fin-quick-add-row no-print">
+          <div className="fin-quick-add-row no-print">
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={handleDownloadLedgerPdf}
+              disabled={filteredEntries.length === 0 || finPdfBusy}
+              title={L("বর্তমান শিটের A4 PDF ডাউনলোড করুন", "Download current ledger sheet as A4 PDF")}
+            >
+              {finPdfBusy ? L("⏳ PDF তৈরি হচ্ছে…", "⏳ Generating PDF…") : L("📄 PDF ডাউনলোড (A4)", "📄 Download PDF (A4)")}
+            </button>
+            {canEdit && (
               <button
                 type="button"
                 className="btn btn-brand btn-sm"
@@ -2228,8 +2868,8 @@ export default function FinancialAccountsModule({
               >
                 + {L("এন্ট্রি যোগ", "Add Entry")}
               </button>
-            </div>
-          )}
+            )}
+          </div>
         </div>
 
         {/* Category Filter Segmented Tabs */}
@@ -2242,6 +2882,8 @@ export default function FinancialAccountsModule({
             onClick={() => {
               setActiveTab("all");
               setSubHeadFilter("");
+              setLedgerClsFilter("সব");
+              setLedgerSecFilter("সব");
             }}
           >
             <span>{L("সকল আয় ও ব্যয়", "All Income & Expense")}</span>
@@ -2258,6 +2900,10 @@ export default function FinancialAccountsModule({
                 setActiveTab(cat.id);
                 setFlowMode(cat.kind);
                 setSubHeadFilter("");
+                if (cat.id !== "student_income" && cat.id !== "student_expense") {
+                  setLedgerClsFilter("সব");
+                  setLedgerSecFilter("সব");
+                }
               }}
             >
               <span>{lang === "en" ? cat.en : cat.bn}</span>
@@ -2636,6 +3282,37 @@ export default function FinancialAccountsModule({
             onChange={(e) => setSearch(e.target.value)}
             placeholder={L("খাত, নাম, রসিদ নং বা নোট খুঁজুন…", "Search head, party, voucher, or note…")}
           />
+          {isStudentLedgerTab && (
+            <>
+              <select
+                value={ledgerClsFilter}
+                onChange={(e) => {
+                  setLedgerClsFilter(e.target.value);
+                  setLedgerSecFilter("সব");
+                }}
+                aria-label={L("শ্রেণি নির্বাচন", "Select class")}
+              >
+                <option value="সব">{L("সকল শ্রেণি", "All Classes")}</option>
+                {ledgerClassOptions.map((c) => (
+                  <option key={c} value={c}>
+                    {tClass(c, lang)}
+                  </option>
+                ))}
+              </select>
+              <select
+                value={ledgerSecFilter}
+                onChange={(e) => setLedgerSecFilter(e.target.value)}
+                aria-label={L("শাখা নির্বাচন", "Select section")}
+              >
+                <option value="সব">{L("সকল শাখা", "All Sections")}</option>
+                {ledgerSectionOptions.map((sec) => (
+                  <option key={sec} value={sec}>
+                    {tSection(sec, lang)}
+                  </option>
+                ))}
+              </select>
+            </>
+          )}
           <select value={monthFilter} onChange={(e) => setMonthFilter(e.target.value)}>
             <option value="all">{L("সকল মাস", "All Months")}</option>
             {monthOptions.map((mk) => (

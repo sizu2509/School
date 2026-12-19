@@ -14988,19 +14988,6 @@ function Console({
             </tbody></table></div>
           </div>
 
-          <div className="card" style={{ marginBottom: 16 }}>
-            <h3 style={{ marginTop: 0 }}>{L("শিক্ষার্থী অনুযায়ী হিসাব (অফিস হিসাব তালিকা)", "Student-Wise Accounts (Office Ledger)")}</h3>
-            {data.students.length === 0
-              ? <div className="empty"><b>{L("কোনো শিক্ষার্থী নেই", "No Students")}</b></div>
-              : <div className="table-wrap"><table><thead><tr><th>{L("নাম", "Name")}</th><th>{L("শ্রেণি", "Class")}</th><th>{L("শাখা", "Section")}</th><th>{L("রোল", "Roll")}</th><th>{L("মোট বার্ষিক খরচ", "Total Annual Cost")}</th><th>{L("জমা", "Paid")}</th><th>{L("বকেয়া", "Due")}</th><th>{L("অবস্থা", "Status")}</th><th>{L("অ্যাকশন", "Action")}</th></tr></thead><tbody>
-                {data.students.map(x => { const t = costTotalsOf(costsOf(x.id)); return (
-                  <tr key={x.id}><td><b>{x.name}</b></td><td>{tClass(x.cls, lang)}</td><td>{tSection(x.section, lang)}</td><td>{fmtNum(x.roll, lang)}</td><td>{taka(t.total)}</td><td>{taka(t.paid)}</td>
-                  <td>{t.due > 0 ? taka(t.due) : "—"}</td>
-                  <td>{t.due <= 0 ? <span className="pill pill-ok">{L("পরিশোধিত", "Paid")}</span> : t.paid > 0 ? <span className="pill pill-info">{L("আংশিক জমা", "Partial")}</span> : <span className="pill pill-warn">{L("বকেয়া", "Due")}</span>}</td>
-                  <td><div className="row-actions"><button className="mini-btn" onClick={() => setCostStudentId(costStudentId === x.id ? "" : x.id)}>{costStudentId === x.id ? L("বন্ধ করুন", "Close") : L("বিস্তারিত খরচ", "View Breakdown")}</button><EditHistoryBadge collectionKey="students" recordId={x.id} label={x.name} /></div></td></tr>); })}
-                </tbody></table></div>}
-          </div>
-
           <div className="grid2">
             <div className="card">
               <h3 style={{ marginTop: 0 }}>{L("শ্রেণি অনুযায়ী মোট হিসাব", "Class-Wise Summary")}</h3>
