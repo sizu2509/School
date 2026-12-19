@@ -14905,7 +14905,7 @@ function Console({
                       aB.uniformAmt ? `${L("ইউনি.", "Uni")} ${taka(aB.uniformAmt)}` : (aB.uniformPct ? `${L("ইউনি.", "Uni")} ${fmtNum(aB.uniformPct, lang)}%` : ""),
                       aB.eidPct ? `${L("ঈদ", "Eid")} ${fmtNum(aB.eidPct, lang)}%` : "",
                       aB.boishakhiPct ? `${L("বৈশাখী", "Boi")} ${fmtNum(aB.boishakhiPct, lang)}%` : "",
-                      aB.othersAmt ? `${L("অন্য.", "Oth")} ${taka(aB.othersAmt)}` : (aB.othersPct ? `${L("অন্য.", "Oth")} ${fmtNum(aB.othersPct, lang)}%` : ""),
+                      aB.othersAmt ? `${aB.othersName ? aB.othersName : L("অন্য.", "Oth")} ${taka(aB.othersAmt)}` : (aB.othersPct ? `${aB.othersName ? aB.othersName : L("অন্য.", "Oth")} ${fmtNum(aB.othersPct, lang)}%` : ""),
                     ].filter(Boolean).join(", ")
                   : "";
                 return (

@@ -88,29 +88,45 @@ function PercentFieldRow({ label, pct, amount, onPctChange, lang, L, tone = "neu
   );
 }
 
-function TakaFieldRow({ label, value, onChange, lang }) {
+function TakaFieldRow({ label, value, onChange, lang, onLabelClick, active, extraInput }) {
   const numVal = Math.max(0, roundMoney(Number(value) || 0));
   return (
-    <div className="pay-item-row tone-allow">
-      <div className="pay-item-label">{label}</div>
-      <div className="pay-item-ctrl">
-        <div className="pay-tk-wrap">
-          <span>৳</span>
-          <input
-            type="number"
-            min="0"
-            step="any"
-            value={value}
-            onChange={e => onChange(e.target.value)}
-            placeholder="0"
-            aria-label={`${label} ৳`}
-          />
+    <div className={`pay-item-wrap${extraInput ? " is-expanded" : ""}`}>
+      <div className={`pay-item-row tone-allow${onLabelClick ? " is-clickable" : ""}`}>
+        {onLabelClick ? (
+          <button
+            type="button"
+            className="pay-item-label-btn"
+            onClick={onLabelClick}
+            aria-expanded={!!active}
+          >
+            <span>{label}</span>
+            <small>{active ? "▾" : "+"}</small>
+          </button>
+        ) : (
+          <div className="pay-item-label">{label}</div>
+        )}
+        <div className="pay-item-ctrl">
+          <div className="pay-tk-wrap">
+            <span>৳</span>
+            <input
+              type="number"
+              min="0"
+              step="any"
+              value={value}
+              onFocus={onLabelClick ? () => { if (!active) onLabelClick(); } : undefined}
+              onChange={e => onChange(e.target.value)}
+              placeholder="0"
+              aria-label={`${label} ৳`}
+            />
+          </div>
+        </div>
+        <div className={`pay-item-amt${numVal > 0 ? " has-val" : ""}`}>
+          {numVal > 0 ? "+ " : ""}
+          {formatTk(numVal, lang)}
         </div>
       </div>
-      <div className={`pay-item-amt${numVal > 0 ? " has-val" : ""}`}>
-        {numVal > 0 ? "+ " : ""}
-        {formatTk(numVal, lang)}
-      </div>
+      {extraInput}
     </div>
   );
 }
@@ -166,6 +182,13 @@ export default function PayrollEntryModal({
       others: pickAmt("othersAmt", "othersPct"),
     };
   });
+  const [othersName, setOthersName] = useState(() => String(initial?.allowanceBreakdown?.othersName || ""));
+  const [othersNameOpen, setOthersNameOpen] = useState(() =>
+    !!(
+      initial?.allowanceBreakdown?.othersName ||
+      Number(initial?.allowanceBreakdown?.othersAmt) > 0
+    )
+  );
 
   // Advance salary (flat ৳)
   const [advanceInput, setAdvanceInput] = useState(() =>
@@ -294,6 +317,7 @@ export default function PayrollEntryModal({
         boishakhiAmt: calc.allowAmts.boishakhi,
         othersPct: 0,
         othersAmt: calc.allowAmts.others,
+        othersName: othersName.trim(),
       },
     });
   };
@@ -446,10 +470,35 @@ export default function PayrollEntryModal({
                 item.mode === "tk" ? (
                   <TakaFieldRow
                     key={item.key}
-                    label={lang === "en" ? item.en : item.bn}
+                    label={
+                      item.key === "others" && othersName.trim()
+                        ? `${lang === "en" ? "Others" : "অন্যান্য"}: ${othersName.trim()}`
+                        : lang === "en"
+                          ? item.en
+                          : item.bn
+                    }
                     value={allowTks[item.key]}
                     onChange={val => setAllowTks(prev => ({ ...prev, [item.key]: val }))}
                     lang={lang}
+                    onLabelClick={
+                      item.key === "others"
+                        ? () => setOthersNameOpen(prev => !prev)
+                        : undefined
+                    }
+                    active={item.key === "others" ? othersNameOpen : false}
+                    extraInput={
+                      item.key === "others" && othersNameOpen ? (
+                        <div className="pay-others-name-box">
+                          <label>{L("খাতের নাম (Head Name)", "Allowance Head Name")}</label>
+                          <input
+                            type="text"
+                            value={othersName}
+                            onChange={e => setOthersName(e.target.value)}
+                            placeholder={L("যেমন: টিফিন ভাতা / যাতায়াত / বিশেষ বোনাস", "e.g. Tiffin / Conveyance / Special Bonus")}
+                          />
+                        </div>
+                      ) : null
+                    }
                   />
                 ) : (
                   <PercentFieldRow
