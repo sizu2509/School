@@ -1105,18 +1105,926 @@ export function RecruitmentPublicModal({
 }
 
 /* ================================================================
-   ২) অ্যাডমিন প্যানেল: PDF প্রিভিউ ও ডাউনলোড মোডাল
+   PDF সহায়ক ফাংশন (Applicant-wise ও All-Applicants A4 Portrait)
 ================================================================ */
-function RecruitmentPdfModal({ app, settings, onClose }) {
+function makeRecPdfEl(tag, styles = {}, text = "") {
+  const node = document.createElement(tag);
+  Object.assign(node.style, styles);
+  if (text !== undefined && text !== null && text !== "") {
+    node.textContent = String(text);
+  }
+  return node;
+}
+
+async function toInlinePdfDataUrl(src) {
+  const clean = safeAssetUrl(src || "");
+  if (!clean) return "";
+  if (clean.startsWith("data:")) return clean;
+  try {
+    const res = await fetch(clean, { credentials: "same-origin" });
+    if (!res.ok) return "";
+    const blob = await res.blob();
+    return await new Promise((resolve) => {
+      const fr = new FileReader();
+      fr.onload = () => resolve(typeof fr.result === "string" ? fr.result : "");
+      fr.onerror = () => resolve("");
+      fr.readAsDataURL(blob);
+    });
+  } catch {
+    return "";
+  }
+}
+
+function triggerPdfBlobDownload(pdf, filename) {
+  const blob = pdf.output("blob");
+  const blobUrl = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = blobUrl;
+  a.download = filename;
+  a.style.display = "none";
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => {
+    try {
+      URL.revokeObjectURL(blobUrl);
+      a.remove();
+    } catch {
+      // ignore
+    }
+  }, 4000);
+}
+
+function getRecStatusLabel(status, L) {
+  if (status === "approved") return L("চূড়ান্ত অনুমোদিত", "Final Approved");
+  if (status === "provisional") return L("সাময়িক অনুমোদিত", "Provisional Approved");
+  return L("পেন্ডিং", "Pending");
+}
+
+function sanitizePdfFilename(s, fallback = "applicant") {
+  const cleaned = String(s || "")
+    .trim()
+    .replace(/[^\w\u0980-\u09FF\-]+/g, "_")
+    .replace(/_+/g, "_")
+    .replace(/^_|_$/g, "")
+    .slice(0, 48);
+  return cleaned || fallback;
+}
+
+function buildApplicantPdfPageNode({
+  app,
+  settings,
+  logoDataUrl,
+  photoDataUrl,
+  sigDataUrl,
+  principalSigDataUrl,
+  movedSheet,
+  lang,
+  L,
+  pageNote,
+}) {
+  const schoolName = settings?.name || L("আমার স্কুল", "My School");
+  const schoolAddr = settings?.address || "";
+  const schoolPhone = settings?.phone || "";
+  const isTeacher = isTeacherDesignation(app.designation);
+  const targetLabel = isTeacher ? "Teachers" : "Office Staff";
+  const statusText = getRecStatusLabel(app.status, L);
+  const statusColor =
+    app.status === "approved"
+      ? { bg: "#dcfce7", fg: "#166534", br: "#86efac" }
+      : app.status === "provisional"
+      ? { bg: "#fef3c7", fg: "#92400e", br: "#f59e0b" }
+      : { bg: "#f1f5f9", fg: "#334155", br: "#cbd5e1" };
+
+  const page = makeRecPdfEl("div", {
+    width: "794px",
+    minHeight: "1120px",
+    boxSizing: "border-box",
+    padding: "28px 34px 24px",
+    background: "#ffffff",
+    color: "#0f172a",
+    fontFamily: "'Hind Siliguri', 'Noto Sans Bengali', system-ui, -apple-system, sans-serif",
+    display: "flex",
+    flexDirection: "column",
+    justifyContent: "space-between",
+  });
+
+  const top = makeRecPdfEl("div");
+
+  // Header
+  const hdr = makeRecPdfEl("div", {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: "14px",
+    borderBottom: "3px solid #123f24",
+    paddingBottom: "12px",
+    marginBottom: "16px",
+  });
+  const brandLeft = makeRecPdfEl("div", { display: "flex", alignItems: "center", gap: "12px", flex: "1" });
+  const logoBox = makeRecPdfEl("div", {
+    width: "54px",
+    height: "54px",
+    borderRadius: "10px",
+    border: "1.5px solid #1d6b3c",
+    background: "#f4f6f1",
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    overflow: "hidden",
+    flex: "none",
+    fontSize: "24px",
+  });
+  if (logoDataUrl) {
+    const img = document.createElement("img");
+    img.src = logoDataUrl;
+    img.alt = schoolName;
+    Object.assign(img.style, { width: "100%", height: "100%", objectFit: "contain" });
+    logoBox.appendChild(img);
+  } else {
+    logoBox.textContent = "🏫";
+  }
+  const titleWrap = makeRecPdfEl("div");
+  titleWrap.appendChild(
+    makeRecPdfEl("div", { fontSize: "20px", fontWeight: "800", color: "#123f24", lineHeight: "1.2" }, schoolName)
+  );
+  if (schoolAddr || schoolPhone) {
+    titleWrap.appendChild(
+      makeRecPdfEl(
+        "div",
+        { fontSize: "11.5px", color: "#475569", marginTop: "2px", fontWeight: "600" },
+        [schoolAddr, schoolPhone].filter(Boolean).join(" · ")
+      )
+    );
+  }
+  titleWrap.appendChild(
+    makeRecPdfEl(
+      "div",
+      { fontSize: "12.5px", fontWeight: "700", color: "#1d6b3c", marginTop: "4px" },
+      `${L("নিয়োগ আবেদন ফর্ম (পূর্ণাঙ্গ তথ্য)", "Recruitment Application — Full Profile")} · #${app.applicationNo || app.id}`
+    )
+  );
+  brandLeft.appendChild(logoBox);
+  brandLeft.appendChild(titleWrap);
+
+  const photoBox = makeRecPdfEl("div", {
+    width: "82px",
+    height: "96px",
+    borderRadius: "10px",
+    border: "2px solid #1d6b3c",
+    background: "#edf1e6",
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    overflow: "hidden",
+    flex: "none",
+    fontSize: "30px",
+    fontWeight: "800",
+    color: "#123f24",
+  });
+  if (photoDataUrl) {
+    const pImg = document.createElement("img");
+    pImg.src = photoDataUrl;
+    pImg.alt = app.nameBn || "Photo";
+    Object.assign(pImg.style, { width: "100%", height: "100%", objectFit: "cover" });
+    photoBox.appendChild(pImg);
+  } else {
+    photoBox.textContent = (app.nameBn || app.nameEn || "A").slice(0, 1);
+  }
+  hdr.appendChild(brandLeft);
+  hdr.appendChild(photoBox);
+  top.appendChild(hdr);
+
+  // Status & target ribbon
+  const ribbon = makeRecPdfEl("div", {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: "10px",
+    padding: "9px 13px",
+    borderRadius: "8px",
+    background: "#f8faf7",
+    border: "1px solid #cbd5e1",
+    marginBottom: "14px",
+  });
+  const ribbonLeft = makeRecPdfEl("div", { display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" });
+  ribbonLeft.appendChild(
+    makeRecPdfEl(
+      "span",
+      {
+        fontSize: "11.5px",
+        fontWeight: "700",
+        padding: "3px 9px",
+        borderRadius: "999px",
+        background: statusColor.bg,
+        color: statusColor.fg,
+        border: `1px solid ${statusColor.br}`,
+      },
+      statusText
+    )
+  );
+  ribbonLeft.appendChild(
+    makeRecPdfEl(
+      "span",
+      {
+        fontSize: "11.5px",
+        fontWeight: "700",
+        padding: "3px 9px",
+        borderRadius: "999px",
+        background: isTeacher ? "#dcfce7" : "#e0f2fe",
+        color: isTeacher ? "#166534" : "#0369a1",
+        border: `1px solid ${isTeacher ? "#86efac" : "#7dd3fc"}`,
+      },
+      `${L("পদবির ধরন:", "Category:")} ${targetLabel}`
+    )
+  );
+  if (movedSheet) {
+    ribbonLeft.appendChild(
+      makeRecPdfEl(
+        "span",
+        {
+          fontSize: "11.5px",
+          fontWeight: "700",
+          padding: "3px 9px",
+          borderRadius: "999px",
+          background: "#166534",
+          color: "#ffffff",
+        },
+        movedSheet === "teachers"
+          ? L("✓ Teachers শীটে যুক্ত", "✓ Added to Teachers")
+          : L("✓ Office Staff শীটে যুক্ত", "✓ Added to Office Staff")
+      )
+    );
+  }
+  ribbon.appendChild(ribbonLeft);
+  ribbon.appendChild(
+    makeRecPdfEl(
+      "div",
+      { fontSize: "11.5px", color: "#334155", fontWeight: "700" },
+      `${L("আবেদনের তারিখ:", "Submitted:")} ${app.submittedAt ? fmtDate(app.submittedAt.slice(0, 10), lang) : "—"}`
+    )
+  );
+  top.appendChild(ribbon);
+
+  // Personal info grid
+  const secTitleStyle = {
+    fontSize: "13px",
+    fontWeight: "800",
+    color: "#123f24",
+    margin: "12px 0 6px",
+    paddingBottom: "3px",
+    borderBottom: "1.5px solid #e2efe3",
+  };
+  top.appendChild(makeRecPdfEl("div", secTitleStyle, L("১. ব্যক্তিগত ও যোগাযোগের তথ্য", "1. Personal & Contact Information")));
+
+  const grid = makeRecPdfEl("div", {
+    display: "grid",
+    gridTemplateColumns: "1fr 1fr",
+    gap: "7px",
+    marginBottom: "12px",
+  });
+  const addInfo = (label, value, full = false) => {
+    const cell = makeRecPdfEl("div", {
+      border: "1px solid #d8dfd0",
+      borderRadius: "6px",
+      padding: "6px 10px",
+      background: "#fafbf8",
+      gridColumn: full ? "1 / -1" : "auto",
+    });
+    cell.appendChild(makeRecPdfEl("div", { fontSize: "10px", fontWeight: "700", color: "#53634e", marginBottom: "1px" }, label));
+    cell.appendChild(makeRecPdfEl("div", { fontSize: "12.5px", fontWeight: "700", color: "#18261a", wordBreak: "break-word" }, value || "—"));
+    grid.appendChild(cell);
+  };
+  addInfo(L("আবেদিত পদবী", "Applied Designation"), app.designation);
+  addInfo(L("আবেদন নম্বর", "Application No"), `#${app.applicationNo || app.id}`);
+  addInfo(L("নাম (বাংলায়)", "Name (Bangla)"), app.nameBn);
+  addInfo(L("নাম (ইংরেজিতে)", "Name (English)"), app.nameEn);
+  addInfo(L("পিতার নাম", "Father's Name"), app.fatherName);
+  addInfo(L("মাতার নাম", "Mother's Name"), app.motherName);
+  addInfo(L("মোবাইল নাম্বার", "Mobile Number"), app.phone);
+  addInfo(L("নির্ধারিত শীট", "Target Sheet"), targetLabel);
+  addInfo(L("বর্তমান ঠিকানা", "Present Address"), app.presentAddress, true);
+  addInfo(L("স্থায়ী ঠিকানা", "Permanent Address"), app.permanentAddress, true);
+  if (app.provisionalApprovedAt || app.finalApprovedAt) {
+    if (app.provisionalApprovedAt) {
+      addInfo(L("সাময়িক অনুমোদনের তারিখ", "Provisional Approved At"), fmtDate(app.provisionalApprovedAt.slice(0, 10), lang));
+    }
+    if (app.finalApprovedAt) {
+      addInfo(L("চূড়ান্ত অনুমোদনের তারিখ", "Final Approved At"), fmtDate(app.finalApprovedAt.slice(0, 10), lang));
+    }
+  }
+  top.appendChild(grid);
+
+  // Education Table
+  top.appendChild(makeRecPdfEl("div", secTitleStyle, L("২. শিক্ষাগত যোগ্যতা (Educational Qualifications)", "2. Educational Qualifications")));
+  const edus = Array.isArray(app.educations) ? app.educations : [];
+  if (edus.length === 0) {
+    top.appendChild(
+      makeRecPdfEl("div", { fontSize: "12px", color: "#64748b", padding: "8px 0" }, L("কোনো শিক্ষাগত যোগ্যতা যুক্ত করা হয়নি।", "No educational qualifications listed."))
+    );
+  } else {
+    const tbl = makeRecPdfEl("table", { width: "100%", borderCollapse: "collapse", fontSize: "11px", marginBottom: "10px" });
+    const thead = document.createElement("thead");
+    const hRow = document.createElement("tr");
+    [
+      L("ক্রম", "#"),
+      L("স্তর", "Level"),
+      L("বিভাগ / বিষয়", "Dept / Subject"),
+      L("শিক্ষা প্রতিষ্ঠান", "Institution"),
+      L("বোর্ড", "Board"),
+      L("ফলাফল", "Result"),
+      L("সাল", "Year"),
+      L("সনদ", "Cert"),
+    ].forEach((col, i) => {
+      hRow.appendChild(
+        makeRecPdfEl(
+          "th",
+          {
+            background: "#e2efe3",
+            color: "#123f24",
+            border: "1px solid #94a3b8",
+            padding: "5px 6px",
+            textAlign: i === 0 || i === 6 ? "center" : "left",
+            fontWeight: "700",
+          },
+          col
+        )
+      );
+    });
+    thead.appendChild(hRow);
+    tbl.appendChild(thead);
+    const tbody = document.createElement("tbody");
+    edus.forEach((ed, idx) => {
+      const tr = document.createElement("tr");
+      const bg = idx % 2 === 1 ? "#f8faf7" : "#ffffff";
+      [
+        fmtNum(idx + 1, lang),
+        ed.level || "—",
+        ed.department || "—",
+        ed.institution || "—",
+        ed.board || "—",
+        ed.result || "—",
+        ed.year ? fmtNum(ed.year, lang) : "—",
+        ed.certificateUrl ? L("সংযুক্ত", "Yes") : "—",
+      ].forEach((val, i) => {
+        tr.appendChild(
+          makeRecPdfEl(
+            "td",
+            {
+              background: bg,
+              border: "1px solid #cbd5e1",
+              padding: "5px 6px",
+              verticalAlign: "top",
+              textAlign: i === 0 || i === 6 ? "center" : "left",
+              fontWeight: i === 1 || i === 5 ? "700" : "400",
+            },
+            val
+          )
+        );
+      });
+      tbody.appendChild(tr);
+    });
+    tbl.appendChild(tbody);
+    top.appendChild(tbl);
+  }
+
+  // Experience Table
+  top.appendChild(makeRecPdfEl("div", secTitleStyle, L("৩. কর্মঅভিজ্ঞতা (Work Experience)", "3. Work Experience")));
+  const exps = Array.isArray(app.experiences) ? app.experiences : [];
+  if (exps.length === 0) {
+    top.appendChild(
+      makeRecPdfEl("div", { fontSize: "12px", color: "#64748b", padding: "6px 0" }, L("কোনো কর্মঅভিজ্ঞতা যুক্ত করা হয়নি।", "No work experience listed."))
+    );
+  } else {
+    const tbl = makeRecPdfEl("table", { width: "100%", borderCollapse: "collapse", fontSize: "11px", marginBottom: "10px" });
+    const thead = document.createElement("thead");
+    const hRow = document.createElement("tr");
+    [
+      L("ক্রম", "#"),
+      L("প্রতিষ্ঠান", "Organization"),
+      L("পদবি", "Designation"),
+      L("সময়কাল", "Duration"),
+      L("বিবরণ", "Details"),
+    ].forEach((col, i) => {
+      hRow.appendChild(
+        makeRecPdfEl(
+          "th",
+          {
+            background: "#e2efe3",
+            color: "#123f24",
+            border: "1px solid #94a3b8",
+            padding: "5px 6px",
+            textAlign: i === 0 ? "center" : "left",
+            fontWeight: "700",
+          },
+          col
+        )
+      );
+    });
+    thead.appendChild(hRow);
+    tbl.appendChild(thead);
+    const tbody = document.createElement("tbody");
+    exps.forEach((ex, idx) => {
+      const tr = document.createElement("tr");
+      const bg = idx % 2 === 1 ? "#f8faf7" : "#ffffff";
+      [
+        fmtNum(idx + 1, lang),
+        ex.organization || "—",
+        ex.designation || "—",
+        ex.duration || "—",
+        ex.details || "—",
+      ].forEach((val, i) => {
+        tr.appendChild(
+          makeRecPdfEl(
+            "td",
+            {
+              background: bg,
+              border: "1px solid #cbd5e1",
+              padding: "5px 6px",
+              verticalAlign: "top",
+              textAlign: i === 0 ? "center" : "left",
+              fontWeight: i === 2 ? "700" : "400",
+            },
+            val
+          )
+        );
+      });
+      tbody.appendChild(tr);
+    });
+    tbl.appendChild(tbody);
+    top.appendChild(tbl);
+  }
+
+  // Footer with signatures
+  const bottom = makeRecPdfEl("div", { marginTop: "24px" });
+  const sigRow = makeRecPdfEl("div", {
+    display: "flex",
+    justifyContent: "space-between",
+    alignItems: "flex-end",
+    gap: "24px",
+    paddingTop: "12px",
+  });
+  const mkSig = (label, src) => {
+    const col = makeRecPdfEl("div", { textAlign: "center", width: "210px" });
+    const imgWrap = makeRecPdfEl("div", {
+      height: "44px",
+      display: "flex",
+      alignItems: "flex-end",
+      justifyContent: "center",
+      marginBottom: "4px",
+    });
+    if (src) {
+      const im = document.createElement("img");
+      im.src = src;
+      im.alt = label;
+      Object.assign(im.style, { maxHeight: "42px", maxWidth: "160px", objectFit: "contain" });
+      imgWrap.appendChild(im);
+    }
+    col.appendChild(imgWrap);
+    col.appendChild(
+      makeRecPdfEl(
+        "div",
+        {
+          borderTop: "1.5px solid #1e293b",
+          paddingTop: "5px",
+          fontSize: "11.5px",
+          fontWeight: "700",
+          color: "#1e293b",
+        },
+        label
+      )
+    );
+    return col;
+  };
+  sigRow.appendChild(mkSig(L("আবেদনকারীর স্বাক্ষর", "Applicant's Signature"), sigDataUrl));
+  sigRow.appendChild(mkSig(L("অধ্যক্ষ / কর্তৃপক্ষের স্বাক্ষর", "Principal / Authority Signature"), principalSigDataUrl));
+  bottom.appendChild(sigRow);
+
+  const metaFoot = makeRecPdfEl("div", {
+    display: "flex",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginTop: "14px",
+    paddingTop: "8px",
+    borderTop: "1px solid #e2e8f0",
+    fontSize: "10px",
+    color: "#64748b",
+  });
+  metaFoot.appendChild(
+    makeRecPdfEl("span", {}, `${schoolName} · ${L("ডাউনলোড তারিখ:", "Generated:")} ${fmtDate(new Date().toISOString().slice(0, 10), lang)}`)
+  );
+  metaFoot.appendChild(makeRecPdfEl("span", { fontWeight: "700" }, pageNote || ""));
+  bottom.appendChild(metaFoot);
+
+  page.appendChild(top);
+  page.appendChild(bottom);
+  return page;
+}
+
+async function renderNodeToPdfPages(pdf, html2canvas, node, isFirstPdfPage) {
+  const canvas = await html2canvas(node, {
+    scale: 2,
+    useCORS: true,
+    allowTaint: false,
+    backgroundColor: "#ffffff",
+    logging: false,
+    width: 794,
+    windowWidth: 794,
+  });
+  const pdfW = 210;
+  const pdfH = 297;
+  const imgW = pdfW;
+  const imgH = (canvas.height * imgW) / canvas.width;
+
+  if (imgH <= pdfH + 2) {
+    if (!isFirstPdfPage) pdf.addPage("a4", "portrait");
+    pdf.addImage(canvas.toDataURL("image/jpeg", 0.92), "JPEG", 0, 0, imgW, Math.min(imgH, pdfH), undefined, "FAST");
+    return;
+  }
+
+  // Tall page slice across multiple A4 pages cleanly
+  const pageCanvasH = Math.floor((canvas.width * pdfH) / pdfW);
+  let offsetY = 0;
+  let firstSlice = true;
+  while (offsetY < canvas.height - 2) {
+    const sliceH = Math.min(pageCanvasH, canvas.height - offsetY);
+    const sliceCanvas = document.createElement("canvas");
+    sliceCanvas.width = canvas.width;
+    sliceCanvas.height = sliceH;
+    const ctx = sliceCanvas.getContext("2d");
+    if (ctx) {
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, sliceCanvas.width, sliceCanvas.height);
+      ctx.drawImage(canvas, 0, offsetY, canvas.width, sliceH, 0, 0, canvas.width, sliceH);
+    }
+    if (!isFirstPdfPage || !firstSlice) pdf.addPage("a4", "portrait");
+    const slicePdfH = (sliceH * pdfW) / canvas.width;
+    pdf.addImage(sliceCanvas.toDataURL("image/jpeg", 0.92), "JPEG", 0, 0, pdfW, slicePdfH, undefined, "FAST");
+    offsetY += sliceH;
+    firstSlice = false;
+  }
+}
+
+async function exportSingleApplicantPdf({ app, settings, movedSheet, lang, L, toast }) {
+  if (typeof window !== "undefined" && window.__SCHOOL_SITE_LOCKED__) {
+    window.__SCHOOL_SITE_LOCKED_NOTIFY__?.("download");
+    return;
+  }
+  if (!app) return;
+  let host = null;
+  try {
+    if (document.fonts && document.fonts.ready) {
+      await Promise.race([
+        document.fonts.ready.catch(() => {}),
+        new Promise((r) => setTimeout(r, 900)),
+      ]);
+    }
+    const [{ jsPDF }, { default: html2canvas }] = await Promise.all([
+      import("jspdf"),
+      import("html2canvas"),
+    ]);
+
+    const [logoDataUrl, photoDataUrl, sigDataUrl, principalSigDataUrl] = await Promise.all([
+      toInlinePdfDataUrl(settings?.headerLogo || settings?.idLogo || ""),
+      toInlinePdfDataUrl(app.photoUrl || ""),
+      toInlinePdfDataUrl(app.signatureUrl || ""),
+      toInlinePdfDataUrl(settings?.principalSignature || ""),
+    ]);
+
+    host = document.createElement("div");
+    Object.assign(host.style, {
+      position: "fixed",
+      left: "-99999px",
+      top: "0",
+      width: "794px",
+      background: "#ffffff",
+      pointerEvents: "none",
+      zIndex: "-1",
+    });
+    document.body.appendChild(host);
+
+    const node = buildApplicantPdfPageNode({
+      app,
+      settings,
+      logoDataUrl,
+      photoDataUrl,
+      sigDataUrl,
+      principalSigDataUrl,
+      movedSheet,
+      lang,
+      L,
+      pageNote: `${L("পৃষ্ঠা", "Page")} ${fmtNum(1, lang)} / ${fmtNum(1, lang)}`,
+    });
+    host.appendChild(node);
+
+    const pdf = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
+    await renderNodeToPdfPages(pdf, html2canvas, node, true);
+
+    const safeName = sanitizePdfFilename(app.nameEn || app.nameBn || app.id);
+    const safeNo = sanitizePdfFilename(app.applicationNo || app.id, "app");
+    triggerPdfBlobDownload(pdf, `recruitment-${safeName}-${safeNo}.pdf`);
+    if (toast) toast(L(`${app.nameBn || app.nameEn}-এর PDF ডাউনলোড হয়েছে`, `Downloaded PDF for ${app.nameBn || app.nameEn}`));
+  } catch (err) {
+    console.error("Single recruitment PDF failed:", err);
+    if (toast) toast(L("PDF তৈরি করা যায়নি", "Failed to generate PDF"), true);
+  } finally {
+    if (host && host.parentNode) host.parentNode.removeChild(host);
+  }
+}
+
+async function exportAllApplicantsPdf({ apps, tabLabel, settings, getMovedSheet, lang, L, toast, onProgress }) {
+  if (typeof window !== "undefined" && window.__SCHOOL_SITE_LOCKED__) {
+    window.__SCHOOL_SITE_LOCKED_NOTIFY__?.("download");
+    return;
+  }
+  const list = Array.isArray(apps) ? apps : [];
+  if (list.length === 0) {
+    if (toast) toast(L("ডাউনলোড করার মতো কোনো আবেদন নেই", "No applications to download"), true);
+    return;
+  }
+  let host = null;
+  try {
+    if (document.fonts && document.fonts.ready) {
+      await Promise.race([
+        document.fonts.ready.catch(() => {}),
+        new Promise((r) => setTimeout(r, 900)),
+      ]);
+    }
+    const [{ jsPDF }, { default: html2canvas }] = await Promise.all([
+      import("jspdf"),
+      import("html2canvas"),
+    ]);
+
+    const [logoDataUrl, principalSigDataUrl] = await Promise.all([
+      toInlinePdfDataUrl(settings?.headerLogo || settings?.idLogo || ""),
+      toInlinePdfDataUrl(settings?.principalSignature || ""),
+    ]);
+
+    host = document.createElement("div");
+    Object.assign(host.style, {
+      position: "fixed",
+      left: "-99999px",
+      top: "0",
+      width: "794px",
+      background: "#ffffff",
+      pointerEvents: "none",
+      zIndex: "-1",
+    });
+    document.body.appendChild(host);
+
+    const pdf = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
+    const schoolName = settings?.name || L("আমার স্কুল", "My School");
+    const schoolAddr = settings?.address || "";
+    const schoolPhone = settings?.phone || "";
+
+    // Page 1: Executive Summary Table
+    if (onProgress) onProgress(`0/${list.length}`);
+    const summaryPage = makeRecPdfEl("div", {
+      width: "794px",
+      minHeight: "1120px",
+      boxSizing: "border-box",
+      padding: "28px 34px 24px",
+      background: "#ffffff",
+      color: "#0f172a",
+      fontFamily: "'Hind Siliguri', 'Noto Sans Bengali', system-ui, -apple-system, sans-serif",
+      display: "flex",
+      flexDirection: "column",
+      justifyContent: "space-between",
+    });
+    const sumTop = makeRecPdfEl("div");
+    const hdr = makeRecPdfEl("div", {
+      display: "flex",
+      alignItems: "center",
+      gap: "12px",
+      borderBottom: "3px solid #123f24",
+      paddingBottom: "12px",
+      marginBottom: "14px",
+    });
+    const logoBox = makeRecPdfEl("div", {
+      width: "52px",
+      height: "52px",
+      borderRadius: "10px",
+      border: "1.5px solid #1d6b3c",
+      background: "#f4f6f1",
+      display: "flex",
+      alignItems: "center",
+      justifyContent: "center",
+      overflow: "hidden",
+      flex: "none",
+      fontSize: "22px",
+    });
+    if (logoDataUrl) {
+      const im = document.createElement("img");
+      im.src = logoDataUrl;
+      im.alt = schoolName;
+      Object.assign(im.style, { width: "100%", height: "100%", objectFit: "contain" });
+      logoBox.appendChild(im);
+    } else {
+      logoBox.textContent = "🏫";
+    }
+    const hText = makeRecPdfEl("div", { flex: "1" });
+    hText.appendChild(makeRecPdfEl("div", { fontSize: "20px", fontWeight: "800", color: "#123f24" }, schoolName));
+    if (schoolAddr || schoolPhone) {
+      hText.appendChild(
+        makeRecPdfEl("div", { fontSize: "11.5px", color: "#475569", fontWeight: "600" }, [schoolAddr, schoolPhone].filter(Boolean).join(" · "))
+      );
+    }
+    hText.appendChild(
+      makeRecPdfEl(
+        "div",
+        { fontSize: "13px", fontWeight: "700", color: "#1d6b3c", marginTop: "3px" },
+        `${L("সকল নিয়োগ আবেদনকারীর পূর্ণাঙ্গ বিবরণী", "All Recruitment Applicants — Summary & Full Profiles")} (${tabLabel})`
+      )
+    );
+    hdr.appendChild(logoBox);
+    hdr.appendChild(hText);
+    sumTop.appendChild(hdr);
+
+    // KPI Cards
+    const teacherCnt = list.filter((a) => isTeacherDesignation(a.designation)).length;
+    const staffCnt = list.length - teacherCnt;
+    const approvedCnt = list.filter((a) => a.status === "approved").length;
+    const kpiRow = makeRecPdfEl("div", {
+      display: "grid",
+      gridTemplateColumns: "repeat(4, 1fr)",
+      gap: "10px",
+      marginBottom: "14px",
+    });
+    const mkKpi = (label, val, bg, fg, br) => {
+      const c = makeRecPdfEl("div", {
+        background: bg,
+        border: `1px solid ${br}`,
+        borderRadius: "8px",
+        padding: "9px 11px",
+        textAlign: "center",
+      });
+      c.appendChild(makeRecPdfEl("div", { fontSize: "10.5px", fontWeight: "700", color: fg }, label));
+      c.appendChild(makeRecPdfEl("div", { fontSize: "20px", fontWeight: "800", color: fg, marginTop: "2px" }, fmtNum(val, lang)));
+      return c;
+    };
+    kpiRow.appendChild(mkKpi(L("মোট আবেদন", "Total"), list.length, "#f1f5f9", "#0f172a", "#cbd5e1"));
+    kpiRow.appendChild(mkKpi(L("শিক্ষক পদ", "Teachers"), teacherCnt, "#dcfce7", "#166534", "#86efac"));
+    kpiRow.appendChild(mkKpi(L("অফিস কর্মী", "Office Staff"), staffCnt, "#e0f2fe", "#0369a1", "#7dd3fc"));
+    kpiRow.appendChild(mkKpi(L("চূড়ান্ত অ্যাপ্রুভ", "Final Approved"), approvedCnt, "#fef3c7", "#92400e", "#fcd34d"));
+    sumTop.appendChild(kpiRow);
+
+    // Summary Table
+    const tbl = makeRecPdfEl("table", { width: "100%", borderCollapse: "collapse", fontSize: "10.5px" });
+    const thead = document.createElement("thead");
+    const hRow = document.createElement("tr");
+    [
+      L("#", "#"),
+      L("আবেদন নং", "App No"),
+      L("নাম", "Applicant Name"),
+      L("পদবি", "Designation"),
+      L("ধরন", "Target"),
+      L("মোবাইল", "Mobile"),
+      L("অবস্থা", "Status"),
+      L("শীট স্ট্যাটাস", "Sheet"),
+    ].forEach((col, i) => {
+      hRow.appendChild(
+        makeRecPdfEl(
+          "th",
+          {
+            background: "#e2efe3",
+            color: "#123f24",
+            border: "1px solid #94a3b8",
+            padding: "5px 6px",
+            textAlign: i === 0 ? "center" : "left",
+            fontWeight: "700",
+          },
+          col
+        )
+      );
+    });
+    thead.appendChild(hRow);
+    tbl.appendChild(thead);
+    const tbody = document.createElement("tbody");
+    list.forEach((a, idx) => {
+      const tr = document.createElement("tr");
+      const bg = idx % 2 === 1 ? "#f8faf7" : "#ffffff";
+      const moved = getMovedSheet ? getMovedSheet(a) : "";
+      [
+        fmtNum(idx + 1, lang),
+        a.applicationNo || a.id,
+        `${a.nameBn || ""}${a.nameEn ? ` (${a.nameEn})` : ""}`,
+        a.designation || "—",
+        isTeacherDesignation(a.designation) ? "Teachers" : "Office Staff",
+        a.phone || "—",
+        getRecStatusLabel(a.status, L),
+        moved === "teachers" ? "✓ Teachers" : moved === "employees" ? "✓ Office Staff" : "—",
+      ].forEach((val, i) => {
+        tr.appendChild(
+          makeRecPdfEl(
+            "td",
+            {
+              background: bg,
+              border: "1px solid #cbd5e1",
+              padding: "5px 6px",
+              verticalAlign: "top",
+              textAlign: i === 0 ? "center" : "left",
+              fontWeight: i === 2 ? "700" : "400",
+            },
+            val
+          )
+        );
+      });
+      tbody.appendChild(tr);
+    });
+    tbl.appendChild(tbody);
+    sumTop.appendChild(tbl);
+
+    const sumFoot = makeRecPdfEl("div", {
+      display: "flex",
+      justifyContent: "space-between",
+      marginTop: "14px",
+      paddingTop: "8px",
+      borderTop: "1px solid #e2e8f0",
+      fontSize: "10px",
+      color: "#64748b",
+    });
+    sumFoot.appendChild(
+      makeRecPdfEl("span", {}, `${schoolName} · ${L("ডাউনলোড তারিখ:", "Generated:")} ${fmtDate(new Date().toISOString().slice(0, 10), lang)}`)
+    );
+    sumFoot.appendChild(makeRecPdfEl("span", { fontWeight: "700" }, L("সারসংক্ষেপ তালিকা — পরবর্তী পৃষ্ঠাগুলোতে পূর্ণাঙ্গ তথ্য", "Summary List — Full Profiles Follow")));
+    summaryPage.appendChild(sumTop);
+    summaryPage.appendChild(sumFoot);
+    host.appendChild(summaryPage);
+    await renderNodeToPdfPages(pdf, html2canvas, summaryPage, true);
+    host.innerHTML = "";
+
+    // Individual Full Profile Pages
+    const totalProfiles = list.length;
+    for (let i = 0; i < totalProfiles; i++) {
+      const app = list[i];
+      if (onProgress) onProgress(`${i + 1}/${totalProfiles}`);
+      const [photoDataUrl, sigDataUrl] = await Promise.all([
+        toInlinePdfDataUrl(app.photoUrl || ""),
+        toInlinePdfDataUrl(app.signatureUrl || ""),
+      ]);
+      const pNode = buildApplicantPdfPageNode({
+        app,
+        settings,
+        logoDataUrl,
+        photoDataUrl,
+        sigDataUrl,
+        principalSigDataUrl,
+        movedSheet: getMovedSheet ? getMovedSheet(app) : "",
+        lang,
+        L,
+        pageNote: `${L("আবেদনকারী", "Applicant")} ${fmtNum(i + 1, lang)} / ${fmtNum(totalProfiles, lang)}`,
+      });
+      host.appendChild(pNode);
+      await renderNodeToPdfPages(pdf, html2canvas, pNode, false);
+      host.innerHTML = "";
+    }
+
+    const safeTab = sanitizePdfFilename(tabLabel, "all");
+    triggerPdfBlobDownload(pdf, `recruitment-all-applicants-${safeTab}.pdf`);
+    if (toast) toast(L(`মোট ${fmtNum(list.length, lang)} জন আবেদনকারীর A4 PDF ডাউনলোড হয়েছে`, `Downloaded A4 PDF for ${list.length} applicants`));
+  } catch (err) {
+    console.error("All recruitment PDF failed:", err);
+    if (toast) toast(L("সকল আবেদনকারীর PDF তৈরি করা যায়নি", "Failed to generate all applicants PDF"), true);
+  } finally {
+    if (host && host.parentNode) host.parentNode.removeChild(host);
+    if (onProgress) onProgress("");
+  }
+}
+
+/* ================================================================
+   ২) অ্যাডমিন প্যানেল: পূর্ণাঙ্গ তথ্য দেখা (View Modal) ও PDF ডাউনলোড
+================================================================ */
+function RecruitmentViewModal({
+  app,
+  settings,
+  movedSheet,
+  canEdit,
+  isBusy,
+  onMoveToSheet,
+  onEdit,
+  onViewCert,
+  onClose,
+  toast,
+}) {
   const { lang, L } = useLang();
+  const [pdfBusy, setPdfBusy] = useState(false);
   if (!app) return null;
 
   const schoolName = settings?.name || L("আমার স্কুল", "My School");
   const schoolAddr = settings?.address || "";
   const schoolPhone = settings?.phone || "";
-  const logoSrc = safeAssetUrl(settings?.idLogo || "");
+  const logoSrc = safeAssetUrl(settings?.idLogo || settings?.headerLogo || "");
   const photoSrc = safeAssetUrl(app.photoUrl || "");
   const sigSrc = safeAssetUrl(app.signatureUrl || "");
+  const isTeacher = isTeacherDesignation(app.designation);
+
+  const handleDownloadA4Pdf = async () => {
+    setPdfBusy(true);
+    try {
+      await exportSingleApplicantPdf({ app, settings, movedSheet, lang, L, toast });
+    } finally {
+      setPdfBusy(false);
+    }
+  };
 
   const handlePrintPdf = () => {
     document.body.classList.add("printing-recruitment");
@@ -1133,20 +2041,85 @@ function RecruitmentPdfModal({ app, settings, onClose }) {
 
   return (
     <div className="modal-bg" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="modal xl" style={{ maxWidth: 880 }}>
-        <div className="no-print" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 10 }}>
-          <h2 style={{ margin: 0 }}>📄 {L("আবেদন ফর্ম PDF প্রিভিউ", "Application Form PDF Preview")}</h2>
-          <div style={{ display: "flex", gap: 8 }}>
-            <button type="button" className="btn btn-brand btn-sm" onClick={handlePrintPdf}>
-              {L("🖨 PDF ডাউনলোড / প্রিন্ট", "🖨 Download PDF / Print")}
+      <div className="modal xl" style={{ maxWidth: 900 }}>
+        <div className="no-print" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 12 }}>
+          <div>
+            <h2 style={{ margin: 0 }}>👤 {L("আবেদনকারীর পূর্ণাঙ্গ তথ্য", "Applicant Full Information")}</h2>
+            <p className="sub" style={{ margin: "2px 0 0" }}>
+              {app.nameBn}{app.nameEn ? ` (${app.nameEn})` : ""} · #{app.applicationNo || app.id}
+            </p>
+          </div>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <button
+              type="button"
+              className="btn btn-brand btn-sm"
+              onClick={handleDownloadA4Pdf}
+              disabled={pdfBusy}
+            >
+              {pdfBusy ? L("⏳ PDF তৈরি হচ্ছে…", "⏳ Generating…") : L("📄 A4 PDF ডাউনলোড", "📄 Download A4 PDF")}
             </button>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={handlePrintPdf}>
+              🖨 {L("প্রিন্ট", "Print")}
+            </button>
+            {canEdit && onEdit && (
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => onEdit(app)}>
+                ✏️ {L("এডিট", "Edit")}
+              </button>
+            )}
             <button type="button" className="btn btn-ghost btn-sm" onClick={onClose}>
               {L("বন্ধ করুন", "Close")}
             </button>
           </div>
         </div>
 
-        <div className="full-info-preview-box rec-pdf-print-area" style={{ maxHeight: "74vh" }}>
+        {/* চূড়ান্ত অ্যাপ্রুভ হলে Teachers / Office Staff শীটে পাঠানোর বার */}
+        {app.status === "approved" && (
+          <div className="rec-move-bar no-print">
+            {movedSheet ? (
+              <>
+                <div style={{ fontWeight: 700, color: "#166534", fontSize: 13.5 }}>
+                  {movedSheet === "teachers"
+                    ? L("✅ এই আবেদনকারী ইতিমধ্যেই “Teachers” শীটে যুক্ত আছেন।", "✅ This applicant has already been moved to the Teachers sheet.")
+                    : L("✅ এই আবেদনকারী ইতিমধ্যেই “Office Staff” শীটে যুক্ত আছেন।", "✅ This applicant has already been moved to the Office Staff sheet.")}
+                </div>
+                <span className="rec-moved-badge">
+                  {movedSheet === "teachers" ? "✓ Teachers" : "✓ Office Staff"}
+                </span>
+              </>
+            ) : (
+              <>
+                <div style={{ fontSize: 13, fontWeight: 700, color: "#065f46" }}>
+                  {L(
+                    "চূড়ান্ত অনুমোদিত! সংশ্লিষ্ট শীটে যুক্ত করতে সিলেক্ট করুন:",
+                    "Final Approved! Move this applicant to the target sheet:"
+                  )}
+                </div>
+                {canEdit && onMoveToSheet && (
+                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                    <button
+                      type="button"
+                      className={isTeacher ? "btn btn-brand btn-sm" : "btn btn-ghost btn-sm"}
+                      onClick={() => onMoveToSheet(app, "teachers")}
+                      disabled={isBusy}
+                    >
+                      → {L("Move to Teachers", "Move to Teachers")}
+                    </button>
+                    <button
+                      type="button"
+                      className={!isTeacher ? "btn btn-brand btn-sm" : "btn btn-ghost btn-sm"}
+                      onClick={() => onMoveToSheet(app, "employees")}
+                      disabled={isBusy}
+                    >
+                      → {L("Move to Office Staff", "Move to Office Staff")}
+                    </button>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        )}
+
+        <div className="full-info-preview-box rec-pdf-print-area" style={{ maxHeight: "70vh", marginTop: 0 }}>
           <div className="full-info-pdf-sheet">
             <div className="full-info-pdf-head">
               <div className="full-info-pdf-brand">
@@ -1176,11 +2149,7 @@ function RecruitmentPdfModal({ app, settings, onClose }) {
               <div className="full-info-single-item">
                 <small>{L("আবেদনের অবস্থা ও তারিখ", "Status & Date")}</small>
                 <b>
-                  {app.status === "approved"
-                    ? L("চূড়ান্ত অনুমোদিত", "Final Approved")
-                    : app.status === "provisional"
-                    ? L("সাময়িক অনুমোদিত", "Provisional Approved")
-                    : L("পেন্ডিং", "Pending")}{" "}
+                  {getRecStatusLabel(app.status, L)}{" "}
                   · {app.submittedAt ? fmtDate(app.submittedAt.slice(0, 10), lang) : "—"}
                 </b>
               </div>
@@ -1206,7 +2175,10 @@ function RecruitmentPdfModal({ app, settings, onClose }) {
               </div>
               <div className="full-info-single-item">
                 <small>{L("নির্ধারিত শীট", "Target Sheet")}</small>
-                <b>{isTeacherDesignation(app.designation) ? "Teachers" : "Office Staff"}</b>
+                <b>
+                  {isTeacher ? "Teachers" : "Office Staff"}
+                  {movedSheet ? (movedSheet === "teachers" ? " (✓ Added to Teachers)" : " (✓ Added to Office Staff)") : ""}
+                </b>
               </div>
               <div className="full-info-single-item full">
                 <small>{L("বর্তমান ঠিকানা", "Present Address")}</small>
@@ -1216,6 +2188,18 @@ function RecruitmentPdfModal({ app, settings, onClose }) {
                 <small>{L("স্থায়ী ঠিকানা", "Permanent Address")}</small>
                 <b>{app.permanentAddress}</b>
               </div>
+              {app.provisionalApprovedAt && (
+                <div className="full-info-single-item">
+                  <small>{L("সাময়িক অনুমোদনের তারিখ", "Provisional Approved At")}</small>
+                  <b>{fmtDate(app.provisionalApprovedAt.slice(0, 10), lang)}</b>
+                </div>
+              )}
+              {app.finalApprovedAt && (
+                <div className="full-info-single-item">
+                  <small>{L("চূড়ান্ত অনুমোদনের তারিখ", "Final Approved At")}</small>
+                  <b>{fmtDate(app.finalApprovedAt.slice(0, 10), lang)}</b>
+                </div>
+              )}
             </div>
 
             <h4 style={{ margin: "12px 0 6px", color: "#123f24", fontSize: 13.5 }}>
@@ -1235,49 +2219,78 @@ function RecruitmentPdfModal({ app, settings, onClose }) {
                 </tr>
               </thead>
               <tbody>
-                {(app.educations || []).map((ed, idx) => (
-                  <tr key={ed.id || idx}>
-                    <td>{fmtNum(idx + 1, lang)}</td>
-                    <td><b>{ed.level}</b></td>
-                    <td>{ed.department || "—"}</td>
-                    <td>{ed.institution}</td>
-                    <td>{ed.board || "—"}</td>
-                    <td><b>{ed.result}</b></td>
-                    <td>{fmtNum(ed.year, lang)}</td>
-                    <td>{ed.certificateUrl ? (ed.certificateName || L("সংযুক্ত", "Attached")) : "—"}</td>
+                {(app.educations || []).length === 0 ? (
+                  <tr>
+                    <td colSpan={8} style={{ textAlign: "center", color: "#64748b" }}>
+                      {L("কোনো শিক্ষাগত যোগ্যতা যুক্ত করা হয়নি", "No educational qualifications listed")}
+                    </td>
                   </tr>
-                ))}
+                ) : (
+                  (app.educations || []).map((ed, idx) => (
+                    <tr key={ed.id || idx}>
+                      <td>{fmtNum(idx + 1, lang)}</td>
+                      <td><b>{ed.level}</b></td>
+                      <td>{ed.department || "—"}</td>
+                      <td>{ed.institution}</td>
+                      <td>{ed.board || "—"}</td>
+                      <td><b>{ed.result}</b></td>
+                      <td>{fmtNum(ed.year, lang)}</td>
+                      <td>
+                        {safeAssetUrl(ed.certificateUrl) ? (
+                          <button
+                            type="button"
+                            className="mini-btn no-print"
+                            onClick={() =>
+                              onViewCert?.({
+                                title: `${app.nameBn} — ${ed.level} ${L("সনদ", "Certificate")}`,
+                                url: ed.certificateUrl,
+                                name: ed.certificateName,
+                                mimeType: ed.certificateMimeType,
+                              })
+                            }
+                          >
+                            📎 {L("দেখুন", "View")}
+                          </button>
+                        ) : (
+                          "—"
+                        )}
+                      </td>
+                    </tr>
+                  ))
+                )}
               </tbody>
             </table>
 
-            {Array.isArray(app.experiences) && app.experiences.length > 0 && (
-              <>
-                <h4 style={{ margin: "12px 0 6px", color: "#123f24", fontSize: 13.5 }}>
-                  {L("কর্মঅভিজ্ঞতা (Work Experience)", "Work Experience")}
-                </h4>
-                <table className="full-info-pdf-table" style={{ marginBottom: 14 }}>
-                  <thead>
-                    <tr>
-                      <th>{L("ক্রম", "#")}</th>
-                      <th>{L("প্রতিষ্ঠান", "Organization")}</th>
-                      <th>{L("পদবি", "Designation")}</th>
-                      <th>{L("সময়কাল", "Duration")}</th>
-                      <th>{L("বিবরণ", "Details")}</th>
+            <h4 style={{ margin: "12px 0 6px", color: "#123f24", fontSize: 13.5 }}>
+              {L("কর্মঅভিজ্ঞতা (Work Experience)", "Work Experience")}
+            </h4>
+            {!Array.isArray(app.experiences) || app.experiences.length === 0 ? (
+              <div style={{ fontSize: 12.5, color: "#64748b", marginBottom: 14 }}>
+                {L("কোনো অভিজ্ঞতা যুক্ত করা হয়নি", "No experience listed")}
+              </div>
+            ) : (
+              <table className="full-info-pdf-table" style={{ marginBottom: 14 }}>
+                <thead>
+                  <tr>
+                    <th>{L("ক্রম", "#")}</th>
+                    <th>{L("প্রতিষ্ঠান", "Organization")}</th>
+                    <th>{L("পদবি", "Designation")}</th>
+                    <th>{L("সময়কাল", "Duration")}</th>
+                    <th>{L("বিবরণ", "Details")}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {app.experiences.map((ex, idx) => (
+                    <tr key={ex.id || idx}>
+                      <td>{fmtNum(idx + 1, lang)}</td>
+                      <td>{ex.organization}</td>
+                      <td><b>{ex.designation}</b></td>
+                      <td>{ex.duration || "—"}</td>
+                      <td>{ex.details || "—"}</td>
                     </tr>
-                  </thead>
-                  <tbody>
-                    {app.experiences.map((ex, idx) => (
-                      <tr key={ex.id || idx}>
-                        <td>{fmtNum(idx + 1, lang)}</td>
-                        <td>{ex.organization}</td>
-                        <td><b>{ex.designation}</b></td>
-                        <td>{ex.duration || "—"}</td>
-                        <td>{ex.details || "—"}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </>
+                  ))}
+                </tbody>
+              </table>
             )}
 
             <div className="full-info-pdf-foot">
@@ -1548,16 +2561,19 @@ function RecruitmentEditModal({ app, onSave, onClose }) {
 }
 
 /* ================================================================
-   ৪) অ্যাডমিন প্যানেল: "রিকুইটমেন্ট" শীট মডিউল
+   ৪) অ্যাডমিন প্যানেল: "রিকুইটমেন্ট" শীট মডিউল (তালিকা ভিউ)
 ================================================================ */
 export function RecruitmentAdminModule({
   applications = [],
+  teachers = [],
+  employees = [],
   settings,
   canEdit = true,
   canDelete = true,
   onUpdateApplication,
   onDeleteApplication,
   onFinalApproveApplication,
+  onMoveToSheet,
   onRefresh,
   toast,
 }) {
@@ -1565,11 +2581,30 @@ export function RecruitmentAdminModule({
   const [tab, setTab] = useState("pending"); // "pending" | "provisional" | "approved" | "all"
   const recTabsRef = useElasticIndicator(tab);
   const [search, setSearch] = useState("");
-  const [pdfApp, setPdfApp] = useState(null);
+  const [typeFilter, setTypeFilter] = useState("all"); // "all" | "teachers" | "employees"
+  const [viewApp, setViewApp] = useState(null);
   const [editApp, setEditApp] = useState(null);
   const [certPreview, setCertPreview] = useState(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
   const [busyId, setBusyId] = useState("");
+  const [singlePdfId, setSinglePdfId] = useState("");
+  const [allPdfProgress, setAllPdfProgress] = useState("");
+
+  // কোনো আবেদনকারী ইতিমধ্যেই Teachers বা Office Staff শীটে যুক্ত আছেন কিনা তা শনাক্তকরণ
+  const getMovedSheet = (app) => {
+    if (!app) return "";
+    if (app.linkedRecordId) {
+      if ((teachers || []).some((t) => t && t.id === app.linkedRecordId)) return "teachers";
+      if ((employees || []).some((e) => e && e.id === app.linkedRecordId)) return "employees";
+    }
+    return "";
+  };
+
+  // ভিউ মোডাল খোলা অবস্থায় ডেটা আপডেট হলে সিঙ্ক রাখা
+  const activeViewApp = useMemo(() => {
+    if (!viewApp) return null;
+    return (applications || []).find((a) => a.id === viewApp.id) || viewApp;
+  }, [applications, viewApp]);
 
   const counts = useMemo(() => {
     const arr = Array.isArray(applications) ? applications : [];
@@ -1586,6 +2621,8 @@ export function RecruitmentAdminModule({
     const q = search.trim().toLowerCase();
     return arr.filter((a) => {
       if (tab !== "all" && a.status !== tab) return false;
+      if (typeFilter === "teachers" && !isTeacherDesignation(a.designation)) return false;
+      if (typeFilter === "employees" && isTeacherDesignation(a.designation)) return false;
       if (!q) return true;
       return (
         String(a.nameBn || "").toLowerCase().includes(q) ||
@@ -1595,7 +2632,7 @@ export function RecruitmentAdminModule({
         String(a.applicationNo || "").toLowerCase().includes(q)
       );
     });
-  }, [applications, tab, search]);
+  }, [applications, tab, typeFilter, search]);
 
   const handleProvisionalApprove = async (app) => {
     if (!canEdit) return;
@@ -1620,12 +2657,24 @@ export function RecruitmentAdminModule({
     }
   };
 
+  const handleMoveToSheet = async (app, targetSheet) => {
+    if (!canEdit || !onMoveToSheet) return;
+    if (targetSheet !== "teachers" && targetSheet !== "employees") return;
+    setBusyId(app.id);
+    try {
+      await onMoveToSheet(app, targetSheet);
+    } finally {
+      setBusyId("");
+    }
+  };
+
   const handleDelete = async (id) => {
     if (!canDelete) return;
     setBusyId(id);
     try {
       await onDeleteApplication(id);
       setConfirmDeleteId(null);
+      if (viewApp && viewApp.id === id) setViewApp(null);
     } finally {
       setBusyId("");
     }
@@ -1640,17 +2689,71 @@ export function RecruitmentAdminModule({
     }
   };
 
+  const handleSinglePdf = async (app) => {
+    if (!app || singlePdfId) return;
+    setSinglePdfId(app.id);
+    try {
+      await exportSingleApplicantPdf({
+        app,
+        settings,
+        movedSheet: getMovedSheet(app),
+        lang,
+        L,
+        toast,
+      });
+    } finally {
+      setSinglePdfId("");
+    }
+  };
+
+  const handleAllPdf = async () => {
+    if (allPdfProgress || filtered.length === 0) return;
+    const tabName =
+      tab === "pending"
+        ? "Pending"
+        : tab === "provisional"
+        ? "Provisional"
+        : tab === "approved"
+        ? "Final_Approved"
+        : "All";
+    await exportAllApplicantsPdf({
+      apps: filtered,
+      tabLabel: tabName,
+      settings,
+      getMovedSheet,
+      lang,
+      L,
+      toast,
+      onProgress: setAllPdfProgress,
+    });
+  };
+
   return (
     <div>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 10 }}>
         <div>
           <h1 style={{ margin: "0 0 2px" }}>🧑‍🏫 {L("নিয়োগ আবেদন", "Recruitment")}</h1>
         </div>
-        {onRefresh && (
-          <button type="button" className="btn btn-ghost btn-sm" onClick={onRefresh}>
-            ↻ {L("রিফ্রেশ", "Refresh")}
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          <button
+            type="button"
+            className="btn btn-brand btn-sm"
+            onClick={handleAllPdf}
+            disabled={Boolean(allPdfProgress) || filtered.length === 0}
+          >
+            {allPdfProgress
+              ? L(`⏳ PDF তৈরি হচ্ছে… (${allPdfProgress})`, `⏳ Generating… (${allPdfProgress})`)
+              : L(
+                  `📄 সকল আবেদনকারীর PDF (${fmtNum(filtered.length, lang)})`,
+                  `📄 All Applicants PDF (${filtered.length})`
+                )}
           </button>
-        )}
+          {onRefresh && (
+            <button type="button" className="btn btn-ghost btn-sm" onClick={onRefresh}>
+              ↻ {L("রিফ্রেশ", "Refresh")}
+            </button>
+          )}
+        </div>
       </div>
 
       {/* ট্যাব বার */}
@@ -1696,6 +2799,16 @@ export function RecruitmentAdminModule({
           onChange={(e) => setSearch(e.target.value)}
           placeholder={L("নাম, পদবী, মোবাইল বা আবেদন নম্বর খুঁজুন…", "Search name, designation, mobile or application no…")}
         />
+        <select
+          className="rec-filter-select"
+          value={typeFilter}
+          onChange={(e) => setTypeFilter(e.target.value)}
+          aria-label={L("পদবির ধরন", "Category filter")}
+        >
+          <option value="all">{L("সকল ধরন", "All Types")}</option>
+          <option value="teachers">{L("শিক্ষক পদ (Teachers)", "Teachers")}</option>
+          <option value="employees">{L("অফিস কর্মী (Office Staff)", "Office Staff")}</option>
+        </select>
         <span className="sp" />
         <span style={{ fontSize: 13.5, color: "var(--muted)" }}>
           {L(`মোট: ${fmtNum(filtered.length, lang)}টি`, `Showing: ${filtered.length}`)}
@@ -1707,27 +2820,61 @@ export function RecruitmentAdminModule({
           <b>{L("কোনো নিয়োগ আবেদন নেই", "No applications found")}</b>
         </div>
       ) : (
-        <div style={{ display: "grid", gap: 14 }}>
-          {filtered.map((app) => {
-            const targetIsTeacher = isTeacherDesignation(app.designation);
-            const photoSrc = safeAssetUrl(app.photoUrl || "");
-            const sigSrc = safeAssetUrl(app.signatureUrl || "");
-            const isBusy = busyId === app.id;
-            return (
-              <div className="card rec-admin-card" key={app.id}>
-                <div className="rec-admin-top">
-                  <div style={{ display: "flex", gap: 12, alignItems: "flex-start", flex: 1, minWidth: 260 }}>
-                    <div className="rec-admin-photo">
-                      {photoSrc ? (
-                        <img src={photoSrc} alt={app.nameBn} />
-                      ) : (
-                        <span>{(app.nameBn || "A").slice(0, 1)}</span>
-                      )}
-                    </div>
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ display: "flex", alignItems: "center", gap: 7, flexWrap: "wrap" }}>
-                        <h3 style={{ margin: 0, fontSize: 17 }}>{app.nameBn}</h3>
-                        <span style={{ fontSize: 13.5, color: "var(--muted)" }}>({app.nameEn})</span>
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th style={{ width: 42 }}>#</th>
+                <th>{L("আবেদনকারী", "Applicant")}</th>
+                <th>{L("পদবি ও লক্ষ্য শীট", "Designation & Target")}</th>
+                <th>{L("মোবাইল", "Mobile")}</th>
+                <th>{L("অবস্থা", "Status")}</th>
+                <th>{L("তারিখ", "Date")}</th>
+                <th style={{ minWidth: 270 }}>{L("অ্যাকশন", "Action")}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filtered.map((app, idx) => {
+                const targetIsTeacher = isTeacherDesignation(app.designation);
+                const photoSrc = safeAssetUrl(app.photoUrl || "");
+                const movedSheet = getMovedSheet(app);
+                const isBusy = busyId === app.id;
+                const isPdfBusy = singlePdfId === app.id;
+                return (
+                  <tr key={app.id}>
+                    <td>{fmtNum(idx + 1, lang)}</td>
+                    <td>
+                      <div className="rec-applicant-cell">
+                        <div className="rec-list-avatar">
+                          {photoSrc ? (
+                            <img src={photoSrc} alt={app.nameBn} />
+                          ) : (
+                            <span>{(app.nameBn || app.nameEn || "A").slice(0, 1)}</span>
+                          )}
+                        </div>
+                        <div style={{ minWidth: 0 }}>
+                          <button
+                            type="button"
+                            className="rec-applicant-name"
+                            onClick={() => setViewApp(app)}
+                          >
+                            {app.nameBn || app.nameEn}
+                          </button>
+                          <div style={{ fontSize: 12, color: "var(--muted)" }}>
+                            {app.nameEn ? `${app.nameEn} · ` : ""}#{app.applicationNo || app.id}
+                          </div>
+                        </div>
+                      </div>
+                    </td>
+                    <td>
+                      <div style={{ fontWeight: 700 }}>{app.designation}</div>
+                      <span className={`rec-target-chip ${targetIsTeacher ? "teacher" : ""}`}>
+                        {targetIsTeacher ? "Teachers" : "Office Staff"}
+                      </span>
+                    </td>
+                    <td>{fmtNum(app.phone || "—", lang)}</td>
+                    <td>
+                      <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 4 }}>
                         {app.status === "pending" && (
                           <span className="pill pill-warn">{L("⏳ পেন্ডিং", "⏳ Pending")}</span>
                         )}
@@ -1738,201 +2885,161 @@ export function RecruitmentAdminModule({
                         )}
                         {app.status === "approved" && (
                           <span className="pill pill-ok">
-                            {app.routedTo === "employees" || (!app.routedTo && !targetIsTeacher)
-                              ? L("✅ চূড়ান্ত অ্যাপ্রুভ → Office Staff", "✅ Approved → Office Staff")
-                              : L("✅ চূড়ান্ত অ্যাপ্রুভ → Teachers", "✅ Approved → Teachers")}
+                            {L("✅ চূড়ান্ত অ্যাপ্রুভ", "✅ Final Approved")}
+                          </span>
+                        )}
+                        {movedSheet && (
+                          <span className="rec-moved-badge">
+                            {movedSheet === "teachers"
+                              ? L("✓ Teachers-এ যুক্ত", "✓ In Teachers")
+                              : L("✓ Office Staff-এ যুক্ত", "✓ In Office Staff")}
                           </span>
                         )}
                       </div>
-                      <div style={{ marginTop: 4, display: "flex", gap: 10, flexWrap: "wrap", fontSize: 13.5, color: "var(--ink2)" }}>
-                        <span><b>{L("পদবী:", "Designation:")}</b> {app.designation}</span>
-                        <span>·</span>
-                        <span>
-                          <b>{L("লক্ষ্য শীট:", "Target:")}</b>{" "}
-                          <span style={{ color: targetIsTeacher ? "var(--brand-dark)" : "#1d4ed8", fontWeight: 700 }}>
-                            {targetIsTeacher ? "Teachers" : "Office Staff"}
-                          </span>
-                        </span>
-                        <span>·</span>
-                        <span><b>#{app.applicationNo || app.id}</b></span>
-                        <span>·</span>
-                        <span>📞 {app.phone}</span>
-                      </div>
-                      <div style={{ marginTop: 6, fontSize: 13, color: "var(--ink2)", display: "grid", gap: 2 }}>
-                        <div>
-                          <b>{L("পিতা:", "Father:")}</b> {app.fatherName} · <b>{L("মাতা:", "Mother:")}</b> {app.motherName}
-                        </div>
-                        <div>
-                          <b>{L("বর্তমান ঠিকানা:", "Present:")}</b> {app.presentAddress}
-                        </div>
-                        <div>
-                          <b>{L("স্থায়ী ঠিকানা:", "Permanent:")}</b> {app.permanentAddress}
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* আবেদনকারীর স্বাক্ষর ও অ্যাকশন বাটনসমূহ */}
-                  <div className="rec-admin-actions-col">
-                    {sigSrc && (
-                      <div className="rec-sig-thumb-wrap">
-                        <img src={sigSrc} alt={L("স্বাক্ষর", "Signature")} />
-                        <small>{L("স্বাক্ষর", "Signature")}</small>
-                      </div>
-                    )}
-                    <div className="row-actions" style={{ justifyContent: "flex-end", flexWrap: "wrap" }}>
-                      <EditHistoryBadge
-                        collectionKey="recruitmentApplications"
-                        recordId={app.id}
-                        label={app.nameBn || app.nameEn || app.id}
-                      />
-                      <button
-                        type="button"
-                        className="mini-btn"
-                        onClick={() => setPdfApp(app)}
-                        disabled={isBusy}
-                      >
-                        📄 {L("PDF ডাউনলোড", "Download PDF")}
-                      </button>
-
-                      {canEdit && (
+                    </td>
+                    <td style={{ whiteSpace: "nowrap", fontSize: 13 }}>
+                      {app.submittedAt ? fmtDate(app.submittedAt.slice(0, 10), lang) : "—"}
+                    </td>
+                    <td>
+                      <div className="row-actions" style={{ flexWrap: "wrap", gap: 5 }}>
                         <button
                           type="button"
                           className="mini-btn"
-                          style={{ background: "var(--accent-soft)", color: "var(--ink)", borderColor: "var(--accent)" }}
-                          onClick={() => setEditApp(app)}
+                          style={{ background: "var(--brand-soft)", color: "var(--brand-dark)", borderColor: "var(--brand)" }}
+                          onClick={() => setViewApp(app)}
                           disabled={isBusy}
                         >
-                          ✏️ {L("এডিট", "Edit")}
+                          👁 {L("দেখুন", "View")}
                         </button>
-                      )}
-
-                      {canEdit && app.status === "pending" && (
                         <button
                           type="button"
                           className="mini-btn"
-                          style={{ background: "#d97706", color: "#fff", borderColor: "#b45309" }}
-                          onClick={() => handleProvisionalApprove(app)}
-                          disabled={isBusy}
+                          onClick={() => handleSinglePdf(app)}
+                          disabled={isBusy || Boolean(singlePdfId)}
                         >
-                          🟡 {L("সাময়িক অ্যাপ্রুভ", "Provisional Approve")}
+                          {isPdfBusy ? "⏳…" : "📄 PDF"}
                         </button>
-                      )}
 
-                      {canEdit && app.status === "provisional" && (
-                        <button
-                          type="button"
-                          className="mini-btn"
-                          style={{ background: "var(--brand)", color: "#fff", borderColor: "var(--brand)" }}
-                          onClick={() => handleFinalApprove(app)}
-                          disabled={isBusy}
-                        >
-                          ✅ {L("চূড়ান্ত অ্যাপ্রুভ", "Final Approve")}
-                        </button>
-                      )}
-
-                      {canDelete && (confirmDeleteId === app.id ? (
-                        <>
-                          <button
-                            type="button"
-                            className="mini-btn red"
-                            style={{ background: "var(--danger)", color: "#fff" }}
-                            onClick={() => handleDelete(app.id)}
-                            disabled={isBusy}
-                          >
-                            {L("নিশ্চিত মুছুন", "Confirm Delete")}
-                          </button>
+                        {canEdit && (
                           <button
                             type="button"
                             className="mini-btn"
-                            onClick={() => setConfirmDeleteId(null)}
+                            onClick={() => setEditApp(app)}
                             disabled={isBusy}
                           >
-                            {L("বাতিল", "Cancel")}
+                            ✏️ {L("এডিট", "Edit")}
                           </button>
-                        </>
-                      ) : (
-                        <button
-                          type="button"
-                          className="mini-btn red"
-                          onClick={() => setConfirmDeleteId(app.id)}
-                          disabled={isBusy}
-                        >
-                          🗑 {L("ডিলিট", "Delete")}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                </div>
+                        )}
 
-                {/* শিক্ষাগত যোগ্যতা ও অভিজ্ঞতা সারসংক্ষেপ */}
-                <div className="rec-admin-subgrid">
-                  <div>
-                    <div style={{ fontSize: 12.5, fontWeight: 700, color: "var(--brand-dark)", marginBottom: 4 }}>
-                      🎓 {L("শিক্ষাগত যোগ্যতা", "Educational Qualifications")}
-                    </div>
-                    <div style={{ display: "grid", gap: 5 }}>
-                      {(app.educations || []).map((ed, idx) => (
-                        <div className="rec-mini-edu" key={ed.id || idx}>
-                          <span>
-                            <b>{ed.level}</b>{ed.department ? ` [${ed.department}]` : ""} — {ed.institution}
-                            {ed.board ? ` (${ed.board})` : ""} · {L("ফলাফল:", "Res:")} <b>{ed.result}</b> · {fmtNum(ed.year, lang)}
-                          </span>
-                          {safeAssetUrl(ed.certificateUrl) && (
+                        {canEdit && app.status === "pending" && (
+                          <button
+                            type="button"
+                            className="mini-btn"
+                            style={{ background: "#d97706", color: "#fff", borderColor: "#b45309" }}
+                            onClick={() => handleProvisionalApprove(app)}
+                            disabled={isBusy}
+                          >
+                            🟡 {L("সাময়িক অ্যাপ্রুভ", "Provisional")}
+                          </button>
+                        )}
+
+                        {canEdit && app.status === "provisional" && (
+                          <button
+                            type="button"
+                            className="mini-btn"
+                            style={{ background: "var(--brand)", color: "#fff", borderColor: "var(--brand)" }}
+                            onClick={() => handleFinalApprove(app)}
+                            disabled={isBusy}
+                          >
+                            ✅ {L("চূড়ান্ত অ্যাপ্রুভ", "Final Approve")}
+                          </button>
+                        )}
+
+                        {canEdit && app.status === "approved" && !movedSheet && onMoveToSheet && (
+                          <select
+                            className="rec-move-select"
+                            value=""
+                            disabled={isBusy}
+                            aria-label={L("শীটে পাঠান", "Move to sheet")}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              if (val === "teachers" || val === "employees") {
+                                handleMoveToSheet(app, val);
+                              }
+                            }}
+                          >
+                            <option value="">{L("→ Move to…", "→ Move to…")}</option>
+                            <option value="teachers">
+                              {targetIsTeacher
+                                ? L("→ Teachers শীট ★", "→ Teachers ★")
+                                : L("→ Teachers শীট", "→ Teachers")}
+                            </option>
+                            <option value="employees">
+                              {!targetIsTeacher
+                                ? L("→ Office Staff শীট ★", "→ Office Staff ★")
+                                : L("→ Office Staff শীট", "→ Office Staff")}
+                            </option>
+                          </select>
+                        )}
+
+                        <EditHistoryBadge
+                          collectionKey="recruitmentApplications"
+                          recordId={app.id}
+                          label={app.nameBn || app.nameEn || app.id}
+                        />
+
+                        {canDelete && (confirmDeleteId === app.id ? (
+                          <>
+                            <button
+                              type="button"
+                              className="mini-btn red"
+                              style={{ background: "var(--danger)", color: "#fff" }}
+                              onClick={() => handleDelete(app.id)}
+                              disabled={isBusy}
+                            >
+                              {L("নিশ্চিত", "Confirm")}
+                            </button>
                             <button
                               type="button"
                               className="mini-btn"
-                              onClick={() =>
-                                setCertPreview({
-                                  title: `${app.nameBn} — ${ed.level} ${L("সনদ", "Certificate")}`,
-                                  url: ed.certificateUrl,
-                                  name: ed.certificateName,
-                                  mimeType: ed.certificateMimeType,
-                                })
-                              }
+                              onClick={() => setConfirmDeleteId(null)}
+                              disabled={isBusy}
                             >
-                              📎 {L("সনদ দেখুন", "View Cert")}
+                              {L("বাতিল", "Cancel")}
                             </button>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div>
-                    <div style={{ fontSize: 12.5, fontWeight: 700, color: "var(--brand-dark)", marginBottom: 4 }}>
-                      💼 {L("কর্মঅভিজ্ঞতা", "Work Experience")}
-                    </div>
-                    {!Array.isArray(app.experiences) || app.experiences.length === 0 ? (
-                      <div style={{ fontSize: 13, color: "var(--muted)" }}>
-                        {L("কোনো অভিজ্ঞতা যুক্ত করা হয়নি", "No experience listed")}
-                      </div>
-                    ) : (
-                      <div style={{ display: "grid", gap: 5 }}>
-                        {app.experiences.map((ex, idx) => (
-                          <div className="rec-mini-edu" key={ex.id || idx}>
-                            <span>
-                              <b>{ex.designation}</b> — {ex.organization}
-                              {ex.duration ? ` (${ex.duration})` : ""}
-                              {ex.details ? ` · ${ex.details}` : ""}
-                            </span>
-                          </div>
+                          </>
+                        ) : (
+                          <button
+                            type="button"
+                            className="mini-btn red"
+                            onClick={() => setConfirmDeleteId(app.id)}
+                            disabled={isBusy}
+                          >
+                            🗑
+                          </button>
                         ))}
                       </div>
-                    )}
-                  </div>
-                </div>
-              </div>
-            );
-          })}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
         </div>
       )}
 
-      {pdfApp && (
-        <RecruitmentPdfModal
-          app={pdfApp}
+      {activeViewApp && (
+        <RecruitmentViewModal
+          app={activeViewApp}
           settings={settings}
-          onClose={() => setPdfApp(null)}
+          movedSheet={getMovedSheet(activeViewApp)}
+          canEdit={canEdit}
+          isBusy={busyId === activeViewApp.id}
+          onMoveToSheet={handleMoveToSheet}
+          onEdit={(a) => setEditApp(a)}
+          onViewCert={(cert) => setCertPreview(cert)}
+          onClose={() => setViewApp(null)}
+          toast={toast}
         />
       )}
 

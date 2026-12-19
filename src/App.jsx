@@ -5416,7 +5416,7 @@ function Console({
   activeYear, availableYears, yearSnapshots, onChangeYear, onAddYear, onCarryForwardYear,
   onPromoteStudents, onCopyTeachersToYear, onCopySubjectsToYear, onAdminAddStudent,
   studentPasswords = {}, onUpdateStudentPassword,
-  onUpdateRecruitmentApplication, onDeleteRecruitmentApplication, onFinalApproveRecruitmentApplication, onRefreshRecruitmentApplications,
+  onUpdateRecruitmentApplication, onDeleteRecruitmentApplication, onFinalApproveRecruitmentApplication, onMoveRecruitmentToSheet, onRefreshRecruitmentApplications,
   staffAccounts = [], onStaffAccountsChange, onUpdateSession,
   siteBillingControl = { billingNotice: false, finalLock: false }, onUpdateSiteBillingControl, siteControlBusy = false,
   auditLogs = [], onAuditDecision, onDeleteAuditLog, onBulkDeleteAuditLogs, onRefreshAuditLogs
@@ -13997,12 +13997,15 @@ function Console({
         {mod === "recruitment" && !isStudent && (
           <RecruitmentAdminModule
             applications={data.recruitmentApplications || []}
+            teachers={data.teachers || []}
+            employees={data.employees || []}
             settings={S}
             canEdit={canEditMod("recruitment")}
             canDelete={canDeleteMod("recruitment")}
             onUpdateApplication={onUpdateRecruitmentApplication}
             onDeleteApplication={onDeleteRecruitmentApplication}
             onFinalApproveApplication={onFinalApproveRecruitmentApplication}
+            onMoveToSheet={onMoveRecruitmentToSheet}
             onRefresh={onRefreshRecruitmentApplications}
             toast={toast}
           />
@@ -26458,6 +26461,73 @@ function AppInner() {
     const token = authTokenRef.current;
     if (!token || !app || !app.id) return false;
     const isTeacher = isTeacherDesignation(app.designation);
+    const ok = await updateRecruitmentApplication(app.id, {
+      status: "approved",
+    });
+    if (!ok) return false;
+
+    toast(
+      isTeacher
+        ? L(
+            `${app.nameBn}-কে চূড়ান্ত অনুমোদন দেওয়া হয়েছে। এখন "Move to Teachers" সিলেক্ট করে Teachers শীটে যুক্ত করুন।`,
+            `${app.nameBn} final approved. Select "Move to Teachers" to add to Teachers sheet.`
+          )
+        : L(
+            `${app.nameBn}-কে চূড়ান্ত অনুমোদন দেওয়া হয়েছে। এখন "Move to Office Staff" সিলেক্ট করে Office Staff শীটে যুক্ত করুন।`,
+            `${app.nameBn} final approved. Select "Move to Office Staff" to add to Office Staff sheet.`
+          )
+    );
+    return true;
+  };
+
+  const moveRecruitmentApplicationToSheet = async (app, targetSheet) => {
+    if (isNonDevSiteLockedRef.current) {
+      notifySiteLockToastRef.current("write");
+      return false;
+    }
+    const token = authTokenRef.current;
+    if (!token || !app || !app.id) return false;
+    if (app.status !== "approved") {
+      toast(L("শুধুমাত্র চূড়ান্ত অনুমোদিত আবেদনকারীকে শীটে পাঠানো যাবে", "Only Final Approved applicants can be moved to a sheet"), true);
+      return false;
+    }
+    const isTeacher = targetSheet === "teachers";
+    const curTeachers = Array.isArray(dataRef.current?.teachers) ? dataRef.current.teachers : [];
+    const curEmployees = Array.isArray(dataRef.current?.employees) ? dataRef.current.employees : [];
+
+    // Prevent duplicate move if linked record still exists
+    if (app.linkedRecordId) {
+      const existsInTeachers = curTeachers.some(t => t && t.id === app.linkedRecordId);
+      const existsInEmployees = curEmployees.some(e => e && e.id === app.linkedRecordId);
+      if (existsInTeachers || existsInEmployees) {
+        toast(
+          existsInTeachers
+            ? L(`${app.nameBn} ইতিমধ্যেই “Teachers” শীটে যুক্ত আছেন`, `${app.nameBn} is already in Teachers sheet`)
+            : L(`${app.nameBn} ইতিমধ্যেই “Office Staff” শীটে যুক্ত আছেন`, `${app.nameBn} is already in Office Staff sheet`),
+          true
+        );
+        return false;
+      }
+    }
+
+    const normPhone = String(app.phone || "").replace(/\D/g, "");
+    const normName = String(app.nameBn || app.nameEn || "").trim().toLowerCase();
+    const targetList = isTeacher ? curTeachers : curEmployees;
+    const dupByIdentity = normPhone.length >= 6 && normName && targetList.some(r => {
+      const rName = String(r?.nameBn || r?.name || r?.nameEn || "").trim().toLowerCase();
+      const rPhone = String(r?.phone || "").replace(/\D/g, "");
+      return rName === normName && rPhone === normPhone;
+    });
+    if (dupByIdentity) {
+      toast(
+        isTeacher
+          ? L(`${app.nameBn} নাম ও মোবাইল নম্বরসহ ইতিমধ্যেই “Teachers” শীটে আছেন`, `${app.nameBn} already exists in Teachers sheet`)
+          : L(`${app.nameBn} নাম ও মোবাইল নম্বরসহ ইতিমধ্যেই “Office Staff” শীটে আছেন`, `${app.nameBn} already exists in Office Staff sheet`),
+        true
+      );
+      return false;
+    }
+
     const curYr = activeYearRef.current || DEFAULT_ACTIVE_YEAR;
     const joinDate = todayStr(curYr);
     const highestEdu = Array.isArray(app.educations) && app.educations.length > 0
@@ -26469,7 +26539,6 @@ function AppInner() {
     let createdEmployeeRecord = null;
 
     if (isTeacher) {
-      const curTeachers = Array.isArray(dataRef.current?.teachers) ? dataRef.current.teachers : [];
       const maxNum = curTeachers.reduce((mx, t) => {
         const n = parseInt(String(t?.teacherCode || "").replace(/\D/g, ""), 10);
         return Number.isFinite(n) && n > mx ? n : mx;
@@ -26548,8 +26617,8 @@ function AppInner() {
 
     toast(
       isTeacher
-        ? L(`${app.nameBn}-কে চূড়ান্ত অনুমোদন দিয়ে “Teachers” শীটে যুক্ত করা হয়েছে!`, `${app.nameBn} finalized & added to Teachers sheet!`)
-        : L(`${app.nameBn}-কে চূড়ান্ত অনুমোদন দিয়ে “Office Staff” শীটে যুক্ত করা হয়েছে!`, `${app.nameBn} finalized & added to Office Staff sheet!`)
+        ? L(`${app.nameBn}-কে সফলভাবে “Teachers” শীটে যুক্ত করা হয়েছে!`, `${app.nameBn} successfully moved to Teachers sheet!`)
+        : L(`${app.nameBn}-কে সফলভাবে “Office Staff” শীটে যুক্ত করা হয়েছে!`, `${app.nameBn} successfully moved to Office Staff sheet!`)
     );
     return true;
   };
@@ -26600,6 +26669,7 @@ function AppInner() {
             onUpdateRecruitmentApplication={updateRecruitmentApplication}
             onDeleteRecruitmentApplication={deleteRecruitmentApplication}
             onFinalApproveRecruitmentApplication={finalApproveRecruitmentApplication}
+            onMoveRecruitmentToSheet={moveRecruitmentApplicationToSheet}
             onRefreshRecruitmentApplications={refreshRecruitmentApplications}
             staffAccounts={staffAccounts}
             onStaffAccountsChange={setStaffAccounts}
