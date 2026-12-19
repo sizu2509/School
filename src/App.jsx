@@ -35,6 +35,7 @@ const DeveloperAccountsHub = React.lazy(() => import("./DeveloperAccountsHub.jsx
 const FinancialAccountsModule = React.lazy(() => import("./FinancialAccountsModule.jsx"));
 const AdmissionFormPdfModal = React.lazy(() => import("./AdmissionFormPdfModal.jsx"));
 const BlankVoucherModule = React.lazy(() => import("./BlankVoucherModule.jsx"));
+const ExpenseVoucherModal = React.lazy(() => import("./ExpenseVoucherModal.jsx"));
 const ThemeCustomizerPanel = React.lazy(() =>
   import("./ThemeCustomizerPanel.jsx").then(m => ({ default: m.ThemeCustomizerPanel }))
 );
@@ -5694,6 +5695,7 @@ function Console({
   const [payrollForm, setPayrollForm] = useState(false);
   const [taskForm, setTaskForm] = useState(false);
   const [expenseForm, setExpenseForm] = useState(false);
+  const [expPdfBusy, setExpPdfBusy] = useState(false);
   const [docForm, setDocForm] = useState(false);
   const [oAttDate, setOAttDate] = useState(() => todayStr(curYr));
   const [oAttDraft, setOAttDraft] = useState(null);
@@ -14893,26 +14895,382 @@ function Console({
             </div>}
         </div>}
 
-        {mod === "expenses" && <div>
-          <h1>{L("অফিস খরচ", "Office Expenses")}</h1>
-          <div className="toolbar">
-            <span className="pill pill-info">{L("মোট:", "Total:")} {taka(officeExpTotal)}</span>
-            <span className="sp"></span>
-            {allowedSet.has("blank-voucher") && (
-              <button type="button" className="btn btn-ghost btn-sm" onClick={() => setMod("blank-voucher")}>
-                📑 {L("ব্লাংক ভাউচার (৭×৫ PDF)", "Blank Voucher (7×5 PDF)")}
-              </button>
-            )}
-            {canEditMod("expenses") && <button className="btn btn-brand" onClick={() => setExpenseForm(true)}>{L("+ খরচ যোগ", "+ Add Expense")}</button>}
-          </div>
-          {data.expenses.length === 0
-            ? <div className="card empty"><b>{L("কোনো খরচের এন্ট্রি নেই", "No Expense Entries")}</b></div>
-            : <div className="table-wrap"><table><thead><tr><th>{L("খরচের খাত", "Expense Head")}</th><th>{L("ধরন", "Category")}</th><th>{L("তারিখ", "Date")}</th><th>{L("পরিমাণ", "Amount")}</th><th>{L("নোট", "Note")}</th>{canDeleteMod("expenses") && <th>{L("অ্যাকশন", "Action")}</th>}</tr></thead><tbody>
-              {data.expenses.map(x => (
-                <tr key={x.id}><td><div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}><b>{x.title}</b><EditHistoryBadge collectionKey="expenses" recordId={x.id} label={x.title} /></div></td><td>{tStatus(x.category, lang) || "—"}</td><td>{x.date ? fmtDate(x.date, lang) : "—"}</td><td>{taka(x.amount)}</td><td>{x.note || "—"}</td>
-                {canDeleteMod("expenses") && <td><button className="mini-btn red" onClick={() => patch({ expenses: data.expenses.filter(e2 => e2.id !== x.id) })}>{L("মুছুন", "Delete")}</button></td>}</tr>))}
-              </tbody></table></div>}
-        </div>}
+        {mod === "expenses" && (() => {
+          const expList = Array.isArray(data.expenses) ? data.expenses : [];
+          const downloadExpensesPdf = async () => {
+            if (typeof window !== "undefined" && window.__SCHOOL_SITE_LOCKED__) {
+              window.__SCHOOL_SITE_LOCKED_NOTIFY__?.("download");
+              return;
+            }
+            if (expPdfBusy || expList.length === 0) return;
+            setExpPdfBusy(true);
+            let offscreenHost = null;
+            try {
+              if (document.fonts && document.fonts.ready) {
+                await Promise.race([
+                  document.fonts.ready.catch(() => {}),
+                  new Promise(resolve => setTimeout(resolve, 1000)),
+                ]);
+              }
+              const [{ jsPDF }, { default: html2canvas }] = await Promise.all([
+                import("jspdf"),
+                import("html2canvas"),
+              ]);
+
+              const toInlineDataUrl = async src => {
+                if (!src || String(src).startsWith("data:")) return src || "";
+                try {
+                  const res = await fetch(src, { credentials: "same-origin" });
+                  if (!res.ok) return "";
+                  const blob = await res.blob();
+                  return await new Promise(resolve => {
+                    const fr = new FileReader();
+                    fr.onload = () => resolve(typeof fr.result === "string" ? fr.result : "");
+                    fr.onerror = () => resolve("");
+                    fr.readAsDataURL(blob);
+                  });
+                } catch {
+                  return "";
+                }
+              };
+
+              const rawLogo = safeAssetUrl(S.headerLogo || S.idLogo || "");
+              const rawSig = safeAssetUrl(S.principalSignature || "");
+              const [logoUrl, sigUrl] = await Promise.all([
+                toInlineDataUrl(rawLogo),
+                toInlineDataUrl(rawSig),
+              ]);
+
+              const genDateStr = todayStr(curYr);
+              const catTotals = {};
+              expList.forEach(item => {
+                const cKey = item.category || "অন্যান্য";
+                catTotals[cKey] = (catTotals[cKey] || 0) + (+item.amount || 0);
+              });
+              const topCatEntry = Object.entries(catTotals).sort((a, b) => b[1] - a[1])[0] || null;
+              const datesSorted = expList.map(x => x.date).filter(Boolean).sort();
+              const periodLabel = datesSorted.length > 1
+                ? `${fmtDate(datesSorted[0], lang)} – ${fmtDate(datesSorted[datesSorted.length - 1], lang)}`
+                : datesSorted.length === 1
+                  ? fmtDate(datesSorted[0], lang)
+                  : fmtYear(curYr, lang);
+
+              const pages = [];
+              const firstCap = 20;
+              const nextCap = 26;
+              if (expList.length <= firstCap) {
+                pages.push(expList);
+              } else {
+                pages.push(expList.slice(0, firstCap));
+                for (let i = firstCap; i < expList.length; i += nextCap) {
+                  pages.push(expList.slice(i, i + nextCap));
+                }
+              }
+
+              offscreenHost = document.createElement("div");
+              offscreenHost.style.position = "fixed";
+              offscreenHost.style.left = "-99999px";
+              offscreenHost.style.top = "0";
+              offscreenHost.style.width = "794px";
+              offscreenHost.style.background = "#ffffff";
+              offscreenHost.style.pointerEvents = "none";
+              offscreenHost.style.zIndex = "-1";
+              document.body.appendChild(offscreenHost);
+
+              const makeEl = (tag, styles = {}, text = "") => {
+                const node = document.createElement(tag);
+                Object.assign(node.style, styles);
+                if (text !== undefined && text !== null && text !== "") node.textContent = String(text);
+                return node;
+              };
+
+              const pdf = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4", compress: true });
+              let rowCounter = 0;
+
+              for (let pIdx = 0; pIdx < pages.length; pIdx++) {
+                const chunk = pages[pIdx];
+                const isFirst = pIdx === 0;
+                const isLast = pIdx === pages.length - 1;
+                offscreenHost.replaceChildren();
+
+                const pageEl = makeEl("div", {
+                  width: "794px",
+                  minHeight: "1120px",
+                  boxSizing: "border-box",
+                  padding: "24px 28px 22px",
+                  background: "#ffffff",
+                  color: "#0f172a",
+                  fontFamily: "'Hind Siliguri', 'Noto Sans Bengali', system-ui, -apple-system, sans-serif",
+                  display: "flex",
+                  flexDirection: "column",
+                  justifyContent: "space-between",
+                });
+
+                const topWrap = makeEl("div");
+                if (isFirst) {
+                  const hdr = makeEl("div", {
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: "14px",
+                    borderBottom: "2.5px solid #0b5ed7",
+                    paddingBottom: "12px",
+                    marginBottom: "12px",
+                  });
+                  const brandLeft = makeEl("div", { display: "flex", alignItems: "center", gap: "12px" });
+                  if (logoUrl) {
+                    const img = document.createElement("img");
+                    img.src = logoUrl;
+                    img.alt = S.name || "Logo";
+                    Object.assign(img.style, { width: "54px", height: "54px", objectFit: "contain", borderRadius: "10px", border: "1px solid #e2e8f0", padding: "3px" });
+                    brandLeft.appendChild(img);
+                  }
+                  const titleBox = makeEl("div");
+                  titleBox.appendChild(makeEl("div", { fontSize: "20px", fontWeight: "800", color: "#0b3a82", lineHeight: "1.2" }, S.name || L("আদর্শ স্কুল", "Ideal School")));
+                  if (S.motto || S.address) {
+                    titleBox.appendChild(makeEl("div", { fontSize: "11.5px", color: "#475569", marginTop: "2px" }, [S.motto, S.address].filter(Boolean).join(" · ")));
+                  }
+                  brandLeft.appendChild(titleBox);
+                  hdr.appendChild(brandLeft);
+
+                  const badgeBox = makeEl("div", { textAlign: "right" });
+                  badgeBox.appendChild(makeEl("div", {
+                    display: "inline-block",
+                    padding: "4px 10px",
+                    borderRadius: "8px",
+                    background: "#fef2f2",
+                    border: "1px solid #fecaca",
+                    color: "#b91c1c",
+                    fontSize: "12px",
+                    fontWeight: "800",
+                  }, L("অফিস খরচ শিট", "OFFICE EXPENSES SHEET")));
+                  badgeBox.appendChild(makeEl("div", { fontSize: "11.5px", color: "#334155", marginTop: "4px", fontWeight: "600" }, `${L("শিক্ষাবর্ষ:", "Year:")} ${fmtYear(curYr, lang)}`));
+                  hdr.appendChild(badgeBox);
+                  topWrap.appendChild(hdr);
+
+                  const metaRow = makeEl("div", {
+                    display: "grid",
+                    gridTemplateColumns: "repeat(4, minmax(0, 1fr))",
+                    gap: "8px",
+                    marginBottom: "12px",
+                  });
+                  const metaItems = [
+                    [L("মোট এন্ট্রি", "Total Entries"), fmtNum(expList.length, lang), "#f1f5f9", "#0f172a", "#cbd5e1"],
+                    [L("মোট অফিস খরচ", "Total Expense"), taka(officeExpTotal), "#fef2f2", "#b91c1c", "#fecaca"],
+                    [L("সর্বোচ্চ খাত", "Top Category"), topCatEntry ? tStatus(topCatEntry[0], lang) : "—", "#eff6ff", "#1d4ed8", "#bfdbfe"],
+                    [L("সময়কাল", "Date Range"), periodLabel, "#f8fafc", "#334155", "#cbd5e1"],
+                  ];
+                  metaItems.forEach(([lbl, val, bg, clr, bdr]) => {
+                    const card = makeEl("div", {
+                      background: bg,
+                      border: `1px solid ${bdr}`,
+                      borderRadius: "8px",
+                      padding: "6px 9px",
+                    });
+                    card.appendChild(makeEl("div", { fontSize: "10.5px", color: "#475569", fontWeight: "600" }, lbl));
+                    card.appendChild(makeEl("div", { fontSize: "12.5px", color: clr, fontWeight: "800", marginTop: "2px", wordBreak: "break-word" }, val));
+                    metaRow.appendChild(card);
+                  });
+                  topWrap.appendChild(metaRow);
+                } else {
+                  const contHdr = makeEl("div", {
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    borderBottom: "1.5px solid #cbd5e1",
+                    paddingBottom: "8px",
+                    marginBottom: "10px",
+                    fontSize: "12px",
+                    color: "#334155",
+                    fontWeight: "700",
+                  });
+                  contHdr.appendChild(makeEl("span", {}, `${S.name || ""} — ${L("অফিস খরচ শিট", "Office Expenses Sheet")}`));
+                  contHdr.appendChild(makeEl("span", {}, `${fmtYear(curYr, lang)}`));
+                  topWrap.appendChild(contHdr);
+                }
+
+                const table = makeEl("table", {
+                  width: "100%",
+                  borderCollapse: "collapse",
+                  fontSize: "11.5px",
+                });
+                const thead = makeEl("thead");
+                const trHead = makeEl("tr", { background: "#0b3a82", color: "#ffffff" });
+                const cols = lang === "en"
+                  ? ["SL", "Expense Head", "Category", "Date", "Amount", "Note"]
+                  : ["ক্রমিক", "খরচের খাত", "ধরন", "তারিখ", "পরিমাণ", "নোট"];
+                const colWidths = ["42px", "190px", "105px", "96px", "100px", "205px"];
+                cols.forEach((cTitle, ci) => {
+                  trHead.appendChild(makeEl("th", {
+                    padding: "7px 6px",
+                    textAlign: ci === 0 || ci === 3 ? "center" : (ci === 4 ? "right" : "left"),
+                    border: "1px solid #0b3a82",
+                    fontWeight: "700",
+                    width: colWidths[ci],
+                  }, cTitle));
+                });
+                thead.appendChild(trHead);
+                table.appendChild(thead);
+
+                const tbody = makeEl("tbody");
+                chunk.forEach((item, idxInPage) => {
+                  rowCounter += 1;
+                  const tr = makeEl("tr", {
+                    background: idxInPage % 2 === 1 ? "#f8fafc" : "#ffffff",
+                  });
+                  const cellBase = {
+                    padding: "6px 6px",
+                    border: "1px solid #cbd5e1",
+                    verticalAlign: "top",
+                    lineHeight: "1.35",
+                    wordBreak: "break-word",
+                  };
+                  tr.appendChild(makeEl("td", { ...cellBase, textAlign: "center", fontWeight: "700" }, fmtNum(rowCounter, lang)));
+                  tr.appendChild(makeEl("td", { ...cellBase, fontWeight: "700", color: "#0f172a" }, item.title || "—"));
+                  tr.appendChild(makeEl("td", cellBase, tStatus(item.category, lang) || "—"));
+                  tr.appendChild(makeEl("td", { ...cellBase, textAlign: "center" }, item.date ? fmtDate(item.date, lang) : "—"));
+                  tr.appendChild(makeEl("td", { ...cellBase, textAlign: "right", fontWeight: "800", color: "#b91c1c" }, taka(item.amount)));
+                  tr.appendChild(makeEl("td", { ...cellBase, color: "#475569", fontSize: "10.8px" }, item.note || "—"));
+                  tbody.appendChild(tr);
+                });
+
+                if (isLast) {
+                  const totalRow = makeEl("tr", { background: "#eff6ff", fontWeight: "800" });
+                  const totBase = {
+                    padding: "7px 6px",
+                    border: "1px solid #94a3b8",
+                    color: "#0b3a82",
+                  };
+                  const lblCell = makeEl("td", { ...totBase, textAlign: "right" }, `${L("সর্বমোট খরচ", "Grand Total")} (${fmtNum(expList.length, lang)} ${L("টি এন্ট্রি", "entries")})`);
+                  lblCell.colSpan = 4;
+                  totalRow.appendChild(lblCell);
+                  totalRow.appendChild(makeEl("td", { ...totBase, textAlign: "right", color: "#b91c1c" }, taka(officeExpTotal)));
+                  totalRow.appendChild(makeEl("td", totBase, ""));
+                  tbody.appendChild(totalRow);
+                }
+
+                table.appendChild(tbody);
+                topWrap.appendChild(table);
+                pageEl.appendChild(topWrap);
+
+                const footer = makeEl("div", { marginTop: "16px" });
+                if (isLast) {
+                  const sigRow = makeEl("div", {
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "flex-end",
+                    paddingTop: "24px",
+                    marginBottom: "10px",
+                  });
+                  const accSig = makeEl("div", { textAlign: "center", width: "200px" });
+                  accSig.appendChild(makeEl("div", { borderTop: "1px solid #475569", paddingTop: "4px", fontSize: "11.5px", fontWeight: "700", color: "#334155" }, L("হিসাবরক্ষকের স্বাক্ষর", "Accountant Signature")));
+                  sigRow.appendChild(accSig);
+
+                  const prinSig = makeEl("div", { textAlign: "center", width: "200px" });
+                  if (sigUrl) {
+                    const simg = document.createElement("img");
+                    simg.src = sigUrl;
+                    simg.alt = "Signature";
+                    Object.assign(simg.style, { maxHeight: "34px", objectFit: "contain", marginBottom: "2px" });
+                    prinSig.appendChild(simg);
+                  }
+                  prinSig.appendChild(makeEl("div", { borderTop: "1px solid #475569", paddingTop: "4px", fontSize: "11.5px", fontWeight: "700", color: "#334155" }, L("প্রধান শিক্ষকের স্বাক্ষর", "Principal Signature")));
+                  sigRow.appendChild(prinSig);
+                  footer.appendChild(sigRow);
+                }
+
+                const pageMeta = makeEl("div", {
+                  display: "flex",
+                  justifyContent: "space-between",
+                  fontSize: "10.5px",
+                  color: "#64748b",
+                  borderTop: "1px solid #e2e8f0",
+                  paddingTop: "6px",
+                });
+                pageMeta.appendChild(makeEl("span", {}, `${L("প্রস্তুতকৃত:", "Generated:")} ${fmtDate(genDateStr, lang)}`));
+                pageMeta.appendChild(makeEl("span", {}, `${L("পৃষ্ঠা", "Page")} ${fmtNum(pIdx + 1, lang)} / ${fmtNum(pages.length, lang)}`));
+                footer.appendChild(pageMeta);
+                pageEl.appendChild(footer);
+
+                offscreenHost.appendChild(pageEl);
+                await new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 40)));
+
+                const canvas = await html2canvas(pageEl, {
+                  scale: 2,
+                  useCORS: true,
+                  allowTaint: false,
+                  backgroundColor: "#ffffff",
+                  width: 794,
+                  height: pageEl.scrollHeight,
+                  windowWidth: 794,
+                  logging: false,
+                });
+
+                if (pIdx > 0) pdf.addPage("a4", "portrait");
+                const marginX = 5;
+                const marginY = 5;
+                const maxW = 210 - marginX * 2;
+                const maxH = 297 - marginY * 2;
+                const scale = Math.min(maxW / canvas.width, maxH / canvas.height);
+                const renderW = canvas.width * scale;
+                const renderH = canvas.height * scale;
+                const offsetX = (210 - renderW) / 2;
+                pdf.addImage(canvas.toDataURL("image/jpeg", 0.96), "JPEG", offsetX, marginY, renderW, renderH, undefined, "FAST");
+              }
+
+              const fileName = `office-expenses-${curYr}.pdf`;
+              const pdfBlob = pdf.output("blob");
+              const blobUrl = URL.createObjectURL(pdfBlob);
+              const link = document.createElement("a");
+              link.href = blobUrl;
+              link.download = fileName;
+              document.body.appendChild(link);
+              link.click();
+              link.remove();
+              setTimeout(() => URL.revokeObjectURL(blobUrl), 15000);
+              toast(L("A4 অফিস খরচ শিট PDF ডাউনলোড হয়েছে", "A4 Office Expenses Sheet PDF downloaded"));
+            } catch (err) {
+              console.error("Office Expenses PDF error:", err);
+              toast(L("PDF তৈরি করতে সমস্যা হয়েছে", "Failed to generate Office Expenses PDF"), true);
+            } finally {
+              if (offscreenHost && offscreenHost.parentNode) {
+                offscreenHost.parentNode.removeChild(offscreenHost);
+              }
+              setExpPdfBusy(false);
+            }
+          };
+
+          return (
+            <div>
+              <h1>{L("অফিস খরচ", "Office Expenses")}</h1>
+              <div className="toolbar">
+                <span className="pill pill-info">{L("মোট:", "Total:")} {taka(officeExpTotal)}</span>
+                <span className="sp"></span>
+                <button
+                  type="button"
+                  className="btn btn-brand btn-sm"
+                  onClick={downloadExpensesPdf}
+                  disabled={expList.length === 0 || expPdfBusy}
+                >
+                  {expPdfBusy ? L("⏳ PDF তৈরি হচ্ছে…", "⏳ Generating PDF…") : L("📄 PDF ডাউনলোড (A4)", "📄 Download PDF (A4)")}
+                </button>
+                {allowedSet.has("blank-voucher") && (
+                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => setMod("blank-voucher")}>
+                    📑 {L("ব্লাংক ভাউচার (৭×৫ PDF)", "Blank Voucher (7×5 PDF)")}
+                  </button>
+                )}
+                {canEditMod("expenses") && <button className="btn btn-brand" onClick={() => setExpenseForm(true)}>{L("+ খরচ যোগ", "+ Add Expense")}</button>}
+              </div>
+              {expList.length === 0
+                ? <div className="card empty"><b>{L("কোনো খরচের এন্ট্রি নেই", "No Expense Entries")}</b></div>
+                : <div className="table-wrap"><table><thead><tr><th>{L("খরচের খাত", "Expense Head")}</th><th>{L("ধরন", "Category")}</th><th>{L("তারিখ", "Date")}</th><th>{L("পরিমাণ", "Amount")}</th><th>{L("নোট", "Note")}</th>{canDeleteMod("expenses") && <th>{L("অ্যাকশন", "Action")}</th>}</tr></thead><tbody>
+                  {expList.map(x => (
+                    <tr key={x.id}><td><div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}><b>{x.title}</b><EditHistoryBadge collectionKey="expenses" recordId={x.id} label={x.title} /></div></td><td>{tStatus(x.category, lang) || "—"}</td><td>{x.date ? fmtDate(x.date, lang) : "—"}</td><td>{taka(x.amount)}</td><td>{x.note || "—"}</td>
+                    {canDeleteMod("expenses") && <td><button className="mini-btn red" onClick={() => patch({ expenses: expList.filter(e2 => e2.id !== x.id) })}>{L("মুছুন", "Delete")}</button></td>}</tr>))}
+                  </tbody></table></div>}
+            </div>
+          );
+        })()}
 
         {mod === "financial-accounts" && !isStudent && (
           <Suspense fallback={<LazyModuleFallback />}>
@@ -17190,15 +17548,24 @@ function Console({
           { k: "priority", l: L("অগ্রাধিকার", "Priority"), options: ["উচ্চ", "মাঝারি", "কম"].map(pr => ({ v: pr, l: tStatus(pr, lang) })), def: "মাঝারি" }
         ]}
         save={f => { if (!f.title.trim()) return; patch({ tasks: [{ ...f, id: uid(), status: "চলমান" }, ...data.tasks] }); setTaskForm(false); toast(L("কাজ যোগ হয়েছে", "Task added")); }} />}
-      {expenseForm && <SimpleForm title={L("অফিস খরচ যোগ", "Add Office Expense")} close={() => setExpenseForm(false)}
-        fields={[
-          { k: "title", l: L("খরচের খাত (যেমন: বিদ্যুৎ বিল)", "Expense Head (e.g. Electricity Bill)") },
-          { k: "category", l: L("ধরন", "Category"), options: ["ইউটিলিটি", "স্টেশনারি", "রক্ষণাবেক্ষণ", "পরিবহন", "খাবার ও আপ্যায়ন", "অন্যান্য"].map(c => ({ v: c, l: tStatus(c, lang) })), def: "অন্যান্য" },
-          { k: "amount", l: L("পরিমাণ (৳)", "Amount (৳)"), type: "number" },
-          { k: "date", l: L("তারিখ", "Date"), type: "date", def: todayStr(curYr) },
-          { k: "note", l: L("নোট", "Note"), area: true }
-        ]}
-        save={f => { if (!f.title.trim()) return; patch({ expenses: [{ ...f, id: uid(), amount: +f.amount || 0 }, ...data.expenses] }); setExpenseForm(false); toast(L("খরচ যোগ হয়েছে", "Expense recorded")); }} />}
+      {expenseForm && (
+        <Suspense fallback={<LazyModuleFallback compact />}>
+          <ExpenseVoucherModal
+            close={() => setExpenseForm(false)}
+            settings={S}
+            activeYear={curYr}
+            defaultDate={todayStr(curYr)}
+            categories={["ইউটিলিটি", "স্টেশনারি", "রক্ষণাবেক্ষণ", "পরিবহন", "খাবার ও আপ্যায়ন", "অন্যান্য"].map(c => ({ v: c, l: tStatus(c, lang) }))}
+            onSaveExpense={f => {
+              if (!f.title.trim()) return;
+              patch({ expenses: [{ ...f, id: uid(), amount: +f.amount || 0 }, ...data.expenses] });
+              setExpenseForm(false);
+              toast(L("খরচ যোগ হয়েছে", "Expense recorded"));
+            }}
+            toast={toast}
+          />
+        </Suspense>
+      )}
       {docForm && <SimpleForm title={L("নথি / অফিস নোটিশ যোগ", "Add Doc / Office Notice")} close={() => setDocForm(false)}
         fields={[
           { k: "title", l: L("শিরোনাম", "Title") },
