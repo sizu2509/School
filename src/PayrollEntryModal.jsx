@@ -9,13 +9,13 @@ const DEDUCTION_ITEMS = [
 ];
 
 const ALLOWANCE_ITEMS = [
-  { key: "houseRent", bn: "বাড়ি ভাড়া (House Rent)", en: "House Rent" },
-  { key: "medical", bn: "চিকিৎসা (Medical)", en: "Medical" },
-  { key: "education", bn: "শিক্ষা (Education)", en: "Education" },
-  { key: "uniform", bn: "ইউনিফর্ম (Uniform)", en: "Uniform" },
-  { key: "eid", bn: "ঈদ বোনাস (Eid)", en: "Eid" },
-  { key: "boishakhi", bn: "বৈশাখী (Boishakhi)", en: "Boishakhi" },
-  { key: "others", bn: "অন্যান্য (Others)", en: "Others" },
+  { key: "houseRent", mode: "pct", bn: "বাড়ি ভাড়া (House Rent)", en: "House Rent" },
+  { key: "medical", mode: "tk", bn: "চিকিৎসা (Medical)", en: "Medical" },
+  { key: "education", mode: "tk", bn: "শিক্ষা (Education)", en: "Education" },
+  { key: "uniform", mode: "tk", bn: "ইউনিফর্ম (Uniform)", en: "Uniform" },
+  { key: "eid", mode: "pct", bn: "ঈদ বোনাস (Eid)", en: "Eid" },
+  { key: "boishakhi", mode: "pct", bn: "বৈশাখী (Boishakhi)", en: "Boishakhi" },
+  { key: "others", mode: "tk", bn: "অন্যান্য (Others)", en: "Others" },
 ];
 
 const roundMoney = n => Math.round((Number(n) || 0) * 100) / 100;
@@ -88,6 +88,33 @@ function PercentFieldRow({ label, pct, amount, onPctChange, lang, L, tone = "neu
   );
 }
 
+function TakaFieldRow({ label, value, onChange, lang }) {
+  const numVal = Math.max(0, roundMoney(Number(value) || 0));
+  return (
+    <div className="pay-item-row tone-allow">
+      <div className="pay-item-label">{label}</div>
+      <div className="pay-item-ctrl">
+        <div className="pay-tk-wrap">
+          <span>৳</span>
+          <input
+            type="number"
+            min="0"
+            step="any"
+            value={value}
+            onChange={e => onChange(e.target.value)}
+            placeholder="0"
+            aria-label={`${label} ৳`}
+          />
+        </div>
+      </div>
+      <div className={`pay-item-amt${numVal > 0 ? " has-val" : ""}`}>
+        {numVal > 0 ? "+ " : ""}
+        {formatTk(numVal, lang)}
+      </div>
+    </div>
+  );
+}
+
 export default function PayrollEntryModal({
   employees = [],
   defaultMonth = "",
@@ -112,16 +139,33 @@ export default function PayrollEntryModal({
     gratuity: Number(initial?.deductionBreakdown?.gratuityPct) || 0,
   }));
 
-  // Allowance percentages
+  // Allowance percentages (House Rent, Eid, Boishakhi)
   const [allowPcts, setAllowPcts] = useState(() => ({
     houseRent: Number(initial?.allowanceBreakdown?.houseRentPct) || 0,
-    medical: Number(initial?.allowanceBreakdown?.medicalPct) || 0,
-    education: Number(initial?.allowanceBreakdown?.educationPct) || 0,
-    uniform: Number(initial?.allowanceBreakdown?.uniformPct) || 0,
     eid: Number(initial?.allowanceBreakdown?.eidPct) || 0,
     boishakhi: Number(initial?.allowanceBreakdown?.boishakhiPct) || 0,
-    others: Number(initial?.allowanceBreakdown?.othersPct) || 0,
   }));
+
+  // Allowance direct Taka amounts (Medical, Education, Uniform, Others)
+  const [allowTks, setAllowTks] = useState(() => {
+    const aB = initial?.allowanceBreakdown;
+    const initBasic = Number(initial?.basic) || 0;
+    const pickAmt = (amtKey, pctKey) => {
+      if (aB && aB[amtKey] !== undefined && aB[amtKey] !== null && Number(aB[amtKey]) > 0) {
+        return String(aB[amtKey]);
+      }
+      if (aB && Number(aB[pctKey]) > 0 && initBasic > 0) {
+        return String(roundMoney((initBasic * Number(aB[pctKey])) / 100));
+      }
+      return "0";
+    };
+    return {
+      medical: pickAmt("medicalAmt", "medicalPct"),
+      education: pickAmt("educationAmt", "educationPct"),
+      uniform: pickAmt("uniformAmt", "uniformPct"),
+      others: pickAmt("othersAmt", "othersPct"),
+    };
+  });
 
   // Advance salary (flat ৳)
   const [advanceInput, setAdvanceInput] = useState(() =>
@@ -158,12 +202,13 @@ export default function PayrollEntryModal({
     const restOfBasic = roundMoney(basicSalary - totalDeduction);
 
     const houseRentAmt = roundMoney((basicSalary * (Number(allowPcts.houseRent) || 0)) / 100);
-    const medicalAmt = roundMoney((basicSalary * (Number(allowPcts.medical) || 0)) / 100);
-    const educationAmt = roundMoney((basicSalary * (Number(allowPcts.education) || 0)) / 100);
-    const uniformAmt = roundMoney((basicSalary * (Number(allowPcts.uniform) || 0)) / 100);
     const eidAmt = roundMoney((basicSalary * (Number(allowPcts.eid) || 0)) / 100);
     const boishakhiAmt = roundMoney((basicSalary * (Number(allowPcts.boishakhi) || 0)) / 100);
-    const othersAmt = roundMoney((basicSalary * (Number(allowPcts.others) || 0)) / 100);
+
+    const medicalAmt = Math.max(0, roundMoney(Number(allowTks.medical) || 0));
+    const educationAmt = Math.max(0, roundMoney(Number(allowTks.education) || 0));
+    const uniformAmt = Math.max(0, roundMoney(Number(allowTks.uniform) || 0));
+    const othersAmt = Math.max(0, roundMoney(Number(allowTks.others) || 0));
 
     const allowAmts = {
       houseRent: houseRentAmt,
@@ -175,7 +220,9 @@ export default function PayrollEntryModal({
       others: othersAmt,
     };
     const totalAllowPct = roundMoney(
-      Object.values(allowPcts).reduce((sum, v) => sum + (Number(v) || 0), 0)
+      (Number(allowPcts.houseRent) || 0) +
+      (Number(allowPcts.eid) || 0) +
+      (Number(allowPcts.boishakhi) || 0)
     );
     const totalAllowance = roundMoney(
       Object.values(allowAmts).reduce((sum, v) => sum + (Number(v) || 0), 0)
@@ -198,7 +245,7 @@ export default function PayrollEntryModal({
       advanceSalary,
       restCurrentMonthSalary,
     };
-  }, [basicSalary, dedPcts, allowPcts, advanceInput]);
+  }, [basicSalary, dedPcts, allowPcts, allowTks, advanceInput]);
 
   const handleEmpChange = e => {
     const newId = e.target.value;
@@ -235,17 +282,17 @@ export default function PayrollEntryModal({
       allowanceBreakdown: {
         houseRentPct: Number(allowPcts.houseRent) || 0,
         houseRentAmt: calc.allowAmts.houseRent,
-        medicalPct: Number(allowPcts.medical) || 0,
+        medicalPct: 0,
         medicalAmt: calc.allowAmts.medical,
-        educationPct: Number(allowPcts.education) || 0,
+        educationPct: 0,
         educationAmt: calc.allowAmts.education,
-        uniformPct: Number(allowPcts.uniform) || 0,
+        uniformPct: 0,
         uniformAmt: calc.allowAmts.uniform,
         eidPct: Number(allowPcts.eid) || 0,
         eidAmt: calc.allowAmts.eid,
         boishakhiPct: Number(allowPcts.boishakhi) || 0,
         boishakhiAmt: calc.allowAmts.boishakhi,
-        othersPct: Number(allowPcts.others) || 0,
+        othersPct: 0,
         othersAmt: calc.allowAmts.others,
       },
     });
@@ -378,35 +425,45 @@ export default function PayrollEntryModal({
             </div>
           </div>
 
-          {/* 2. Allowance (%) */}
+          {/* 2. Allowance (% & ৳) */}
           <div className="pay-section pay-section-allow">
             <div className="pay-section-head">
-              <span>2. {L("ভাতা — Allowance (% of Basic)", "Allowance (% of Basic)")}</span>
+              <span>2. {L("ভাতা — Allowance (% ও ৳)", "Allowance (% & ৳)")}</span>
               <span className="pay-sec-total is-allow">
-                + {formatTk(calc.totalAllowance, lang)} ({fmtNum(calc.totalAllowPct, lang)}%)
+                + {formatTk(calc.totalAllowance, lang)}
               </span>
             </div>
             {hasLegacyAllowOnly && (
               <div className="pay-legacy-note">
                 {L(
-                  `পূর্ববর্তী মোট ভাতা ছিল ${formatTk(initial.allowance, lang)} — এখন শতাংশ অনুযায়ী সেট করুন।`,
-                  `Previous flat allowance was ${formatTk(initial.allowance, lang)} — set percentages below.`
+                  `পূর্ববর্তী মোট ভাতা ছিল ${formatTk(initial.allowance, lang)} — এখন শতাংশ / টাকা অনুযায়ী সেট করুন।`,
+                  `Previous flat allowance was ${formatTk(initial.allowance, lang)} — set values below.`
                 )}
               </div>
             )}
             <div className="pay-items-stack">
-              {ALLOWANCE_ITEMS.map(item => (
-                <PercentFieldRow
-                  key={item.key}
-                  label={lang === "en" ? item.en : item.bn}
-                  pct={allowPcts[item.key]}
-                  amount={calc.allowAmts[item.key]}
-                  onPctChange={val => setAllowPcts(prev => ({ ...prev, [item.key]: val }))}
-                  lang={lang}
-                  L={L}
-                  tone="allow"
-                />
-              ))}
+              {ALLOWANCE_ITEMS.map(item =>
+                item.mode === "tk" ? (
+                  <TakaFieldRow
+                    key={item.key}
+                    label={lang === "en" ? item.en : item.bn}
+                    value={allowTks[item.key]}
+                    onChange={val => setAllowTks(prev => ({ ...prev, [item.key]: val }))}
+                    lang={lang}
+                  />
+                ) : (
+                  <PercentFieldRow
+                    key={item.key}
+                    label={lang === "en" ? item.en : item.bn}
+                    pct={allowPcts[item.key]}
+                    amount={calc.allowAmts[item.key]}
+                    onPctChange={val => setAllowPcts(prev => ({ ...prev, [item.key]: val }))}
+                    lang={lang}
+                    L={L}
+                    tone="allow"
+                  />
+                )
+              )}
             </div>
             <div className="pay-subtotal-bar is-allow">
               <span>{L("মোট বেতন (Rest of Basic + Allowance):", "Total Salary (Rest of Basic + Allowance):")}</span>
@@ -433,7 +490,7 @@ export default function PayrollEntryModal({
           </div>
           <span className="pay-sum-op">+</span>
           <div className="pay-sum-step is-allow">
-            <small>{L("ভাতা", "Allowance")} ({fmtNum(calc.totalAllowPct, lang)}%)</small>
+            <small>{L("মোট ভাতা (Allowance)", "Total Allowance")}</small>
             <b>{formatTk(calc.totalAllowance, lang)}</b>
           </div>
           <span className="pay-sum-op">=</span>

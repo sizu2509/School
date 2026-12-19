@@ -2567,6 +2567,9 @@ code.inline{font-family:var(--mono);background:var(--surface2);padding:1px 6px;b
 .pay-custom-wrap{display:flex;align-items:center;gap:2px}
 .pay-custom-wrap input{width:58px;padding:4px 5px;font-size:12.5px;font-weight:700;text-align:right;border-radius:7px}
 .pay-custom-wrap span{font-size:12px;font-weight:700;color:var(--muted)}
+.pay-tk-wrap{display:flex;align-items:center;gap:4px}
+.pay-tk-wrap span{font-size:12.5px;font-weight:800;color:#047857}
+.pay-tk-wrap input{width:92px;padding:4px 7px;font-size:12.5px;font-weight:700;text-align:right;border-radius:7px}
 .pay-item-amt{text-align:right;font-size:12.5px;font-weight:700;color:var(--muted);white-space:nowrap}
 .pay-item-row.tone-ded .pay-item-amt.has-val{color:#b91c1c}
 .pay-item-row.tone-allow .pay-item-amt.has-val{color:#047857}

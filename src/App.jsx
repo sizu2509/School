@@ -14900,12 +14900,12 @@ function Console({
                 const allowHint = aB
                   ? [
                       aB.houseRentPct ? `${L("ভাড়া", "HR")} ${fmtNum(aB.houseRentPct, lang)}%` : "",
-                      aB.medicalPct ? `${L("চিকিৎসা", "Med")} ${fmtNum(aB.medicalPct, lang)}%` : "",
-                      aB.educationPct ? `${L("শিক্ষা", "Edu")} ${fmtNum(aB.educationPct, lang)}%` : "",
-                      aB.uniformPct ? `${L("ইউনি.", "Uni")} ${fmtNum(aB.uniformPct, lang)}%` : "",
+                      aB.medicalAmt ? `${L("চিকিৎসা", "Med")} ${taka(aB.medicalAmt)}` : (aB.medicalPct ? `${L("চিকিৎসা", "Med")} ${fmtNum(aB.medicalPct, lang)}%` : ""),
+                      aB.educationAmt ? `${L("শিক্ষা", "Edu")} ${taka(aB.educationAmt)}` : (aB.educationPct ? `${L("শিক্ষা", "Edu")} ${fmtNum(aB.educationPct, lang)}%` : ""),
+                      aB.uniformAmt ? `${L("ইউনি.", "Uni")} ${taka(aB.uniformAmt)}` : (aB.uniformPct ? `${L("ইউনি.", "Uni")} ${fmtNum(aB.uniformPct, lang)}%` : ""),
                       aB.eidPct ? `${L("ঈদ", "Eid")} ${fmtNum(aB.eidPct, lang)}%` : "",
                       aB.boishakhiPct ? `${L("বৈশাখী", "Boi")} ${fmtNum(aB.boishakhiPct, lang)}%` : "",
-                      aB.othersPct ? `${L("অন্য.", "Oth")} ${fmtNum(aB.othersPct, lang)}%` : "",
+                      aB.othersAmt ? `${L("অন্য.", "Oth")} ${taka(aB.othersAmt)}` : (aB.othersPct ? `${L("অন্য.", "Oth")} ${fmtNum(aB.othersPct, lang)}%` : ""),
                     ].filter(Boolean).join(", ")
                   : "";
                 return (
