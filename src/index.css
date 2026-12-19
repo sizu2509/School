@@ -2586,6 +2586,11 @@ code.inline{font-family:var(--mono);background:var(--surface2);padding:1px 6px;b
 .pay-subtotal-bar b{font-size:14px;white-space:nowrap}
 .pay-advance-box{margin-top:12px;padding:10px 12px;border-radius:11px;background:#fffbeb;border:1px solid #fde68a}
 .pay-advance-box input{width:100%;font-size:14px;font-weight:700;padding:7px 10px;background:#fff}
+.pay-adv-history-alert{margin-bottom:8px;padding:7px 9px;border-radius:9px;background:#fef3c7;border:1px solid #f59e0b}
+.pay-adv-history-head{display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:11.8px;font-weight:800;color:#92400e;margin-bottom:4px}
+.pay-adv-history-items{display:flex;flex-direction:column;gap:3px;border-top:1px dashed rgba(180,83,9,.3);padding-top:4px}
+.pay-adv-history-row{display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:11.5px;color:#78350f}
+.pay-adv-history-row b{white-space:nowrap}
 .pay-summary-strip{display:flex;align-items:stretch;justify-content:space-between;gap:6px;flex-wrap:wrap;padding:10px 12px;border-radius:12px;background:linear-gradient(135deg,#f8fafc 0%,#eff6ff 100%);border:1px solid #cbd5e1;margin-bottom:14px}
 .pay-sum-step{flex:1 1 92px;min-width:86px;background:#fff;border:1px solid #e2e8f0;border-radius:9px;padding:6px 8px;display:flex;flex-direction:column;justify-content:center;gap:2px}
 .pay-sum-step small{font-size:10.5px;font-weight:700;color:var(--muted);line-height:1.2}

@@ -823,6 +823,7 @@ interface LocalSchoolStore {
   officeAttendanceLeaveTimes?: Record<string, unknown>;
   leaves?: Record<string, unknown>[];
   payroll?: Record<string, unknown>[];
+  salaryAdvances?: Record<string, unknown>[];
   tasks?: Record<string, unknown>[];
   expenses?: Record<string, unknown>[];
   officeDocs?: Record<string, unknown>[];
@@ -1503,6 +1504,7 @@ const SYNC_SLICE_TO_MODULES: Record<string, string[]> = {
   officeAttendanceLeaveTimes: ["office-attendance"],
   leaves: ["leaves"],
   payroll: ["payroll"],
+  salaryAdvances: ["payroll"],
   tasks: ["tasks"],
   expenses: ["expenses"],
   financialAccounts: ["financial-accounts"],
@@ -1612,7 +1614,10 @@ function filterYearStateForUser(yearStateRaw: unknown, u: AuthUser): unknown {
       snap.officeAttendanceLeaveTimes = {};
     }
     if (!allowLeaves) snap.leaves = [];
-    if (!allowPayroll) snap.payroll = [];
+    if (!allowPayroll) {
+      snap.payroll = [];
+      snap.salaryAdvances = [];
+    }
     if (!allowTasks) snap.tasks = [];
     if (!allowExpenses) snap.expenses = [];
     if (!allowFinancialAccounts) snap.financialAccounts = [];
@@ -3930,6 +3935,7 @@ export function createApiApp(): express.Express {
             officeAttendanceLeaveTimes: canViewAnyModule(u, ["office-attendance"]) ? safeStaffD.officeAttendanceLeaveTimes : {},
             leaves: canViewAnyModule(u, ["leaves"]) ? safeStaffD.leaves : [],
             payroll: canViewAnyModule(u, ["payroll", "financial-accounts"]) ? safeStaffD.payroll : [],
+            salaryAdvances: canViewAnyModule(u, ["payroll", "financial-accounts"]) ? (safeStaffD.salaryAdvances || []) : [],
             tasks: canViewAnyModule(u, ["tasks"]) ? safeStaffD.tasks : [],
             expenses: canViewAnyModule(u, ["expenses", "financial-accounts", "dashboard"]) ? safeStaffD.expenses : [],
             financialAccounts: canViewAnyModule(u, ["financial-accounts"]) ? safeStaffD.financialAccounts : [],
@@ -4058,6 +4064,7 @@ export function createApiApp(): express.Express {
           ...(localStore.officeAttendanceLeaveTimes ? { officeAttendanceLeaveTimes: localStore.officeAttendanceLeaveTimes } : {}),
           ...(Array.isArray(localStore.leaves) ? { leaves: localStore.leaves } : {}),
           ...(Array.isArray(localStore.payroll) ? { payroll: localStore.payroll } : {}),
+          ...(Array.isArray(localStore.salaryAdvances) ? { salaryAdvances: localStore.salaryAdvances } : {}),
           ...(Array.isArray(localStore.tasks) ? { tasks: localStore.tasks } : {}),
           ...(Array.isArray(localStore.expenses) ? { expenses: localStore.expenses } : {}),
           ...(Array.isArray(localStore.officeDocs) ? { officeDocs: localStore.officeDocs } : {}),
@@ -4536,6 +4543,7 @@ export function createApiApp(): express.Express {
           | "employees"
           | "leaves"
           | "payroll"
+          | "salaryAdvances"
           | "tasks"
           | "expenses"
           | "officeDocs"
@@ -4567,6 +4575,7 @@ export function createApiApp(): express.Express {
         "employees",
         "leaves",
         "payroll",
+        "salaryAdvances",
         "tasks",
         "expenses",
         "officeDocs",

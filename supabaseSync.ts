@@ -791,6 +791,27 @@ export async function loadFullSnapshot(includeOfficeSensitive: boolean) {
       }
     }
 
+    let salaryAdvances: Record<string, unknown>[] = [];
+    let payrollMetaById: Record<string, Record<string, unknown>> = {};
+    const payrollMetaDocRow = includeOfficeSensitive
+      ? docsRes.rows.find((r) => String(r.id || "") === "__office_payroll_meta_v1__")
+      : null;
+    if (payrollMetaDocRow && payrollMetaDocRow.note) {
+      try {
+        const parsed = JSON.parse(String(payrollMetaDocRow.note || "{}")) as Record<string, unknown>;
+        if (parsed && typeof parsed === "object") {
+          if (Array.isArray(parsed.salaryAdvances)) {
+            salaryAdvances = parsed.salaryAdvances as Record<string, unknown>[];
+          }
+          if (parsed.payrollMetaById && typeof parsed.payrollMetaById === "object") {
+            payrollMetaById = parsed.payrollMetaById as Record<string, Record<string, unknown>>;
+          }
+        }
+      } catch {
+        // Ignore malformed JSON
+      }
+    }
+
     const rawTeacherRows = await fetchAllRows(client, "teachers", "*", "id").catch(() => ({ rows: [] as Record<string, unknown>[], error: null }));
     const metaDocRow = docsRes.rows.find((r) => String(r.id || "") === "__teacher_profiles_v1__");
     let fullMetaMap: Record<string, Record<string, unknown>> = {};
@@ -999,14 +1020,20 @@ export async function loadFullSnapshot(includeOfficeSensitive: boolean) {
           reason: String(r.reason || ""),
           status: String(r.status || "pending"),
         })),
-        payroll: payrollRes.rows.map((r) => ({
-          id: String(r.id || ""),
-          empId: String(r.emp_id || ""),
-          month: String(r.month || ""),
-          basic: Number(r.basic || 0),
-          allowance: Number(r.allowance || 0),
-          deduction: Number(r.deduction || 0),
-        })),
+        payroll: payrollRes.rows.map((r) => {
+          const pid = String(r.id || "");
+          const meta = payrollMetaById[pid] || {};
+          return {
+            ...meta,
+            id: pid,
+            empId: String(r.emp_id || ""),
+            month: String(r.month || ""),
+            basic: Number(r.basic || 0),
+            allowance: Number(r.allowance || 0),
+            deduction: Number(r.deduction || 0),
+          };
+        }),
+        salaryAdvances,
         tasks: tasksRes.rows.map((r) => ({
           id: String(r.id || ""),
           title: String(r.title || ""),
@@ -1071,6 +1098,8 @@ export async function loadFullSnapshot(includeOfficeSensitive: boolean) {
                 cat !== "__system_seed__" &&
                 id !== "__office_staff_attendance_v1__" &&
                 cat !== "__system_office_attendance__" &&
+                id !== "__office_payroll_meta_v1__" &&
+                cat !== "__system_payroll_meta__" &&
                 !cat.startsWith("__system_") &&
                 id !== "__audit_logs_v1__"
               );
@@ -2169,6 +2198,78 @@ export async function syncSlicesToSupabase(
       );
       touchedTables.push("payroll");
     }
+    const hasPayrollRemovals = canDeleteSlice("payroll") && Array.isArray(removals.payroll) && removals.payroll.length > 0;
+    const hasPayrollChanges = canEditSlice("payroll") && Array.isArray(changes.payroll);
+    const hasAdvanceChanges =
+      (canEditSlice("payroll") || canEditSlice("salaryAdvances")) &&
+      Array.isArray(changes.salaryAdvances);
+    if (hasPayrollRemovals || hasPayrollChanges || hasAdvanceChanges) {
+      const { data: existingPM } = await client
+        .from("office_docs")
+        .select("note")
+        .eq("id", "__office_payroll_meta_v1__")
+        .maybeSingle();
+      let mergedPM: {
+        salaryAdvances: Record<string, unknown>[];
+        payrollMetaById: Record<string, Record<string, unknown>>;
+      } = { salaryAdvances: [], payrollMetaById: {} };
+      if (existingPM && typeof existingPM.note === "string") {
+        try {
+          const parsed = JSON.parse(existingPM.note) as Record<string, unknown>;
+          if (parsed && typeof parsed === "object") {
+            if (Array.isArray(parsed.salaryAdvances)) {
+              mergedPM.salaryAdvances = parsed.salaryAdvances as Record<string, unknown>[];
+            }
+            if (parsed.payrollMetaById && typeof parsed.payrollMetaById === "object") {
+              mergedPM.payrollMetaById = parsed.payrollMetaById as Record<string, Record<string, unknown>>;
+            }
+          }
+        } catch {
+          // Reset malformed doc
+        }
+      }
+      if (hasPayrollRemovals) {
+        for (const remId of removals.payroll as unknown[]) {
+          delete mergedPM.payrollMetaById[String(remId || "")];
+        }
+      }
+      if (hasPayrollChanges) {
+        for (const row of changes.payroll as Record<string, unknown>[]) {
+          const pid = String(row.id || "");
+          if (!pid) continue;
+          const extra: Record<string, unknown> = {};
+          if (row.advanceSalary !== undefined) extra.advanceSalary = Number(row.advanceSalary || 0);
+          if (row.restBasic !== undefined) extra.restBasic = Number(row.restBasic || 0);
+          if (row.totalSalary !== undefined) extra.totalSalary = Number(row.totalSalary || 0);
+          if (row.netPay !== undefined) extra.netPay = Number(row.netPay || 0);
+          if (row.deductionBreakdown && typeof row.deductionBreakdown === "object") {
+            extra.deductionBreakdown = row.deductionBreakdown;
+          }
+          if (row.allowanceBreakdown && typeof row.allowanceBreakdown === "object") {
+            extra.allowanceBreakdown = row.allowanceBreakdown;
+          }
+          if (Array.isArray(row.deductedAdvanceIds)) {
+            extra.deductedAdvanceIds = row.deductedAdvanceIds.map(String);
+          }
+          mergedPM.payrollMetaById[pid] = extra;
+        }
+      }
+      if (hasAdvanceChanges) {
+        mergedPM.salaryAdvances = changes.salaryAdvances as Record<string, unknown>[];
+      }
+      await client.from("office_docs").upsert(
+        {
+          id: "__office_payroll_meta_v1__",
+          title: "Office Payroll Breakdowns & Salary Advances",
+          category: "__system_payroll_meta__",
+          doc_date: now.slice(0, 10),
+          note: JSON.stringify(mergedPM),
+          updated_at: now,
+        },
+        { onConflict: "id" }
+      );
+      touchedTables.push("office_docs");
+    }
 
     if (canDeleteSlice("tasks") && Array.isArray(removals.tasks) && removals.tasks.length) {
       await deleteIdsInChunks(client, "tasks", removals.tasks);
@@ -2233,7 +2334,8 @@ export async function syncSlicesToSupabase(
           s !== "__school_financial_accounts_v1__" &&
           s !== "__class_visibility_v1__" &&
           s !== "__seed_2026_full10_v1__" &&
-          s !== "__office_staff_attendance_v1__"
+          s !== "__office_staff_attendance_v1__" &&
+          s !== "__office_payroll_meta_v1__"
         );
       });
       if (safeIds.length) {
@@ -2283,6 +2385,8 @@ export async function syncSlicesToSupabase(
             cat !== "__system_seed__" &&
             id !== "__office_staff_attendance_v1__" &&
             cat !== "__system_office_attendance__" &&
+            id !== "__office_payroll_meta_v1__" &&
+            cat !== "__system_payroll_meta__" &&
             !cat.startsWith("__system_") &&
             id !== "__audit_logs_v1__"
           );

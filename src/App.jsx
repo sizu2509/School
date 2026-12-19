@@ -1586,7 +1586,7 @@ const YEAR_SCOPED_KEYS = [
   "settings", "students", "teachers", "classes", "subjects", "routine",
   "notices", "admissions", "attendance", "attendanceTimes", "attendanceLeaveTimes", "results",
   "books", "loans", "routes", "employees", "departments", "officeAttendance", "officeAttendanceTimes", "officeAttendanceLeaveTimes",
-  "leaves", "payroll", "tasks", "expenses", "officeDocs",
+  "leaves", "payroll", "salaryAdvances", "tasks", "expenses", "officeDocs",
   "costTypes", "studentCosts", "paymentHistory", "media"
 ];
 
@@ -1765,6 +1765,7 @@ function buildFreshYearSnapshot(targetYear, baseData) {
     officeAttendanceLeaveTimes: {},
     leaves: [],
     payroll: [],
+    salaryAdvances: [],
     tasks: [],
     expenses: [],
     officeDocs: [],
@@ -2160,7 +2161,7 @@ function emptyData(activeYear = DEFAULT_ACTIVE_YEAR) {
     routine: createDefaultRoutineData(classes, teachers, subjects),
     notices: [], admissions, attendance: {}, attendanceTimes: {}, attendanceLeaveTimes: {}, results: {},
     books: [], loans: [], routes: [],
-    employees: [], departments: [], officeAttendance: {}, officeAttendanceTimes: {}, officeAttendanceLeaveTimes: {}, leaves: [], payroll: [], tasks: [], expenses: [], officeDocs: [],
+    employees: [], departments: [], officeAttendance: {}, officeAttendanceTimes: {}, officeAttendanceLeaveTimes: {}, leaves: [], payroll: [], salaryAdvances: [], tasks: [], expenses: [], officeDocs: [],
     costTypes, studentCosts, paymentHistory, studentFeePayments: [], media: [], questionBank: [], circulars: [], homework: [], achievements: [], financialAccounts: [], recruitmentApplications: []
   };
 }
@@ -5697,6 +5698,7 @@ function Console({
   const [editPayroll, setEditPayroll] = useState(null);
   const [payPdfBusy, setPayPdfBusy] = useState(false);
   const [empPayPdfId, setEmpPayPdfId] = useState("");
+  const [advForm, setAdvForm] = useState(false);
   const [taskForm, setTaskForm] = useState(false);
   const [expenseForm, setExpenseForm] = useState(false);
   const [expPdfBusy, setExpPdfBusy] = useState(false);
@@ -15727,12 +15729,36 @@ function Console({
             }
           };
 
+          const allAdvances = Array.isArray(data.salaryAdvances) ? data.salaryAdvances : [];
+          const monthAdvances = allAdvances.filter(a => a && a.month === payMonth);
+          const pendingMonthAdvances = monthAdvances.filter(a => a.status !== "deducted");
+          const pendingMonthAdvTotal = pendingMonthAdvances.reduce((s, a) => s + (+a.amount || 0), 0);
+
+          const handleDeletePayrollRow = row => {
+            const linkedIds = new Set(Array.isArray(row.deductedAdvanceIds) ? row.deductedAdvanceIds.map(String) : []);
+            const nextAdvances = allAdvances.map(a =>
+              a && (String(a.payrollId || "") === String(row.id) || linkedIds.has(String(a.id)))
+                ? { ...a, status: "pending", payrollId: "" }
+                : a
+            );
+            patch({
+              payroll: data.payroll.filter(y => y.id !== row.id),
+              salaryAdvances: nextAdvances,
+            });
+            toast(L("বেতন এন্ট্রি মুছে ফেলা হয়েছে", "Payroll entry deleted"));
+          };
+
           return (
             <div>
               <h1>{L("বেতন / পেরোল", "Payroll")}</h1>
               <div className="toolbar">
                 <input type="month" style={{ maxWidth: 200 }} value={payMonth} onChange={e => setPayMonth(e.target.value)} />
                 <span style={{ fontWeight: 700 }}>{L("মোট নিট বেতন (চলতি মাসের অবশিষ্ট):", "Total Net Pay (Rest of Month):")} {taka(monthPayTotal)}</span>
+                {pendingMonthAdvances.length > 0 && (
+                  <span className="pill pill-warn">
+                    {L("বকেয়া অগ্রিম:", "Pending Advance:")} {taka(pendingMonthAdvTotal)} ({fmtNum(pendingMonthAdvances.length, lang)})
+                  </span>
+                )}
                 <span className="sp"></span>
                 <button
                   type="button"
@@ -15742,6 +15768,11 @@ function Console({
                 >
                   {payPdfBusy ? L("⏳ PDF তৈরি হচ্ছে…", "⏳ Generating PDF…") : L("📄 বেতন বিবরণী PDF (A4)", "📄 Salary Statement PDF (A4)")}
                 </button>
+                {canEditMod("payroll") && (
+                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => setAdvForm(true)}>
+                    {L("+ অগ্রিম বেতন", "+ Advance Salary")}
+                  </button>
+                )}
                 {canEditMod("payroll") && <button className="btn btn-brand" onClick={() => { setEditPayroll(null); setPayrollForm(true); }}>{L("+ বেতন এন্ট্রি", "+ Add Payroll")}</button>}
               </div>
               {monthPayroll.length === 0
@@ -15795,11 +15826,91 @@ function Console({
                           {rowBusy ? "⏳" : "📄 PDF"}
                         </button>
                         {canEditMod("payroll") && <button className="mini-btn" onClick={() => { setEditPayroll(x2); setPayrollForm(true); }}>{L("সম্পাদনা", "Edit")}</button>}
-                        {canDeleteMod("payroll") && <button className="mini-btn red" onClick={() => patch({ payroll: data.payroll.filter(y => y.id !== x2.id) })}>{L("মুছুন", "Delete")}</button>}
+                        {canDeleteMod("payroll") && <button className="mini-btn red" onClick={() => handleDeletePayrollRow(x2)}>{L("মুছুন", "Delete")}</button>}
                       </div></td>
                     </tr>);
                   })}
                   </tbody></table></div>}
+
+              {/* Advance Salary History Card */}
+              <div className="card" style={{ marginTop: 18 }}>
+                <div className="toolbar" style={{ marginBottom: 10 }}>
+                  <h3 style={{ margin: 0 }}>
+                    🕒 {L("অগ্রিম বেতনের ইতিহাস", "Advance Salary History")} ({payMonth})
+                  </h3>
+                  <span className="pill pill-info">
+                    {L("মোট:", "Total:")} {taka(monthAdvances.reduce((s, a) => s + (+a.amount || 0), 0))}
+                  </span>
+                  {pendingMonthAdvances.length > 0 && (
+                    <span className="pill pill-warn">
+                      {L("কর্তন বাকি:", "Pending:")} {taka(pendingMonthAdvTotal)}
+                    </span>
+                  )}
+                  <span className="sp"></span>
+                  {canEditMod("payroll") && (
+                    <button type="button" className="btn btn-ghost btn-sm" onClick={() => setAdvForm(true)}>
+                      {L("+ অগ্রিম এন্ট্রি", "+ Record Advance")}
+                    </button>
+                  )}
+                </div>
+                {monthAdvances.length === 0 ? (
+                  <p style={{ color: "var(--muted)", margin: 0, fontSize: "13.5px" }}>
+                    {L(
+                      "এই মাসে কোনো কর্মীর অগ্রিম বেতনের ইতিহাস নেই। অগ্রিম দিলে তা এখানে জমা থাকবে এবং পূর্ণ বেতন তোলার সময় স্বয়ংক্রিয়ভাবে কর্তনের ঘরে দেখাবে।",
+                      "No advance salary records for this month. Recorded advances stay here and auto-fill into Deduction when full salary is processed."
+                    )}
+                  </p>
+                ) : (
+                  <div className="table-wrap">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>{L("কর্মী", "Employee")}</th>
+                          <th>{L("তারিখ", "Date")}</th>
+                          <th>{L("পরিমাণ", "Amount")}</th>
+                          <th>{L("বিবরণ / নোট", "Note")}</th>
+                          <th>{L("অবস্থা", "Status")}</th>
+                          {canDeleteMod("payroll") && <th>{L("অ্যাকশন", "Action")}</th>}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {monthAdvances.map(a => {
+                          const isDeducted = a.status === "deducted";
+                          return (
+                            <tr key={a.id}>
+                              <td><b>{empName(a.empId)}</b></td>
+                              <td>{a.date ? fmtDate(a.date, lang) : a.month}</td>
+                              <td style={{ fontWeight: 700, color: "#b45309" }}>{taka(a.amount)}</td>
+                              <td>{a.note || "—"}</td>
+                              <td>
+                                {isDeducted ? (
+                                  <span className="pill pill-ok">{L("বেতন থেকে কর্তনকৃত", "Deducted in Payroll")}</span>
+                                ) : (
+                                  <span className="pill pill-warn">{L("বকেয়া (বেতন তোলার সময় কর্তন হবে)", "Pending Auto-Deduction")}</span>
+                                )}
+                              </td>
+                              {canDeleteMod("payroll") && (
+                                <td>
+                                  <button
+                                    type="button"
+                                    className="mini-btn red"
+                                    onClick={() => {
+                                      patch({ salaryAdvances: allAdvances.filter(x => x.id !== a.id) });
+                                      toast(L("অগ্রিম বেতন রেকর্ড মুছে ফেলা হয়েছে", "Advance record deleted"));
+                                    }}
+                                  >
+                                    {L("মুছুন", "Delete")}
+                                  </button>
+                                </td>
+                              )}
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
             </div>
           );
         })()}
@@ -18463,23 +18574,70 @@ function Console({
         <Suspense fallback={<LazyModuleFallback compact />}>
           <PayrollEntryModal
             employees={data.employees}
+            salaryAdvances={data.salaryAdvances || []}
             defaultMonth={payMonth}
             initial={editPayroll}
             close={() => { setPayrollForm(false); setEditPayroll(null); }}
             toast={toast}
             save={rec => {
-              if (rec.id) {
-                patch({ payroll: data.payroll.map(y => y.id === rec.id ? { ...y, ...rec } : y) });
-                toast(L("বেতন এন্ট্রি আপডেট হয়েছে", "Payroll entry updated"));
-              } else {
-                patch({ payroll: [...data.payroll, { ...rec, id: uid() }] });
-                toast(L("বেতন এন্ট্রি যোগ হয়েছে", "Payroll entry added"));
-              }
+              const savedId = rec.id || uid();
+              const fullRec = { ...rec, id: savedId };
+              const nextPayroll = rec.id
+                ? data.payroll.map(y => y.id === rec.id ? { ...y, ...fullRec } : y)
+                : [...data.payroll, fullRec];
+              const advIdSet = new Set(Array.isArray(rec.deductedAdvanceIds) ? rec.deductedAdvanceIds.map(String) : []);
+              const curAdvances = Array.isArray(data.salaryAdvances) ? data.salaryAdvances : [];
+              const nextAdvances = curAdvances.map(a => {
+                if (!a) return a;
+                const aid = String(a.id || "");
+                if (advIdSet.has(aid)) {
+                  return { ...a, status: "deducted", payrollId: savedId };
+                }
+                if (rec.id && String(a.payrollId || "") === String(rec.id) && !advIdSet.has(aid)) {
+                  return { ...a, status: "pending", payrollId: "" };
+                }
+                return a;
+              });
+              patch({ payroll: nextPayroll, salaryAdvances: nextAdvances });
+              toast(rec.id ? L("বেতন এন্ট্রি আপডেট হয়েছে", "Payroll entry updated") : L("বেতন এন্ট্রি যোগ হয়েছে", "Payroll entry added"));
               setPayrollForm(false);
               setEditPayroll(null);
             }}
           />
         </Suspense>
+      )}
+      {advForm && (
+        <SimpleForm
+          title={L("অগ্রিম বেতন প্রদান (Advance Salary)", "Record Advance Salary")}
+          close={() => setAdvForm(false)}
+          fields={[
+            { k: "empId", l: L("কর্মী", "Employee"), options: data.employees.map(e => ({ v: e.id, l: e.name })) },
+            { k: "month", l: L("বেতনের মাস", "Salary Month"), type: "month", def: payMonth },
+            { k: "amount", l: L("অগ্রিমের পরিমাণ (৳)", "Advance Amount (৳)"), type: "number" },
+            { k: "date", l: L("প্রদানের তারিখ", "Date Given"), type: "date", def: todayStr(curYr) },
+            { k: "note", l: L("বিবরণ / কারণ (ঐচ্ছিক)", "Note / Reason (Optional)"), area: true },
+          ]}
+          save={f => {
+            if (!f.empId) { toast(L("আগে কর্মী বাছুন", "Select an employee first"), true); return; }
+            const amt = +f.amount || 0;
+            if (amt <= 0) { toast(L("সঠিক টাকার পরিমাণ লিখুন", "Enter a valid advance amount"), true); return; }
+            const advRec = {
+              id: uid(),
+              empId: f.empId,
+              month: f.month || payMonth,
+              amount: amt,
+              date: f.date || todayStr(curYr),
+              note: String(f.note || "").trim(),
+              status: "pending",
+              payrollId: "",
+              createdAt: new Date().toISOString(),
+            };
+            const curAdvances = Array.isArray(data.salaryAdvances) ? data.salaryAdvances : [];
+            patch({ salaryAdvances: [advRec, ...curAdvances] });
+            setAdvForm(false);
+            toast(L("অগ্রিম বেতন ইতিহাসে সংরক্ষিত হয়েছে — পূর্ণ বেতন তোলার সময় স্বয়ংক্রিয়ভাবে কর্তন দেখাবে", "Advance saved to history — will auto-deduct in Payroll"));
+          }}
+        />
       )}
       {taskForm && <SimpleForm title={L("নতুন অফিসের কাজ", "New Office Task")} close={() => setTaskForm(false)}
         fields={[
@@ -23118,6 +23276,11 @@ function computeSliceDiff(prevSnap, nextSnap, omitDevKeys = false) {
     }
   }
 
+  if (prevSnap.salaryAdvances !== nextSnap.salaryAdvances && Array.isArray(nextSnap.salaryAdvances)) {
+    changes.salaryAdvances = nextSnap.salaryAdvances;
+    hasAny = true;
+  }
+
   if (prevSnap.routine !== nextSnap.routine && nextSnap.routine) {
     changes.routine = nextSnap.routine;
     hasAny = true;
@@ -23253,6 +23416,7 @@ function buildCompactYearStateForSync(activeYr, availList, snapsMap) {
         : [],
       expenses: Array.isArray(s.expenses) ? s.expenses : [],
       payroll: Array.isArray(s.payroll) ? s.payroll : [],
+      salaryAdvances: Array.isArray(s.salaryAdvances) ? s.salaryAdvances : [],
       employees: Array.isArray(s.employees) ? s.employees : [],
       departments: Array.isArray(s.departments) ? s.departments : [],
       leaves: Array.isArray(s.leaves) ? s.leaves : [],
@@ -24044,6 +24208,7 @@ function AppInner() {
             officeAttendanceLeaveTimes: snapData.officeAttendanceLeaveTimes && typeof snapData.officeAttendanceLeaveTimes === "object" ? snapData.officeAttendanceLeaveTimes : {},
             leaves: Array.isArray(snapData.leaves) ? snapData.leaves : [],
             payroll: Array.isArray(snapData.payroll) ? snapData.payroll : [],
+            salaryAdvances: Array.isArray(snapData.salaryAdvances) ? snapData.salaryAdvances : [],
             tasks: Array.isArray(snapData.tasks) ? snapData.tasks : [],
             expenses: Array.isArray(snapData.expenses) ? snapData.expenses : [],
             officeDocs: Array.isArray(snapData.officeDocs) ? snapData.officeDocs : [],
@@ -24076,6 +24241,7 @@ function AppInner() {
             officeAttendanceLeaveTimes: snapData.officeAttendanceLeaveTimes && typeof snapData.officeAttendanceLeaveTimes === "object" ? snapData.officeAttendanceLeaveTimes : (baseServerSnap.officeAttendanceLeaveTimes || prev.officeAttendanceLeaveTimes),
             leaves: Array.isArray(snapData.leaves) ? snapData.leaves : (baseServerSnap.leaves || prev.leaves),
             payroll: Array.isArray(snapData.payroll) ? snapData.payroll : (baseServerSnap.payroll || prev.payroll),
+            salaryAdvances: Array.isArray(snapData.salaryAdvances) ? snapData.salaryAdvances : (baseServerSnap.salaryAdvances || prev.salaryAdvances || []),
             tasks: Array.isArray(snapData.tasks) ? snapData.tasks : (baseServerSnap.tasks || prev.tasks),
             expenses: Array.isArray(snapData.expenses) ? snapData.expenses : (baseServerSnap.expenses || prev.expenses),
             officeDocs: Array.isArray(snapData.officeDocs) ? snapData.officeDocs : (baseServerSnap.officeDocs || prev.officeDocs),
@@ -25332,6 +25498,9 @@ function AppInner() {
       fullChanges.officeAttendance = cur.officeAttendance;
       fullChanges.officeAttendanceTimes = cur.officeAttendanceTimes || {};
       fullChanges.officeAttendanceLeaveTimes = cur.officeAttendanceLeaveTimes || {};
+    }
+    if (Array.isArray(cur.salaryAdvances) && cur.salaryAdvances.length > 0) {
+      fullChanges.salaryAdvances = cur.salaryAdvances;
     }
     if (cur.routine) {
       fullChanges.routine = cur.routine;

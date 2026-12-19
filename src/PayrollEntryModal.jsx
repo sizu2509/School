@@ -133,6 +133,7 @@ function TakaFieldRow({ label, value, onChange, lang, onLabelClick, active, extr
 
 export default function PayrollEntryModal({
   employees = [],
+  salaryAdvances = [],
   defaultMonth = "",
   initial = null,
   close,
@@ -190,10 +191,38 @@ export default function PayrollEntryModal({
     )
   );
 
-  // Advance salary (flat ৳)
+  // Advance salary (flat ৳) + auto-detected history records
   const [advanceInput, setAdvanceInput] = useState(() =>
     initial?.advanceSalary ? String(initial.advanceSalary) : "0"
   );
+  const [advanceManuallyEdited, setAdvanceManuallyEdited] = useState(!!initial);
+
+  const matchingAdvances = useMemo(() => {
+    if (!empId || !month) return [];
+    const safeList = Array.isArray(salaryAdvances) ? salaryAdvances : [];
+    const linkedIds = new Set(Array.isArray(initial?.deductedAdvanceIds) ? initial.deductedAdvanceIds.map(String) : []);
+    return safeList.filter(a => {
+      if (!a || String(a.empId || "") !== String(empId)) return false;
+      if (String(a.month || "") !== String(month)) return false;
+      if (initial?.id && (String(a.payrollId || "") === String(initial.id) || linkedIds.has(String(a.id || "")))) {
+        return true;
+      }
+      return a.status !== "deducted";
+    });
+  }, [salaryAdvances, empId, month, initial]);
+
+  const pendingAdvanceTotal = useMemo(
+    () => roundMoney(matchingAdvances.reduce((sum, a) => sum + (Number(a.amount) || 0), 0)),
+    [matchingAdvances]
+  );
+
+  // Automatically fill advance deduction whenever employee or month changes on a new entry
+  useEffect(() => {
+    if (!empId || !month) return;
+    if (!initial && !advanceManuallyEdited) {
+      setAdvanceInput(pendingAdvanceTotal > 0 ? String(pendingAdvanceTotal) : "0");
+    }
+  }, [empId, month, pendingAdvanceTotal, initial, advanceManuallyEdited]);
 
   // Legacy flat deduction/allowance notice if editing an older entry without breakdown
   const hasLegacyDedOnly = !!(initial && !initial.deductionBreakdown && Number(initial.deduction) > 0);
@@ -273,6 +302,9 @@ export default function PayrollEntryModal({
   const handleEmpChange = e => {
     const newId = e.target.value;
     setEmpId(newId);
+    if (!initial) {
+      setAdvanceManuallyEdited(false);
+    }
     const found = employees.find(x => x.id === newId);
     if (found && found.salary !== undefined && found.salary !== null && !initial) {
       setBasicInput(String(found.salary));
@@ -319,6 +351,12 @@ export default function PayrollEntryModal({
         othersAmt: calc.allowAmts.others,
         othersName: othersName.trim(),
       },
+      deductedAdvanceIds:
+        calc.advanceSalary > 0 && matchingAdvances.length > 0
+          ? matchingAdvances.map(a => String(a.id))
+          : Array.isArray(initial?.deductedAdvanceIds) && calc.advanceSalary > 0
+            ? initial.deductedAdvanceIds.map(String)
+            : [],
     });
   };
 
@@ -364,7 +402,14 @@ export default function PayrollEntryModal({
 
           <div className="field">
             <label>{L("মাস", "Month")}</label>
-            <input type="month" value={month} onChange={e => setMonth(e.target.value)} />
+            <input
+              type="month"
+              value={month}
+              onChange={e => {
+                setMonth(e.target.value);
+                if (!initial) setAdvanceManuallyEdited(false);
+              }}
+            />
           </div>
 
           <div className="field">
@@ -430,19 +475,64 @@ export default function PayrollEntryModal({
                   − {formatTk(calc.advanceSalary, lang)}
                 </span>
               </div>
+              {matchingAdvances.length > 0 && (
+                <div className="pay-adv-history-alert">
+                  <div className="pay-adv-history-head">
+                    <span>
+                      🕒 {L(
+                        `এই মাসে অগ্রিম বেতনের ইতিহাস (${fmtNum(matchingAdvances.length, lang)}টি):`,
+                        `Advance Salary History (${matchingAdvances.length}):`
+                      )}
+                    </span>
+                    <b>{formatTk(pendingAdvanceTotal, lang)}</b>
+                  </div>
+                  <div className="pay-adv-history-items">
+                    {matchingAdvances.map(a => (
+                      <div key={a.id} className="pay-adv-history-row">
+                        <span>
+                          {a.date || a.month}
+                          {a.note ? ` · ${a.note}` : ""}
+                        </span>
+                        <b>{formatTk(a.amount, lang)}</b>
+                      </div>
+                    ))}
+                  </div>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, marginTop: 5, fontSize: "11px" }}>
+                    <span style={{ color: "#92400e", fontWeight: 600 }}>
+                      {L("✓ স্বয়ংক্রিয়ভাবে কর্তনের ঘরে বসানো হয়েছে", "✓ Auto-applied to deduction")}
+                    </span>
+                    {Number(advanceInput) !== pendingAdvanceTotal && (
+                      <button
+                        type="button"
+                        className="mini-btn"
+                        style={{ fontSize: "10.5px", padding: "2px 6px" }}
+                        onClick={() => {
+                          setAdvanceInput(String(pendingAdvanceTotal));
+                          setAdvanceManuallyEdited(false);
+                        }}
+                      >
+                        ↻ {L("পুনরায় নিন", "Re-sync")}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
               <div className="field" style={{ margin: 0 }}>
                 <input
                   type="number"
                   min="0"
                   step="any"
                   value={advanceInput}
-                  onChange={e => setAdvanceInput(e.target.value)}
+                  onChange={e => {
+                    setAdvanceInput(e.target.value);
+                    setAdvanceManuallyEdited(true);
+                  }}
                   placeholder="0"
                 />
                 <small style={{ color: "var(--muted)", fontSize: "11.5px", marginTop: 4, display: "block" }}>
                   {L(
-                    "কোনো কর্মী অগ্রিম বেতন নিয়ে থাকলে সেই পরিমাণ লিখুন; মোট বেতন থেকে বাদ যাবে।",
-                    "Enter any advance salary taken; it will be deducted from Total Salary."
+                    "কর্মী চলতি মাসে অগ্রিম নিলে তা ইতিহাস থেকে এখানে স্বয়ংক্রিয়ভাবে দেখাবে এবং মোট বেতন থেকে বাদ যাবে।",
+                    "Pending advances taken by this employee in the selected month auto-fill here and deduct from Total Salary."
                   )}
                 </small>
               </div>
