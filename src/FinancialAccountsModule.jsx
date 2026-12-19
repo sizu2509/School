@@ -644,7 +644,8 @@ export default function FinancialAccountsModule({
     payroll.forEach((pr, idx) => {
       if (!pr) return;
       if (pr.year && normalizeYearId(pr.year) !== curYr) return;
-      const net = Math.max(0, (Number(pr.basic) || 0) + (Number(pr.allowance) || 0) - (Number(pr.deduction) || 0));
+      const adv = Number(pr.advanceSalary) || 0;
+      const net = Math.max(0, (Number(pr.basic) || 0) - (Number(pr.deduction) || 0) + (Number(pr.allowance) || 0) - adv);
       const emp = employeeById.get(String(pr.empId || ""));
       const mStr = /^\d{4}-\d{2}/.test(String(pr.month || "")) ? String(pr.month).slice(0, 7) : `${curYr}-01`;
       const mIdx = Math.max(0, Math.min(11, (parseInt(mStr.slice(5, 7), 10) || 1) - 1));
@@ -664,7 +665,7 @@ export default function FinancialAccountsModule({
         amount: net,
         method: L("ব্যাংক / নগদ", "Bank / Cash"),
         voucherNo: "",
-        note: `${L("মূল:", "Basic:")} ${fmtMoney(pr.basic || 0, lang)} · ${L("ভাতা:", "Allowance:")} ${fmtMoney(pr.allowance || 0, lang)} · ${L("কর্তন:", "Deduction:")} ${fmtMoney(pr.deduction || 0, lang)}`,
+        note: `${L("মূল:", "Basic:")} ${fmtMoney(pr.basic || 0, lang)} · ${L("কর্তন:", "Deduction:")} ${fmtMoney(pr.deduction || 0, lang)} · ${L("ভাতা:", "Allowance:")} ${fmtMoney(pr.allowance || 0, lang)}${adv > 0 ? ` · ${L("অগ্রিম:", "Advance:")} ${fmtMoney(adv, lang)}` : ""}`,
         editable: false,
         linkedModule: "payroll",
       });

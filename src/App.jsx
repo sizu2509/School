@@ -36,6 +36,7 @@ const FinancialAccountsModule = React.lazy(() => import("./FinancialAccountsModu
 const AdmissionFormPdfModal = React.lazy(() => import("./AdmissionFormPdfModal.jsx"));
 const BlankVoucherModule = React.lazy(() => import("./BlankVoucherModule.jsx"));
 const ExpenseVoucherModal = React.lazy(() => import("./ExpenseVoucherModal.jsx"));
+const PayrollEntryModal = React.lazy(() => import("./PayrollEntryModal.jsx"));
 const ThemeCustomizerPanel = React.lazy(() =>
   import("./ThemeCustomizerPanel.jsx").then(m => ({ default: m.ThemeCustomizerPanel }))
 );
@@ -5693,6 +5694,7 @@ function Console({
   const [deptForm, setDeptForm] = useState(false);
   const [leaveForm, setLeaveForm] = useState(false);
   const [payrollForm, setPayrollForm] = useState(false);
+  const [editPayroll, setEditPayroll] = useState(null);
   const [taskForm, setTaskForm] = useState(false);
   const [expenseForm, setExpenseForm] = useState(false);
   const [expPdfBusy, setExpPdfBusy] = useState(false);
@@ -6026,7 +6028,7 @@ function Console({
     toast(L("শিক্ষক ও স্টাফ হাজিরা সংরক্ষিত হয়েছে — ", "Teacher & staff attendance saved — ") + bnDate(oAttDate));
   };
   const monthPayroll = data.payroll.filter(x2 => x2.month === payMonth);
-  const monthPayTotal = monthPayroll.reduce((a, x2) => a + (+x2.basic || 0) + (+x2.allowance || 0) - (+x2.deduction || 0), 0);
+  const monthPayTotal = monthPayroll.reduce((a, x2) => a + (+x2.basic || 0) - (+x2.deduction || 0) + (+x2.allowance || 0) - (+x2.advanceSalary || 0), 0);
   const officeExpTotal = data.expenses.reduce((a, x2) => a + (+x2.amount || 0), 0);
   const empList = data.employees.filter(x => !search || x.name.toLowerCase().includes(search.toLowerCase()) || (x.dept || "").toLowerCase().includes(search.toLowerCase()));
   const saveEmp = f => {
@@ -14862,17 +14864,72 @@ function Console({
           <h1>{L("বেতন / পেরোল", "Payroll")}</h1>
           <div className="toolbar">
             <input type="month" style={{ maxWidth: 200 }} value={payMonth} onChange={e => setPayMonth(e.target.value)} />
-            <span style={{ fontWeight: 700 }}>{L("মোট নিট বেতন:", "Total Net Pay:")} {taka(monthPayTotal)}</span>
+            <span style={{ fontWeight: 700 }}>{L("মোট নিট বেতন (চলতি মাসের অবশিষ্ট):", "Total Net Pay (Rest of Month):")} {taka(monthPayTotal)}</span>
             <span className="sp"></span>
-            {canEditMod("payroll") && <button className="btn btn-brand" onClick={() => setPayrollForm(true)}>{L("+ বেতন এন্ট্রি", "+ Add Payroll")}</button>}
+            {canEditMod("payroll") && <button className="btn btn-brand" onClick={() => { setEditPayroll(null); setPayrollForm(true); }}>{L("+ বেতন এন্ট্রি", "+ Add Payroll")}</button>}
           </div>
           {monthPayroll.length === 0
             ? <div className="card empty"><b>{L("এই মাসে বেতন এন্ট্রি নেই", "No Payroll Entries")}</b></div>
-            : <div className="table-wrap"><table><thead><tr><th>{L("কর্মী", "Staff")}</th><th>{L("মূল বেতন", "Basic")}</th><th>{L("ভাতা", "Allowance")}</th><th>{L("কর্তন", "Deduction")}</th><th>{L("নিট বেতন", "Net Pay")}</th>{canDeleteMod("payroll") && <th>{L("অ্যাকশন", "Action")}</th>}</tr></thead><tbody>
-              {monthPayroll.map(x2 => (
-                <tr key={x2.id}><td><b>{empName(x2.empId)}</b></td><td>{taka(x2.basic)}</td><td>{taka(x2.allowance)}</td><td>{taka(x2.deduction)}</td>
-                <td><div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}><b>{taka((+x2.basic || 0) + (+x2.allowance || 0) - (+x2.deduction || 0))}</b><EditHistoryBadge collectionKey="payroll" recordId={x2.id} label={empName(x2.empId)} /></div></td>
-                {canDeleteMod("payroll") && <td><button className="mini-btn red" onClick={() => patch({ payroll: data.payroll.filter(y => y.id !== x2.id) })}>{L("মুছুন", "Delete")}</button></td>}</tr>))}
+            : <div className="table-wrap"><table><thead><tr>
+                <th>{L("কর্মী", "Staff")}</th>
+                <th>{L("মূল বেতন", "Basic")}</th>
+                <th>{L("কর্তন (%)", "Deduction (%)")}</th>
+                <th>{L("অবশিষ্ট মূল", "Rest Basic")}</th>
+                <th>{L("ভাতা (%)", "Allowance (%)")}</th>
+                <th>{L("মোট বেতন", "Total Salary")}</th>
+                <th>{L("অগ্রিম", "Advance")}</th>
+                <th>{L("চলতি মাসের অবশিষ্ট", "Net Payable")}</th>
+                {(canEditMod("payroll") || canDeleteMod("payroll")) && <th>{L("অ্যাকশন", "Action")}</th>}
+              </tr></thead><tbody>
+              {monthPayroll.map(x2 => {
+                const basic = +x2.basic || 0;
+                const ded = +x2.deduction || 0;
+                const allow = +x2.allowance || 0;
+                const adv = +x2.advanceSalary || 0;
+                const restBasic = basic - ded;
+                const totalSal = restBasic + allow;
+                const netPay = totalSal - adv;
+                const dB = x2.deductionBreakdown;
+                const dedHint = dB
+                  ? [
+                      dB.pfPct ? `${L("PF", "PF")} ${fmtNum(dB.pfPct, lang)}%` : "",
+                      dB.gratuityPct ? `${L("গ্র্যাচ.", "Grat.")} ${fmtNum(dB.gratuityPct, lang)}%` : "",
+                    ].filter(Boolean).join(", ")
+                  : "";
+                const aB = x2.allowanceBreakdown;
+                const allowHint = aB
+                  ? [
+                      aB.houseRentPct ? `${L("ভাড়া", "HR")} ${fmtNum(aB.houseRentPct, lang)}%` : "",
+                      aB.medicalPct ? `${L("চিকিৎসা", "Med")} ${fmtNum(aB.medicalPct, lang)}%` : "",
+                      aB.educationPct ? `${L("শিক্ষা", "Edu")} ${fmtNum(aB.educationPct, lang)}%` : "",
+                      aB.uniformPct ? `${L("ইউনি.", "Uni")} ${fmtNum(aB.uniformPct, lang)}%` : "",
+                      aB.eidPct ? `${L("ঈদ", "Eid")} ${fmtNum(aB.eidPct, lang)}%` : "",
+                      aB.boishakhiPct ? `${L("বৈশাখী", "Boi")} ${fmtNum(aB.boishakhiPct, lang)}%` : "",
+                      aB.othersPct ? `${L("অন্য.", "Oth")} ${fmtNum(aB.othersPct, lang)}%` : "",
+                    ].filter(Boolean).join(", ")
+                  : "";
+                return (
+                <tr key={x2.id}>
+                  <td><b>{empName(x2.empId)}</b></td>
+                  <td>{taka(basic)}</td>
+                  <td style={{ color: ded > 0 ? "#b91c1c" : undefined }}>
+                    <div>{ded > 0 ? `− ${taka(ded)}` : taka(0)}</div>
+                    {dedHint && <div style={{ fontSize: "11px", color: "var(--muted)", marginTop: 2 }}>{dedHint}</div>}
+                  </td>
+                  <td style={{ fontWeight: 600 }}>{taka(restBasic)}</td>
+                  <td style={{ color: allow > 0 ? "#047857" : undefined }}>
+                    <div>{allow > 0 ? `+ ${taka(allow)}` : taka(0)}</div>
+                    {allowHint && <div style={{ fontSize: "11px", color: "var(--muted)", marginTop: 2 }}>{allowHint}</div>}
+                  </td>
+                  <td style={{ fontWeight: 700 }}>{taka(totalSal)}</td>
+                  <td style={{ color: adv > 0 ? "#b45309" : undefined }}>{adv > 0 ? `− ${taka(adv)}` : "—"}</td>
+                  <td><div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}><b style={{ color: "var(--brand)" }}>{taka(netPay)}</b><EditHistoryBadge collectionKey="payroll" recordId={x2.id} label={empName(x2.empId)} /></div></td>
+                  {(canEditMod("payroll") || canDeleteMod("payroll")) && <td><div className="row-actions">
+                    {canEditMod("payroll") && <button className="mini-btn" onClick={() => { setEditPayroll(x2); setPayrollForm(true); }}>{L("সম্পাদনা", "Edit")}</button>}
+                    {canDeleteMod("payroll") && <button className="mini-btn red" onClick={() => patch({ payroll: data.payroll.filter(y => y.id !== x2.id) })}>{L("মুছুন", "Delete")}</button>}
+                  </div></td>}
+                </tr>);
+              })}
               </tbody></table></div>}
         </div>}
 
@@ -17531,15 +17588,28 @@ function Console({
           { k: "reason", l: L("কারণ", "Reason"), area: true }
         ]}
         save={f => { if (!f.empId) { toast(L("আগে কর্মী বাছুন", "Select an employee first"), true); return; } patch({ leaves: [{ ...f, id: uid(), status: "pending" }, ...data.leaves] }); setLeaveForm(false); toast(L("ছুটির আবেদন জমা হয়েছে", "Leave request submitted")); }} />}
-      {payrollForm && <SimpleForm title={L("বেতন এন্ট্রি", "Payroll Entry")} close={() => setPayrollForm(false)}
-        fields={[
-          { k: "empId", l: L("কর্মী", "Employee"), options: data.employees.map(e => ({ v: e.id, l: e.name })) },
-          { k: "month", l: L("মাস", "Month"), type: "month", def: payMonth },
-          { k: "basic", l: L("মূল বেতন (৳) — খালি রাখলে কর্মীর নির্ধারিত বেতন বসবে", "Basic Salary (৳) — blank uses staff default"), type: "number" },
-          { k: "allowance", l: L("ভাতা (৳)", "Allowance (৳)"), type: "number", def: "0" },
-          { k: "deduction", l: L("কর্তন (৳)", "Deduction (৳)"), type: "number", def: "0" }
-        ]}
-        save={f => { if (!f.empId) { toast(L("আগে কর্মী বাছুন", "Select an employee first"), true); return; } const emp = data.employees.find(e => e.id === f.empId); patch({ payroll: [...data.payroll, { id: uid(), empId: f.empId, month: f.month || payMonth, basic: f.basic === "" || f.basic === undefined ? (emp ? +emp.salary || 0 : 0) : (+f.basic || 0), allowance: +f.allowance || 0, deduction: +f.deduction || 0 }] }); setPayrollForm(false); toast(L("বেতন এন্ট্রি যোগ হয়েছে", "Payroll entry added")); }} />}
+      {payrollForm && (
+        <Suspense fallback={<LazyModuleFallback compact />}>
+          <PayrollEntryModal
+            employees={data.employees}
+            defaultMonth={payMonth}
+            initial={editPayroll}
+            close={() => { setPayrollForm(false); setEditPayroll(null); }}
+            toast={toast}
+            save={rec => {
+              if (rec.id) {
+                patch({ payroll: data.payroll.map(y => y.id === rec.id ? { ...y, ...rec } : y) });
+                toast(L("বেতন এন্ট্রি আপডেট হয়েছে", "Payroll entry updated"));
+              } else {
+                patch({ payroll: [...data.payroll, { ...rec, id: uid() }] });
+                toast(L("বেতন এন্ট্রি যোগ হয়েছে", "Payroll entry added"));
+              }
+              setPayrollForm(false);
+              setEditPayroll(null);
+            }}
+          />
+        </Suspense>
+      )}
       {taskForm && <SimpleForm title={L("নতুন অফিসের কাজ", "New Office Task")} close={() => setTaskForm(false)}
         fields={[
           { k: "title", l: L("কাজের বিবরণ", "Task Description") },
