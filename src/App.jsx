@@ -14872,6 +14872,19 @@ function Console({
         </div>}
 
         {mod === "payroll" && (() => {
+          const getPayInc = rec => {
+            const incBasic = +rec?.basic || 0;
+            const hasBase = rec?.baseBasic !== undefined && rec?.baseBasic !== null && rec?.baseBasic !== "";
+            const baseBasic = hasBase ? Math.max(0, +rec.baseBasic || 0) : incBasic;
+            const incPct = Math.max(0, +rec?.incrementPct || 0);
+            const incAmt = rec?.incrementAmt !== undefined && rec?.incrementAmt !== null && rec?.incrementAmt !== ""
+              ? Math.max(0, +rec.incrementAmt || 0)
+              : Math.max(0, Math.round((incBasic - baseBasic) * 100) / 100);
+            return { baseBasic, incPct, incAmt, incBasic };
+          };
+
+          const sumBaseBasic = monthPayroll.reduce((s, r) => s + getPayInc(r).baseBasic, 0);
+          const sumIncAmt = monthPayroll.reduce((s, r) => s + getPayInc(r).incAmt, 0);
           const sumBasic = monthPayroll.reduce((s, r) => s + (+r.basic || 0), 0);
           const sumDed = monthPayroll.reduce((s, r) => s + (+r.deduction || 0), 0);
           const sumRestBasic = sumBasic - sumDed;
@@ -15057,7 +15070,7 @@ function Console({
                   });
                   const metaItems = [
                     [L("মোট কর্মী", "Employees"), fmtNum(monthPayroll.length, lang), "#f1f5f9", "#0f172a", "#cbd5e1"],
-                    [L("মোট মূল বেতন", "Total Basic"), taka(sumBasic), "#f8fafc", "#0f172a", "#cbd5e1"],
+                    [L("ইনক্রিমেন্টেড মূল", "Total Inc. Basic"), sumIncAmt > 0 ? `${taka(sumBasic)} (+${taka(sumIncAmt)})` : taka(sumBasic), "#f0f9ff", "#0369a1", "#bae6fd"],
                     [L("মোট কর্তন", "Total Deduction"), taka(sumDed), "#fef2f2", "#b91c1c", "#fecaca"],
                     [L("মোট ভাতা", "Total Allowance"), taka(sumAllow), "#ecfdf5", "#047857", "#a7f3d0"],
                     [L("মোট অগ্রিম", "Total Advance"), taka(sumAdv), "#fffbeb", "#b45309", "#fde68a"],
@@ -15095,19 +15108,19 @@ function Console({
                 const table = makeEl("table", {
                   width: "100%",
                   borderCollapse: "collapse",
-                  fontSize: "10.8px",
+                  fontSize: "9.8px",
                   tableLayout: "fixed",
                 });
                 const thead = makeEl("thead");
                 const trHead = makeEl("tr", { background: "#0b3a82", color: "#ffffff" });
                 const cols = lang === "en"
-                  ? ["SL", "Employee & Dept", "Basic Salary", "Deduction (%)", "Rest Basic", "Allowance (% & ৳)", "Total Salary", "Advance", "Net Payable", "Signature"]
-                  : ["ক্রমিক", "কর্মীর নাম ও বিভাগ", "মূল বেতন", "কর্তন (%)", "অবশিষ্ট মূল", "ভাতা (% ও ৳)", "মোট বেতন", "অগ্রিম", "নিট বেতন", "স্বাক্ষর"];
-                const colWidths = ["38px", "168px", "88px", "118px", "88px", "195px", "90px", "80px", "96px", "110px"];
+                  ? ["SL", "Employee & Dept", "Basic", "Inc (%)", "Inc. Basic", "Ded (% of Inc.)", "Rest Inc. Basic", "Allow (% of Inc. & ৳)", "Total Salary", "Advance", "Net Pay", "Signature"]
+                  : ["ক্রমিক", "কর্মীর নাম ও বিভাগ", "মূল বেতন", "ইনক্রি. (%)", "ইনক্রি. মূল", "কর্তন (%)", "অবশিষ্ট ইনক্রি. মূল", "ভাতা (% ও ৳)", "মোট বেতন", "অগ্রিম", "নিট বেতন", "স্বাক্ষর"];
+                const colWidths = ["32px", "142px", "76px", "72px", "80px", "96px", "74px", "162px", "78px", "66px", "84px", "92px"];
                 cols.forEach((cTitle, ci) => {
                   trHead.appendChild(makeEl("th", {
-                    padding: "7px 5px",
-                    textAlign: ci === 0 || ci === 9 ? "center" : (ci === 1 || ci === 3 || ci === 5 ? "left" : "right"),
+                    padding: "6px 4px",
+                    textAlign: ci === 0 || ci === 11 ? "center" : (ci === 1 || ci === 5 || ci === 7 ? "left" : "right"),
                     border: "1px solid #0b3a82",
                     fontWeight: "700",
                     width: colWidths[ci],
@@ -15120,7 +15133,7 @@ function Console({
                 chunk.forEach((x2, idxInPage) => {
                   rowCounter += 1;
                   const empObj = (data.employees || []).find(e => e.id === x2.empId);
-                  const basic = +x2.basic || 0;
+                  const { baseBasic, incPct, incAmt, incBasic: basic } = getPayInc(x2);
                   const ded = +x2.deduction || 0;
                   const allow = +x2.allowance || 0;
                   const adv = +x2.advanceSalary || 0;
@@ -15134,10 +15147,10 @@ function Console({
                     background: idxInPage % 2 === 1 ? "#f8fafc" : "#ffffff",
                   });
                   const cellBase = {
-                    padding: "6px 5px",
+                    padding: "5px 4px",
                     border: "1px solid #cbd5e1",
                     verticalAlign: "middle",
-                    lineHeight: "1.3",
+                    lineHeight: "1.28",
                     wordBreak: "break-word",
                   };
                   tr.appendChild(makeEl("td", { ...cellBase, textAlign: "center", fontWeight: "700" }, fmtNum(rowCounter, lang)));
@@ -15146,22 +15159,34 @@ function Console({
                   empCell.appendChild(makeEl("div", { fontWeight: "800", color: "#0f172a" }, empObj?.name || empName(x2.empId)));
                   const subMeta = [empObj?.designation || empObj?.role || "", empObj?.dept || ""].filter(Boolean).join(" · ");
                   if (subMeta) {
-                    empCell.appendChild(makeEl("div", { fontSize: "9.5px", color: "#64748b" }, subMeta));
+                    empCell.appendChild(makeEl("div", { fontSize: "8.8px", color: "#64748b" }, subMeta));
                   }
                   tr.appendChild(empCell);
 
-                  tr.appendChild(makeEl("td", { ...cellBase, textAlign: "right", fontWeight: "600" }, taka(basic)));
+                  tr.appendChild(makeEl("td", { ...cellBase, textAlign: "right", fontWeight: "600" }, taka(baseBasic)));
+
+                  const incCell = makeEl("td", { ...cellBase, textAlign: "right" });
+                  if (incPct > 0 || incAmt > 0) {
+                    incCell.appendChild(makeEl("div", { fontWeight: "700", color: "#0369a1" }, `+${fmtNum(incPct, lang)}%`));
+                    incCell.appendChild(makeEl("div", { fontSize: "8.6px", color: "#0284c7" }, `+ ${taka(incAmt)}`));
+                  } else {
+                    incCell.textContent = "—";
+                    incCell.style.color = "#64748b";
+                  }
+                  tr.appendChild(incCell);
+
+                  tr.appendChild(makeEl("td", { ...cellBase, textAlign: "right", fontWeight: "700", color: incAmt > 0 ? "#0c4a6e" : "#0f172a" }, taka(basic)));
 
                   const dedCell = makeEl("td", { ...cellBase, textAlign: "left" });
                   dedCell.appendChild(makeEl("div", { fontWeight: "700", color: ded > 0 ? "#b91c1c" : "#64748b", textAlign: "right" }, ded > 0 ? `− ${taka(ded)}` : taka(0)));
-                  if (dedHint) dedCell.appendChild(makeEl("div", { fontSize: "9.2px", color: "#475569", marginTop: "2px" }, dedHint));
+                  if (dedHint) dedCell.appendChild(makeEl("div", { fontSize: "8.5px", color: "#475569", marginTop: "1px" }, dedHint));
                   tr.appendChild(dedCell);
 
                   tr.appendChild(makeEl("td", { ...cellBase, textAlign: "right", fontWeight: "600" }, taka(restBasic)));
 
                   const allowCell = makeEl("td", { ...cellBase, textAlign: "left" });
                   allowCell.appendChild(makeEl("div", { fontWeight: "700", color: allow > 0 ? "#047857" : "#64748b", textAlign: "right" }, allow > 0 ? `+ ${taka(allow)}` : taka(0)));
-                  if (allowHint) allowCell.appendChild(makeEl("div", { fontSize: "9.2px", color: "#475569", marginTop: "2px" }, allowHint));
+                  if (allowHint) allowCell.appendChild(makeEl("div", { fontSize: "8.5px", color: "#475569", marginTop: "1px" }, allowHint));
                   tr.appendChild(allowCell);
 
                   tr.appendChild(makeEl("td", { ...cellBase, textAlign: "right", fontWeight: "700" }, taka(totalSal)));
@@ -15174,7 +15199,7 @@ function Console({
                 if (isLast) {
                   const totalRow = makeEl("tr", { background: "#e2e8f0", fontWeight: "800" });
                   const totBase = {
-                    padding: "7px 5px",
+                    padding: "6px 4px",
                     border: "1px solid #94a3b8",
                     color: "#0b3a82",
                     textAlign: "right",
@@ -15182,6 +15207,8 @@ function Console({
                   const lblCell = makeEl("td", { ...totBase, textAlign: "right" }, `${L("সর্বমোট", "Grand Total")} (${fmtNum(monthPayroll.length, lang)} ${L("জন", "")})`);
                   lblCell.colSpan = 2;
                   totalRow.appendChild(lblCell);
+                  totalRow.appendChild(makeEl("td", totBase, taka(sumBaseBasic)));
+                  totalRow.appendChild(makeEl("td", { ...totBase, color: "#0369a1" }, sumIncAmt > 0 ? `+ ${taka(sumIncAmt)}` : "—"));
                   totalRow.appendChild(makeEl("td", totBase, taka(sumBasic)));
                   totalRow.appendChild(makeEl("td", { ...totBase, color: "#b91c1c" }, sumDed > 0 ? `− ${taka(sumDed)}` : taka(0)));
                   totalRow.appendChild(makeEl("td", totBase, taka(sumRestBasic)));
@@ -15345,7 +15372,7 @@ function Console({
                 return mStr || fmtYear(curYr, lang);
               })();
 
-              const basic = +rec.basic || 0;
+              const { baseBasic, incPct, incAmt, incBasic: basic } = getPayInc(rec);
               const ded = +rec.deduction || 0;
               const allow = +rec.allowance || 0;
               const adv = +rec.advanceSalary || 0;
@@ -15449,7 +15476,13 @@ function Console({
                 [L("বিভাগ", "Department"), eDept],
                 [L("বেতনের মাস", "Salary Month"), monthLabel],
                 ...(ePhone ? [[L("মোবাইল নম্বর", "Phone"), fmtNum(ePhone, lang)]] : []),
-                [L("মূল বেতন (Basic)", "Basic Salary"), taka(basic)],
+                [L("মূল বেতন (Base Basic)", "Base Basic Salary"), taka(baseBasic)],
+                ...(incPct > 0 || incAmt > 0
+                  ? [
+                      [L("ইনক্রিমেন্ট (%)", "Increment (%)"), `+${fmtNum(incPct, lang)}% (+${taka(incAmt)})`],
+                      [L("ইনক্রিমেন্টেড মূল বেতন", "Incremented Basic"), taka(basic)],
+                    ]
+                  : []),
               ];
               profRows.forEach(([k, v]) => {
                 const row = makeEl("div", { display: "flex", gap: "8px", alignItems: "baseline" });
@@ -15502,7 +15535,13 @@ function Console({
 
               // Left: Basic & Deductions
               const dedRows = [
-                [L("মূল বেতন (Basic Salary)", "Basic Salary"), taka(basic), "#0f172a"],
+                ...(incPct > 0 || incAmt > 0
+                  ? [
+                      [L("মূল বেতন (Base Basic)", "Base Basic Salary"), taka(baseBasic), "#0f172a"],
+                      [`${L("ইনক্রিমেন্ট", "Increment")} (+${fmtNum(incPct, lang)}%)`, `+ ${taka(incAmt)}`, "#0369a1"],
+                      [L("ইনক্রিমেন্টেড মূল বেতন", "Incremented Basic"), taka(basic), "#0c4a6e"],
+                    ]
+                  : [[L("মূল বেতন (Basic Salary)", "Basic Salary"), taka(basic), "#0f172a"]]),
                 [
                   `${L("প্রভিডেন্ট ফান্ড (Provident Fund)", "Provident Fund")}${dB?.pfPct ? ` (${fmtNum(dB.pfPct, lang)}%)` : ""}`,
                   (dB?.pfAmt || 0) > 0 ? `− ${taka(dB.pfAmt)}` : taka(0),
@@ -15526,7 +15565,7 @@ function Console({
                   ded > 0 ? `− ${taka(ded)}` : taka(0),
                   "#b91c1c",
                   {
-                    label: L("অবশিষ্ট মূল বেতন (Rest of Basic)", "Rest of Basic Salary"),
+                    label: L("অবশিষ্ট ইনক্রিমেন্টেড মূল বেতন (Rest of Inc. Basic)", "Rest of Incremented Basic Salary"),
                     value: taka(restBasic),
                     bg: "#eff6ff",
                     color: "#0b3a82",
@@ -15607,10 +15646,12 @@ function Console({
               const sTbl = makeEl("table", { width: "100%", borderCollapse: "collapse", fontSize: "13px" });
               const sBody = makeEl("tbody");
               const sRows = [
-                [L("মূল বেতন (Basic Salary)", "Basic Salary"), taka(basic), "#0f172a"],
-                [L("বাদ: মোট কর্তন (Less: Total Deduction)", "Less: Total Deduction (%)"), ded > 0 ? `− ${taka(ded)}` : taka(0), "#b91c1c"],
-                [L("অবশিষ্ট মূল বেতন (Rest of Basic Salary)", "Rest of Basic Salary"), taka(restBasic), "#0b3a82", "#f1f5f9"],
-                [L("যোগ: মোট ভাতা (Add: Total Allowance)", "Add: Total Allowance"), allow > 0 ? `+ ${taka(allow)}` : taka(0), "#047857"],
+                [L("১. মূল বেতন (Basic Salary)", "1. Basic Salary"), taka(baseBasic), "#0f172a"],
+                [`${L("যোগ: ইনক্রিমেন্ট", "Add: Increment")} (+${fmtNum(incPct, lang)}%)`, incAmt > 0 ? `+ ${taka(incAmt)}` : taka(0), incAmt > 0 ? "#0369a1" : "#64748b"],
+                [L("ইনক্রিমেন্টেড মূল বেতন (Incremented Basic Salary)", "Incremented Basic Salary"), taka(basic), "#0c4a6e", "#f0f9ff"],
+                [L("বাদ: কর্তন (ইনক্রি. মূলের %)", "Less: Deduction (% of Incremented Basic)"), ded > 0 ? `− ${taka(ded)}` : taka(0), "#b91c1c"],
+                [L("অবশিষ্ট ইনক্রিমেন্টেড মূল বেতন (Rest of Incremented Basic Salary)", "Rest of Incremented Basic Salary"), taka(restBasic), "#0b3a82", "#eff6ff"],
+                [L("২. যোগ: ভাতা (ইনক্রি. মূলের % ও ৳)", "2. Add: Allowance (% of Incremented Basic & ৳)"), allow > 0 ? `+ ${taka(allow)}` : taka(0), "#047857"],
                 [L("মোট বেতন (Total Salary)", "Total Salary"), taka(totalSal), "#0f172a", "#f8fafc"],
                 [L("বাদ: অগ্রিম বেতন (Less: Advance Salary)", "Less: Advance Salary"), adv > 0 ? `− ${taka(adv)}` : taka(0), "#b45309"],
               ];
@@ -15834,6 +15875,8 @@ function Console({
                 return mStr || "—";
               };
 
+              const totBaseBasic = stmtRows.reduce((s, r) => s + getPayInc(r).baseBasic, 0);
+              const totIncAmt = stmtRows.reduce((s, r) => s + getPayInc(r).incAmt, 0);
               const totBasic = stmtRows.reduce((s, r) => s + (+r.basic || 0), 0);
               const totDed = stmtRows.reduce((s, r) => s + (+r.deduction || 0), 0);
               const totRestBasic = totBasic - totDed;
@@ -15971,7 +16014,7 @@ function Console({
                   });
                   const metaItems = [
                     [L("মোট মাস", "Months"), fmtNum(stmtRows.length, lang), "#f1f5f9", "#0f172a", "#cbd5e1"],
-                    [L("মোট মূল বেতন", "Total Basic"), taka(totBasic), "#f8fafc", "#0f172a", "#cbd5e1"],
+                    [L("ইনক্রিমেন্টেড মূল", "Total Inc. Basic"), totIncAmt > 0 ? `${taka(totBasic)} (+${taka(totIncAmt)})` : taka(totBasic), "#f0f9ff", "#0369a1", "#bae6fd"],
                     [L("মোট কর্তন", "Total Deduction"), taka(totDed), "#fef2f2", "#b91c1c", "#fecaca"],
                     [L("মোট ভাতা", "Total Allowance"), taka(totAllow), "#ecfdf5", "#047857", "#a7f3d0"],
                     [L("মোট অগ্রিম", "Total Advance"), taka(totAdv), "#fffbeb", "#b45309", "#fde68a"],
@@ -16009,19 +16052,19 @@ function Console({
                 const table = makeEl("table", {
                   width: "100%",
                   borderCollapse: "collapse",
-                  fontSize: "10.8px",
+                  fontSize: "9.8px",
                   tableLayout: "fixed",
                 });
                 const thead = makeEl("thead");
                 const trHead = makeEl("tr", { background: "#0b3a82", color: "#ffffff" });
                 const cols = lang === "en"
-                  ? ["SL", "Month", "Basic Salary", "Deduction (%)", "Rest Basic", "Allowance (% & ৳)", "Total Salary", "Advance", "Net Payable"]
-                  : ["ক্রমিক", "মাস", "মূল বেতন", "কর্তন (%)", "অবশিষ্ট মূল", "ভাতা (% ও ৳)", "মোট বেতন", "অগ্রিম", "নিট বেতন"];
-                const colWidths = ["42px", "130px", "96px", "132px", "96px", "235px", "102px", "96px", "112px"];
+                  ? ["SL", "Month", "Basic", "Inc (%)", "Inc. Basic", "Ded (% of Inc.)", "Rest Inc. Basic", "Allow (% of Inc. & ৳)", "Total Salary", "Advance", "Net Payable"]
+                  : ["ক্রমিক", "মাস", "মূল বেতন", "ইনক্রি. (%)", "ইনক্রি. মূল", "কর্তন (%)", "অবশিষ্ট ইনক্রি. মূল", "ভাতা (% ও ৳)", "মোট বেতন", "অগ্রিম", "নিট বেতন"];
+                const colWidths = ["36px", "110px", "84px", "82px", "88px", "116px", "82px", "195px", "88px", "78px", "96px"];
                 cols.forEach((cTitle, ci) => {
                   trHead.appendChild(makeEl("th", {
-                    padding: "7px 6px",
-                    textAlign: ci === 0 ? "center" : (ci === 1 || ci === 3 || ci === 5 ? "left" : "right"),
+                    padding: "6px 4px",
+                    textAlign: ci === 0 ? "center" : (ci === 1 || ci === 5 || ci === 7 ? "left" : "right"),
                     border: "1px solid #0b3a82",
                     fontWeight: "700",
                     width: colWidths[ci],
@@ -16033,7 +16076,7 @@ function Console({
                 const tbody = makeEl("tbody");
                 chunk.forEach((x2, idxInPage) => {
                   rowCounter += 1;
-                  const basic = +x2.basic || 0;
+                  const { baseBasic, incPct, incAmt, incBasic: basic } = getPayInc(x2);
                   const ded = +x2.deduction || 0;
                   const allow = +x2.allowance || 0;
                   const adv = +x2.advanceSalary || 0;
@@ -16045,26 +16088,38 @@ function Console({
 
                   const tr = makeEl("tr", { background: idxInPage % 2 === 1 ? "#f8fafc" : "#ffffff" });
                   const cellBase = {
-                    padding: "6px 6px",
+                    padding: "5px 4px",
                     border: "1px solid #cbd5e1",
                     verticalAlign: "middle",
-                    lineHeight: "1.3",
+                    lineHeight: "1.28",
                     wordBreak: "break-word",
                   };
                   tr.appendChild(makeEl("td", { ...cellBase, textAlign: "center", fontWeight: "700" }, fmtNum(rowCounter, lang)));
                   tr.appendChild(makeEl("td", { ...cellBase, fontWeight: "800", color: "#0f172a" }, fmtMonthLabel(x2.month)));
-                  tr.appendChild(makeEl("td", { ...cellBase, textAlign: "right", fontWeight: "600" }, taka(basic)));
+                  tr.appendChild(makeEl("td", { ...cellBase, textAlign: "right", fontWeight: "600" }, taka(baseBasic)));
+
+                  const incCell = makeEl("td", { ...cellBase, textAlign: "right" });
+                  if (incPct > 0 || incAmt > 0) {
+                    incCell.appendChild(makeEl("div", { fontWeight: "700", color: "#0369a1" }, `+${fmtNum(incPct, lang)}%`));
+                    incCell.appendChild(makeEl("div", { fontSize: "8.6px", color: "#0284c7" }, `+ ${taka(incAmt)}`));
+                  } else {
+                    incCell.textContent = "—";
+                    incCell.style.color = "#64748b";
+                  }
+                  tr.appendChild(incCell);
+
+                  tr.appendChild(makeEl("td", { ...cellBase, textAlign: "right", fontWeight: "700", color: incAmt > 0 ? "#0c4a6e" : "#0f172a" }, taka(basic)));
 
                   const dedCell = makeEl("td", { ...cellBase, textAlign: "left" });
                   dedCell.appendChild(makeEl("div", { fontWeight: "700", color: ded > 0 ? "#b91c1c" : "#64748b", textAlign: "right" }, ded > 0 ? `− ${taka(ded)}` : taka(0)));
-                  if (dedHint) dedCell.appendChild(makeEl("div", { fontSize: "9.2px", color: "#475569", marginTop: "2px" }, dedHint));
+                  if (dedHint) dedCell.appendChild(makeEl("div", { fontSize: "8.5px", color: "#475569", marginTop: "1px" }, dedHint));
                   tr.appendChild(dedCell);
 
                   tr.appendChild(makeEl("td", { ...cellBase, textAlign: "right", fontWeight: "600" }, taka(restBasic)));
 
                   const allowCell = makeEl("td", { ...cellBase, textAlign: "left" });
                   allowCell.appendChild(makeEl("div", { fontWeight: "700", color: allow > 0 ? "#047857" : "#64748b", textAlign: "right" }, allow > 0 ? `+ ${taka(allow)}` : taka(0)));
-                  if (allowHint) allowCell.appendChild(makeEl("div", { fontSize: "9.2px", color: "#475569", marginTop: "2px" }, allowHint));
+                  if (allowHint) allowCell.appendChild(makeEl("div", { fontSize: "8.5px", color: "#475569", marginTop: "1px" }, allowHint));
                   tr.appendChild(allowCell);
 
                   tr.appendChild(makeEl("td", { ...cellBase, textAlign: "right", fontWeight: "700" }, taka(totalSal)));
@@ -16076,7 +16131,7 @@ function Console({
                 if (isLast) {
                   const totalRow = makeEl("tr", { background: "#e2e8f0", fontWeight: "800" });
                   const totBase = {
-                    padding: "7px 6px",
+                    padding: "6px 4px",
                     border: "1px solid #94a3b8",
                     color: "#0b3a82",
                     textAlign: "right",
@@ -16084,6 +16139,8 @@ function Console({
                   const lblCell = makeEl("td", { ...totBase, textAlign: "right" }, `${L("সর্বমোট", "Grand Total")} (${fmtNum(stmtRows.length, lang)} ${L("মাস", "mo")})`);
                   lblCell.colSpan = 2;
                   totalRow.appendChild(lblCell);
+                  totalRow.appendChild(makeEl("td", totBase, taka(totBaseBasic)));
+                  totalRow.appendChild(makeEl("td", { ...totBase, color: "#0369a1" }, totIncAmt > 0 ? `+ ${taka(totIncAmt)}` : "—"));
                   totalRow.appendChild(makeEl("td", totBase, taka(totBasic)));
                   totalRow.appendChild(makeEl("td", { ...totBase, color: "#b91c1c" }, totDed > 0 ? `− ${taka(totDed)}` : taka(0)));
                   totalRow.appendChild(makeEl("td", totBase, taka(totRestBasic)));
@@ -16287,17 +16344,19 @@ function Console({
                 ? <div className="card empty"><b>{L("এই মাসে বেতন এন্ট্রি নেই", "No Payroll Entries")}</b></div>
                 : <div className="table-wrap"><table><thead><tr>
                     <th>{L("কর্মী", "Staff")}</th>
-                    <th>{L("মূল বেতন", "Basic")}</th>
-                    <th>{L("কর্তন (%)", "Deduction (%)")}</th>
-                    <th>{L("অবশিষ্ট মূল", "Rest Basic")}</th>
-                    <th>{L("ভাতা (%)", "Allowance (%)")}</th>
+                    <th>{L("মূল বেতন", "Base Basic")}</th>
+                    <th>{L("ইনক্রিমেন্ট (%)", "Increment (%)")}</th>
+                    <th>{L("ইনক্রিমেন্টেড মূল", "Incremented Basic")}</th>
+                    <th>{L("কর্তন (%)", "Deduction (% of Inc.)")}</th>
+                    <th>{L("অবশিষ্ট ইনক্রি. মূল", "Rest of Inc. Basic")}</th>
+                    <th>{L("ভাতা (%)", "Allowance (% of Inc.)")}</th>
                     <th>{L("মোট বেতন", "Total Salary")}</th>
                     <th>{L("অগ্রিম", "Advance")}</th>
                     <th>{L("চলতি মাসের অবশিষ্ট", "Net Payable")}</th>
                     <th>{L("অ্যাকশন", "Action")}</th>
                   </tr></thead><tbody>
                   {monthPayroll.map(x2 => {
-                    const basic = +x2.basic || 0;
+                    const { baseBasic, incPct, incAmt, incBasic: basic } = getPayInc(x2);
                     const ded = +x2.deduction || 0;
                     const allow = +x2.allowance || 0;
                     const adv = +x2.advanceSalary || 0;
@@ -16310,7 +16369,16 @@ function Console({
                     return (
                     <tr key={x2.id}>
                       <td><b>{empName(x2.empId)}</b></td>
-                      <td>{taka(basic)}</td>
+                      <td>{taka(baseBasic)}</td>
+                      <td style={{ color: incPct > 0 || incAmt > 0 ? "#0369a1" : "var(--muted)" }}>
+                        {incPct > 0 || incAmt > 0 ? (
+                          <>
+                            <div style={{ fontWeight: 700 }}>+{fmtNum(incPct, lang)}%</div>
+                            <div style={{ fontSize: "11px", color: "#0284c7", marginTop: 2 }}>+ {taka(incAmt)}</div>
+                          </>
+                        ) : "—"}
+                      </td>
+                      <td style={{ fontWeight: 700, color: incAmt > 0 ? "#0c4a6e" : undefined }}>{taka(basic)}</td>
                       <td style={{ color: ded > 0 ? "#b91c1c" : undefined }}>
                         <div>{ded > 0 ? `− ${taka(ded)}` : taka(0)}</div>
                         {dedHint && <div style={{ fontSize: "11px", color: "var(--muted)", marginTop: 2 }}>{dedHint}</div>}

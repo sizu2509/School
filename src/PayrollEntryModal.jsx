@@ -146,7 +146,28 @@ export default function PayrollEntryModal({
   const [empId, setEmpId] = useState(initEmpId);
   const [month, setMonth] = useState(initial?.month || defaultMonth);
   const [basicInput, setBasicInput] = useState(() => {
-    if (initial && initial.basic !== undefined && initial.basic !== null) return String(initial.basic);
+    if (initial) {
+      if (initial.baseBasic !== undefined && initial.baseBasic !== null) return String(initial.baseBasic);
+      if (initial.basic !== undefined && initial.basic !== null) return String(initial.basic);
+    }
+    return "";
+  });
+
+  // Basic Salary Increment (%) & Incremented Basic Salary
+  const [incrementPct, setIncrementPct] = useState(() => Number(initial?.incrementPct) || 0);
+  const [incCustomMode, setIncCustomMode] = useState(() => {
+    const p = Number(initial?.incrementPct) || 0;
+    return p !== 0 && !PCT_OPTIONS.includes(p);
+  });
+  const [incBasicOverride, setIncBasicOverride] = useState(() => {
+    if (!initial) return "";
+    const initBase = Number(initial.baseBasic ?? initial.basic) || 0;
+    const initPct = Number(initial.incrementPct) || 0;
+    const savedInc = Number(initial.incrementedBasic ?? initial.basic) || 0;
+    const fromPct = roundMoney(initBase + (initBase * initPct) / 100);
+    if (savedInc > 0 && Math.abs(savedInc - fromPct) > 0.01 && (initPct > 0 || Number(initial.incrementAmt) > 0 || savedInc !== initBase)) {
+      return String(savedInc);
+    }
     return "";
   });
 
@@ -241,10 +262,33 @@ export default function PayrollEntryModal({
     [employees, empId]
   );
 
-  const basicSalary = useMemo(() => {
+  const baseBasic = useMemo(() => {
     if (basicInput !== "") return Math.max(0, Number(basicInput) || 0);
     return Math.max(0, Number(selectedEmp?.salary) || 0);
   }, [basicInput, selectedEmp]);
+
+  const effectiveBasicInfo = useMemo(() => {
+    if (incBasicOverride !== "") {
+      const ov = Math.max(0, roundMoney(Number(incBasicOverride) || 0));
+      const diff = roundMoney(ov - baseBasic);
+      const amt = diff > 0 ? diff : 0;
+      const pct = baseBasic > 0 && diff > 0 ? roundMoney((diff / baseBasic) * 100) : 0;
+      return {
+        effectiveBasic: ov,
+        incrementAmt: amt,
+        incrementPct: pct,
+      };
+    }
+    const pct = Math.max(0, Number(incrementPct) || 0);
+    const amt = roundMoney((baseBasic * pct) / 100);
+    return {
+      effectiveBasic: roundMoney(baseBasic + amt),
+      incrementAmt: amt,
+      incrementPct: pct,
+    };
+  }, [baseBasic, incrementPct, incBasicOverride]);
+
+  const basicSalary = effectiveBasicInfo.effectiveBasic;
 
   const calc = useMemo(() => {
     const pfAmt = roundMoney((basicSalary * (Number(dedPcts.pf) || 0)) / 100);
@@ -285,6 +329,10 @@ export default function PayrollEntryModal({
     const restCurrentMonthSalary = roundMoney(totalSalary - advanceSalary);
 
     return {
+      baseBasic,
+      incrementPct: effectiveBasicInfo.incrementPct,
+      incrementAmt: effectiveBasicInfo.incrementAmt,
+      incrementedBasic: basicSalary,
       pfAmt,
       gratuityAmt,
       totalDedPct,
@@ -297,7 +345,7 @@ export default function PayrollEntryModal({
       advanceSalary,
       restCurrentMonthSalary,
     };
-  }, [basicSalary, dedPcts, allowPcts, allowTks, advanceInput]);
+  }, [baseBasic, effectiveBasicInfo, basicSalary, dedPcts, allowPcts, allowTks, advanceInput]);
 
   const handleEmpChange = e => {
     const newId = e.target.value;
@@ -308,7 +356,38 @@ export default function PayrollEntryModal({
     const found = employees.find(x => x.id === newId);
     if (found && found.salary !== undefined && found.salary !== null && !initial) {
       setBasicInput(String(found.salary));
+      setIncBasicOverride("");
     }
+  };
+
+  const handleIncPctSelect = e => {
+    const val = e.target.value;
+    if (val === "custom") {
+      setIncCustomMode(true);
+      return;
+    }
+    setIncCustomMode(false);
+    setIncBasicOverride("");
+    setIncrementPct(Number(val) || 0);
+  };
+
+  const handleIncPctInput = e => {
+    const raw = e.target.value;
+    setIncBasicOverride("");
+    setIncrementPct(raw === "" ? 0 : Math.max(0, Number(raw) || 0));
+  };
+
+  const handleIncBasicChange = e => {
+    const raw = e.target.value;
+    setIncBasicOverride(raw);
+    if (raw === "") {
+      return;
+    }
+    const ov = Math.max(0, Number(raw) || 0);
+    const diff = ov - baseBasic;
+    const nextPct = baseBasic > 0 && diff > 0 ? roundMoney((diff / baseBasic) * 100) : 0;
+    setIncrementPct(nextPct);
+    setIncCustomMode(nextPct !== 0 && !PCT_OPTIONS.includes(nextPct));
   };
 
   const handleSubmit = e => {
@@ -321,7 +400,11 @@ export default function PayrollEntryModal({
       id: initial?.id || null,
       empId,
       month: month || defaultMonth,
-      basic: basicSalary,
+      basic: calc.incrementedBasic,
+      baseBasic: calc.baseBasic,
+      incrementPct: calc.incrementPct,
+      incrementAmt: calc.incrementAmt,
+      incrementedBasic: calc.incrementedBasic,
       deduction: calc.totalDeduction,
       allowance: calc.totalAllowance,
       advanceSalary: calc.advanceSalary,
@@ -375,8 +458,8 @@ export default function PayrollEntryModal({
             </h2>
             <p className="sub" style={{ margin: "3px 0 0", fontSize: "13px" }}>
               {L(
-                "কর্তন (%) ও ভাতা (%) মূল বেতনের ওপর স্বয়ংক্রিয়ভাবে হিসাব হবে এবং অগ্রিম বেতন মোট বেতন থেকে বাদ যাবে।",
-                "Deduction (%) and Allowance (%) are calculated from Basic Salary, and Advance Salary is deducted from Total Salary."
+                "মূল বেতনের সাথে ইনক্রিমেন্ট (%) যোগ হয়ে ইনক্রিমেন্টেড মূল বেতন তৈরি হবে; কর্তন (%) ও ভাতা (%) ইনক্রিমেন্টেড মূল বেতনের ওপর হিসাব হবে।",
+                "Increment (%) adds to Base Basic Salary to form Incremented Basic Salary; Deduction (%) and Allowance (%) calculate on Incremented Basic Salary."
               )}
             </p>
           </div>
@@ -386,7 +469,7 @@ export default function PayrollEntryModal({
         </div>
 
         {/* Basic Info Grid */}
-        <div className="pay-top-grid">
+        <div className="pay-top-grid pay-top-grid-2">
           <div className="field">
             <label>{L("কর্মী", "Employee")}</label>
             <select value={empId} onChange={handleEmpChange}>
@@ -411,22 +494,93 @@ export default function PayrollEntryModal({
               }}
             />
           </div>
+        </div>
 
-          <div className="field">
-            <label>
-              {L(
-                "মূল বেতন (৳) — খালি রাখলে কর্মীর নির্ধারিত বেতন",
-                "Basic Salary (৳) — blank uses staff default"
-              )}
-            </label>
-            <input
-              type="number"
-              min="0"
-              step="any"
-              value={basicInput}
-              onChange={e => setBasicInput(e.target.value)}
-              placeholder={selectedEmp?.salary ? String(selectedEmp.salary) : "0"}
-            />
+        {/* Basic Salary & Increment Box */}
+        <div className="pay-basic-inc-box">
+          <div className="pay-basic-inc-head">
+            <span>📈 {L("মূল বেতন ও ইনক্রিমেন্ট (Basic Salary & Increment)", "Basic Salary & Increment")}</span>
+            {calc.incrementAmt > 0 || calc.incrementPct > 0 ? (
+              <span className="pay-sec-total is-inc">
+                + {fmtNum(calc.incrementPct, lang)}% ({formatTk(calc.incrementAmt, lang)}) → {formatTk(calc.incrementedBasic, lang)}
+              </span>
+            ) : (
+              <span className="pay-basic-inc-hint">
+                {L("ইনক্রিমেন্ট % বা ইনক্রিমেন্টেড মূল বেতন সরাসরি লিখতে পারবেন", "Enter Increment % or edit Incremented Basic directly")}
+              </span>
+            )}
+          </div>
+          <div className="pay-basic-inc-grid">
+            <div className="field">
+              <label>
+                {L("মূল বেতন (৳) — Base Basic", "Base Basic Salary (৳)")}
+              </label>
+              <input
+                type="number"
+                min="0"
+                step="any"
+                value={basicInput}
+                onChange={e => {
+                  setBasicInput(e.target.value);
+                  setIncBasicOverride("");
+                }}
+                placeholder={selectedEmp?.salary ? String(selectedEmp.salary) : "0"}
+              />
+            </div>
+
+            <div className="field">
+              <label>{L("ইনক্রিমেন্ট শতাংশ (Increment %)", "Increment (%)")}</label>
+              <div className="pay-inc-pct-ctrl">
+                <select
+                  value={incCustomMode ? "custom" : String(PCT_OPTIONS.includes(Number(calc.incrementPct) || 0) ? (Number(calc.incrementPct) || 0) : "custom")}
+                  onChange={handleIncPctSelect}
+                  aria-label={L("ইনক্রিমেন্ট শতাংশ", "Increment %")}
+                >
+                  {PCT_OPTIONS.map(p => (
+                    <option key={p} value={String(p)}>
+                      {fmtNum(p, lang)}%
+                    </option>
+                  ))}
+                  <option value="custom">{L("কাস্টম %", "Custom %")}</option>
+                </select>
+                {incCustomMode && (
+                  <div className="pay-custom-wrap">
+                    <input
+                      type="number"
+                      min="0"
+                      max="500"
+                      step="0.01"
+                      value={incrementPct}
+                      onChange={handleIncPctInput}
+                      placeholder="%"
+                    />
+                    <span>%</span>
+                  </div>
+                )}
+              </div>
+              <small className="pay-inc-amt-note">
+                {L("ইনক্রিমেন্ট পরিমাণ:", "Increment Amount:")}{" "}
+                <b style={{ color: calc.incrementAmt > 0 ? "#0369a1" : "var(--muted)" }}>
+                  {calc.incrementAmt > 0 ? `+ ${formatTk(calc.incrementAmt, lang)}` : formatTk(0, lang)}
+                </b>
+              </small>
+            </div>
+
+            <div className="field">
+              <label>{L("ইনক্রিমেন্টেড মূল বেতন (৳)", "Incremented Basic Salary (৳)")}</label>
+              <input
+                type="number"
+                min="0"
+                step="any"
+                className={calc.incrementAmt > 0 ? "is-inc-active" : undefined}
+                value={incBasicOverride !== "" ? incBasicOverride : (calc.incrementedBasic || "")}
+                onChange={handleIncBasicChange}
+                placeholder={String(calc.baseBasic || 0)}
+              />
+              <small className="pay-inc-amt-note">
+                {L("কর্তন ও ভাতা এই বেতনের ওপর হিসাব হবে", "Deduction & Allowance use this salary")}
+              </small>
+            </div>
           </div>
         </div>
 
@@ -435,7 +589,7 @@ export default function PayrollEntryModal({
           {/* 1. Deduction (%) */}
           <div className="pay-section pay-section-ded">
             <div className="pay-section-head">
-              <span>1. {L("কর্তন — Deduction (%)", "Deduction (%)")}</span>
+              <span>1. {L("কর্তন — Deduction (% of Inc. Basic)", "Deduction (% of Inc. Basic)")}</span>
               <span className="pay-sec-total is-ded">
                 − {formatTk(calc.totalDeduction, lang)} ({fmtNum(calc.totalDedPct, lang)}%)
               </span>
@@ -463,7 +617,7 @@ export default function PayrollEntryModal({
               ))}
             </div>
             <div className="pay-subtotal-bar">
-              <span>{L("অবশিষ্ট মূল বেতন (Basic − Deduction):", "Rest of Basic Salary (Basic − Deduction):")}</span>
+              <span>{L("অবশিষ্ট ইনক্রিমেন্টেড মূল বেতন (Inc. Basic − Deduction %):", "Rest of Incremented Basic Salary (Inc. Basic − Deduction %):")}</span>
               <b>{formatTk(calc.restOfBasic, lang)}</b>
             </div>
 
@@ -539,10 +693,10 @@ export default function PayrollEntryModal({
             </div>
           </div>
 
-          {/* 2. Allowance (% & ৳) */}
+          {/* 2. Allowance (% of Incremented Basic & ৳) */}
           <div className="pay-section pay-section-allow">
             <div className="pay-section-head">
-              <span>2. {L("ভাতা — Allowance (% ও ৳)", "Allowance (% & ৳)")}</span>
+              <span>2. {L("ভাতা — Allowance (% of Inc. Basic ও ৳)", "Allowance (% of Inc. Basic & ৳)")}</span>
               <span className="pay-sec-total is-allow">
                 + {formatTk(calc.totalAllowance, lang)}
               </span>
@@ -605,47 +759,72 @@ export default function PayrollEntryModal({
               )}
             </div>
             <div className="pay-subtotal-bar is-allow">
-              <span>{L("মোট বেতন (Rest of Basic + Allowance):", "Total Salary (Rest of Basic + Allowance):")}</span>
+              <span>{L("মোট বেতন (Rest of Inc. Basic + Allowance):", "Total Salary (Rest of Inc. Basic + Allowance):")}</span>
               <b>{formatTk(calc.totalSalary, lang)}</b>
             </div>
           </div>
         </div>
 
-        {/* Live Step-by-Step Salary Calculation Summary */}
-        <div className="pay-summary-strip">
-          <div className="pay-sum-step">
-            <small>{L("মূল বেতন (Basic)", "Basic Salary")}</small>
-            <b>{formatTk(basicSalary, lang)}</b>
+        {/* Live 2-Step Formula Salary Calculation Summary */}
+        <div className="pay-formula-panel">
+          <div className="pay-formula-row">
+            <span className="pay-formula-badge">1</span>
+            <div className="pay-summary-strip pay-summary-inline">
+              <div className="pay-sum-step">
+                <small>{L("মূল বেতন (Basic)", "Basic")}</small>
+                <b>{formatTk(calc.baseBasic, lang)}</b>
+              </div>
+              <span className="pay-sum-op">+</span>
+              <div className="pay-sum-step is-inc">
+                <small>{L("ইনক্রিমেন্ট", "Increment")} ({fmtNum(calc.incrementPct, lang)}%)</small>
+                <b>{formatTk(calc.incrementAmt, lang)}</b>
+              </div>
+              <span className="pay-sum-op">=</span>
+              <div className="pay-sum-step is-inc-total">
+                <small>{L("ইনক্রিমেন্টেড মূল বেতন", "Incremented Basic Salary")}</small>
+                <b>{formatTk(calc.incrementedBasic, lang)}</b>
+              </div>
+              <span className="pay-sum-op">−</span>
+              <div className="pay-sum-step is-ded">
+                <small>{L("কর্তন", "Deduction")} ({fmtNum(calc.totalDedPct, lang)}%)</small>
+                <b>{formatTk(calc.totalDeduction, lang)}</b>
+              </div>
+              <span className="pay-sum-op">=</span>
+              <div className="pay-sum-step is-rest-inc">
+                <small>{L("অবশিষ্ট ইনক্রিমেন্টেড মূল বেতন", "Rest of Incremented Basic Salary")}</small>
+                <b>{formatTk(calc.restOfBasic, lang)}</b>
+              </div>
+            </div>
           </div>
-          <span className="pay-sum-op">−</span>
-          <div className="pay-sum-step is-ded">
-            <small>{L("কর্তন", "Deduction")} ({fmtNum(calc.totalDedPct, lang)}%)</small>
-            <b>{formatTk(calc.totalDeduction, lang)}</b>
-          </div>
-          <span className="pay-sum-op">=</span>
-          <div className="pay-sum-step">
-            <small>{L("অবশিষ্ট মূল বেতন", "Rest of Basic")}</small>
-            <b>{formatTk(calc.restOfBasic, lang)}</b>
-          </div>
-          <span className="pay-sum-op">+</span>
-          <div className="pay-sum-step is-allow">
-            <small>{L("মোট ভাতা (Allowance)", "Total Allowance")}</small>
-            <b>{formatTk(calc.totalAllowance, lang)}</b>
-          </div>
-          <span className="pay-sum-op">=</span>
-          <div className="pay-sum-step">
-            <small>{L("মোট বেতন", "Total Salary")}</small>
-            <b>{formatTk(calc.totalSalary, lang)}</b>
-          </div>
-          <span className="pay-sum-op">−</span>
-          <div className="pay-sum-step is-adv">
-            <small>{L("অগ্রিম বেতন", "Advance Salary")}</small>
-            <b>{formatTk(calc.advanceSalary, lang)}</b>
-          </div>
-          <span className="pay-sum-op">=</span>
-          <div className="pay-sum-step is-net">
-            <small>{L("চলতি মাসের অবশিষ্ট বেতন", "Rest of Current Month's Salary")}</small>
-            <b>{formatTk(calc.restCurrentMonthSalary, lang)}</b>
+
+          <div className="pay-formula-row">
+            <span className="pay-formula-badge is-step2">2</span>
+            <div className="pay-summary-strip pay-summary-inline">
+              <div className="pay-sum-step is-rest-inc">
+                <small>{L("অবশিষ্ট ইনক্রিমেন্টেড মূল", "Rest of Incremented Basic Salary")}</small>
+                <b>{formatTk(calc.restOfBasic, lang)}</b>
+              </div>
+              <span className="pay-sum-op">+</span>
+              <div className="pay-sum-step is-allow">
+                <small>{L("ভাতা (ইনক্রি. মূলের ওপর)", "Allowance (% of Inc. Basic + ৳)")}</small>
+                <b>{formatTk(calc.totalAllowance, lang)}</b>
+              </div>
+              <span className="pay-sum-op">=</span>
+              <div className="pay-sum-step">
+                <small>{L("মোট বেতন (Total Salary)", "Total Salary")}</small>
+                <b>{formatTk(calc.totalSalary, lang)}</b>
+              </div>
+              <span className="pay-sum-op">−</span>
+              <div className="pay-sum-step is-adv">
+                <small>{L("অগ্রিম বেতন (Advance)", "Advance Salary")}</small>
+                <b>{formatTk(calc.advanceSalary, lang)}</b>
+              </div>
+              <span className="pay-sum-op">=</span>
+              <div className="pay-sum-step is-net">
+                <small>{L("চলতি মাসের অবশিষ্ট বেতন", "Rest of Current Month's Salary")}</small>
+                <b>{formatTk(calc.restCurrentMonthSalary, lang)}</b>
+              </div>
+            </div>
           </div>
         </div>
 

@@ -2297,6 +2297,10 @@ export async function syncSlicesToSupabase(
           const pid = String(row.id || "");
           if (!pid) continue;
           const extra: Record<string, unknown> = {};
+          if (row.baseBasic !== undefined) extra.baseBasic = Number(row.baseBasic || 0);
+          if (row.incrementPct !== undefined) extra.incrementPct = Number(row.incrementPct || 0);
+          if (row.incrementAmt !== undefined) extra.incrementAmt = Number(row.incrementAmt || 0);
+          if (row.incrementedBasic !== undefined) extra.incrementedBasic = Number(row.incrementedBasic || 0);
           if (row.advanceSalary !== undefined) extra.advanceSalary = Number(row.advanceSalary || 0);
           if (row.restBasic !== undefined) extra.restBasic = Number(row.restBasic || 0);
           if (row.totalSalary !== undefined) extra.totalSalary = Number(row.totalSalary || 0);

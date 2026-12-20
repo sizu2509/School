@@ -751,6 +751,12 @@ export default function FinancialAccountsModule({
       const emp = employeeById.get(String(pr.empId || ""));
       const mStr = /^\d{4}-\d{2}/.test(String(pr.month || "")) ? String(pr.month).slice(0, 7) : `${curYr}-01`;
       const mIdx = Math.max(0, Math.min(11, (parseInt(mStr.slice(5, 7), 10) || 1) - 1));
+      const incPct = Number(pr.incrementPct) || 0;
+      const incAmt = Number(pr.incrementAmt) || 0;
+      const baseBasicVal = pr.baseBasic !== undefined && pr.baseBasic !== null ? Number(pr.baseBasic) || 0 : Number(pr.basic) || 0;
+      const incNote = incPct > 0 || incAmt > 0
+        ? ` · ${L("ইনক্রিমেন্ট:", "Inc:")} +${incPct}% (+${fmtMoney(incAmt, lang)})`
+        : "";
       list.push({
         id: `pay-${pr.id || idx}`,
         rawId: pr.id || "",
@@ -767,7 +773,7 @@ export default function FinancialAccountsModule({
         amount: net,
         method: L("ব্যাংক / নগদ", "Bank / Cash"),
         voucherNo: "",
-        note: `${L("মূল:", "Basic:")} ${fmtMoney(pr.basic || 0, lang)} · ${L("কর্তন:", "Deduction:")} ${fmtMoney(pr.deduction || 0, lang)} · ${L("ভাতা:", "Allowance:")} ${fmtMoney(pr.allowance || 0, lang)}${adv > 0 ? ` · ${L("অগ্রিম:", "Advance:")} ${fmtMoney(adv, lang)}` : ""}`,
+        note: `${incAmt > 0 || incPct > 0 ? `${L("মূল:", "Base:")} ${fmtMoney(baseBasicVal, lang)}${incNote} · ${L("ইনক্রি. মূল:", "Inc. Basic:")}` : L("মূল:", "Basic:")} ${fmtMoney(pr.basic || 0, lang)} · ${L("কর্তন:", "Deduction:")} ${fmtMoney(pr.deduction || 0, lang)} · ${L("ভাতা:", "Allowance:")} ${fmtMoney(pr.allowance || 0, lang)}${adv > 0 ? ` · ${L("অগ্রিম:", "Advance:")} ${fmtMoney(adv, lang)}` : ""}`,
         editable: false,
         linkedModule: "payroll",
       });
