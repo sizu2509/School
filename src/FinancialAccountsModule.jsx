@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from "react";
+import React, { useState, useMemo, useEffect, useRef } from "react";
 import {
   useLang,
   fmtNum,
@@ -14,6 +14,7 @@ import {
 } from "./i18n.js";
 import { useElasticIndicator } from "./motion";
 import { EditHistoryBadge } from "./AuditLogModule.jsx";
+import { CertificateViewerModal, safeAssetUrl } from "./RecruitmentModule.jsx";
 import { isTransportPaymentRow, isTransportExpenseRow } from "./themeUtils.js";
 import {
   BD_MONTH_NAMES,
@@ -151,6 +152,100 @@ const CATEGORY_BY_ID = Object.fromEntries(FIN_CATEGORIES.map((c) => [c.id, c]));
 
 export function isStudentFlowCategory(catId) {
   return catId === "student_income" || catId === "student_expense" || catId === "transport_income";
+}
+
+const VOUCHER_UPLOAD_CATEGORIES = new Set([
+  "student_expense",
+  "office_income",
+  "office_expense",
+  "transport_income",
+  "transport_expense",
+]);
+
+function compressFinVoucherImage(file, maxSide = 1200, quality = 0.82) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = String(reader.result || "");
+      if (file.size <= 300 * 1024 || typeof Image === "undefined") {
+        resolve({
+          dataUrl,
+          mimeType: file.type === "image/png" ? "image/png" : file.type === "image/webp" ? "image/webp" : "image/jpeg",
+        });
+        return;
+      }
+      const img = new Image();
+      img.onload = () => {
+        const scale = Math.min(1, maxSide / Math.max(img.width || 1, img.height || 1));
+        const w = Math.max(1, Math.round(img.width * scale));
+        const h = Math.max(1, Math.round(img.height * scale));
+        const cv = document.createElement("canvas");
+        cv.width = w;
+        cv.height = h;
+        const ctx = cv.getContext("2d");
+        if (!ctx) {
+          resolve({ dataUrl, mimeType: file.type || "image/jpeg" });
+          return;
+        }
+        ctx.drawImage(img, 0, 0, w, h);
+        const isPng = file.type === "image/png";
+        const out = isPng ? cv.toDataURL("image/png") : cv.toDataURL("image/jpeg", quality);
+        resolve({ dataUrl: out, mimeType: isPng ? "image/png" : "image/jpeg" });
+      };
+      img.onerror = () => resolve({ dataUrl, mimeType: file.type || "image/jpeg" });
+      img.src = dataUrl;
+    };
+    reader.onerror = () => reject(new Error("READ_FAILED"));
+    reader.readAsDataURL(file);
+  });
+}
+
+function readFinVoucherFile(file) {
+  return new Promise((resolve, reject) => {
+    const mime = String(file?.type || "").toLowerCase();
+    const name = String(file?.name || "").toLowerCase();
+    const isPdf = mime === "application/pdf" || name.endsWith(".pdf");
+    const isImage =
+      mime === "image/jpeg" ||
+      mime === "image/jpg" ||
+      mime === "image/png" ||
+      mime === "image/webp" ||
+      /\.(jpe?g|png|webp)$/i.test(name);
+
+    if (!isPdf && !isImage) {
+      reject(new Error("INVALID_TYPE"));
+      return;
+    }
+    if (isPdf) {
+      if (file.size > 5 * 1024 * 1024) {
+        reject(new Error("TOO_LARGE_PDF"));
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = () =>
+        resolve({
+          url: String(reader.result || ""),
+          name: file.name || "voucher.pdf",
+          mimeType: "application/pdf",
+        });
+      reader.onerror = () => reject(new Error("READ_FAILED"));
+      reader.readAsDataURL(file);
+      return;
+    }
+    if (file.size > 8 * 1024 * 1024) {
+      reject(new Error("TOO_LARGE_IMG"));
+      return;
+    }
+    compressFinVoucherImage(file)
+      .then((res) =>
+        resolve({
+          url: res.dataUrl,
+          name: file.name || "voucher.jpg",
+          mimeType: res.mimeType,
+        })
+      )
+      .catch(() => reject(new Error("READ_FAILED")));
+  });
 }
 
 const FIN_OPTION_CFG_ID = "__fin_option_config_v1__";
@@ -380,6 +475,7 @@ export default function FinancialAccountsModule({
   const [ledgerSecFilter, setLedgerSecFilter] = useState("সব");
   const [finPdfBusy, setFinPdfBusy] = useState(false);
   const [formModal, setFormModal] = useState(null); // null | { mode: 'add' | 'edit', item }
+  const [voucherPreview, setVoucherPreview] = useState(null);
   const [confirmDelId, setConfirmDelId] = useState("");
   const [optionModal, setOptionModal] = useState(null); // null | { mode: 'add' | 'edit', catId, ... }
   const [confirmOptDel, setConfirmOptDel] = useState("");
@@ -567,6 +663,9 @@ export default function FinancialAccountsModule({
         amount: amt,
         method: p.paymentMethod || L("নগদ", "Cash"),
         voucherNo: p.paymentTxId || "",
+        voucherUrl: p.receiptUrl || "",
+        voucherName: p.receiptUrl ? (p.paymentTxId || "receipt") : "",
+        voucherMimeType: "",
         note: p.note || "",
         editable: false,
         linkedModule: isTransFee ? "transport" : "fees",
@@ -634,6 +733,9 @@ export default function FinancialAccountsModule({
         amount: amt,
         method: x.method || L("নগদ", "Cash"),
         voucherNo: "",
+        voucherUrl: x.voucherUrl || "",
+        voucherName: x.voucherName || "",
+        voucherMimeType: x.voucherMimeType || "",
         note: x.note || "",
         editable: false,
         linkedModule: isTransExp ? "transport" : "expenses",
@@ -705,6 +807,9 @@ export default function FinancialAccountsModule({
         amount: Math.max(0, Number(item.amount) || 0),
         method: item.method || L("নগদ", "Cash"),
         voucherNo: item.voucherNo || "",
+        voucherUrl: item.voucherUrl || "",
+        voucherName: item.voucherName || "",
+        voucherMimeType: item.voucherMimeType || "",
         note: item.note || "",
         editable: true,
         linkedModule: "",
@@ -1416,6 +1521,9 @@ export default function FinancialAccountsModule({
         amount: resolvedPrice > 0 ? String(resolvedPrice) : "",
         method: "নগদ",
         voucherNo: "",
+        voucherUrl: "",
+        voucherName: "",
+        voucherMimeType: "",
         note: "",
         year: curYr,
       },
@@ -1521,6 +1629,10 @@ export default function FinancialAccountsModule({
     const entryDate = draft.date ? String(draft.date).slice(0, 10) : getTodayIsoForYear(curYr);
     const entryMethod = String(draft.method || "নগদ").trim();
     const entryVoucher = String(draft.voucherNo || "").trim();
+    const allowVoucherUpload = VOUCHER_UPLOAD_CATEGORIES.has(categoryType);
+    const entryVoucherUrl = allowVoucherUpload ? safeAssetUrl(draft.voucherUrl || "") : "";
+    const entryVoucherName = entryVoucherUrl ? String(draft.voucherName || "voucher").trim().slice(0, 140) : "";
+    const entryVoucherMimeType = entryVoucherUrl ? String(draft.voucherMimeType || "").trim().slice(0, 64) : "";
     const entryNote = String(draft.note || "").trim();
 
     setData((prev) => {
@@ -1647,7 +1759,7 @@ export default function FinancialAccountsModule({
           paymentTxId: entryVoucher,
           rawNote: entryNote,
           note: noteParts.join(" · "),
-          receiptUrl: "",
+          receiptUrl: entryVoucherUrl || "",
           allocations,
         };
         nextHistory = [phRow, ...nextHistory];
@@ -1673,6 +1785,12 @@ export default function FinancialAccountsModule({
         amount,
         method: entryMethod,
         voucherNo: entryVoucher,
+        voucherUrl: entryVoucherUrl,
+        voucherName: entryVoucherName,
+        voucherMimeType: entryVoucherMimeType,
+        ...(entryVoucherUrl && prevRecord && prevRecord.voucherUrl === entryVoucherUrl && prevRecord.voucherStoragePath
+          ? { voucherStoragePath: prevRecord.voucherStoragePath }
+          : { voucherStoragePath: "" }),
         note: entryNote,
         year: curYr,
         updatedAt: new Date().toISOString(),
@@ -2186,6 +2304,9 @@ export default function FinancialAccountsModule({
           srcCell.appendChild(makeEl("div", { color: "#1e293b", fontWeight: "600" }, [lang === "en" ? entry.sourceEn : entry.sourceBn, entry.method ? tStatus(entry.method, lang) : ""].filter(Boolean).join(" · ")));
           if (entry.voucherNo) {
             srcCell.appendChild(makeEl("div", { fontSize: "9.5px", color: "#64748b", marginTop: "1px" }, `${L("ভাউচার:", "Ref:")} ${entry.voucherNo}`));
+          }
+          if (entry.voucherUrl) {
+            srcCell.appendChild(makeEl("div", { fontSize: "9px", color: "#047857", fontWeight: "700", marginTop: "1px" }, L("📎 ভাউচার সংযুক্ত", "📎 Voucher Attached")));
           }
           tr.appendChild(srcCell);
 
@@ -3423,6 +3544,30 @@ export default function FinancialAccountsModule({
                               {L("রসিদ/ভাউচার:", "Ref:")} {entry.voucherNo}
                             </div>
                           ) : null}
+                          {safeAssetUrl(entry.voucherUrl) ? (
+                            <button
+                              type="button"
+                              className="mini-btn"
+                              style={{
+                                marginTop: 4,
+                                background: "#ecfdf5",
+                                color: "#047857",
+                                borderColor: "#6ee7b7",
+                                fontSize: 11,
+                                padding: "2px 8px",
+                              }}
+                              onClick={() =>
+                                setVoucherPreview({
+                                  title: `${entry.title || (lang === "en" ? cat.en : cat.bn)} — ${L("ভাউচার", "Voucher")}`,
+                                  url: entry.voucherUrl,
+                                  name: entry.voucherName || entry.voucherNo || "voucher",
+                                  mimeType: entry.voucherMimeType || "",
+                                })
+                              }
+                            >
+                              📎 {L("ভাউচার দেখুন", "View Voucher")}
+                            </button>
+                          ) : null}
                         </div>
                       </td>
                       <td
@@ -3538,6 +3683,14 @@ export default function FinancialAccountsModule({
           draft={optionModal}
           close={() => setOptionModal(null)}
           save={handleSaveOption}
+        />
+      )}
+
+      {/* Voucher Preview / Download Modal */}
+      {voucherPreview && (
+        <CertificateViewerModal
+          cert={voucherPreview}
+          onClose={() => setVoucherPreview(null)}
         />
       )}
     </div>
@@ -3656,9 +3809,55 @@ function FinancialEntryModal({
 }) {
   const { lang, L } = useLang();
   const [f, setF] = useState(initial);
+  const [voucherBusy, setVoucherBusy] = useState(false);
+  const [voucherErr, setVoucherErr] = useState("");
+  const voucherInputRef = useRef(null);
 
   const activeCat = CATEGORY_BY_ID[f.categoryType] || FIN_CATEGORIES[0];
   const isStudentFlow = isStudentFlowCategory(f.categoryType);
+  const showVoucherUpload = VOUCHER_UPLOAD_CATEGORIES.has(f.categoryType);
+
+  const handleVoucherUpload = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setVoucherErr("");
+    setVoucherBusy(true);
+    try {
+      const res = await readFinVoucherFile(file);
+      setF((prev) => ({
+        ...prev,
+        voucherUrl: res.url,
+        voucherName: res.name,
+        voucherMimeType: res.mimeType,
+      }));
+    } catch (err) {
+      const code = String(err?.message || "");
+      if (code === "INVALID_TYPE") {
+        setVoucherErr(L("শুধুমাত্র JPG, PNG, WebP অথবা PDF ফাইল আপলোড করুন।", "Upload JPG, PNG, WebP, or PDF files only."));
+      } else if (code === "TOO_LARGE_PDF") {
+        setVoucherErr(L("PDF ফাইলের সাইজ সর্বোচ্চ ৫ MB হতে পারে।", "PDF file must be 5 MB or smaller."));
+      } else if (code === "TOO_LARGE_IMG") {
+        setVoucherErr(L("ছবির সাইজ সর্বোচ্চ ৮ MB হতে পারে।", "Image file must be 8 MB or smaller."));
+      } else {
+        setVoucherErr(L("ফাইলটি পড়া যায়নি, আবার চেষ্টা করুন।", "Could not read file, please try again."));
+      }
+    } finally {
+      setVoucherBusy(false);
+    }
+  };
+
+  const handleRemoveVoucher = () => {
+    setF((prev) => ({
+      ...prev,
+      voucherUrl: "",
+      voucherName: "",
+      voucherMimeType: "",
+      voucherStoragePath: "",
+    }));
+    setVoucherErr("");
+    if (voucherInputRef.current) voucherInputRef.current.value = "";
+  };
 
   const classOptions = useMemo(() => {
     const fromClasses = (classes || []).map((c) => String(c?.name || "").trim()).filter(Boolean);
@@ -4504,6 +4703,78 @@ function FinancialEntryModal({
               placeholder={L("যেমন: VCH-2026-014", "e.g. VCH-2026-014")}
             />
           </div>
+
+          {showVoucherUpload && (
+            <div className="full">
+              <label>{L("📎 ভাউচার আপলোড (ছবি / PDF — ঐচ্ছিক)", "📎 Upload Voucher (Image / PDF — Optional)")}</label>
+              <div className={`ev-upload-box${safeAssetUrl(f.voucherUrl) ? " has-file" : ""}`}>
+                <input
+                  ref={voucherInputRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp,application/pdf"
+                  onChange={handleVoucherUpload}
+                  style={{ display: "none" }}
+                  disabled={voucherBusy}
+                />
+                {!safeAssetUrl(f.voucherUrl) ? (
+                  <div className="ev-upload-empty">
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      onClick={() => voucherInputRef.current?.click()}
+                      disabled={voucherBusy}
+                    >
+                      {voucherBusy
+                        ? L("⏳ লোড হচ্ছে…", "⏳ Loading…")
+                        : L("📤 ভাউচার ফাইল নির্বাচন করুন", "📤 Choose Voucher File")}
+                    </button>
+                    <small>{L("JPG, PNG, WebP বা PDF (সর্বোচ্চ ৫ MB)", "JPG, PNG, WebP or PDF (max 5 MB)")}</small>
+                  </div>
+                ) : (
+                  <div className="ev-upload-preview">
+                    {String(f.voucherMimeType || "").includes("pdf") ||
+                    String(f.voucherUrl || "").startsWith("data:application/pdf") ||
+                    String(f.voucherUrl || "").toLowerCase().includes(".pdf") ? (
+                      <div className="ev-upload-pdf-badge">PDF</div>
+                    ) : (
+                      <img
+                        src={safeAssetUrl(f.voucherUrl)}
+                        alt={f.voucherName || "Voucher"}
+                        className="ev-upload-thumb"
+                      />
+                    )}
+                    <div className="ev-upload-info">
+                      <b>{f.voucherName || L("ভাউচার ফাইল", "Voucher File")}</b>
+                      <small>{L("সংযুক্ত — Save করলে লেজারে জমা হবে", "Attached — saved with this ledger entry")}</small>
+                    </div>
+                    <div className="ev-upload-actions">
+                      <button
+                        type="button"
+                        className="mini-btn"
+                        onClick={() => voucherInputRef.current?.click()}
+                        disabled={voucherBusy}
+                      >
+                        {L("পরিবর্তন", "Change")}
+                      </button>
+                      <button
+                        type="button"
+                        className="mini-btn red"
+                        onClick={handleRemoveVoucher}
+                        disabled={voucherBusy}
+                      >
+                        {L("সরান", "Remove")}
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+              {voucherErr && (
+                <div className="adm-scan-msg err" style={{ marginTop: 6 }}>
+                  {voucherErr}
+                </div>
+              )}
+            </div>
+          )}
 
           <div className="full">
             <label>{L("বিস্তারিত নোট (ঐচ্ছিক)", "Note (Optional)")}</label>

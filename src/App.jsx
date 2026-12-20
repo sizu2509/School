@@ -5705,6 +5705,7 @@ function Console({
   const [taskForm, setTaskForm] = useState(false);
   const [expenseForm, setExpenseForm] = useState(false);
   const [expPdfBusy, setExpPdfBusy] = useState(false);
+  const [expVoucherPreview, setExpVoucherPreview] = useState(null);
   const [docForm, setDocForm] = useState(false);
   const [oAttDate, setOAttDate] = useState(() => todayStr(curYr));
   const [oAttDraft, setOAttDraft] = useState(null);
@@ -16643,13 +16644,13 @@ function Console({
                 const thead = makeEl("thead");
                 const trHead = makeEl("tr", { background: "#0b3a82", color: "#ffffff" });
                 const cols = lang === "en"
-                  ? ["SL", "Expense Head", "Category", "Date", "Amount", "Note"]
-                  : ["ক্রমিক", "খরচের খাত", "ধরন", "তারিখ", "পরিমাণ", "নোট"];
-                const colWidths = ["42px", "190px", "105px", "96px", "100px", "205px"];
+                  ? ["SL", "Expense Head", "Category", "Date", "Amount", "Voucher", "Note"]
+                  : ["ক্রমিক", "খরচের খাত", "ধরন", "তারিখ", "পরিমাণ", "ভাউচার", "নোট"];
+                const colWidths = ["38px", "174px", "96px", "90px", "94px", "64px", "182px"];
                 cols.forEach((cTitle, ci) => {
                   trHead.appendChild(makeEl("th", {
                     padding: "7px 6px",
-                    textAlign: ci === 0 || ci === 3 ? "center" : (ci === 4 ? "right" : "left"),
+                    textAlign: ci === 0 || ci === 3 || ci === 5 ? "center" : (ci === 4 ? "right" : "left"),
                     border: "1px solid #0b3a82",
                     fontWeight: "700",
                     width: colWidths[ci],
@@ -16676,6 +16677,7 @@ function Console({
                   tr.appendChild(makeEl("td", cellBase, tStatus(item.category, lang) || "—"));
                   tr.appendChild(makeEl("td", { ...cellBase, textAlign: "center" }, item.date ? fmtDate(item.date, lang) : "—"));
                   tr.appendChild(makeEl("td", { ...cellBase, textAlign: "right", fontWeight: "800", color: "#b91c1c" }, taka(item.amount)));
+                  tr.appendChild(makeEl("td", { ...cellBase, textAlign: "center", fontSize: "10.5px", fontWeight: item.voucherUrl ? "700" : "400", color: item.voucherUrl ? "#047857" : "#94a3b8" }, item.voucherUrl ? L("সংযুক্ত", "Yes") : "—"));
                   tr.appendChild(makeEl("td", { ...cellBase, color: "#475569", fontSize: "10.8px" }, item.note || "—"));
                   tbody.appendChild(tr);
                 });
@@ -16691,7 +16693,9 @@ function Console({
                   lblCell.colSpan = 4;
                   totalRow.appendChild(lblCell);
                   totalRow.appendChild(makeEl("td", { ...totBase, textAlign: "right", color: "#b91c1c" }, taka(officeExpTotal)));
-                  totalRow.appendChild(makeEl("td", totBase, ""));
+                  const emptyTail = makeEl("td", totBase, "");
+                  emptyTail.colSpan = 2;
+                  totalRow.appendChild(emptyTail);
                   tbody.appendChild(totalRow);
                 }
 
@@ -16809,10 +16813,35 @@ function Console({
               </div>
               {expList.length === 0
                 ? <div className="card empty"><b>{L("কোনো খরচের এন্ট্রি নেই", "No Expense Entries")}</b></div>
-                : <div className="table-wrap"><table><thead><tr><th>{L("খরচের খাত", "Expense Head")}</th><th>{L("ধরন", "Category")}</th><th>{L("তারিখ", "Date")}</th><th>{L("পরিমাণ", "Amount")}</th><th>{L("নোট", "Note")}</th>{canDeleteMod("expenses") && <th>{L("অ্যাকশন", "Action")}</th>}</tr></thead><tbody>
+                : <div className="table-wrap"><table><thead><tr><th>{L("খরচের খাত", "Expense Head")}</th><th>{L("ধরন", "Category")}</th><th>{L("তারিখ", "Date")}</th><th>{L("পরিমাণ", "Amount")}</th><th>{L("ভাউচার", "Voucher")}</th><th>{L("নোট", "Note")}</th>{canDeleteMod("expenses") && <th>{L("অ্যাকশন", "Action")}</th>}</tr></thead><tbody>
                   {expList.map(x => (
-                    <tr key={x.id}><td><div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}><b>{x.title}</b><EditHistoryBadge collectionKey="expenses" recordId={x.id} label={x.title} /></div></td><td>{tStatus(x.category, lang) || "—"}</td><td>{x.date ? fmtDate(x.date, lang) : "—"}</td><td>{taka(x.amount)}</td><td>{x.note || "—"}</td>
-                    {canDeleteMod("expenses") && <td><button className="mini-btn red" onClick={() => patch({ expenses: expList.filter(e2 => e2.id !== x.id) })}>{L("মুছুন", "Delete")}</button></td>}</tr>))}
+                    <tr key={x.id}>
+                      <td><div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}><b>{x.title}</b><EditHistoryBadge collectionKey="expenses" recordId={x.id} label={x.title} /></div></td>
+                      <td>{tStatus(x.category, lang) || "—"}</td>
+                      <td>{x.date ? fmtDate(x.date, lang) : "—"}</td>
+                      <td>{taka(x.amount)}</td>
+                      <td>
+                        {safeAssetUrl(x.voucherUrl) ? (
+                          <button
+                            type="button"
+                            className="mini-btn"
+                            style={{ background: "#ecfdf5", color: "#047857", borderColor: "#6ee7b7" }}
+                            onClick={() =>
+                              setExpVoucherPreview({
+                                title: `${x.title} — ${L("খরচের ভাউচার", "Expense Voucher")}`,
+                                url: x.voucherUrl,
+                                name: x.voucherName || "voucher",
+                                mimeType: x.voucherMimeType || "",
+                              })
+                            }
+                          >
+                            📎 {L("দেখুন", "View")}
+                          </button>
+                        ) : "—"}
+                      </td>
+                      <td>{x.note || "—"}</td>
+                      {canDeleteMod("expenses") && <td><button className="mini-btn red" onClick={() => patch({ expenses: expList.filter(e2 => e2.id !== x.id) })}>{L("মুছুন", "Delete")}</button></td>}
+                    </tr>))}
                   </tbody></table></div>}
             </div>
           );
@@ -19166,11 +19195,17 @@ function Console({
               if (!f.title.trim()) return;
               patch({ expenses: [{ ...f, id: uid(), amount: +f.amount || 0 }, ...data.expenses] });
               setExpenseForm(false);
-              toast(L("খরচ যোগ হয়েছে", "Expense recorded"));
+              toast(L("খরচ ও ভাউচার সংরক্ষণ হয়েছে", "Expense recorded"));
             }}
             toast={toast}
           />
         </Suspense>
+      )}
+      {expVoucherPreview && (
+        <CertificateViewerModal
+          cert={expVoucherPreview}
+          onClose={() => setExpVoucherPreview(null)}
+        />
       )}
       {docForm && <SimpleForm title={L("নথি / অফিস নোটিশ যোগ", "Add Doc / Office Notice")} close={() => setDocForm(false)}
         fields={[

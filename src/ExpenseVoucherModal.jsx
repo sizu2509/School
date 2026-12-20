@@ -176,6 +176,92 @@ async function inlineCloneImages(rootEl) {
 
 const makeBlankRow = idx => ({ id: `vr-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`, desc: "", taka: "", paisa: "" });
 
+function compressVoucherImage(file, maxSide = 1200, quality = 0.82) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = String(reader.result || "");
+      if (file.size <= 300 * 1024 || typeof Image === "undefined") {
+        resolve({
+          dataUrl,
+          mimeType: file.type === "image/png" ? "image/png" : file.type === "image/webp" ? "image/webp" : "image/jpeg",
+        });
+        return;
+      }
+      const img = new Image();
+      img.onload = () => {
+        const scale = Math.min(1, maxSide / Math.max(img.width || 1, img.height || 1));
+        const w = Math.max(1, Math.round(img.width * scale));
+        const h = Math.max(1, Math.round(img.height * scale));
+        const cv = document.createElement("canvas");
+        cv.width = w;
+        cv.height = h;
+        const ctx = cv.getContext("2d");
+        if (!ctx) {
+          resolve({ dataUrl, mimeType: file.type || "image/jpeg" });
+          return;
+        }
+        ctx.drawImage(img, 0, 0, w, h);
+        const isPng = file.type === "image/png";
+        const out = isPng ? cv.toDataURL("image/png") : cv.toDataURL("image/jpeg", quality);
+        resolve({ dataUrl: out, mimeType: isPng ? "image/png" : "image/jpeg" });
+      };
+      img.onerror = () => resolve({ dataUrl, mimeType: file.type || "image/jpeg" });
+      img.src = dataUrl;
+    };
+    reader.onerror = () => reject(new Error("READ_FAILED"));
+    reader.readAsDataURL(file);
+  });
+}
+
+function readExpenseVoucherFile(file) {
+  return new Promise((resolve, reject) => {
+    const mime = String(file?.type || "").toLowerCase();
+    const name = String(file?.name || "").toLowerCase();
+    const isPdf = mime === "application/pdf" || name.endsWith(".pdf");
+    const isImage =
+      mime === "image/jpeg" ||
+      mime === "image/jpg" ||
+      mime === "image/png" ||
+      mime === "image/webp" ||
+      /\.(jpe?g|png|webp)$/i.test(name);
+
+    if (!isPdf && !isImage) {
+      reject(new Error("INVALID_TYPE"));
+      return;
+    }
+    if (isPdf) {
+      if (file.size > 5 * 1024 * 1024) {
+        reject(new Error("TOO_LARGE_PDF"));
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = () =>
+        resolve({
+          url: String(reader.result || ""),
+          name: file.name || "voucher.pdf",
+          mimeType: "application/pdf",
+        });
+      reader.onerror = () => reject(new Error("READ_FAILED"));
+      reader.readAsDataURL(file);
+      return;
+    }
+    if (file.size > 8 * 1024 * 1024) {
+      reject(new Error("TOO_LARGE_IMG"));
+      return;
+    }
+    compressVoucherImage(file)
+      .then(res =>
+        resolve({
+          url: res.dataUrl,
+          name: file.name || "voucher.jpg",
+          mimeType: res.mimeType,
+        })
+      )
+      .catch(() => reject(new Error("READ_FAILED")));
+  });
+}
+
 function FillableVoucherSlip({
   schoolName,
   schoolMotto,
@@ -380,6 +466,10 @@ export default function ExpenseVoucherModal({
   const [expAmount, setExpAmount] = useState("");
   const [expDate, setExpDate] = useState(defaultDate);
   const [expNote, setExpNote] = useState("");
+  const [expVoucher, setExpVoucher] = useState({ url: "", name: "", mimeType: "" });
+  const [voucherBusy, setVoucherBusy] = useState(false);
+  const [voucherErr, setVoucherErr] = useState("");
+  const voucherInputRef = useRef(null);
 
   // Right panel: Fillable Blank Voucher state
   const [presetId, setPresetId] = useState("debit");
@@ -510,6 +600,38 @@ export default function ExpenseVoucherModal({
     setDlError("");
   };
 
+  const handleVoucherUpload = async e => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setVoucherErr("");
+    setVoucherBusy(true);
+    try {
+      const res = await readExpenseVoucherFile(file);
+      setExpVoucher(res);
+      if (toast) toast(L("ভাউচার সংযুক্ত হয়েছে", "Voucher attached"));
+    } catch (err) {
+      const code = String(err?.message || "");
+      if (code === "INVALID_TYPE") {
+        setVoucherErr(L("শুধুমাত্র JPG, PNG, WebP অথবা PDF ফাইল আপলোড করুন।", "Upload JPG, PNG, WebP, or PDF files only."));
+      } else if (code === "TOO_LARGE_PDF") {
+        setVoucherErr(L("PDF ফাইলের সাইজ সর্বোচ্চ ৫ MB হতে পারে।", "PDF file must be 5 MB or smaller."));
+      } else if (code === "TOO_LARGE_IMG") {
+        setVoucherErr(L("ছবির সাইজ সর্বোচ্চ ৮ MB হতে পারে।", "Image file must be 8 MB or smaller."));
+      } else {
+        setVoucherErr(L("ফাইলটি পড়া যায়নি, আবার চেষ্টা করুন।", "Could not read file, please try again."));
+      }
+    } finally {
+      setVoucherBusy(false);
+    }
+  };
+
+  const handleRemoveVoucher = () => {
+    setExpVoucher({ url: "", name: "", mimeType: "" });
+    setVoucherErr("");
+    if (voucherInputRef.current) voucherInputRef.current.value = "";
+  };
+
   const handleSubmitExpense = e => {
     e.preventDefault();
     if (!expTitle.trim()) {
@@ -522,6 +644,13 @@ export default function ExpenseVoucherModal({
       amount: +expAmount || 0,
       date: expDate || defaultDate,
       note: expNote.trim(),
+      ...(expVoucher.url
+        ? {
+            voucherUrl: expVoucher.url,
+            voucherName: expVoucher.name || "voucher",
+            voucherMimeType: expVoucher.mimeType || "",
+          }
+        : {}),
     });
   };
 
@@ -765,6 +894,72 @@ export default function ExpenseVoucherModal({
                   onChange={e => setExpNote(e.target.value)}
                   placeholder={L("বিস্তারিত নোট (ঐচ্ছিক)", "Optional note")}
                 />
+              </div>
+
+              <div className="field">
+                <label>{L("📎 ভাউচার আপলোড (ছবি / PDF — ঐচ্ছিক)", "📎 Upload Voucher (Image / PDF — Optional)")}</label>
+                <div className={`ev-upload-box${expVoucher.url ? " has-file" : ""}`}>
+                  <input
+                    ref={voucherInputRef}
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp,application/pdf"
+                    onChange={handleVoucherUpload}
+                    style={{ display: "none" }}
+                    disabled={voucherBusy}
+                  />
+                  {!expVoucher.url ? (
+                    <div className="ev-upload-empty">
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        onClick={() => voucherInputRef.current?.click()}
+                        disabled={voucherBusy}
+                      >
+                        {voucherBusy ? L("⏳ লোড হচ্ছে…", "⏳ Loading…") : L("📤 ভাউচার ফাইল নির্বাচন করুন", "📤 Choose Voucher File")}
+                      </button>
+                      <small>{L("JPG, PNG, WebP বা PDF (সর্বোচ্চ ৫ MB)", "JPG, PNG, WebP or PDF (max 5 MB)")}</small>
+                    </div>
+                  ) : (
+                    <div className="ev-upload-preview">
+                      {String(expVoucher.mimeType || "").includes("pdf") ? (
+                        <div className="ev-upload-pdf-badge">PDF</div>
+                      ) : (
+                        <img
+                          src={safeAssetUrl(expVoucher.url)}
+                          alt={expVoucher.name || "Voucher"}
+                          className="ev-upload-thumb"
+                        />
+                      )}
+                      <div className="ev-upload-info">
+                        <b>{expVoucher.name || L("ভাউচার ফাইল", "Voucher File")}</b>
+                        <small>{L("সংযুক্ত — Save করলে লিস্টে জমা হবে", "Attached — saved with this expense")}</small>
+                      </div>
+                      <div className="ev-upload-actions">
+                        <button
+                          type="button"
+                          className="mini-btn"
+                          onClick={() => voucherInputRef.current?.click()}
+                          disabled={voucherBusy}
+                        >
+                          {L("পরিবর্তন", "Change")}
+                        </button>
+                        <button
+                          type="button"
+                          className="mini-btn red"
+                          onClick={handleRemoveVoucher}
+                          disabled={voucherBusy}
+                        >
+                          {L("সরান", "Remove")}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+                {voucherErr && (
+                  <div className="adm-scan-msg err" style={{ marginTop: 6 }}>
+                    {voucherErr}
+                  </div>
+                )}
               </div>
             </div>
 

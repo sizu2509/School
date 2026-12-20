@@ -812,6 +812,21 @@ export async function loadFullSnapshot(includeOfficeSensitive: boolean) {
       }
     }
 
+    let expenseVoucherById: Record<string, { url: string; name: string; mimeType: string; storagePath?: string }> = {};
+    const expVoucherDocRow = includeOfficeSensitive
+      ? docsRes.rows.find((r) => String(r.id || "") === "__office_expense_vouchers_v1__")
+      : null;
+    if (expVoucherDocRow && expVoucherDocRow.note) {
+      try {
+        const parsed = JSON.parse(String(expVoucherDocRow.note || "{}")) as Record<string, unknown>;
+        if (parsed && typeof parsed === "object" && parsed.voucherById && typeof parsed.voucherById === "object") {
+          expenseVoucherById = parsed.voucherById as Record<string, { url: string; name: string; mimeType: string; storagePath?: string }>;
+        }
+      } catch {
+        // Ignore malformed JSON
+      }
+    }
+
     const rawTeacherRows = await fetchAllRows(client, "teachers", "*", "id").catch(() => ({ rows: [] as Record<string, unknown>[], error: null }));
     const metaDocRow = docsRes.rows.find((r) => String(r.id || "") === "__teacher_profiles_v1__");
     let fullMetaMap: Record<string, Record<string, unknown>> = {};
@@ -1042,14 +1057,25 @@ export async function loadFullSnapshot(includeOfficeSensitive: boolean) {
           priority: String(r.priority || "মাঝারি"),
           status: String(r.status || "চলমান"),
         })),
-        expenses: expensesRes.rows.map((r) => ({
-          id: String(r.id || ""),
-          title: String(r.title || ""),
-          category: String(r.category || ""),
-          amount: Number(r.amount || 0),
-          date: String(r.exp_date || ""),
-          note: String(r.note || ""),
-        })),
+        expenses: expensesRes.rows.map((r) => {
+          const eid = String(r.id || "");
+          const vMeta = expenseVoucherById[eid];
+          return {
+            id: eid,
+            title: String(r.title || ""),
+            category: String(r.category || ""),
+            amount: Number(r.amount || 0),
+            date: String(r.exp_date || ""),
+            note: String(r.note || ""),
+            ...(vMeta && vMeta.url
+              ? {
+                  voucherUrl: String(vMeta.url || ""),
+                  voucherName: String(vMeta.name || ""),
+                  voucherMimeType: String(vMeta.mimeType || ""),
+                }
+              : {}),
+          };
+        }),
         officeDocs: docsRes.rows
           .filter(
             (r) => {
@@ -1100,6 +1126,8 @@ export async function loadFullSnapshot(includeOfficeSensitive: boolean) {
                 cat !== "__system_office_attendance__" &&
                 id !== "__office_payroll_meta_v1__" &&
                 cat !== "__system_payroll_meta__" &&
+                id !== "__office_expense_vouchers_v1__" &&
+                cat !== "__system_expense_vouchers__" &&
                 !cat.startsWith("__system_") &&
                 id !== "__audit_logs_v1__"
               );
@@ -1701,12 +1729,32 @@ export async function syncSlicesToSupabase(
       touchedTables.push("office_docs");
     }
 
-    // ৯.৭বি আর্থিক হিসাব ড্যাশবোর্ড (শিক্ষার্থী আয়/ব্যয় ও অফিস আয়/ব্যয়)
+    // ৯.৭বি আর্থিক হিসাব ড্যাশবোর্ড (শিক্ষার্থী আয়/ব্যয়, অফিস আয়/ব্যয় ও পরিবহণ আয়/ব্যয়)
     if (canEditSlice("financialAccounts") && Array.isArray(changes.financialAccounts)) {
       const prevFin = await loadFinancialAccountsFromSupabase(client);
-      const nextFin = (changes.financialAccounts as Record<string, unknown>[]).filter(
-        (x) => x && typeof x === "object" && x.id && x.title
-      );
+      const prevById = new Map<string, Record<string, unknown>>();
+      for (const p of prevFin) {
+        if (p && p.id) prevById.set(String(p.id), p);
+      }
+      const nextFin: Record<string, unknown>[] = [];
+      for (const rawItem of changes.financialAccounts as Record<string, unknown>[]) {
+        if (!rawItem || typeof rawItem !== "object" || !rawItem.id || !rawItem.title) continue;
+        const item = { ...rawItem };
+        const prevItem = prevById.get(String(item.id));
+        const rawUrl = typeof item.voucherUrl === "string" ? item.voucherUrl.trim() : "";
+        if (rawUrl.startsWith("data:")) {
+          const uploaded = await uploadRecruitmentAssetToSupabase(rawUrl, "certificates", true);
+          if (uploaded.url) {
+            item.voucherUrl = uploaded.url;
+            item.voucherStoragePath = uploaded.storagePath || "";
+          }
+        } else if (!rawUrl) {
+          delete item.voucherStoragePath;
+        } else if (prevItem && prevItem.voucherUrl === rawUrl && typeof prevItem.voucherStoragePath === "string" && prevItem.voucherStoragePath) {
+          item.voucherStoragePath = prevItem.voucherStoragePath;
+        }
+        nextFin.push(item);
+      }
       if (!canDeleteSlice("financialAccounts")) {
         const nextIds = new Set(nextFin.map((x) => String(x.id)));
         for (const p of prevFin) {
@@ -1715,6 +1763,17 @@ export async function syncSlicesToSupabase(
             nextIds.add(String(p.id));
           }
         }
+      }
+      const keepPaths = new Set(
+        nextFin
+          .map((x) => (typeof x.voucherStoragePath === "string" ? x.voucherStoragePath : ""))
+          .filter(Boolean)
+      );
+      const removedVoucherPaths = prevFin
+        .map((p) => (p && typeof p.voucherStoragePath === "string" ? p.voucherStoragePath : ""))
+        .filter((sp) => sp && !keepPaths.has(sp));
+      if (removedVoucherPaths.length > 0) {
+        await deleteRecruitmentStorageFilesFromSupabase(removedVoucherPaths).catch(() => {});
       }
       await saveFinancialAccountsToSupabase(client, nextFin);
       touchedTables.push("office_docs");
@@ -2292,11 +2351,13 @@ export async function syncSlicesToSupabase(
       touchedTables.push("tasks");
     }
 
-    if (canDeleteSlice("expenses") && Array.isArray(removals.expenses) && removals.expenses.length) {
+    const hasExpRemovals = canDeleteSlice("expenses") && Array.isArray(removals.expenses) && removals.expenses.length > 0;
+    const hasExpChanges = canEditSlice("expenses") && Array.isArray(changes.expenses);
+    if (hasExpRemovals) {
       await deleteIdsInChunks(client, "expenses", removals.expenses);
       touchedTables.push("expenses");
     }
-    if (canEditSlice("expenses") && Array.isArray(changes.expenses)) {
+    if (hasExpChanges) {
       await upsertInChunks(
         client,
         "expenses",
@@ -2311,6 +2372,88 @@ export async function syncSlicesToSupabase(
         }))
       );
       touchedTables.push("expenses");
+    }
+    if (hasExpRemovals || hasExpChanges) {
+      const { data: existingEV } = await client
+        .from("office_docs")
+        .select("note")
+        .eq("id", "__office_expense_vouchers_v1__")
+        .maybeSingle();
+      let voucherById: Record<string, { url: string; name: string; mimeType: string; storagePath?: string }> = {};
+      if (existingEV && typeof existingEV.note === "string") {
+        try {
+          const parsed = JSON.parse(existingEV.note) as Record<string, unknown>;
+          if (parsed && typeof parsed === "object" && parsed.voucherById && typeof parsed.voucherById === "object") {
+            voucherById = parsed.voucherById as Record<string, { url: string; name: string; mimeType: string; storagePath?: string }>;
+          }
+        } catch {
+          voucherById = {};
+        }
+      }
+      let evDirty = false;
+      const removedStoragePaths: string[] = [];
+      if (hasExpRemovals) {
+        for (const remId of removals.expenses as unknown[]) {
+          const key = String(remId || "");
+          if (key && voucherById[key]) {
+            if (voucherById[key].storagePath) removedStoragePaths.push(String(voucherById[key].storagePath));
+            delete voucherById[key];
+            evDirty = true;
+          }
+        }
+      }
+      if (hasExpChanges) {
+        for (const row of changes.expenses as Record<string, unknown>[]) {
+          const eid = String(row.id || "");
+          if (!eid) continue;
+          const rawUrl = typeof row.voucherUrl === "string" ? row.voucherUrl.trim() : "";
+          const rawName = typeof row.voucherName === "string" ? row.voucherName.trim().slice(0, 140) : "";
+          const rawMime = typeof row.voucherMimeType === "string" ? row.voucherMimeType.trim().slice(0, 64) : "";
+          if (!rawUrl) {
+            if (row.voucherUrl !== undefined && voucherById[eid]) {
+              if (voucherById[eid].storagePath) removedStoragePaths.push(String(voucherById[eid].storagePath));
+              delete voucherById[eid];
+              evDirty = true;
+            }
+            continue;
+          }
+          // Skip if unchanged existing URL
+          if (voucherById[eid] && voucherById[eid].url === rawUrl && voucherById[eid].name === rawName) {
+            continue;
+          }
+          let storedUrl = rawUrl;
+          let storagePath = "";
+          if (rawUrl.startsWith("data:")) {
+            const uploaded = await uploadRecruitmentAssetToSupabase(rawUrl, "certificates", true);
+            if (uploaded.url) {
+              storedUrl = uploaded.url;
+              storagePath = uploaded.storagePath || "";
+            }
+          }
+          if (voucherById[eid]?.storagePath && voucherById[eid].storagePath !== storagePath) {
+            removedStoragePaths.push(String(voucherById[eid].storagePath));
+          }
+          voucherById[eid] = { url: storedUrl, name: rawName, mimeType: rawMime, ...(storagePath ? { storagePath } : {}) };
+          evDirty = true;
+        }
+      }
+      if (removedStoragePaths.length > 0) {
+        await deleteRecruitmentStorageFilesFromSupabase(removedStoragePaths).catch(() => {});
+      }
+      if (evDirty) {
+        await client.from("office_docs").upsert(
+          {
+            id: "__office_expense_vouchers_v1__",
+            title: "Office Expense Voucher Attachments",
+            category: "__system_expense_vouchers__",
+            doc_date: now.slice(0, 10),
+            note: JSON.stringify({ voucherById }),
+            updated_at: now,
+          },
+          { onConflict: "id" }
+        );
+        touchedTables.push("office_docs");
+      }
     }
 
     if (canDeleteSlice("officeDocs") && Array.isArray(removals.officeDocs) && removals.officeDocs.length) {
@@ -2335,7 +2478,8 @@ export async function syncSlicesToSupabase(
           s !== "__class_visibility_v1__" &&
           s !== "__seed_2026_full10_v1__" &&
           s !== "__office_staff_attendance_v1__" &&
-          s !== "__office_payroll_meta_v1__"
+          s !== "__office_payroll_meta_v1__" &&
+          s !== "__office_expense_vouchers_v1__"
         );
       });
       if (safeIds.length) {
@@ -2387,6 +2531,8 @@ export async function syncSlicesToSupabase(
             cat !== "__system_office_attendance__" &&
             id !== "__office_payroll_meta_v1__" &&
             cat !== "__system_payroll_meta__" &&
+            id !== "__office_expense_vouchers_v1__" &&
+            cat !== "__system_expense_vouchers__" &&
             !cat.startsWith("__system_") &&
             id !== "__audit_logs_v1__"
           );
