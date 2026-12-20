@@ -118,11 +118,14 @@ export default function StaffAccountsModule({
   employees = [],
   authToken = "",
   isDeveloper = false,
+  canViewPasswords = true,
   onBackToDeveloper,
   onAccountsChange,
+  onUpdateSession,
   toast,
 }) {
   const { lang, L } = useLang();
+  const safeAccounts = Array.isArray(accounts) ? accounts : [];
   const [form, setForm] = useState(EMPTY_FORM);
   const [editingId, setEditingId] = useState("");
   const [editingInitialPw, setEditingInitialPw] = useState("");
@@ -154,11 +157,15 @@ export default function StaffAccountsModule({
   const [masterBusy, setMasterBusy] = useState(false);
   const [confirmDelMaster, setConfirmDelMaster] = useState(false);
 
-  const loadMasterForDev = async () => {
-    if (!authToken || !isDeveloper) return false;
+  const canManageMaster = isDeveloper || canViewPasswords;
+
+  const loadMasterForDev = async (tokenOverride = "") => {
+    const activeToken = tokenOverride || authToken;
+    if (!activeToken || !canManageMaster) return false;
     try {
-      const res = await fetch("/api/developer/accounts", {
-        headers: { Authorization: "Bearer " + authToken },
+      const url = isDeveloper ? "/api/developer/accounts" : "/api/developer/master-account";
+      const res = await fetch(url, {
+        headers: { Authorization: "Bearer " + activeToken },
         cache: "no-store",
       });
       const json = await res.json().catch(() => ({}));
@@ -168,10 +175,11 @@ export default function StaffAccountsModule({
           setMasterEmailDraft(json.masterAccount.email || "");
           setMasterPwDraft(json.masterAccount.passwordPlain || "");
         }
-        if (Array.isArray(json.staffAccounts) && onAccountsChange) {
+        if (isDeveloper && Array.isArray(json.staffAccounts) && onAccountsChange) {
           onAccountsChange(json.staffAccounts);
+          return true;
         }
-        return true;
+        return false;
       }
     } catch {
       // ignore fallback to staff endpoint
@@ -188,7 +196,7 @@ export default function StaffAccountsModule({
           headers: { Authorization: "Bearer " + authToken },
           cache: "no-store",
         }).then(async (r) => ({ ok: r.ok, json: await r.json().catch(() => ({})) })).catch(() => ({ ok: false, json: {} })),
-        isDeveloper ? loadMasterForDev() : Promise.resolve(false),
+        canManageMaster ? loadMasterForDev() : Promise.resolve(false),
       ]);
       if (staffRes.ok && staffRes.json?.ok && Array.isArray(staffRes.json.accounts)) {
         if (onAccountsChange && !devOk) onAccountsChange(staffRes.json.accounts);
@@ -209,7 +217,7 @@ export default function StaffAccountsModule({
 
   useEffect(() => {
     refreshAccounts(false);
-  }, [authToken, isDeveloper]);
+  }, [authToken, isDeveloper, canViewPasswords]);
 
   const copyTextVal = (val, labelBn, labelEn) => {
     const s = String(val || "").trim();
@@ -223,7 +231,7 @@ export default function StaffAccountsModule({
 
   const saveMasterCreds = async (e) => {
     e.preventDefault();
-    if (!authToken || !isDeveloper) return;
+    if (!authToken || !canManageMaster) return;
     const cleanEmail = masterEmailDraft.trim().toLowerCase();
     if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(cleanEmail)) {
       toast && toast(L("সঠিক মাস্টার অ্যাডমিন ইমেইল (ইউজার আইডি) দিন", "Enter a valid Master Admin email (User ID)"), true);
@@ -253,8 +261,11 @@ export default function StaffAccountsModule({
         toast && toast(json.message || L("মাস্টার অ্যাডমিন তথ্য সংরক্ষণ করা যায়নি", "Failed to save Master Admin credentials"), true);
         return;
       }
+      if (onUpdateSession && (json.token || json.user)) {
+        onUpdateSession(json.token, json.user);
+      }
       setMasterEditing(false);
-      await loadMasterForDev();
+      await loadMasterForDev(json.token || "");
       toast && toast(L("মাস্টার অ্যাডমিন ইউজার আইডি ও পাসওয়ার্ড সংরক্ষিত হয়েছে", "Master Admin User ID & Password updated"));
     } catch {
       toast && toast(L("সার্ভারের সাথে সংযোগ ব্যর্থ হয়েছে", "Server connection failed"), true);
@@ -289,27 +300,27 @@ export default function StaffAccountsModule({
 
   const directoryOptions = useMemo(() => {
     const out = [];
-    (teachers || []).forEach((t) => {
+    (Array.isArray(teachers) ? teachers : []).forEach((t) => {
       if (!t || !t.name) return;
       out.push({
         key: "tch-" + t.id,
         group: L("শিক্ষক", "Teacher"),
-        name: t.nameBn || t.name || "",
-        designation: t.designation || "সহকারী শিক্ষক",
-        email: t.email || "",
-        phone: t.phone && t.phone !== "—" ? t.phone : "",
+        name: String(t.nameBn || t.name || ""),
+        designation: String(t.designation || "সহকারী শিক্ষক"),
+        email: String(t.email || ""),
+        phone: t.phone && t.phone !== "—" ? String(t.phone) : "",
         photo: safePhotoSrc(t.photo || ""),
       });
     });
-    (employees || []).forEach((e) => {
+    (Array.isArray(employees) ? employees : []).forEach((e) => {
       if (!e || !e.name) return;
       out.push({
         key: "emp-" + e.id,
         group: L("অফিস কর্মী", "Office Staff"),
-        name: e.nameBn || e.name || "",
-        designation: e.designation || "অফিস সহকারী",
-        email: e.email || "",
-        phone: e.phone && e.phone !== "—" ? e.phone : "",
+        name: String(e.nameBn || e.name || ""),
+        designation: String(e.designation || "অফিস সহকারী"),
+        email: String(e.email || ""),
+        phone: e.phone && e.phone !== "—" ? String(e.phone) : "",
         photo: safePhotoSrc(e.photo || ""),
       });
     });
@@ -326,7 +337,7 @@ export default function StaffAccountsModule({
 
   const startEdit = (acc) => {
     if (!acc) return;
-    const initPw = isDeveloper && acc.passwordPlain ? acc.passwordPlain : "";
+    const initPw = canViewPasswords && acc.passwordPlain ? acc.passwordPlain : "";
     setEditingId(acc.id);
     setEditingInitialPw(initPw);
     setForm({
@@ -340,7 +351,7 @@ export default function StaffAccountsModule({
       removePhoto: false,
       active: acc.active !== false,
       modulePermissions:
-        acc.modulePermissions && typeof acc.modulePermissions === "object"
+        acc.modulePermissions && typeof acc.modulePermissions === "object" && !Array.isArray(acc.modulePermissions)
           ? { ...acc.modulePermissions }
           : {},
     });
@@ -503,8 +514,8 @@ export default function StaffAccountsModule({
 
       const saved = json.account;
       const nextList = editingId
-        ? accounts.map((x) => (x.id === editingId ? saved : x))
-        : [saved, ...accounts];
+        ? safeAccounts.map((x) => (x.id === editingId ? saved : x))
+        : [saved, ...safeAccounts];
       if (onAccountsChange) onAccountsChange(nextList);
 
       toast &&
@@ -538,7 +549,7 @@ export default function StaffAccountsModule({
       });
       const json = await res.json().catch(() => ({}));
       if (res.ok && json.ok && json.account) {
-        const nextList = accounts.map((x) => (x.id === acc.id ? json.account : x));
+        const nextList = safeAccounts.map((x) => (x.id === acc.id ? json.account : x));
         if (onAccountsChange) onAccountsChange(nextList);
         toast &&
           toast(
@@ -566,7 +577,7 @@ export default function StaffAccountsModule({
       });
       const json = await res.json().catch(() => ({}));
       if (res.ok && json.ok) {
-        const nextList = accounts.filter((x) => x.id !== acc.id);
+        const nextList = safeAccounts.filter((x) => x.id !== acc.id);
         if (onAccountsChange) onAccountsChange(nextList);
         if (editingId === acc.id) resetForm();
         setConfirmDelId("");
@@ -581,12 +592,12 @@ export default function StaffAccountsModule({
     }
   };
 
-  const activeCount = accounts.filter((a) => a && a.active !== false).length;
-  const inactiveCount = accounts.length - activeCount;
+  const activeCount = safeAccounts.filter((a) => a && a.active !== false).length;
+  const inactiveCount = safeAccounts.length - activeCount;
 
   const filteredAccounts = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return (accounts || []).filter((acc) => {
+    return safeAccounts.filter((acc) => {
       if (!acc) return false;
       if (statusFilter === "active" && acc.active === false) return false;
       if (statusFilter === "inactive" && acc.active !== false) return false;
@@ -598,7 +609,7 @@ export default function StaffAccountsModule({
         String(acc.phone || "").toLowerCase().includes(q)
       );
     });
-  }, [accounts, search, statusFilter]);
+  }, [safeAccounts, search, statusFilter]);
 
   const previewPhoto = !form.removePhoto ? safePhotoSrc(form.photoDataUrl || form.photoUrl || "") : "";
 
@@ -624,7 +635,7 @@ export default function StaffAccountsModule({
         </button>
       </div>
 
-      {isDeveloper && (
+      {canManageMaster && (
         <div className="card" style={{ marginBottom: 18, borderTop: "4px solid #d97706" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 10 }}>
             <div>
@@ -727,7 +738,7 @@ export default function StaffAccountsModule({
               >
                 ✏ {masterAcc.configured ? L("ইউজার আইডি ও পাসওয়ার্ড এডিট করুন", "Edit User ID & Password") : L("+ অ্যাডমিন আইডি সেট করুন", "+ Set Admin ID")}
               </button>
-              {confirmDelMaster ? (
+              {isDeveloper && (confirmDelMaster ? (
                 <>
                   <span style={{ fontSize: 12.5, color: "var(--danger)", fontWeight: 700 }}>
                     {L("অ্যাডমিন লগইন মুছে ফেলবেন?", "Delete Admin login?")}
@@ -748,7 +759,7 @@ export default function StaffAccountsModule({
                 >
                   🗑 {L("অ্যাডমিন আইডি ডিলিট / রিসেট", "Delete / Reset Admin ID")}
                 </button>
-              )}
+              ))}
             </div>
           )}
         </div>
@@ -756,7 +767,7 @@ export default function StaffAccountsModule({
 
       <div className="kpis" style={{ marginBottom: 16 }}>
         <div className="kpi">
-          <b>{fmtNum(accounts.length, lang)}</b>
+          <b>{fmtNum(safeAccounts.length, lang)}</b>
           <span>{L("মোট তৈরি আইডি", "Total Staff IDs")}</span>
         </div>
         <div className="kpi">
@@ -1178,7 +1189,7 @@ export default function StaffAccountsModule({
         <div className="toolbar" style={{ marginBottom: 12 }}>
           <h3 style={{ margin: 0 }}>{L("তৈরিকৃত শিক্ষক ও কর্মচারী আইডি তালিকা", "Created Teacher & Staff IDs")}</h3>
           <span className="sp"></span>
-          {isDeveloper && (
+          {canViewPasswords && (
             <button
               type="button"
               className="mini-btn"
@@ -1225,7 +1236,7 @@ export default function StaffAccountsModule({
                   <th>{L("নাম ও ছবি", "Name & Photo")}</th>
                   <th>{L("পদবী", "Designation")}</th>
                   <th>{L("ইমেইল (ইউজার আইডি)", "Email (User ID)")}</th>
-                  {isDeveloper && <th>{L("পাসওয়ার্ড", "Password")}</th>}
+                  {canViewPasswords && <th>{L("পাসওয়ার্ড", "Password")}</th>}
                   <th>{L("মোবাইল নাম্বার", "Mobile Number")}</th>
                   <th>{L("অ্যাক্সেস অনুমতি", "Access Permissions")}</th>
                   <th>{L("অবস্থা", "Status")}</th>
@@ -1241,10 +1252,10 @@ export default function StaffAccountsModule({
                     .trim()
                     .slice(0, 2);
                   const permMap =
-                    acc.modulePermissions && typeof acc.modulePermissions === "object"
+                    acc.modulePermissions && typeof acc.modulePermissions === "object" && !Array.isArray(acc.modulePermissions)
                       ? acc.modulePermissions
                       : {};
-                  const permEntries = Object.entries(permMap).filter(([mid, lvl]) => Boolean(mid && lvl));
+                  const permEntries = Object.entries(permMap).filter(([mid, lvl]) => Boolean(mid) && typeof lvl === "string" && Boolean(lvl));
                   return (
                     <tr key={acc.id}>
                       <td>
@@ -1297,7 +1308,7 @@ export default function StaffAccountsModule({
                           </button>
                         </div>
                       </td>
-                      {isDeveloper && (() => {
+                      {canViewPasswords && (() => {
                         const isRowPwShown =
                           revealedPwMap[acc.id] !== undefined
                             ? Boolean(revealedPwMap[acc.id])
@@ -1306,7 +1317,7 @@ export default function StaffAccountsModule({
                           <td>
                             <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
                               <code style={{ fontSize: "13px", fontWeight: 600 }}>
-                                {acc.passwordPlain
+                                {acc.passwordPlain && typeof acc.passwordPlain === "string"
                                   ? (isRowPwShown ? acc.passwordPlain : "••••••")
                                   : L("এডিট করে দেখুন/সেট করুন", "Edit to set")}
                               </code>
@@ -1411,7 +1422,7 @@ export default function StaffAccountsModule({
                           <span className="pill pill-bad">{L("নিষ্ক্রিয়", "Inactive")}</span>
                         )}
                       </td>
-                      <td>{acc.createdAt ? fmtDate(acc.createdAt.slice(0, 10), lang) : "—"}</td>
+                      <td>{acc.createdAt ? fmtDate(String(acc.createdAt).slice(0, 10), lang) : "—"}</td>
                       <td>
                         <div className="row-actions">
                           <EditHistoryBadge

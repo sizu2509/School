@@ -1680,7 +1680,7 @@ function sanitizeStaffAccountForCaller(
   sessionSecret: string
 ) {
   const base = sanitizeStaffAccount(acc);
-  if (caller && caller.role === "developer") {
+  if (caller && isMasterAdminUser(caller) && sessionSecret) {
     return {
       ...base,
       passwordPlain: decryptStudentPassword(acc.encPassword, sessionSecret),
@@ -1750,6 +1750,10 @@ function signToken(user: AuthUser, secret: string): string {
   const revokedBefore =
     user.via === "staff"
       ? revokedStaffBefore.get(String(user.id || "").trim().toLowerCase()) || 0
+      : user.role === "master"
+      ? revokedMasterBefore
+      : user.role === "developer"
+      ? revokedDeveloperBefore
       : 0;
   const now = Math.max(Date.now(), revokedBefore + 1);
   const payload: TokenPayload = {
@@ -4012,8 +4016,7 @@ export function createApiApp(): express.Express {
         localStore.paymentHistory,
         feePaymentsAll as unknown as Record<string, unknown>[]
       );
-      const staffSecret =
-        isMasterUser && u.role === "developer" ? await resolveSessionSecret() : "";
+      const staffSecret = isMasterUser ? await resolveSessionSecret() : "";
       const staffAccounts = isMasterUser
         ? (await resolveStaffAccounts()).map((acc) =>
             sanitizeStaffAccountForCaller(acc, u, staffSecret)
@@ -5838,8 +5841,9 @@ export function createApiApp(): express.Express {
       }
       const [list, sessionSecret] = await Promise.all([
         resolveStaffAccounts(),
-        u.role === "developer" ? resolveSessionSecret() : Promise.resolve(""),
+        resolveSessionSecret(),
       ]);
+      res.setHeader("Cache-Control", "no-store");
       return res.json({
         ok: true,
         accounts: list.map((acc) => sanitizeStaffAccountForCaller(acc, u, sessionSecret)),
@@ -6105,7 +6109,7 @@ export function createApiApp(): express.Express {
       revokedStaffBefore.set(existing.email.trim().toLowerCase(), nowRevoke);
       revokedStaffBefore.set(nextEmail, nowRevoke);
     }
-    const respSecret = u.role === "developer" ? await resolveSessionSecret() : "";
+    const respSecret = isMasterAdminUser(u) ? await resolveSessionSecret() : "";
     await queueAuditMutation(async () => {
       const logId = `aud-stf-${Date.now()}-${crypto.randomUUID().slice(0, 6)}`;
       const archive = readStaffArchiveMap();
@@ -6220,6 +6224,208 @@ export function createApiApp(): express.Express {
   );
 
   // ============================================================
+  // শিক্ষক ও কর্মচারীর নিজস্ব পাসওয়ার্ড দেখা ও পরিবর্তন (Staff Self-Service)
+  // ============================================================
+
+  app.get(
+    "/api/staff/me/password",
+    requireAuth,
+    async (req: AuthedRequest, res: Response) => {
+      const u = req.authUser!;
+      if (u.role === "student" || u.via !== "staff") {
+        return res.status(403).json({
+          ok: false,
+          message: "এই সুবিধাটি শুধু শিক্ষক ও কর্মচারী আইডির জন্য।",
+        });
+      }
+      const staffEmail = String(u.id || "").trim().toLowerCase();
+      const [curList, sessionSecret] = await Promise.all([
+        resolveStaffAccounts(),
+        resolveSessionSecret(),
+      ]);
+      const matched = curList.find(
+        (acc) => acc && acc.email && acc.email.trim().toLowerCase() === staffEmail
+      );
+      if (!matched) {
+        return res.status(404).json({
+          ok: false,
+          message: "আপনার শিক্ষক/কর্মচারী আইডিটি পাওয়া যায়নি।",
+        });
+      }
+      if (matched.active === false) {
+        return res.status(403).json({
+          ok: false,
+          message: "এই আইডিটি বর্তমানে নিষ্ক্রিয় করা হয়েছে।",
+        });
+      }
+      res.setHeader("Cache-Control", "no-store");
+      return res.json({
+        ok: true,
+        email: matched.email,
+        name: matched.name,
+        designation: matched.designation,
+        passwordPlain: decryptStudentPassword(matched.encPassword, sessionSecret),
+        updatedAt: matched.updatedAt || "",
+      });
+    }
+  );
+
+  const handleStaffSelfPasswordChange = async (req: AuthedRequest, res: Response) => {
+    const u = req.authUser!;
+    if (await rejectIfSiteLocked(req, res, u)) return;
+    if (u.role === "student" || u.via !== "staff") {
+      return res.status(403).json({
+        ok: false,
+        message: "এই সুবিধাটি শুধু শিক্ষক ও কর্মচারী আইডির জন্য।",
+      });
+    }
+    const b = (req.body || {}) as Record<string, unknown>;
+    const currentPassword = typeof b.currentPassword === "string" ? b.currentPassword : "";
+    const newPassword = typeof b.newPassword === "string" ? b.newPassword : "";
+    const confirmPassword =
+      typeof b.confirmPassword === "string" ? b.confirmPassword : newPassword;
+
+    if (!currentPassword) {
+      return res.status(400).json({
+        ok: false,
+        message: "বর্তমান পাসওয়ার্ড লিখুন।",
+      });
+    }
+    if (newPassword.length < 6 || newPassword.length > 128) {
+      return res.status(400).json({
+        ok: false,
+        message: "নতুন পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের (সর্বোচ্চ ১২৮ অক্ষর) হতে হবে।",
+      });
+    }
+    if (newPassword !== confirmPassword) {
+      return res.status(400).json({
+        ok: false,
+        message: "নতুন পাসওয়ার্ড ও নিশ্চিতকরণ পাসওয়ার্ড মিলছে না।",
+      });
+    }
+
+    const staffEmail = String(u.id || "").trim().toLowerCase();
+    const curList = await resolveStaffAccounts();
+    const matched = curList.find(
+      (acc) => acc && acc.email && acc.email.trim().toLowerCase() === staffEmail
+    );
+    if (!matched) {
+      return res.status(404).json({
+        ok: false,
+        message: "আপনার শিক্ষক/কর্মচারী আইডিটি পাওয়া যায়নি।",
+      });
+    }
+    if (matched.active === false) {
+      return res.status(403).json({
+        ok: false,
+        message: "এই আইডিটি বর্তমানে নিষ্ক্রিয় করা হয়েছে।",
+      });
+    }
+    if (
+      !matched.salt ||
+      !matched.hash ||
+      !verifyScryptPassword(currentPassword, matched.salt, matched.hash)
+    ) {
+      return res.status(401).json({
+        ok: false,
+        message: "বর্তমান পাসওয়ার্ডটি সঠিক নয়।",
+      });
+    }
+
+    const [{ salt, hash }, sessionSecret] = await Promise.all([
+      hashPasswordAsync(newPassword),
+      resolveSessionSecret(),
+    ]);
+    const nowIso = new Date().toISOString();
+    const updated: StaffAuthAccount = {
+      ...matched,
+      salt,
+      hash,
+      encPassword: encryptStudentPassword(newPassword, sessionSecret),
+      updatedAt: nowIso,
+    };
+    const nextList = curList.map((x) => (x.id === matched.id ? updated : x));
+    const saved = await persistStaffAccounts(nextList);
+    if (!saved) {
+      return res.status(500).json({
+        ok: false,
+        message: "নতুন পাসওয়ার্ড সংরক্ষণ করা যায়নি। অনুগ্রহ করে আবার চেষ্টা করুন।",
+      });
+    }
+
+    revokedStaffBefore.set(staffEmail, Date.now());
+    await queueAuditMutation(async () => {
+      const logId = `aud-stf-pw-${Date.now()}-${crypto.randomUUID().slice(0, 6)}`;
+      const curLogs = await resolveAuditLogs();
+      const entry = sanitizeAuditLogEntry({
+        id: logId,
+        kind: "edit",
+        moduleId: "staff-ids",
+        collectionKey: "staffAccounts",
+        recordId: updated.id,
+        recordLabel: `${updated.name} (${updated.email})`,
+        summary: "Staff user changed own password",
+        changedFields: [
+          {
+            field: "password",
+            label: "Password",
+            before: "••••••",
+            after: "•••••• (Changed by user)",
+          },
+        ],
+        beforeData: sanitizeStaffAccount(matched),
+        afterData: sanitizeStaffAccount(updated),
+        actorId: u.id,
+        actorRole: u.role,
+        actorName: updated.name || u.name || u.id,
+        timestamp: nowIso,
+        status: "pending",
+      });
+      if (entry) {
+        await persistAuditLogs([entry, ...curLogs]);
+      }
+    });
+
+    const modulePermissions = sanitizeModulePermissions(updated.modulePermissions);
+    const freshUser: AuthUser = {
+      id: updated.email,
+      role: "admin",
+      year: u.year,
+      name: updated.name,
+      designation: updated.designation,
+      phone: updated.phone,
+      photoUrl: updated.photoUrl || "",
+      isSuper: false,
+      isMasterAdmin: false,
+      allowedModules: Object.keys(modulePermissions),
+      modulePermissions,
+      via: "staff",
+    };
+    const token = signToken(freshUser, sessionSecret);
+
+    broadcastSchoolUpdate("staff-accounts", ["office_docs"]);
+    res.setHeader("Cache-Control", "no-store");
+    return res.json({
+      ok: true,
+      passwordPlain: newPassword,
+      updatedAt: nowIso,
+      token,
+      user: freshUser,
+    });
+  };
+
+  app.patch(
+    "/api/staff/me/password",
+    requireAuth,
+    handleStaffSelfPasswordChange
+  );
+  app.put(
+    "/api/staff/me/password",
+    requireAuth,
+    handleStaffSelfPasswordChange
+  );
+
+  // ============================================================
   // DEVELOPER PANEL — ALL ACCOUNTS CONTROL (Developer Only)
   // ============================================================
 
@@ -6299,12 +6505,48 @@ export function createApiApp(): express.Express {
     }
   );
 
+  app.get(
+    "/api/developer/master-account",
+    requireAuth,
+    async (req: AuthedRequest, res: Response) => {
+      const u = req.authUser!;
+      if (!isMasterAdminUser(u)) {
+        return res.status(403).json({
+          ok: false,
+          message: "এই তথ্য দেখার অনুমতি শুধু মাস্টার অ্যাডমিন ও ডেভেলপারের আছে।",
+        });
+      }
+      const envMasterPw = getEnvMasterPassword();
+      const [resolvedMaster, sessionSecret, vault] = await Promise.all([
+        resolveClaimedMaster(),
+        resolveSessionSecret(),
+        resolveCredentialVault(),
+      ]);
+      const masterStore = readAuthStore();
+      const activeMasterEmail = resolvedMaster?.email || MASTER_ADMIN_EMAIL;
+      const masterPasswordPlain =
+        envMasterPw || decryptStudentPassword(vault.masterEncPassword, sessionSecret);
+      res.setHeader("Cache-Control", "no-store");
+      return res.json({
+        ok: true,
+        masterAccount: {
+          email: activeMasterEmail,
+          passwordPlain: masterPasswordPlain,
+          configured: Boolean(envMasterPw || resolvedMaster),
+          envManaged: Boolean(envMasterPw),
+          updatedAt: typeof masterStore.updatedAt === "string" ? masterStore.updatedAt : "",
+        },
+      });
+    }
+  );
+
   const handleSaveMasterAccount = async (req: AuthedRequest, res: Response) => {
     const u = req.authUser!;
-    if (u.role !== "developer") {
+    if (await rejectIfSiteLocked(req, res, u)) return;
+    if (!isMasterAdminUser(u)) {
       return res.status(403).json({
         ok: false,
-        message: "এই পরিবর্তনের অনুমতি শুধুমাত্র ডেভেলপারের আছে।",
+        message: "এই পরিবর্তনের অনুমতি শুধু মাস্টার অ্যাডমিন ও ডেভেলপারের আছে।",
       });
     }
     if (getEnvMasterPassword()) {
@@ -6333,7 +6575,8 @@ export function createApiApp(): express.Express {
     }
 
     const activeDev = await resolveClaimedDeveloper();
-    const activeDevEmail = getEnvDeveloperEmail() || activeDev?.email || u.id;
+    const activeDevEmail =
+      getEnvDeveloperEmail() || activeDev?.email || (u.role === "developer" ? u.id : "");
     if (activeDevEmail && nextEmail === activeDevEmail.toLowerCase()) {
       return res.status(409).json({
         ok: false,
@@ -6399,11 +6642,27 @@ export function createApiApp(): express.Express {
     }
     revokedMasterBefore = Date.now();
     const vault = await resolveCredentialVault();
+    let freshToken: string | undefined;
+    let freshUser: AuthUser | undefined;
+    if (u.role === "master") {
+      freshUser = {
+        id: nextEmail,
+        role: "master",
+        year: u.year || "২০২৬",
+        isSuper: true,
+        isMasterAdmin: true,
+        allowedModules: ALL_MODULES,
+        via: "master",
+      };
+      freshToken = signToken(freshUser, sessionSecret);
+    }
+    res.setHeader("Cache-Control", "no-store");
     return res.json({
       ok: true,
       email: nextEmail,
       passwordPlain: decryptStudentPassword(vault.masterEncPassword, sessionSecret),
       updatedAt,
+      ...(freshToken ? { token: freshToken, user: freshUser } : {}),
     });
   };
 

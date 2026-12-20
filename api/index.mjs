@@ -1112,6 +1112,7 @@ async function loadFullSnapshot(includeOfficeSensitive) {
     }
     const attendance = {};
     const attendanceTimes = {};
+    const attendanceLeaveTimes = {};
     for (const r of attRes.rows) {
       const dt = String(r.att_date || "");
       const cls = String(r.cls || "");
@@ -1122,7 +1123,16 @@ async function loadFullSnapshot(includeOfficeSensitive) {
       if (!attendance[key]) attendance[key] = {};
       attendance[key][sid] = st;
       if (r.scan_time) {
-        attendanceTimes[`${dt}|${sid}`] = String(r.scan_time);
+        const rawCombined = String(r.scan_time);
+        const markerIdx = rawCombined.indexOf("||LEAVE:");
+        if (markerIdx >= 0) {
+          const scanPart = rawCombined.slice(0, markerIdx);
+          const leavePart = rawCombined.slice(markerIdx + 8);
+          if (scanPart) attendanceTimes[`${dt}|${sid}`] = scanPart;
+          if (leavePart) attendanceLeaveTimes[`${dt}|${sid}`] = leavePart;
+        } else {
+          attendanceTimes[`${dt}|${sid}`] = rawCombined;
+        }
       }
     }
     const results = {};
@@ -1139,6 +1149,56 @@ async function loadFullSnapshot(includeOfficeSensitive) {
       if (dt && eid) {
         if (!officeAttendance[dt]) officeAttendance[dt] = {};
         officeAttendance[dt][eid] = String(r.status || "P");
+      }
+    }
+    let officeAttendanceTimes = {};
+    let officeAttendanceLeaveTimes = {};
+    const officeAttDocRow = includeOfficeSensitive ? docsRes.rows.find((r) => String(r.id || "") === "__office_staff_attendance_v1__") : null;
+    if (officeAttDocRow && officeAttDocRow.note) {
+      try {
+        const parsed = JSON.parse(String(officeAttDocRow.note || "{}"));
+        if (parsed && typeof parsed === "object") {
+          const docAtt = parsed.officeAttendance && typeof parsed.officeAttendance === "object" ? parsed.officeAttendance : {};
+          for (const [dt, m] of Object.entries(docAtt)) {
+            if (!m || typeof m !== "object") continue;
+            officeAttendance[dt] = { ...officeAttendance[dt] || {}, ...m };
+          }
+          if (parsed.officeAttendanceTimes && typeof parsed.officeAttendanceTimes === "object") {
+            officeAttendanceTimes = parsed.officeAttendanceTimes;
+          }
+          if (parsed.officeAttendanceLeaveTimes && typeof parsed.officeAttendanceLeaveTimes === "object") {
+            officeAttendanceLeaveTimes = parsed.officeAttendanceLeaveTimes;
+          }
+        }
+      } catch {
+      }
+    }
+    let salaryAdvances = [];
+    let payrollMetaById = {};
+    const payrollMetaDocRow = includeOfficeSensitive ? docsRes.rows.find((r) => String(r.id || "") === "__office_payroll_meta_v1__") : null;
+    if (payrollMetaDocRow && payrollMetaDocRow.note) {
+      try {
+        const parsed = JSON.parse(String(payrollMetaDocRow.note || "{}"));
+        if (parsed && typeof parsed === "object") {
+          if (Array.isArray(parsed.salaryAdvances)) {
+            salaryAdvances = parsed.salaryAdvances;
+          }
+          if (parsed.payrollMetaById && typeof parsed.payrollMetaById === "object") {
+            payrollMetaById = parsed.payrollMetaById;
+          }
+        }
+      } catch {
+      }
+    }
+    let expenseVoucherById = {};
+    const expVoucherDocRow = includeOfficeSensitive ? docsRes.rows.find((r) => String(r.id || "") === "__office_expense_vouchers_v1__") : null;
+    if (expVoucherDocRow && expVoucherDocRow.note) {
+      try {
+        const parsed = JSON.parse(String(expVoucherDocRow.note || "{}"));
+        if (parsed && typeof parsed === "object" && parsed.voucherById && typeof parsed.voucherById === "object") {
+          expenseVoucherById = parsed.voucherById;
+        }
+      } catch {
       }
     }
     const rawTeacherRows = await fetchAllRows(client, "teachers", "*", "id").catch(() => ({ rows: [], error: null }));
@@ -1279,6 +1339,7 @@ async function loadFullSnapshot(includeOfficeSensitive) {
         ),
         attendance,
         attendanceTimes,
+        attendanceLeaveTimes,
         results,
         loans: loansRes.rows.map((r) => ({
           id: String(r.id || ""),
@@ -1321,6 +1382,8 @@ async function loadFullSnapshot(includeOfficeSensitive) {
           status: String(r.status || "\u09B8\u0995\u09CD\u09B0\u09BF\u09AF\u09BC")
         })),
         officeAttendance,
+        officeAttendanceTimes,
+        officeAttendanceLeaveTimes,
         leaves: leavesRes.rows.map((r) => ({
           id: String(r.id || ""),
           empId: String(r.emp_id || ""),
@@ -1330,14 +1393,20 @@ async function loadFullSnapshot(includeOfficeSensitive) {
           reason: String(r.reason || ""),
           status: String(r.status || "pending")
         })),
-        payroll: payrollRes.rows.map((r) => ({
-          id: String(r.id || ""),
-          empId: String(r.emp_id || ""),
-          month: String(r.month || ""),
-          basic: Number(r.basic || 0),
-          allowance: Number(r.allowance || 0),
-          deduction: Number(r.deduction || 0)
-        })),
+        payroll: payrollRes.rows.map((r) => {
+          const pid = String(r.id || "");
+          const meta = payrollMetaById[pid] || {};
+          return {
+            ...meta,
+            id: pid,
+            empId: String(r.emp_id || ""),
+            month: String(r.month || ""),
+            basic: Number(r.basic || 0),
+            allowance: Number(r.allowance || 0),
+            deduction: Number(r.deduction || 0)
+          };
+        }),
+        salaryAdvances,
         tasks: tasksRes.rows.map((r) => ({
           id: String(r.id || ""),
           title: String(r.title || ""),
@@ -1346,19 +1415,28 @@ async function loadFullSnapshot(includeOfficeSensitive) {
           priority: String(r.priority || "\u09AE\u09BE\u099D\u09BE\u09B0\u09BF"),
           status: String(r.status || "\u099A\u09B2\u09AE\u09BE\u09A8")
         })),
-        expenses: expensesRes.rows.map((r) => ({
-          id: String(r.id || ""),
-          title: String(r.title || ""),
-          category: String(r.category || ""),
-          amount: Number(r.amount || 0),
-          date: String(r.exp_date || ""),
-          note: String(r.note || "")
-        })),
+        expenses: expensesRes.rows.map((r) => {
+          const eid = String(r.id || "");
+          const vMeta = expenseVoucherById[eid];
+          return {
+            id: eid,
+            title: String(r.title || ""),
+            category: String(r.category || ""),
+            amount: Number(r.amount || 0),
+            date: String(r.exp_date || ""),
+            note: String(r.note || ""),
+            ...vMeta && vMeta.url ? {
+              voucherUrl: String(vMeta.url || ""),
+              voucherName: String(vMeta.name || ""),
+              voucherMimeType: String(vMeta.mimeType || "")
+            } : {}
+          };
+        }),
         officeDocs: docsRes.rows.filter(
           (r) => {
             const id = String(r.id || "");
             const cat = String(r.category || "");
-            return id !== "__master_auth_v1__" && cat !== "__system_auth__" && id !== "__teacher_profiles_v1__" && cat !== "__system_teacher_meta__" && id !== "__class_routine_v1__" && cat !== "__system_routine__" && id !== "__exam_seat_plans_v1__" && cat !== "__system_exam_seat_plans__" && id !== "__question_bank_v1__" && cat !== "__system_question_bank__" && id !== "__school_circulars_v1__" && cat !== "__system_circulars__" && id !== "__school_homework_v1__" && cat !== "__system_homework__" && id !== "__school_achievements_v1__" && cat !== "__system_achievements__" && id !== "__admission_details_v1__" && cat !== "__system_admission_details__" && id !== "__student_auth_v1__" && cat !== "__system_student_auth__" && id !== "__student_fee_payments_v1__" && cat !== "__system_student_fee_payments__" && id !== "__school_recruitment_v1__" && cat !== "__system_recruitment__" && id !== "__staff_auth_v1__" && cat !== "__system_staff_auth__" && id !== "__school_years_v1__" && cat !== "__system_years__" && id !== "__school_financial_accounts_v1__" && cat !== "__system_financial_accounts__" && id !== "__developer_profile_v1__" && cat !== "__system_developer_profile__" && id !== "__leadership_profiles_v1__" && cat !== "__system_leadership_profiles__" && id !== "__site_branding_v1__" && cat !== "__system_site_branding__" && id !== "__class_visibility_v1__" && cat !== "__system_class_visibility__" && id !== "__seed_2026_full10_v1__" && cat !== "__system_seed__";
+            return id !== "__master_auth_v1__" && cat !== "__system_auth__" && id !== "__teacher_profiles_v1__" && cat !== "__system_teacher_meta__" && id !== "__class_routine_v1__" && cat !== "__system_routine__" && id !== "__exam_seat_plans_v1__" && cat !== "__system_exam_seat_plans__" && id !== "__question_bank_v1__" && cat !== "__system_question_bank__" && id !== "__school_circulars_v1__" && cat !== "__system_circulars__" && id !== "__school_homework_v1__" && cat !== "__system_homework__" && id !== "__school_achievements_v1__" && cat !== "__system_achievements__" && id !== "__admission_details_v1__" && cat !== "__system_admission_details__" && id !== "__student_auth_v1__" && cat !== "__system_student_auth__" && id !== "__student_fee_payments_v1__" && cat !== "__system_student_fee_payments__" && id !== "__school_recruitment_v1__" && cat !== "__system_recruitment__" && id !== "__staff_auth_v1__" && cat !== "__system_staff_auth__" && id !== "__school_years_v1__" && cat !== "__system_years__" && id !== "__school_financial_accounts_v1__" && cat !== "__system_financial_accounts__" && id !== "__developer_profile_v1__" && cat !== "__system_developer_profile__" && id !== "__leadership_profiles_v1__" && cat !== "__system_leadership_profiles__" && id !== "__site_branding_v1__" && cat !== "__system_site_branding__" && id !== "__class_visibility_v1__" && cat !== "__system_class_visibility__" && id !== "__seed_2026_full10_v1__" && cat !== "__system_seed__" && id !== "__office_staff_attendance_v1__" && cat !== "__system_office_attendance__" && id !== "__office_payroll_meta_v1__" && cat !== "__system_payroll_meta__" && id !== "__office_expense_vouchers_v1__" && cat !== "__system_expense_vouchers__" && !cat.startsWith("__system_") && id !== "__audit_logs_v1__";
           }
         ).map((r) => ({
           id: String(r.id || ""),
@@ -1879,9 +1957,29 @@ async function syncSlicesToSupabase(changes, removals, options) {
     }
     if (canEditSlice("financialAccounts") && Array.isArray(changes.financialAccounts)) {
       const prevFin = await loadFinancialAccountsFromSupabase(client);
-      const nextFin = changes.financialAccounts.filter(
-        (x) => x && typeof x === "object" && x.id && x.title
-      );
+      const prevById = /* @__PURE__ */ new Map();
+      for (const p of prevFin) {
+        if (p && p.id) prevById.set(String(p.id), p);
+      }
+      const nextFin = [];
+      for (const rawItem of changes.financialAccounts) {
+        if (!rawItem || typeof rawItem !== "object" || !rawItem.id || !rawItem.title) continue;
+        const item = { ...rawItem };
+        const prevItem = prevById.get(String(item.id));
+        const rawUrl = typeof item.voucherUrl === "string" ? item.voucherUrl.trim() : "";
+        if (rawUrl.startsWith("data:")) {
+          const uploaded = await uploadRecruitmentAssetToSupabase(rawUrl, "certificates", true);
+          if (uploaded.url) {
+            item.voucherUrl = uploaded.url;
+            item.voucherStoragePath = uploaded.storagePath || "";
+          }
+        } else if (!rawUrl) {
+          delete item.voucherStoragePath;
+        } else if (prevItem && prevItem.voucherUrl === rawUrl && typeof prevItem.voucherStoragePath === "string" && prevItem.voucherStoragePath) {
+          item.voucherStoragePath = prevItem.voucherStoragePath;
+        }
+        nextFin.push(item);
+      }
       if (!canDeleteSlice("financialAccounts")) {
         const nextIds = new Set(nextFin.map((x) => String(x.id)));
         for (const p of prevFin) {
@@ -1890,6 +1988,14 @@ async function syncSlicesToSupabase(changes, removals, options) {
             nextIds.add(String(p.id));
           }
         }
+      }
+      const keepPaths = new Set(
+        nextFin.map((x) => typeof x.voucherStoragePath === "string" ? x.voucherStoragePath : "").filter(Boolean)
+      );
+      const removedVoucherPaths = prevFin.map((p) => p && typeof p.voucherStoragePath === "string" ? p.voucherStoragePath : "").filter((sp) => sp && !keepPaths.has(sp));
+      if (removedVoucherPaths.length > 0) {
+        await deleteRecruitmentStorageFilesFromSupabase(removedVoucherPaths).catch(() => {
+        });
       }
       await saveFinancialAccountsToSupabase(client, nextFin);
       touchedTables.push("office_docs");
@@ -2015,6 +2121,7 @@ async function syncSlicesToSupabase(changes, removals, options) {
     if (changes.attendance && typeof changes.attendance === "object") {
       const attObj = changes.attendance;
       const timesObj = changes.attendanceTimes && typeof changes.attendanceTimes === "object" ? changes.attendanceTimes : {};
+      const leavesObj = changes.attendanceLeaveTimes && typeof changes.attendanceLeaveTimes === "object" ? changes.attendanceLeaveTimes : {};
       const attRows = [];
       for (const [attKey, stuMap] of Object.entries(attObj)) {
         const sep = attKey.indexOf("|");
@@ -2022,13 +2129,16 @@ async function syncSlicesToSupabase(changes, removals, options) {
         const attDate = attKey.slice(0, sep);
         const cls = attKey.slice(sep + 1);
         for (const [sid, status] of Object.entries(stuMap)) {
+          const rawScan = String(timesObj[`${attDate}|${sid}`] || "");
+          const rawLeave = String(leavesObj[`${attDate}|${sid}`] || "");
+          const packedScanTime = rawLeave ? `${rawScan}||LEAVE:${rawLeave}` : rawScan;
           attRows.push({
             id: `${attDate}|${sid}`,
             att_date: attDate,
             cls,
             student_id: sid,
             status: String(status || "P"),
-            scan_time: String(timesObj[`${attDate}|${sid}`] || ""),
+            scan_time: packedScanTime,
             updated_at: now
           });
         }
@@ -2203,12 +2313,19 @@ async function syncSlicesToSupabase(changes, removals, options) {
       );
       touchedTables.push("employees");
     }
-    if (canEditSlice("officeAttendance") && changes.officeAttendance && typeof changes.officeAttendance === "object") {
-      const oa = changes.officeAttendance;
+    if (canEditSlice("officeAttendance") && (changes.officeAttendance && typeof changes.officeAttendance === "object" || changes.officeAttendanceTimes && typeof changes.officeAttendanceTimes === "object" || changes.officeAttendanceLeaveTimes && typeof changes.officeAttendanceLeaveTimes === "object")) {
+      const oa = changes.officeAttendance && typeof changes.officeAttendance === "object" ? changes.officeAttendance : {};
+      const validEmpIds = /* @__PURE__ */ new Set();
+      const empIdRes = await fetchAllRows(client, "employees", "id", "id").catch(() => ({ rows: [] }));
+      for (const er of empIdRes.rows) {
+        const eid = String(er.id || "").trim();
+        if (eid) validEmpIds.add(eid);
+      }
       const rows = [];
       for (const [dt, empMap] of Object.entries(oa)) {
         if (!empMap || typeof empMap !== "object") continue;
         for (const [eid, st] of Object.entries(empMap)) {
+          if (!validEmpIds.has(eid)) continue;
           rows.push({
             id: `${dt}|${eid}`,
             att_date: dt,
@@ -2218,8 +2335,55 @@ async function syncSlicesToSupabase(changes, removals, options) {
           });
         }
       }
-      await upsertInChunks(client, "office_attendance", rows);
-      touchedTables.push("office_attendance");
+      if (rows.length > 0) {
+        await upsertInChunks(client, "office_attendance", rows);
+        touchedTables.push("office_attendance");
+      }
+      const { data: existingDoc } = await client.from("office_docs").select("note").eq("id", "__office_staff_attendance_v1__").maybeSingle();
+      let mergedDoc = {
+        officeAttendance: {},
+        officeAttendanceTimes: {},
+        officeAttendanceLeaveTimes: {}
+      };
+      if (existingDoc && typeof existingDoc.note === "string") {
+        try {
+          const parsed = JSON.parse(existingDoc.note);
+          if (parsed && typeof parsed === "object") {
+            if (parsed.officeAttendance && typeof parsed.officeAttendance === "object") {
+              mergedDoc.officeAttendance = parsed.officeAttendance;
+            }
+            if (parsed.officeAttendanceTimes && typeof parsed.officeAttendanceTimes === "object") {
+              mergedDoc.officeAttendanceTimes = parsed.officeAttendanceTimes;
+            }
+            if (parsed.officeAttendanceLeaveTimes && typeof parsed.officeAttendanceLeaveTimes === "object") {
+              mergedDoc.officeAttendanceLeaveTimes = parsed.officeAttendanceLeaveTimes;
+            }
+          }
+        } catch {
+        }
+      }
+      for (const [dt, m] of Object.entries(oa)) {
+        if (!m || typeof m !== "object") continue;
+        mergedDoc.officeAttendance[dt] = { ...mergedDoc.officeAttendance[dt] || {}, ...m };
+      }
+      if (changes.officeAttendanceTimes && typeof changes.officeAttendanceTimes === "object") {
+        mergedDoc.officeAttendanceTimes = changes.officeAttendanceTimes;
+      }
+      if (changes.officeAttendanceLeaveTimes && typeof changes.officeAttendanceLeaveTimes === "object") {
+        mergedDoc.officeAttendanceLeaveTimes = changes.officeAttendanceLeaveTimes;
+      }
+      await client.from("office_docs").upsert(
+        {
+          id: "__office_staff_attendance_v1__",
+          title: "Office Teacher & Staff Attendance Records",
+          category: "__system_office_attendance__",
+          doc_date: now.slice(0, 10),
+          note: JSON.stringify(mergedDoc),
+          updated_at: now
+        },
+        { onConflict: "id" }
+      );
+      touchedTables.push("office_docs");
     }
     if (canDeleteSlice("leaves") && Array.isArray(removals.leaves) && removals.leaves.length) {
       await deleteIdsInChunks(client, "leaves", removals.leaves);
@@ -2262,6 +2426,72 @@ async function syncSlicesToSupabase(changes, removals, options) {
       );
       touchedTables.push("payroll");
     }
+    const hasPayrollRemovals = canDeleteSlice("payroll") && Array.isArray(removals.payroll) && removals.payroll.length > 0;
+    const hasPayrollChanges = canEditSlice("payroll") && Array.isArray(changes.payroll);
+    const hasAdvanceChanges = (canEditSlice("payroll") || canEditSlice("salaryAdvances")) && Array.isArray(changes.salaryAdvances);
+    if (hasPayrollRemovals || hasPayrollChanges || hasAdvanceChanges) {
+      const { data: existingPM } = await client.from("office_docs").select("note").eq("id", "__office_payroll_meta_v1__").maybeSingle();
+      let mergedPM = { salaryAdvances: [], payrollMetaById: {} };
+      if (existingPM && typeof existingPM.note === "string") {
+        try {
+          const parsed = JSON.parse(existingPM.note);
+          if (parsed && typeof parsed === "object") {
+            if (Array.isArray(parsed.salaryAdvances)) {
+              mergedPM.salaryAdvances = parsed.salaryAdvances;
+            }
+            if (parsed.payrollMetaById && typeof parsed.payrollMetaById === "object") {
+              mergedPM.payrollMetaById = parsed.payrollMetaById;
+            }
+          }
+        } catch {
+        }
+      }
+      if (hasPayrollRemovals) {
+        for (const remId of removals.payroll) {
+          delete mergedPM.payrollMetaById[String(remId || "")];
+        }
+      }
+      if (hasPayrollChanges) {
+        for (const row of changes.payroll) {
+          const pid = String(row.id || "");
+          if (!pid) continue;
+          const extra = {};
+          if (row.baseBasic !== void 0) extra.baseBasic = Number(row.baseBasic || 0);
+          if (row.incrementPct !== void 0) extra.incrementPct = Number(row.incrementPct || 0);
+          if (row.incrementAmt !== void 0) extra.incrementAmt = Number(row.incrementAmt || 0);
+          if (row.incrementedBasic !== void 0) extra.incrementedBasic = Number(row.incrementedBasic || 0);
+          if (row.advanceSalary !== void 0) extra.advanceSalary = Number(row.advanceSalary || 0);
+          if (row.restBasic !== void 0) extra.restBasic = Number(row.restBasic || 0);
+          if (row.totalSalary !== void 0) extra.totalSalary = Number(row.totalSalary || 0);
+          if (row.netPay !== void 0) extra.netPay = Number(row.netPay || 0);
+          if (row.deductionBreakdown && typeof row.deductionBreakdown === "object") {
+            extra.deductionBreakdown = row.deductionBreakdown;
+          }
+          if (row.allowanceBreakdown && typeof row.allowanceBreakdown === "object") {
+            extra.allowanceBreakdown = row.allowanceBreakdown;
+          }
+          if (Array.isArray(row.deductedAdvanceIds)) {
+            extra.deductedAdvanceIds = row.deductedAdvanceIds.map(String);
+          }
+          mergedPM.payrollMetaById[pid] = extra;
+        }
+      }
+      if (hasAdvanceChanges) {
+        mergedPM.salaryAdvances = changes.salaryAdvances;
+      }
+      await client.from("office_docs").upsert(
+        {
+          id: "__office_payroll_meta_v1__",
+          title: "Office Payroll Breakdowns & Salary Advances",
+          category: "__system_payroll_meta__",
+          doc_date: now.slice(0, 10),
+          note: JSON.stringify(mergedPM),
+          updated_at: now
+        },
+        { onConflict: "id" }
+      );
+      touchedTables.push("office_docs");
+    }
     if (canDeleteSlice("tasks") && Array.isArray(removals.tasks) && removals.tasks.length) {
       await deleteIdsInChunks(client, "tasks", removals.tasks);
       touchedTables.push("tasks");
@@ -2282,11 +2512,13 @@ async function syncSlicesToSupabase(changes, removals, options) {
       );
       touchedTables.push("tasks");
     }
-    if (canDeleteSlice("expenses") && Array.isArray(removals.expenses) && removals.expenses.length) {
+    const hasExpRemovals = canDeleteSlice("expenses") && Array.isArray(removals.expenses) && removals.expenses.length > 0;
+    const hasExpChanges = canEditSlice("expenses") && Array.isArray(changes.expenses);
+    if (hasExpRemovals) {
       await deleteIdsInChunks(client, "expenses", removals.expenses);
       touchedTables.push("expenses");
     }
-    if (canEditSlice("expenses") && Array.isArray(changes.expenses)) {
+    if (hasExpChanges) {
       await upsertInChunks(
         client,
         "expenses",
@@ -2302,10 +2534,88 @@ async function syncSlicesToSupabase(changes, removals, options) {
       );
       touchedTables.push("expenses");
     }
+    if (hasExpRemovals || hasExpChanges) {
+      const { data: existingEV } = await client.from("office_docs").select("note").eq("id", "__office_expense_vouchers_v1__").maybeSingle();
+      let voucherById = {};
+      if (existingEV && typeof existingEV.note === "string") {
+        try {
+          const parsed = JSON.parse(existingEV.note);
+          if (parsed && typeof parsed === "object" && parsed.voucherById && typeof parsed.voucherById === "object") {
+            voucherById = parsed.voucherById;
+          }
+        } catch {
+          voucherById = {};
+        }
+      }
+      let evDirty = false;
+      const removedStoragePaths = [];
+      if (hasExpRemovals) {
+        for (const remId of removals.expenses) {
+          const key = String(remId || "");
+          if (key && voucherById[key]) {
+            if (voucherById[key].storagePath) removedStoragePaths.push(String(voucherById[key].storagePath));
+            delete voucherById[key];
+            evDirty = true;
+          }
+        }
+      }
+      if (hasExpChanges) {
+        for (const row of changes.expenses) {
+          const eid = String(row.id || "");
+          if (!eid) continue;
+          const rawUrl = typeof row.voucherUrl === "string" ? row.voucherUrl.trim() : "";
+          const rawName = typeof row.voucherName === "string" ? row.voucherName.trim().slice(0, 140) : "";
+          const rawMime = typeof row.voucherMimeType === "string" ? row.voucherMimeType.trim().slice(0, 64) : "";
+          if (!rawUrl) {
+            if (row.voucherUrl !== void 0 && voucherById[eid]) {
+              if (voucherById[eid].storagePath) removedStoragePaths.push(String(voucherById[eid].storagePath));
+              delete voucherById[eid];
+              evDirty = true;
+            }
+            continue;
+          }
+          if (voucherById[eid] && voucherById[eid].url === rawUrl && voucherById[eid].name === rawName) {
+            continue;
+          }
+          let storedUrl = rawUrl;
+          let storagePath = "";
+          if (rawUrl.startsWith("data:")) {
+            const uploaded = await uploadRecruitmentAssetToSupabase(rawUrl, "certificates", true);
+            if (uploaded.url) {
+              storedUrl = uploaded.url;
+              storagePath = uploaded.storagePath || "";
+            }
+          }
+          if (voucherById[eid]?.storagePath && voucherById[eid].storagePath !== storagePath) {
+            removedStoragePaths.push(String(voucherById[eid].storagePath));
+          }
+          voucherById[eid] = { url: storedUrl, name: rawName, mimeType: rawMime, ...storagePath ? { storagePath } : {} };
+          evDirty = true;
+        }
+      }
+      if (removedStoragePaths.length > 0) {
+        await deleteRecruitmentStorageFilesFromSupabase(removedStoragePaths).catch(() => {
+        });
+      }
+      if (evDirty) {
+        await client.from("office_docs").upsert(
+          {
+            id: "__office_expense_vouchers_v1__",
+            title: "Office Expense Voucher Attachments",
+            category: "__system_expense_vouchers__",
+            doc_date: now.slice(0, 10),
+            note: JSON.stringify({ voucherById }),
+            updated_at: now
+          },
+          { onConflict: "id" }
+        );
+        touchedTables.push("office_docs");
+      }
+    }
     if (canDeleteSlice("officeDocs") && Array.isArray(removals.officeDocs) && removals.officeDocs.length) {
       const safeIds = removals.officeDocs.filter((id) => {
         const s = String(id || "");
-        return s !== "__master_auth_v1__" && s !== "__teacher_profiles_v1__" && s !== "__class_routine_v1__" && s !== "__exam_seat_plans_v1__" && s !== "__question_bank_v1__" && s !== "__school_circulars_v1__" && s !== "__school_homework_v1__" && s !== "__school_achievements_v1__" && s !== "__admission_details_v1__" && s !== "__student_auth_v1__" && s !== "__student_fee_payments_v1__" && s !== "__school_recruitment_v1__" && s !== "__staff_auth_v1__" && s !== "__school_years_v1__" && s !== "__school_financial_accounts_v1__" && s !== "__class_visibility_v1__" && s !== "__seed_2026_full10_v1__";
+        return s !== "__master_auth_v1__" && s !== "__teacher_profiles_v1__" && s !== "__class_routine_v1__" && s !== "__exam_seat_plans_v1__" && s !== "__question_bank_v1__" && s !== "__school_circulars_v1__" && s !== "__school_homework_v1__" && s !== "__school_achievements_v1__" && s !== "__admission_details_v1__" && s !== "__student_auth_v1__" && s !== "__student_fee_payments_v1__" && s !== "__school_recruitment_v1__" && s !== "__staff_auth_v1__" && s !== "__school_years_v1__" && s !== "__school_financial_accounts_v1__" && s !== "__class_visibility_v1__" && s !== "__seed_2026_full10_v1__" && s !== "__office_staff_attendance_v1__" && s !== "__office_payroll_meta_v1__" && s !== "__office_expense_vouchers_v1__";
       });
       if (safeIds.length) {
         await deleteIdsInChunks(client, "office_docs", safeIds);
@@ -2317,7 +2627,7 @@ async function syncSlicesToSupabase(changes, removals, options) {
         (r) => {
           const id = String(r.id || "");
           const cat = String(r.category || "");
-          return id !== "__master_auth_v1__" && cat !== "__system_auth__" && id !== "__teacher_profiles_v1__" && cat !== "__system_teacher_meta__" && id !== "__class_routine_v1__" && cat !== "__system_routine__" && id !== "__exam_seat_plans_v1__" && cat !== "__system_exam_seat_plans__" && id !== "__question_bank_v1__" && cat !== "__system_question_bank__" && id !== "__school_circulars_v1__" && cat !== "__system_circulars__" && id !== "__school_homework_v1__" && cat !== "__system_homework__" && id !== "__school_achievements_v1__" && cat !== "__system_achievements__" && id !== "__admission_details_v1__" && cat !== "__system_admission_details__" && id !== "__student_auth_v1__" && cat !== "__system_student_auth__" && id !== "__student_fee_payments_v1__" && cat !== "__system_student_fee_payments__" && id !== "__school_recruitment_v1__" && cat !== "__system_recruitment__" && id !== "__staff_auth_v1__" && cat !== "__system_staff_auth__" && id !== "__school_years_v1__" && cat !== "__system_years__" && id !== "__school_financial_accounts_v1__" && cat !== "__system_financial_accounts__" && id !== "__class_visibility_v1__" && cat !== "__system_class_visibility__" && id !== "__seed_2026_full10_v1__" && cat !== "__system_seed__";
+          return id !== "__master_auth_v1__" && cat !== "__system_auth__" && id !== "__teacher_profiles_v1__" && cat !== "__system_teacher_meta__" && id !== "__class_routine_v1__" && cat !== "__system_routine__" && id !== "__exam_seat_plans_v1__" && cat !== "__system_exam_seat_plans__" && id !== "__question_bank_v1__" && cat !== "__system_question_bank__" && id !== "__school_circulars_v1__" && cat !== "__system_circulars__" && id !== "__school_homework_v1__" && cat !== "__system_homework__" && id !== "__school_achievements_v1__" && cat !== "__system_achievements__" && id !== "__admission_details_v1__" && cat !== "__system_admission_details__" && id !== "__student_auth_v1__" && cat !== "__system_student_auth__" && id !== "__student_fee_payments_v1__" && cat !== "__system_student_fee_payments__" && id !== "__school_recruitment_v1__" && cat !== "__system_recruitment__" && id !== "__staff_auth_v1__" && cat !== "__system_staff_auth__" && id !== "__school_years_v1__" && cat !== "__system_years__" && id !== "__school_financial_accounts_v1__" && cat !== "__system_financial_accounts__" && id !== "__class_visibility_v1__" && cat !== "__system_class_visibility__" && id !== "__seed_2026_full10_v1__" && cat !== "__system_seed__" && id !== "__office_staff_attendance_v1__" && cat !== "__system_office_attendance__" && id !== "__office_payroll_meta_v1__" && cat !== "__system_payroll_meta__" && id !== "__office_expense_vouchers_v1__" && cat !== "__system_expense_vouchers__" && !cat.startsWith("__system_") && id !== "__audit_logs_v1__";
         }
       );
       await upsertInChunks(
@@ -4433,6 +4743,121 @@ async function saveSiteBillingControlToSupabase(control, clientArg) {
     return false;
   }
 }
+function sanitizeAuditChangedFields(raw) {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  for (const item of raw.slice(0, 40)) {
+    if (!item || typeof item !== "object") continue;
+    const obj = item;
+    const field = typeof obj.field === "string" ? obj.field.trim().slice(0, 80) : "";
+    if (!field) continue;
+    out.push({
+      field,
+      label: typeof obj.label === "string" ? obj.label.trim().slice(0, 120) : field,
+      before: typeof obj.before === "string" ? obj.before.slice(0, 600) : String(obj.before ?? "").slice(0, 600),
+      after: typeof obj.after === "string" ? obj.after.slice(0, 600) : String(obj.after ?? "").slice(0, 600)
+    });
+  }
+  return out;
+}
+function stripSensitiveAuditFields(val) {
+  if (!val || typeof val !== "object") return val;
+  if (Array.isArray(val)) return val.map(stripSensitiveAuditFields);
+  const obj = val;
+  const out = {};
+  for (const [k, v] of Object.entries(obj)) {
+    if (k === "salt" || k === "hash" || k === "encPassword" || k === "passwordPlain" || k === "password") {
+      continue;
+    }
+    out[k] = v;
+  }
+  return out;
+}
+function sanitizeAuditLogEntry(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const s = raw;
+  const id = typeof s.id === "string" && s.id.trim() ? s.id.trim().slice(0, 120) : "";
+  const kind = s.kind === "delete" ? "delete" : "edit";
+  const collectionKey = typeof s.collectionKey === "string" ? s.collectionKey.trim().slice(0, 80) : "";
+  const recordId = typeof s.recordId === "string" ? s.recordId.trim().slice(0, 180) : "";
+  if (!id || !collectionKey || !recordId) return null;
+  const statusRaw = String(s.status || "pending").trim();
+  const status = statusRaw === "approved" || statusRaw === "disapproved" ? statusRaw : "pending";
+  return {
+    id,
+    kind,
+    moduleId: typeof s.moduleId === "string" ? s.moduleId.trim().slice(0, 80) : collectionKey,
+    collectionKey,
+    recordId,
+    recordLabel: typeof s.recordLabel === "string" ? s.recordLabel.trim().slice(0, 220) : recordId,
+    summary: typeof s.summary === "string" ? s.summary.trim().slice(0, 400) : "",
+    changedFields: sanitizeAuditChangedFields(s.changedFields),
+    beforeData: s.beforeData !== void 0 ? stripSensitiveAuditFields(s.beforeData) : null,
+    afterData: s.afterData !== void 0 ? stripSensitiveAuditFields(s.afterData) : null,
+    actorId: typeof s.actorId === "string" ? s.actorId.trim().slice(0, 160) : "",
+    actorRole: typeof s.actorRole === "string" ? s.actorRole.trim().slice(0, 40) : "",
+    actorName: typeof s.actorName === "string" ? s.actorName.trim().slice(0, 160) : "",
+    timestamp: typeof s.timestamp === "string" && s.timestamp.trim() ? s.timestamp.trim().slice(0, 64) : (/* @__PURE__ */ new Date()).toISOString(),
+    status,
+    reviewedBy: typeof s.reviewedBy === "string" ? s.reviewedBy.trim().slice(0, 160) : "",
+    reviewedRole: typeof s.reviewedRole === "string" ? s.reviewedRole.trim().slice(0, 40) : "",
+    reviewedAt: typeof s.reviewedAt === "string" ? s.reviewedAt.trim().slice(0, 64) : "",
+    signature: typeof s.signature === "string" ? s.signature.trim().slice(0, 200) : "",
+    reviewNote: typeof s.reviewNote === "string" ? s.reviewNote.trim().slice(0, 400) : "",
+    year: typeof s.year === "string" ? s.year.trim().slice(0, 16) : ""
+  };
+}
+function sanitizeAuditLogs(raw) {
+  if (!Array.isArray(raw)) return [];
+  const seen = /* @__PURE__ */ new Set();
+  const out = [];
+  for (const item of raw) {
+    const clean = sanitizeAuditLogEntry(item);
+    if (!clean || seen.has(clean.id)) continue;
+    seen.add(clean.id);
+    out.push(clean);
+    if (out.length >= 1200) break;
+  }
+  return out;
+}
+async function loadAuditLogsFromSupabase(clientArg) {
+  const client = clientArg || getSupabaseClient();
+  if (!client) return null;
+  try {
+    const { data, error } = await client.from("office_docs").select("id, category, note").eq("id", "__audit_logs_v1__").maybeSingle();
+    if (error || !data || String(data.category || "") !== "__system_audit_logs__") {
+      return null;
+    }
+    const parsed = JSON.parse(String(data.note || "null"));
+    if (!parsed || typeof parsed !== "object") return [];
+    const list = Array.isArray(parsed.logs) ? parsed.logs : [];
+    return sanitizeAuditLogs(list);
+  } catch {
+    return null;
+  }
+}
+async function saveAuditLogsToSupabase(logs, clientArg, alreadySanitized = false) {
+  const client = clientArg || getSupabaseClient();
+  if (!client) return false;
+  try {
+    const now = (/* @__PURE__ */ new Date()).toISOString();
+    const clean = alreadySanitized ? logs.slice(0, 1200) : sanitizeAuditLogs(logs);
+    const { error } = await client.from("office_docs").upsert(
+      {
+        id: "__audit_logs_v1__",
+        title: "System Edit History Logs & Recycle Bin",
+        category: "__system_audit_logs__",
+        doc_date: now.slice(0, 10),
+        note: JSON.stringify({ updatedAt: now, logs: clean }),
+        updated_at: now
+      },
+      { onConflict: "id" }
+    );
+    return !error;
+  } catch {
+    return false;
+  }
+}
 
 // appServer.ts
 loadDotEnvFile(path.resolve(process.cwd(), ".env"));
@@ -4467,9 +4892,12 @@ var ALL_MODULES = [
   "student-costs",
   "financial-accounts",
   "office-docs",
+  "audit-logs",
   "settings"
 ];
-var STAFF_ASSIGNABLE_MODULES = ALL_MODULES.filter((m) => m !== "staff-ids");
+var STAFF_ASSIGNABLE_MODULES = ALL_MODULES.filter(
+  (m) => m !== "staff-ids" && m !== "audit-logs"
+);
 var STAFF_ASSIGNABLE_SET = new Set(STAFF_ASSIGNABLE_MODULES);
 var VALID_PERM_LEVELS = /* @__PURE__ */ new Set([
   "view",
@@ -4514,6 +4942,8 @@ var LEADERSHIP_PROFILES_FILE = path.join(AUTH_DATA_DIR, "leadership-profiles.jso
 var SITE_BRANDING_FILE = path.join(AUTH_DATA_DIR, "site-branding.json");
 var CREDENTIAL_VAULT_FILE = path.join(AUTH_DATA_DIR, "credential-vault.json");
 var SITE_BILLING_CONTROL_FILE = path.join(AUTH_DATA_DIR, "site-billing-control.json");
+var AUDIT_LOGS_FILE = path.join(AUTH_DATA_DIR, "audit-logs.json");
+var STAFF_ARCHIVE_FILE = path.join(AUTH_DATA_DIR, "staff-recycle-archive.json");
 function readAuthStore() {
   try {
     if (!fs2.existsSync(AUTH_STORE_FILE)) return {};
@@ -5433,14 +5863,18 @@ var SYNC_SLICE_TO_MODULES = {
   media: ["media"],
   attendance: ["attendance"],
   attendanceTimes: ["attendance"],
+  attendanceLeaveTimes: ["attendance"],
   results: ["results"],
   admissions: ["admissions", "students"],
   recruitmentApplications: ["recruitment"],
   departments: ["departments"],
   employees: ["employees", "recruitment"],
   officeAttendance: ["office-attendance"],
+  officeAttendanceTimes: ["office-attendance"],
+  officeAttendanceLeaveTimes: ["office-attendance"],
   leaves: ["leaves"],
   payroll: ["payroll"],
+  salaryAdvances: ["payroll"],
   tasks: ["tasks"],
   expenses: ["expenses"],
   financialAccounts: ["financial-accounts"],
@@ -5527,13 +5961,21 @@ function filterYearStateForUser(yearStateRaw, u) {
     if (!allowAttendance) {
       snap.attendance = {};
       snap.attendanceTimes = {};
+      snap.attendanceLeaveTimes = {};
     }
     if (!allowResults) snap.results = {};
     if (!allowDepartments) snap.departments = [];
     if (!allowEmployees) snap.employees = [];
-    if (!allowOfficeAtt) snap.officeAttendance = {};
+    if (!allowOfficeAtt) {
+      snap.officeAttendance = {};
+      snap.officeAttendanceTimes = {};
+      snap.officeAttendanceLeaveTimes = {};
+    }
     if (!allowLeaves) snap.leaves = [];
-    if (!allowPayroll) snap.payroll = [];
+    if (!allowPayroll) {
+      snap.payroll = [];
+      snap.salaryAdvances = [];
+    }
     if (!allowTasks) snap.tasks = [];
     if (!allowExpenses) snap.expenses = [];
     if (!allowFinancialAccounts) snap.financialAccounts = [];
@@ -5583,7 +6025,7 @@ function sanitizeStaffAccount(acc) {
 }
 function sanitizeStaffAccountForCaller(acc, caller, sessionSecret) {
   const base = sanitizeStaffAccount(acc);
-  if (caller && caller.role === "developer") {
+  if (caller && isMasterAdminUser(caller) && sessionSecret) {
     return {
       ...base,
       passwordPlain: decryptStudentPassword(acc.encPassword, sessionSecret)
@@ -5645,7 +6087,7 @@ function collectRecruitmentStoragePaths(app2) {
   return Array.from(new Set(paths.filter(Boolean)));
 }
 function signToken(user, secret) {
-  const revokedBefore = user.via === "staff" ? revokedStaffBefore.get(String(user.id || "").trim().toLowerCase()) || 0 : 0;
+  const revokedBefore = user.via === "staff" ? revokedStaffBefore.get(String(user.id || "").trim().toLowerCase()) || 0 : user.role === "master" ? revokedMasterBefore : user.role === "developer" ? revokedDeveloperBefore : 0;
   const now = Math.max(Date.now(), revokedBefore + 1);
   const payload = {
     ...user,
@@ -5738,6 +6180,46 @@ async function persistSiteBillingControl(input, actorId = "") {
   }
   broadcastSchoolUpdate("site-billing-control", ["settings"]);
   return next;
+}
+var auditLogWriteQueue = Promise.resolve();
+var auditLogsCache = null;
+var AUDIT_LOGS_CACHE_TTL_MS = 15e3;
+function queueAuditMutation(fn) {
+  const next = auditLogWriteQueue.catch(() => void 0).then(fn);
+  auditLogWriteQueue = next.catch(() => void 0);
+  return next;
+}
+async function resolveAuditLogs(forceRemote = false) {
+  if (!forceRemote && auditLogsCache && Date.now() - auditLogsCache.loadedAt < AUDIT_LOGS_CACHE_TTL_MS) {
+    return auditLogsCache.logs;
+  }
+  if (getSupabaseConfig().configured) {
+    const dbLogs = await loadAuditLogsFromSupabase();
+    if (Array.isArray(dbLogs)) {
+      auditLogsCache = { logs: dbLogs, loadedAt: Date.now() };
+      writeJsonFile(AUDIT_LOGS_FILE, { logs: dbLogs, updatedAt: (/* @__PURE__ */ new Date()).toISOString() });
+      return dbLogs;
+    }
+  }
+  const localObj = readJsonFile(AUDIT_LOGS_FILE, { logs: [] });
+  const localLogs = sanitizeAuditLogs(localObj?.logs);
+  auditLogsCache = { logs: localLogs, loadedAt: Date.now() };
+  return localLogs;
+}
+async function persistAuditLogs(logs, alreadySanitized = false) {
+  const clean = (alreadySanitized ? logs : sanitizeAuditLogs(logs)).slice(0, 1200);
+  auditLogsCache = { logs: clean, loadedAt: Date.now() };
+  writeJsonFile(AUDIT_LOGS_FILE, { logs: clean, updatedAt: (/* @__PURE__ */ new Date()).toISOString() });
+  if (getSupabaseConfig().configured) {
+    await saveAuditLogsToSupabase(clean, void 0, true);
+  }
+  return clean;
+}
+function readStaffArchiveMap() {
+  return readJsonFile(STAFF_ARCHIVE_FILE, {});
+}
+function writeStaffArchiveMap(map) {
+  writeJsonFile(STAFF_ARCHIVE_FILE, map);
 }
 async function getOptionalAuthUser(req) {
   const token = extractBearerToken(req);
@@ -7326,6 +7808,7 @@ function createApiApp() {
               results: ownResults,
               attendance: {},
               attendanceTimes: {},
+              attendanceLeaveTimes: {},
               admissions: [],
               studentFeePayments: [],
               recruitmentApplications: []
@@ -7437,12 +7920,16 @@ function createApiApp() {
             loans: canViewAnyModule(u, ["library"]) ? safeStaffD.loans : [],
             attendance: canViewAnyModule(u, ["attendance", "dashboard"]) ? safeStaffD.attendance : {},
             attendanceTimes: canViewAnyModule(u, ["attendance", "dashboard"]) ? safeStaffD.attendanceTimes : {},
+            attendanceLeaveTimes: canViewAnyModule(u, ["attendance", "dashboard"]) ? safeStaffD.attendanceLeaveTimes : {},
             results: canViewAnyModule(u, ["results", "dashboard"]) ? safeStaffD.results : {},
             departments: canViewAnyModule(u, ["departments", "employees"]) ? safeStaffD.departments : [],
             employees: allowEmployees ? safeStaffD.employees : [],
             officeAttendance: canViewAnyModule(u, ["office-attendance"]) ? safeStaffD.officeAttendance : {},
+            officeAttendanceTimes: canViewAnyModule(u, ["office-attendance"]) ? safeStaffD.officeAttendanceTimes : {},
+            officeAttendanceLeaveTimes: canViewAnyModule(u, ["office-attendance"]) ? safeStaffD.officeAttendanceLeaveTimes : {},
             leaves: canViewAnyModule(u, ["leaves"]) ? safeStaffD.leaves : [],
             payroll: canViewAnyModule(u, ["payroll", "financial-accounts"]) ? safeStaffD.payroll : [],
+            salaryAdvances: canViewAnyModule(u, ["payroll", "financial-accounts"]) ? safeStaffD.salaryAdvances || [] : [],
             tasks: canViewAnyModule(u, ["tasks"]) ? safeStaffD.tasks : [],
             expenses: canViewAnyModule(u, ["expenses", "financial-accounts", "dashboard"]) ? safeStaffD.expenses : [],
             financialAccounts: canViewAnyModule(u, ["financial-accounts"]) ? safeStaffD.financialAccounts : [],
@@ -7473,6 +7960,7 @@ function createApiApp() {
             results: {},
             attendance: {},
             attendanceTimes: {},
+            attendanceLeaveTimes: {},
             admissions: [],
             studentFeePayments: [],
             recruitmentApplications: []
@@ -7497,7 +7985,7 @@ function createApiApp() {
         localStore.paymentHistory,
         feePaymentsAll
       );
-      const staffSecret = isMasterUser && u.role === "developer" ? await resolveSessionSecret() : "";
+      const staffSecret = isMasterUser ? await resolveSessionSecret() : "";
       const staffAccounts = isMasterUser ? (await resolveStaffAccounts()).map(
         (acc) => sanitizeStaffAccountForCaller(acc, u, staffSecret)
       ) : void 0;
@@ -7546,13 +8034,17 @@ function createApiApp() {
           ...Array.isArray(localStore.costTypes) ? { costTypes: localStore.costTypes } : {},
           ...localStore.attendance ? { attendance: localStore.attendance } : {},
           ...localStore.attendanceTimes ? { attendanceTimes: localStore.attendanceTimes } : {},
+          ...localStore.attendanceLeaveTimes ? { attendanceLeaveTimes: localStore.attendanceLeaveTimes } : {},
           ...localStore.results && Object.keys(localStore.results).length ? { results: localStore.results } : {},
           ...Array.isArray(localStore.loans) ? { loans: localStore.loans } : {},
           ...Array.isArray(localStore.departments) ? { departments: localStore.departments } : {},
           ...Array.isArray(localStore.employees) ? { employees: localStore.employees } : {},
           ...localStore.officeAttendance ? { officeAttendance: localStore.officeAttendance } : {},
+          ...localStore.officeAttendanceTimes ? { officeAttendanceTimes: localStore.officeAttendanceTimes } : {},
+          ...localStore.officeAttendanceLeaveTimes ? { officeAttendanceLeaveTimes: localStore.officeAttendanceLeaveTimes } : {},
           ...Array.isArray(localStore.leaves) ? { leaves: localStore.leaves } : {},
           ...Array.isArray(localStore.payroll) ? { payroll: localStore.payroll } : {},
+          ...Array.isArray(localStore.salaryAdvances) ? { salaryAdvances: localStore.salaryAdvances } : {},
           ...Array.isArray(localStore.tasks) ? { tasks: localStore.tasks } : {},
           ...Array.isArray(localStore.expenses) ? { expenses: localStore.expenses } : {},
           ...Array.isArray(localStore.officeDocs) ? { officeDocs: localStore.officeDocs } : {},
@@ -7977,6 +8469,7 @@ function createApiApp() {
         "employees",
         "leaves",
         "payroll",
+        "salaryAdvances",
         "tasks",
         "expenses",
         "officeDocs",
@@ -7994,11 +8487,20 @@ function createApiApp() {
       if (changes.attendanceTimes && typeof changes.attendanceTimes === "object" && !Array.isArray(changes.attendanceTimes)) {
         localStore.attendanceTimes = changes.attendanceTimes;
       }
+      if (changes.attendanceLeaveTimes && typeof changes.attendanceLeaveTimes === "object" && !Array.isArray(changes.attendanceLeaveTimes)) {
+        localStore.attendanceLeaveTimes = changes.attendanceLeaveTimes;
+      }
       if (changes.results && typeof changes.results === "object" && !Array.isArray(changes.results)) {
         localStore.results = changes.results;
       }
       if (changes.officeAttendance && typeof changes.officeAttendance === "object" && !Array.isArray(changes.officeAttendance)) {
         localStore.officeAttendance = changes.officeAttendance;
+      }
+      if (changes.officeAttendanceTimes && typeof changes.officeAttendanceTimes === "object" && !Array.isArray(changes.officeAttendanceTimes)) {
+        localStore.officeAttendanceTimes = changes.officeAttendanceTimes;
+      }
+      if (changes.officeAttendanceLeaveTimes && typeof changes.officeAttendanceLeaveTimes === "object" && !Array.isArray(changes.officeAttendanceLeaveTimes)) {
+        localStore.officeAttendanceLeaveTimes = changes.officeAttendanceLeaveTimes;
       }
       if (changes.routine && typeof changes.routine === "object" && !Array.isArray(changes.routine)) {
         localStore.routine = changes.routine;
@@ -8982,8 +9484,9 @@ function createApiApp() {
       }
       const [list, sessionSecret] = await Promise.all([
         resolveStaffAccounts(),
-        u.role === "developer" ? resolveSessionSecret() : Promise.resolve("")
+        resolveSessionSecret()
       ]);
+      res.setHeader("Cache-Control", "no-store");
       return res.json({
         ok: true,
         accounts: list.map((acc) => sanitizeStaffAccountForCaller(acc, u, sessionSecret))
@@ -9216,7 +9719,42 @@ function createApiApp() {
       revokedStaffBefore.set(existing.email.trim().toLowerCase(), nowRevoke);
       revokedStaffBefore.set(nextEmail, nowRevoke);
     }
-    const respSecret = u.role === "developer" ? await resolveSessionSecret() : "";
+    const respSecret = isMasterAdminUser(u) ? await resolveSessionSecret() : "";
+    await queueAuditMutation(async () => {
+      const logId = `aud-stf-${Date.now()}-${crypto2.randomUUID().slice(0, 6)}`;
+      const archive = readStaffArchiveMap();
+      archive[logId] = existing;
+      writeStaffArchiveMap(archive);
+      const changedFields = [];
+      if (existing.name !== updated.name) changedFields.push({ field: "name", label: "Name", before: existing.name, after: updated.name });
+      if (existing.designation !== updated.designation) changedFields.push({ field: "designation", label: "Designation", before: existing.designation, after: updated.designation });
+      if (existing.email !== updated.email) changedFields.push({ field: "email", label: "Email / User ID", before: existing.email, after: updated.email });
+      if (existing.phone !== updated.phone) changedFields.push({ field: "phone", label: "Phone", before: existing.phone, after: updated.phone });
+      if (Boolean(existing.active) !== Boolean(updated.active)) changedFields.push({ field: "active", label: "Active", before: existing.active ? "Active" : "Inactive", after: updated.active ? "Active" : "Inactive" });
+      if (newPassword) changedFields.push({ field: "password", label: "Password", before: "\u2022\u2022\u2022\u2022\u2022\u2022", after: "\u2022\u2022\u2022\u2022\u2022\u2022 (Updated)" });
+      if (permsChanged) changedFields.push({ field: "modulePermissions", label: "Permissions", before: JSON.stringify(prevPerms), after: JSON.stringify(modulePermissions) });
+      const curLogs = await resolveAuditLogs();
+      const entry = sanitizeAuditLogEntry({
+        id: logId,
+        kind: "edit",
+        moduleId: "staff-ids",
+        collectionKey: "staffAccounts",
+        recordId: existing.id,
+        recordLabel: `${updated.name} (${updated.email})`,
+        summary: `Staff ID edited (${changedFields.map((c) => c.label).join(", ") || "details"})`,
+        changedFields,
+        beforeData: sanitizeStaffAccount(existing),
+        afterData: sanitizeStaffAccount(updated),
+        actorId: u.id,
+        actorRole: u.role,
+        actorName: u.name || u.id,
+        timestamp: (/* @__PURE__ */ new Date()).toISOString(),
+        status: "pending"
+      });
+      if (entry) {
+        await persistAuditLogs([entry, ...curLogs]);
+      }
+    });
     broadcastSchoolUpdate("staff-accounts", ["office_docs"]);
     return res.json({
       ok: true,
@@ -9261,9 +9799,220 @@ function createApiApp() {
       if (target.email) {
         revokedStaffBefore.set(target.email.trim().toLowerCase(), Date.now());
       }
+      await queueAuditMutation(async () => {
+        const logId = `aud-stf-del-${Date.now()}-${crypto2.randomUUID().slice(0, 6)}`;
+        const archive = readStaffArchiveMap();
+        archive[logId] = target;
+        writeStaffArchiveMap(archive);
+        const curLogs = await resolveAuditLogs();
+        const entry = sanitizeAuditLogEntry({
+          id: logId,
+          kind: "delete",
+          moduleId: "staff-ids",
+          collectionKey: "staffAccounts",
+          recordId: target.id,
+          recordLabel: `${target.name} (${target.email})`,
+          summary: `Staff ID moved to Recycle Bin`,
+          changedFields: [],
+          beforeData: sanitizeStaffAccount(target),
+          afterData: null,
+          actorId: u.id,
+          actorRole: u.role,
+          actorName: u.name || u.id,
+          timestamp: (/* @__PURE__ */ new Date()).toISOString(),
+          status: "pending"
+        });
+        if (entry) {
+          await persistAuditLogs([entry, ...curLogs]);
+        }
+      });
       broadcastSchoolUpdate("staff-accounts", ["office_docs"]);
       return res.json({ ok: true });
     }
+  );
+  app2.get(
+    "/api/staff/me/password",
+    requireAuth,
+    async (req, res) => {
+      const u = req.authUser;
+      if (u.role === "student" || u.via !== "staff") {
+        return res.status(403).json({
+          ok: false,
+          message: "\u098F\u0987 \u09B8\u09C1\u09AC\u09BF\u09A7\u09BE\u099F\u09BF \u09B6\u09C1\u09A7\u09C1 \u09B6\u09BF\u0995\u09CD\u09B7\u0995 \u0993 \u0995\u09B0\u09CD\u09AE\u099A\u09BE\u09B0\u09C0 \u0986\u0987\u09A1\u09BF\u09B0 \u099C\u09A8\u09CD\u09AF\u0964"
+        });
+      }
+      const staffEmail = String(u.id || "").trim().toLowerCase();
+      const [curList, sessionSecret] = await Promise.all([
+        resolveStaffAccounts(),
+        resolveSessionSecret()
+      ]);
+      const matched = curList.find(
+        (acc) => acc && acc.email && acc.email.trim().toLowerCase() === staffEmail
+      );
+      if (!matched) {
+        return res.status(404).json({
+          ok: false,
+          message: "\u0986\u09AA\u09A8\u09BE\u09B0 \u09B6\u09BF\u0995\u09CD\u09B7\u0995/\u0995\u09B0\u09CD\u09AE\u099A\u09BE\u09B0\u09C0 \u0986\u0987\u09A1\u09BF\u099F\u09BF \u09AA\u09BE\u0993\u09DF\u09BE \u09AF\u09BE\u09DF\u09A8\u09BF\u0964"
+        });
+      }
+      if (matched.active === false) {
+        return res.status(403).json({
+          ok: false,
+          message: "\u098F\u0987 \u0986\u0987\u09A1\u09BF\u099F\u09BF \u09AC\u09B0\u09CD\u09A4\u09AE\u09BE\u09A8\u09C7 \u09A8\u09BF\u09B7\u09CD\u0995\u09CD\u09B0\u09BF\u09AF\u09BC \u0995\u09B0\u09BE \u09B9\u09AF\u09BC\u09C7\u099B\u09C7\u0964"
+        });
+      }
+      res.setHeader("Cache-Control", "no-store");
+      return res.json({
+        ok: true,
+        email: matched.email,
+        name: matched.name,
+        designation: matched.designation,
+        passwordPlain: decryptStudentPassword(matched.encPassword, sessionSecret),
+        updatedAt: matched.updatedAt || ""
+      });
+    }
+  );
+  const handleStaffSelfPasswordChange = async (req, res) => {
+    const u = req.authUser;
+    if (await rejectIfSiteLocked(req, res, u)) return;
+    if (u.role === "student" || u.via !== "staff") {
+      return res.status(403).json({
+        ok: false,
+        message: "\u098F\u0987 \u09B8\u09C1\u09AC\u09BF\u09A7\u09BE\u099F\u09BF \u09B6\u09C1\u09A7\u09C1 \u09B6\u09BF\u0995\u09CD\u09B7\u0995 \u0993 \u0995\u09B0\u09CD\u09AE\u099A\u09BE\u09B0\u09C0 \u0986\u0987\u09A1\u09BF\u09B0 \u099C\u09A8\u09CD\u09AF\u0964"
+      });
+    }
+    const b = req.body || {};
+    const currentPassword = typeof b.currentPassword === "string" ? b.currentPassword : "";
+    const newPassword = typeof b.newPassword === "string" ? b.newPassword : "";
+    const confirmPassword = typeof b.confirmPassword === "string" ? b.confirmPassword : newPassword;
+    if (!currentPassword) {
+      return res.status(400).json({
+        ok: false,
+        message: "\u09AC\u09B0\u09CD\u09A4\u09AE\u09BE\u09A8 \u09AA\u09BE\u09B8\u0993\u09AF\u09BC\u09BE\u09B0\u09CD\u09A1 \u09B2\u09BF\u0996\u09C1\u09A8\u0964"
+      });
+    }
+    if (newPassword.length < 6 || newPassword.length > 128) {
+      return res.status(400).json({
+        ok: false,
+        message: "\u09A8\u09A4\u09C1\u09A8 \u09AA\u09BE\u09B8\u0993\u09AF\u09BC\u09BE\u09B0\u09CD\u09A1 \u0995\u09AE\u09AA\u0995\u09CD\u09B7\u09C7 \u09EC \u0985\u0995\u09CD\u09B7\u09B0\u09C7\u09B0 (\u09B8\u09B0\u09CD\u09AC\u09CB\u099A\u09CD\u099A \u09E7\u09E8\u09EE \u0985\u0995\u09CD\u09B7\u09B0) \u09B9\u09A4\u09C7 \u09B9\u09AC\u09C7\u0964"
+      });
+    }
+    if (newPassword !== confirmPassword) {
+      return res.status(400).json({
+        ok: false,
+        message: "\u09A8\u09A4\u09C1\u09A8 \u09AA\u09BE\u09B8\u0993\u09AF\u09BC\u09BE\u09B0\u09CD\u09A1 \u0993 \u09A8\u09BF\u09B6\u09CD\u099A\u09BF\u09A4\u0995\u09B0\u09A3 \u09AA\u09BE\u09B8\u0993\u09AF\u09BC\u09BE\u09B0\u09CD\u09A1 \u09AE\u09BF\u09B2\u099B\u09C7 \u09A8\u09BE\u0964"
+      });
+    }
+    const staffEmail = String(u.id || "").trim().toLowerCase();
+    const curList = await resolveStaffAccounts();
+    const matched = curList.find(
+      (acc) => acc && acc.email && acc.email.trim().toLowerCase() === staffEmail
+    );
+    if (!matched) {
+      return res.status(404).json({
+        ok: false,
+        message: "\u0986\u09AA\u09A8\u09BE\u09B0 \u09B6\u09BF\u0995\u09CD\u09B7\u0995/\u0995\u09B0\u09CD\u09AE\u099A\u09BE\u09B0\u09C0 \u0986\u0987\u09A1\u09BF\u099F\u09BF \u09AA\u09BE\u0993\u09DF\u09BE \u09AF\u09BE\u09DF\u09A8\u09BF\u0964"
+      });
+    }
+    if (matched.active === false) {
+      return res.status(403).json({
+        ok: false,
+        message: "\u098F\u0987 \u0986\u0987\u09A1\u09BF\u099F\u09BF \u09AC\u09B0\u09CD\u09A4\u09AE\u09BE\u09A8\u09C7 \u09A8\u09BF\u09B7\u09CD\u0995\u09CD\u09B0\u09BF\u09AF\u09BC \u0995\u09B0\u09BE \u09B9\u09AF\u09BC\u09C7\u099B\u09C7\u0964"
+      });
+    }
+    if (!matched.salt || !matched.hash || !verifyScryptPassword(currentPassword, matched.salt, matched.hash)) {
+      return res.status(401).json({
+        ok: false,
+        message: "\u09AC\u09B0\u09CD\u09A4\u09AE\u09BE\u09A8 \u09AA\u09BE\u09B8\u0993\u09AF\u09BC\u09BE\u09B0\u09CD\u09A1\u099F\u09BF \u09B8\u09A0\u09BF\u0995 \u09A8\u09AF\u09BC\u0964"
+      });
+    }
+    const [{ salt, hash }, sessionSecret] = await Promise.all([
+      hashPasswordAsync(newPassword),
+      resolveSessionSecret()
+    ]);
+    const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+    const updated = {
+      ...matched,
+      salt,
+      hash,
+      encPassword: encryptStudentPassword(newPassword, sessionSecret),
+      updatedAt: nowIso
+    };
+    const nextList = curList.map((x) => x.id === matched.id ? updated : x);
+    const saved = await persistStaffAccounts(nextList);
+    if (!saved) {
+      return res.status(500).json({
+        ok: false,
+        message: "\u09A8\u09A4\u09C1\u09A8 \u09AA\u09BE\u09B8\u0993\u09AF\u09BC\u09BE\u09B0\u09CD\u09A1 \u09B8\u0982\u09B0\u0995\u09CD\u09B7\u09A3 \u0995\u09B0\u09BE \u09AF\u09BE\u09DF\u09A8\u09BF\u0964 \u0985\u09A8\u09C1\u0997\u09CD\u09B0\u09B9 \u0995\u09B0\u09C7 \u0986\u09AC\u09BE\u09B0 \u099A\u09C7\u09B7\u09CD\u099F\u09BE \u0995\u09B0\u09C1\u09A8\u0964"
+      });
+    }
+    revokedStaffBefore.set(staffEmail, Date.now());
+    await queueAuditMutation(async () => {
+      const logId = `aud-stf-pw-${Date.now()}-${crypto2.randomUUID().slice(0, 6)}`;
+      const curLogs = await resolveAuditLogs();
+      const entry = sanitizeAuditLogEntry({
+        id: logId,
+        kind: "edit",
+        moduleId: "staff-ids",
+        collectionKey: "staffAccounts",
+        recordId: updated.id,
+        recordLabel: `${updated.name} (${updated.email})`,
+        summary: "Staff user changed own password",
+        changedFields: [
+          {
+            field: "password",
+            label: "Password",
+            before: "\u2022\u2022\u2022\u2022\u2022\u2022",
+            after: "\u2022\u2022\u2022\u2022\u2022\u2022 (Changed by user)"
+          }
+        ],
+        beforeData: sanitizeStaffAccount(matched),
+        afterData: sanitizeStaffAccount(updated),
+        actorId: u.id,
+        actorRole: u.role,
+        actorName: updated.name || u.name || u.id,
+        timestamp: nowIso,
+        status: "pending"
+      });
+      if (entry) {
+        await persistAuditLogs([entry, ...curLogs]);
+      }
+    });
+    const modulePermissions = sanitizeModulePermissions(updated.modulePermissions);
+    const freshUser = {
+      id: updated.email,
+      role: "admin",
+      year: u.year,
+      name: updated.name,
+      designation: updated.designation,
+      phone: updated.phone,
+      photoUrl: updated.photoUrl || "",
+      isSuper: false,
+      isMasterAdmin: false,
+      allowedModules: Object.keys(modulePermissions),
+      modulePermissions,
+      via: "staff"
+    };
+    const token = signToken(freshUser, sessionSecret);
+    broadcastSchoolUpdate("staff-accounts", ["office_docs"]);
+    res.setHeader("Cache-Control", "no-store");
+    return res.json({
+      ok: true,
+      passwordPlain: newPassword,
+      updatedAt: nowIso,
+      token,
+      user: freshUser
+    });
+  };
+  app2.patch(
+    "/api/staff/me/password",
+    requireAuth,
+    handleStaffSelfPasswordChange
+  );
+  app2.put(
+    "/api/staff/me/password",
+    requireAuth,
+    handleStaffSelfPasswordChange
   );
   app2.get(
     "/api/developer/accounts",
@@ -9330,12 +10079,46 @@ function createApiApp() {
       });
     }
   );
+  app2.get(
+    "/api/developer/master-account",
+    requireAuth,
+    async (req, res) => {
+      const u = req.authUser;
+      if (!isMasterAdminUser(u)) {
+        return res.status(403).json({
+          ok: false,
+          message: "\u098F\u0987 \u09A4\u09A5\u09CD\u09AF \u09A6\u09C7\u0996\u09BE\u09B0 \u0985\u09A8\u09C1\u09AE\u09A4\u09BF \u09B6\u09C1\u09A7\u09C1 \u09AE\u09BE\u09B8\u09CD\u099F\u09BE\u09B0 \u0985\u09CD\u09AF\u09BE\u09A1\u09AE\u09BF\u09A8 \u0993 \u09A1\u09C7\u09AD\u09C7\u09B2\u09AA\u09BE\u09B0\u09C7\u09B0 \u0986\u099B\u09C7\u0964"
+        });
+      }
+      const envMasterPw = getEnvMasterPassword();
+      const [resolvedMaster, sessionSecret, vault] = await Promise.all([
+        resolveClaimedMaster(),
+        resolveSessionSecret(),
+        resolveCredentialVault()
+      ]);
+      const masterStore = readAuthStore();
+      const activeMasterEmail = resolvedMaster?.email || MASTER_ADMIN_EMAIL;
+      const masterPasswordPlain = envMasterPw || decryptStudentPassword(vault.masterEncPassword, sessionSecret);
+      res.setHeader("Cache-Control", "no-store");
+      return res.json({
+        ok: true,
+        masterAccount: {
+          email: activeMasterEmail,
+          passwordPlain: masterPasswordPlain,
+          configured: Boolean(envMasterPw || resolvedMaster),
+          envManaged: Boolean(envMasterPw),
+          updatedAt: typeof masterStore.updatedAt === "string" ? masterStore.updatedAt : ""
+        }
+      });
+    }
+  );
   const handleSaveMasterAccount = async (req, res) => {
     const u = req.authUser;
-    if (u.role !== "developer") {
+    if (await rejectIfSiteLocked(req, res, u)) return;
+    if (!isMasterAdminUser(u)) {
       return res.status(403).json({
         ok: false,
-        message: "\u098F\u0987 \u09AA\u09B0\u09BF\u09AC\u09B0\u09CD\u09A4\u09A8\u09C7\u09B0 \u0985\u09A8\u09C1\u09AE\u09A4\u09BF \u09B6\u09C1\u09A7\u09C1\u09AE\u09BE\u09A4\u09CD\u09B0 \u09A1\u09C7\u09AD\u09C7\u09B2\u09AA\u09BE\u09B0\u09C7\u09B0 \u0986\u099B\u09C7\u0964"
+        message: "\u098F\u0987 \u09AA\u09B0\u09BF\u09AC\u09B0\u09CD\u09A4\u09A8\u09C7\u09B0 \u0985\u09A8\u09C1\u09AE\u09A4\u09BF \u09B6\u09C1\u09A7\u09C1 \u09AE\u09BE\u09B8\u09CD\u099F\u09BE\u09B0 \u0985\u09CD\u09AF\u09BE\u09A1\u09AE\u09BF\u09A8 \u0993 \u09A1\u09C7\u09AD\u09C7\u09B2\u09AA\u09BE\u09B0\u09C7\u09B0 \u0986\u099B\u09C7\u0964"
       });
     }
     if (getEnvMasterPassword()) {
@@ -9356,7 +10139,7 @@ function createApiApp() {
       });
     }
     const activeDev = await resolveClaimedDeveloper();
-    const activeDevEmail = getEnvDeveloperEmail() || activeDev?.email || u.id;
+    const activeDevEmail = getEnvDeveloperEmail() || activeDev?.email || (u.role === "developer" ? u.id : "");
     if (activeDevEmail && nextEmail === activeDevEmail.toLowerCase()) {
       return res.status(409).json({
         ok: false,
@@ -9417,11 +10200,27 @@ function createApiApp() {
     }
     revokedMasterBefore = Date.now();
     const vault = await resolveCredentialVault();
+    let freshToken;
+    let freshUser;
+    if (u.role === "master") {
+      freshUser = {
+        id: nextEmail,
+        role: "master",
+        year: u.year || "\u09E8\u09E6\u09E8\u09EC",
+        isSuper: true,
+        isMasterAdmin: true,
+        allowedModules: ALL_MODULES,
+        via: "master"
+      };
+      freshToken = signToken(freshUser, sessionSecret);
+    }
+    res.setHeader("Cache-Control", "no-store");
     return res.json({
       ok: true,
       email: nextEmail,
       passwordPlain: decryptStudentPassword(vault.masterEncPassword, sessionSecret),
-      updatedAt
+      updatedAt,
+      ...freshToken ? { token: freshToken, user: freshUser } : {}
     });
   };
   app2.post("/api/developer/master-account", requireAuth, handleSaveMasterAccount);
@@ -9836,6 +10635,214 @@ function createApiApp() {
       }
       const control = await persistSiteBillingControl({ ...current, ...patch }, u.id);
       return res.json({ ok: true, control });
+    }
+  );
+  app2.get(
+    "/api/audit-logs",
+    requireAuth,
+    async (req, res) => {
+      const u = req.authUser;
+      if (u.role === "student") {
+        return res.status(403).json({
+          ok: false,
+          message: "\u09B2\u0997 \u09B9\u09BF\u09B8\u09CD\u099F\u09CB\u09B0\u09BF \u0993 \u09B0\u09BF\u09B8\u09BE\u0987\u0995\u09C7\u09B2 \u09AC\u09BF\u09A8 \u09A6\u09C7\u0996\u09BE\u09B0 \u0985\u09A8\u09C1\u09AE\u09A4\u09BF \u09B6\u09BF\u0995\u09CD\u09B7\u09BE\u09B0\u09CD\u09A5\u09C0\u09A6\u09C7\u09B0 \u099C\u09A8\u09CD\u09AF \u09AA\u09CD\u09B0\u09AF\u09CB\u099C\u09CD\u09AF \u09A8\u09AF\u09BC\u0964"
+        });
+      }
+      const forceRemote = String(req.query?.force || "") === "1";
+      const logs = await resolveAuditLogs(forceRemote);
+      return res.json({ ok: true, logs });
+    }
+  );
+  app2.post(
+    "/api/audit-logs/record",
+    requireAuth,
+    express.json({ limit: "12mb" }),
+    async (req, res) => {
+      const u = req.authUser;
+      if (await rejectIfSiteLocked(req, res, u)) return;
+      if (u.role === "student") {
+        return res.status(403).json({
+          ok: false,
+          message: "\u09B2\u0997 \u09B8\u0982\u09B0\u0995\u09CD\u09B7\u09A3\u09C7\u09B0 \u0985\u09A8\u09C1\u09AE\u09A4\u09BF \u09A8\u09C7\u0987\u0964"
+        });
+      }
+      const rawEntries = Array.isArray(req.body?.entries) ? req.body.entries : [];
+      if (rawEntries.length === 0) {
+        return res.json({ ok: true, added: [] });
+      }
+      const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+      const added = [];
+      for (const item of rawEntries.slice(0, 60)) {
+        if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+        const obj = item;
+        const clean = sanitizeAuditLogEntry({
+          ...obj,
+          id: typeof obj.id === "string" && obj.id.trim() ? obj.id.trim() : `aud-${Date.now()}-${crypto2.randomUUID().slice(0, 8)}`,
+          // Derive actor & initial pending status strictly on the server
+          actorId: u.id,
+          actorRole: u.role,
+          actorName: u.name || u.id,
+          timestamp: nowIso,
+          status: "pending",
+          reviewedBy: "",
+          reviewedRole: "",
+          reviewedAt: "",
+          signature: "",
+          reviewNote: ""
+        });
+        if (clean) added.push(clean);
+      }
+      if (added.length === 0) {
+        return res.json({ ok: true, added: [] });
+      }
+      const nextLogs = await queueAuditMutation(async () => {
+        const cur = await resolveAuditLogs();
+        const existingIds = new Set(cur.map((x) => x.id));
+        const uniqueNew = added.filter((x) => !existingIds.has(x.id));
+        if (uniqueNew.length === 0) return cur;
+        return persistAuditLogs([...uniqueNew, ...cur]);
+      });
+      broadcastSchoolUpdate("audit-logs", ["office_docs"]);
+      return res.json({ ok: true, added, logs: nextLogs });
+    }
+  );
+  app2.post(
+    "/api/audit-logs/:id/decision",
+    requireAuth,
+    express.json({ limit: "256kb" }),
+    async (req, res) => {
+      const u = req.authUser;
+      if (await rejectIfSiteLocked(req, res, u)) return;
+      if (!isMasterAdminUser(u)) {
+        return res.status(403).json({
+          ok: false,
+          message: "\u0985\u09A8\u09C1\u09AE\u09CB\u09A6\u09A8 \u09AC\u09BE \u09AC\u09BE\u09A4\u09BF\u09B2 (Disapprove) \u0995\u09B0\u09BE\u09B0 \u0985\u09A8\u09C1\u09AE\u09A4\u09BF \u09B6\u09C1\u09A7\u09C1\u09AE\u09BE\u09A4\u09CD\u09B0 \u09AE\u09BE\u09B8\u09CD\u099F\u09BE\u09B0 \u0985\u09CD\u09AF\u09BE\u09A1\u09AE\u09BF\u09A8 \u09AC\u09BE \u09A1\u09C7\u09AD\u09C7\u09B2\u09AA\u09BE\u09B0\u09C7\u09B0 \u0986\u099B\u09C7\u0964"
+        });
+      }
+      const id = String(req.params.id || "").trim();
+      const decisionRaw = String(req.body?.decision || "").trim().toLowerCase();
+      if (decisionRaw !== "approved" && decisionRaw !== "disapproved") {
+        return res.status(400).json({
+          ok: false,
+          message: "\u09B8\u09A0\u09BF\u0995 \u09B8\u09BF\u09A6\u09CD\u09A7\u09BE\u09A8\u09CD\u09A4 (approved \u09AC\u09BE disapproved) \u09A8\u09BF\u09B0\u09CD\u09AC\u09BE\u099A\u09A8 \u0995\u09B0\u09C1\u09A8\u0964"
+        });
+      }
+      const reviewNote = typeof req.body?.reviewNote === "string" ? req.body.reviewNote.trim().slice(0, 400) : "";
+      const signatureInput = typeof req.body?.signature === "string" && req.body.signature.trim() ? req.body.signature.trim().slice(0, 200) : `${u.name || u.id} (${u.role === "developer" ? "Developer" : "Master Admin"})`;
+      let targetEntry = null;
+      let staffRestored = false;
+      const updatedLogs = await queueAuditMutation(async () => {
+        const cur = await resolveAuditLogs();
+        const idx = cur.findIndex((x) => x.id === id);
+        if (idx < 0) return null;
+        const found = cur[idx];
+        const nextEntry = {
+          ...found,
+          status: decisionRaw,
+          reviewedBy: u.id,
+          reviewedRole: u.role,
+          reviewedAt: (/* @__PURE__ */ new Date()).toISOString(),
+          signature: signatureInput,
+          reviewNote
+        };
+        targetEntry = nextEntry;
+        if (found.collectionKey === "staffAccounts" && decisionRaw === "disapproved") {
+          const archive = readStaffArchiveMap();
+          const archivedStaff = archive[found.id];
+          if (archivedStaff) {
+            const curStaff = await resolveStaffAccounts();
+            const existsIdx = curStaff.findIndex((s) => s.id === archivedStaff.id);
+            const nextStaff = existsIdx >= 0 ? curStaff.map((s) => s.id === archivedStaff.id ? archivedStaff : s) : [archivedStaff, ...curStaff];
+            await persistStaffAccounts(nextStaff);
+            staffRestored = true;
+            broadcastSchoolUpdate("staff-accounts", ["office_docs"]);
+          }
+        }
+        const nextList = [...cur];
+        nextList[idx] = nextEntry;
+        return persistAuditLogs(nextList);
+      });
+      if (!updatedLogs || !targetEntry) {
+        return res.status(404).json({ ok: false, message: "\u09B2\u0997 \u098F\u09A8\u09CD\u099F\u09CD\u09B0\u09BF\u099F\u09BF \u09AA\u09BE\u0993\u09DF\u09BE \u09AF\u09BE\u09DF\u09A8\u09BF\u0964" });
+      }
+      broadcastSchoolUpdate("audit-logs", ["office_docs"]);
+      return res.json({
+        ok: true,
+        entry: targetEntry,
+        logs: updatedLogs,
+        staffRestored
+      });
+    }
+  );
+  app2.delete(
+    "/api/audit-logs/:id",
+    requireAuth,
+    async (req, res) => {
+      const u = req.authUser;
+      if (u.role !== "developer") {
+        return res.status(403).json({
+          ok: false,
+          message: "\u09B2\u0997 \u09B9\u09BF\u09B8\u09CD\u099F\u09CB\u09B0\u09BF \u09AC\u09BE \u09B0\u09BF\u09B8\u09BE\u0987\u0995\u09C7\u09B2 \u09AC\u09BF\u09A8 \u098F\u09A8\u09CD\u099F\u09CD\u09B0\u09BF \u09A1\u09BF\u09B2\u09BF\u099F \u0995\u09B0\u09BE\u09B0 \u0985\u09A8\u09C1\u09AE\u09A4\u09BF \u09B6\u09C1\u09A7\u09C1\u09AE\u09BE\u09A4\u09CD\u09B0 \u09A1\u09C7\u09AD\u09C7\u09B2\u09AA\u09BE\u09B0\u09C7\u09B0 \u0986\u099B\u09C7\u0964"
+        });
+      }
+      const id = String(req.params.id || "").trim();
+      const result = await queueAuditMutation(async () => {
+        const cur = await resolveAuditLogs();
+        const exists = cur.some((x) => x.id === id);
+        if (!exists) return null;
+        const archive = readStaffArchiveMap();
+        if (archive[id]) {
+          delete archive[id];
+          writeStaffArchiveMap(archive);
+        }
+        return persistAuditLogs(cur.filter((x) => x.id !== id), true);
+      });
+      if (!result) {
+        return res.status(404).json({ ok: false, message: "\u09B2\u0997 \u098F\u09A8\u09CD\u099F\u09CD\u09B0\u09BF\u099F\u09BF \u09AA\u09BE\u0993\u09DF\u09BE \u09AF\u09BE\u09DF\u09A8\u09BF\u0964" });
+      }
+      broadcastSchoolUpdate("audit-logs", ["office_docs"]);
+      return res.json({ ok: true, logs: result });
+    }
+  );
+  app2.post(
+    "/api/audit-logs/bulk-delete",
+    requireAuth,
+    express.json({ limit: "256kb" }),
+    async (req, res) => {
+      const u = req.authUser;
+      if (u.role !== "developer") {
+        return res.status(403).json({
+          ok: false,
+          message: "\u09B2\u0997 \u09B9\u09BF\u09B8\u09CD\u099F\u09CB\u09B0\u09BF \u09A1\u09BF\u09B2\u09BF\u099F \u0995\u09B0\u09BE\u09B0 \u0985\u09A8\u09C1\u09AE\u09A4\u09BF \u09B6\u09C1\u09A7\u09C1\u09AE\u09BE\u09A4\u09CD\u09B0 \u09A1\u09C7\u09AD\u09C7\u09B2\u09AA\u09BE\u09B0\u09C7\u09B0 \u0986\u099B\u09C7\u0964"
+        });
+      }
+      const mode = String(req.body?.mode || "ids").trim().toLowerCase();
+      const ids = Array.isArray(req.body?.ids) ? new Set(req.body.ids.map((x) => String(x || "").trim()).filter(Boolean)) : /* @__PURE__ */ new Set();
+      const nextLogs = await queueAuditMutation(async () => {
+        if (mode === "all") {
+          writeStaffArchiveMap({});
+          return persistAuditLogs([], true);
+        }
+        const cur = await resolveAuditLogs();
+        const archive = readStaffArchiveMap();
+        let kept;
+        if (mode === "resolved") {
+          kept = cur.filter((x) => x.status === "pending");
+          for (const x of cur) {
+            if (x.status !== "pending" && archive[x.id]) delete archive[x.id];
+          }
+          writeStaffArchiveMap(archive);
+        } else {
+          kept = cur.filter((x) => !ids.has(x.id));
+          for (const id of ids) {
+            if (archive[id]) delete archive[id];
+          }
+          writeStaffArchiveMap(archive);
+        }
+        return persistAuditLogs(kept, true);
+      });
+      broadcastSchoolUpdate("audit-logs", ["office_docs"]);
+      return res.json({ ok: true, logs: nextLogs });
     }
   );
   app2.get("/api/school/events", (_req, res) => {

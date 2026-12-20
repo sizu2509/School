@@ -27,23 +27,53 @@ import {
   computeMonthlyTuitionBreakdown,
 } from "./feeHistoryUtils.js";
 
-const RoutineModule = React.lazy(() => import("./RoutineModule.jsx"));
-const ExamSeatPlanModule = React.lazy(() => import("./ExamSeatPlanModule.jsx"));
-const QuestionBankModule = React.lazy(() => import("./QuestionBankModule.jsx"));
-const StaffAccountsModule = React.lazy(() => import("./StaffAccountsModule.jsx"));
-const DeveloperAccountsHub = React.lazy(() => import("./DeveloperAccountsHub.jsx"));
-const FinancialAccountsModule = React.lazy(() => import("./FinancialAccountsModule.jsx"));
-const AdmissionFormPdfModal = React.lazy(() => import("./AdmissionFormPdfModal.jsx"));
-const BlankVoucherModule = React.lazy(() => import("./BlankVoucherModule.jsx"));
-const ExpenseVoucherModal = React.lazy(() => import("./ExpenseVoucherModal.jsx"));
-const PayrollEntryModal = React.lazy(() => import("./PayrollEntryModal.jsx"));
-const ThemeCustomizerPanel = React.lazy(() =>
-  import("./ThemeCustomizerPanel.jsx").then(m => ({ default: m.ThemeCustomizerPanel }))
+import StaffAccountsModule from "./StaffAccountsModule.jsx";
+import StaffPasswordModal from "./StaffPasswordModal.jsx";
+
+function isChunkLoadError(err) {
+  const msg = String(err?.message || err || "");
+  return /ChunkLoadError|Failed to fetch dynamically imported module|Importing a module script failed|error loading dynamically imported module|Loading chunk/i.test(msg);
+}
+
+function lazyWithRetry(importer, key) {
+  return React.lazy(() =>
+    importer().catch(err => {
+      if (isChunkLoadError(err) && typeof window !== "undefined") {
+        const storageKey = `chunk_reload_${key}`;
+        try {
+          if (!sessionStorage.getItem(storageKey)) {
+            sessionStorage.setItem(storageKey, "1");
+            window.location.reload();
+            return new Promise(() => {});
+          }
+          sessionStorage.removeItem(storageKey);
+        } catch {
+          // ignore storage errors
+        }
+      }
+      return importer();
+    })
+  );
+}
+
+const RoutineModule = lazyWithRetry(() => import("./RoutineModule.jsx"), "routine");
+const ExamSeatPlanModule = lazyWithRetry(() => import("./ExamSeatPlanModule.jsx"), "seat");
+const QuestionBankModule = lazyWithRetry(() => import("./QuestionBankModule.jsx"), "qbank");
+const DeveloperAccountsHub = lazyWithRetry(() => import("./DeveloperAccountsHub.jsx"), "devhub");
+const FinancialAccountsModule = lazyWithRetry(() => import("./FinancialAccountsModule.jsx"), "fin");
+const AdmissionFormPdfModal = lazyWithRetry(() => import("./AdmissionFormPdfModal.jsx"), "admpdf");
+const BlankVoucherModule = lazyWithRetry(() => import("./BlankVoucherModule.jsx"), "bv");
+const ExpenseVoucherModal = lazyWithRetry(() => import("./ExpenseVoucherModal.jsx"), "ev");
+const PayrollEntryModal = lazyWithRetry(() => import("./PayrollEntryModal.jsx"), "pay");
+const ThemeCustomizerPanel = lazyWithRetry(
+  () => import("./ThemeCustomizerPanel.jsx").then(m => ({ default: m.ThemeCustomizerPanel })),
+  "themepanel"
 );
-const ThemeCustomizerModal = React.lazy(() =>
-  import("./ThemeCustomizerPanel.jsx").then(m => ({ default: m.ThemeCustomizerModal }))
+const ThemeCustomizerModal = lazyWithRetry(
+  () => import("./ThemeCustomizerPanel.jsx").then(m => ({ default: m.ThemeCustomizerModal })),
+  "thememodal"
 );
-const AuditLogRecycleBinPanel = React.lazy(() => import("./AuditLogModule.jsx"));
+const AuditLogRecycleBinPanel = lazyWithRetry(() => import("./AuditLogModule.jsx"), "audit");
 import { diffDataChange, applyAuditRevertOrRestore, applyAuditForwardApprove } from "./auditLogUtils.js";
 import { AuditLogContext, EditHistoryBadge, ItemEditHistoryModal } from "./AuditLogModule.jsx";
 
@@ -5504,6 +5534,7 @@ function Console({
   const academicModules = useMemo(() => visibleModules.filter(m => !m.office), [visibleModules]);
   const officeModules = useMemo(() => visibleModules.filter(m => m.office), [visibleModules]);
 
+  const [staffPwModalOpen, setStaffPwModalOpen] = useState(false);
   const [mod, setMod] = useState(() => {
     if (typeof initialSecKey === "string" && initialSecKey.startsWith("mod:")) {
       const req = initialSecKey.slice(4);
@@ -9041,6 +9072,15 @@ function Console({
           })()}
         </nav>
         <div style={{ marginTop: 16, display: "flex", flexDirection: "column", gap: 7 }}>
+          {user && user.via === "staff" && (
+            <button
+              type="button"
+              className="btn btn-light btn-sm"
+              onClick={() => setStaffPwModalOpen(true)}
+            >
+              🔑 {L("আমার পাসওয়ার্ড", "My Password")}
+            </button>
+          )}
           <button className="btn btn-light btn-sm" onClick={goLanding}>← {L("পাবলিক পেজ দেখুন", "Public Site")}</button>
           <button className="btn btn-accent btn-sm" onClick={logout}>{L("লগআউট", "Logout")}</button>
         </div>
@@ -9447,6 +9487,17 @@ function Console({
             <p style={{ color: "var(--muted)", margin: "6px 0 0" }}>
               {L("মাস্টার অ্যাডমিনের সাথে যোগাযোগ করুন।", "Contact Master Admin for access.")}
             </p>
+            {user && user.via === "staff" && (
+              <div style={{ marginTop: 14 }}>
+                <button
+                  type="button"
+                  className="btn btn-brand btn-sm"
+                  onClick={() => setStaffPwModalOpen(true)}
+                >
+                  🔑 {L("আমার আইডি ও পাসওয়ার্ড দেখুন / পরিবর্তন করুন", "View / Change My Password")}
+                </button>
+              </div>
+            )}
           </div>
         )}
         {mod === "dashboard" && isStudent && (() => {
@@ -14046,18 +14097,20 @@ function Console({
         </div>}
 
         {mod === "staff-ids" && isMaster && (
-          <Suspense fallback={<LazyModuleFallback />}>
+          <ModuleErrorBoundary>
             <StaffAccountsModule
-              accounts={staffAccounts}
-              teachers={data.teachers || []}
-              employees={data.employees || []}
+              accounts={Array.isArray(staffAccounts) ? staffAccounts : []}
+              teachers={Array.isArray(data?.teachers) ? data.teachers : []}
+              employees={Array.isArray(data?.employees) ? data.employees : []}
               authToken={authToken}
               isDeveloper={isDeveloper}
+              canViewPasswords={isMaster}
               onBackToDeveloper={isDeveloper ? () => setMod("developer") : undefined}
               onAccountsChange={onStaffAccountsChange}
+              onUpdateSession={onUpdateSession}
               toast={toast}
             />
-          </Suspense>
+          </ModuleErrorBoundary>
         )}
 
         {mod === "departments" && <div>
@@ -17206,6 +17259,16 @@ function Console({
 
         </div>
       </main>
+
+      {staffPwModalOpen && user && user.via === "staff" && (
+        <StaffPasswordModal
+          user={user}
+          authToken={authToken}
+          onClose={() => setStaffPwModalOpen(false)}
+          onUpdateSession={onUpdateSession}
+          toast={toast}
+        />
+      )}
 
       {themeStudioOpen && (
         <Suspense fallback={<LazyModuleFallback compact />}>
@@ -25229,6 +25292,21 @@ function AppInner() {
           }
           if (parsed && parsed.action === "staff-accounts") {
             loadAuditLogs(false);
+            const curU = userRef.current;
+            const tok = authTokenRef.current;
+            if (tok && curU && (curU.isMasterAdmin || curU.isSuper || curU.role === "master" || curU.role === "developer")) {
+              fetchJsonWithTimeout(
+                "/api/school/staff-accounts",
+                { headers: { Authorization: "Bearer " + tok }, cache: "no-store" },
+                8000
+              )
+                .then(staffRes => {
+                  if (staffRes && staffRes.ok && Array.isArray(staffRes.accounts)) {
+                    setStaffAccounts(staffRes.accounts);
+                  }
+                })
+                .catch(() => {});
+            }
           }
         } catch {
           // Ignore non-JSON SSE payload
@@ -26919,6 +26997,45 @@ function AppInner() {
   );
 }
 
+class ModuleErrorBoundary extends React.Component {
+  constructor(props) {
+    super(props);
+    this.state = { hasError: false, errMsg: "" };
+  }
+  static getDerivedStateFromError(error) {
+    return { hasError: true, errMsg: String(error?.message || "Unexpected module error") };
+  }
+  componentDidCatch(error) {
+    console.error("Module render error:", error);
+  }
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="card" style={{ maxWidth: 560, margin: "20px auto", padding: 20 }}>
+          <h3 style={{ margin: "0 0 8px" }}>এই অংশটি লোড করতে সমস্যা হয়েছে</h3>
+          <p style={{ margin: "0 0 12px", fontSize: 13.5, color: "var(--muted)" }}>
+            আবার চেষ্টা করুন অথবা পেজটি রিলোড করুন।
+          </p>
+          {this.state.errMsg && (
+            <div style={{ margin: "0 0 12px", padding: "8px 10px", borderRadius: 8, background: "var(--surface2)", border: "1px solid var(--line)", fontSize: 12, color: "var(--danger)", wordBreak: "break-word" }}>
+              {this.state.errMsg}
+            </div>
+          )}
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <button type="button" className="btn btn-brand btn-sm" onClick={() => this.setState({ hasError: false, errMsg: "" })}>
+              আবার চেষ্টা করুন
+            </button>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => window.location.reload()}>
+              রিলোড করুন
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 class AppErrorBoundary extends React.Component {
   constructor(props) {
     super(props);
@@ -26927,8 +27044,18 @@ class AppErrorBoundary extends React.Component {
   static getDerivedStateFromError(error) {
     return { hasError: true, errMsg: String(error?.message || "Unexpected render error") };
   }
-  componentDidCatch() {
-    // Error boundary prevents blank white screen on corrupt local storage or transient data issues
+  componentDidCatch(error) {
+    console.error("AppErrorBoundary caught:", error);
+    if (isChunkLoadError(error) && typeof window !== "undefined") {
+      try {
+        if (!sessionStorage.getItem("app_chunk_auto_reloaded")) {
+          sessionStorage.setItem("app_chunk_auto_reloaded", "1");
+          window.location.reload();
+        }
+      } catch {
+        // ignore storage errors
+      }
+    }
   }
   render() {
     if (this.state.hasError) {
@@ -26936,13 +27063,21 @@ class AppErrorBoundary extends React.Component {
         <div style={{ minHeight: "100vh", display: "grid", placeItems: "center", padding: 24, background: "#f8fafc", color: "#0f172a", fontFamily: "system-ui, sans-serif" }}>
           <div style={{ maxWidth: 460, width: "100%", background: "#fff", border: "1px solid #cbd5e1", borderRadius: 16, padding: 24, boxShadow: "0 12px 30px rgba(15,23,42,.08)" }}>
             <h2 style={{ margin: "0 0 8px", fontSize: 20 }}>ওয়েবসাইট লোড করতে সাময়িক সমস্যা হয়েছে</h2>
-            <p style={{ margin: "0 0 16px", fontSize: 14, color: "#475569" }}>
+            <p style={{ margin: "0 0 12px", fontSize: 14, color: "#475569" }}>
               পেজটি রিলোড করুন অথবা লোকাল ক্যাশ পরিষ্কার করে আবার চেষ্টা করুন।
             </p>
+            {this.state.errMsg && (
+              <p style={{ margin: "0 0 14px", fontSize: 12, color: "#991b1b", background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 8, padding: "6px 9px", wordBreak: "break-word" }}>
+                {this.state.errMsg}
+              </p>
+            )}
             <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
               <button
                 type="button"
-                onClick={() => window.location.reload()}
+                onClick={() => {
+                  try { sessionStorage.removeItem("app_chunk_auto_reloaded"); } catch {}
+                  window.location.reload();
+                }}
                 style={{ padding: "10px 16px", borderRadius: 10, border: 0, background: "#0b5ed7", color: "#fff", fontWeight: 700, cursor: "pointer" }}
               >
                 রিলোড করুন
@@ -26952,6 +27087,7 @@ class AppErrorBoundary extends React.Component {
                 onClick={() => {
                   try {
                     localStorage.removeItem("amar_school_year_archive_v1");
+                    sessionStorage.removeItem("app_chunk_auto_reloaded");
                   } catch {}
                   window.location.reload();
                 }}
