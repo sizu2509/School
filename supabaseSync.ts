@@ -5630,13 +5630,14 @@ export async function loadAuditLogsFromSupabase(
 
 export async function saveAuditLogsToSupabase(
   logs: AuditLogEntry[],
-  clientArg?: SupabaseClient | null
+  clientArg?: SupabaseClient | null,
+  alreadySanitized = false
 ): Promise<boolean> {
   const client = clientArg || getSupabaseClient();
   if (!client) return false;
   try {
     const now = new Date().toISOString();
-    const clean = sanitizeAuditLogs(logs);
+    const clean = alreadySanitized ? logs.slice(0, 1200) : sanitizeAuditLogs(logs);
     const { error } = await client.from("office_docs").upsert(
       {
         id: "__audit_logs_v1__",

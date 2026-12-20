@@ -24257,6 +24257,10 @@ function AppInner() {
   const applyingServerSnapRef = useRef(false);
   const didMountDataRef = useRef(false);
   const lastLocalWriteAtRef = useRef(0);
+  const lastLocalAuditWriteAtRef = useRef(0);
+  const auditMutationEpochRef = useRef(0);
+  const auditLogsRef = useRef([]);
+  auditLogsRef.current = auditLogs;
   const dataRef = useRef(data);
   dataRef.current = data;
   const activeYearRef = useRef(activeYear);
@@ -25180,12 +25184,15 @@ function AppInner() {
     const token = authTokenRef.current;
     const curU = userRef.current;
     if (!token || !curU || curU.role === "student") return;
+    if (!showNotice && Date.now() - lastLocalAuditWriteAtRef.current < 5000) return;
+    const epochAtStart = auditMutationEpochRef.current;
     try {
       const res = await fetchJsonWithTimeout(
-        "/api/audit-logs",
+        showNotice ? "/api/audit-logs?force=1" : "/api/audit-logs",
         { headers: { Authorization: "Bearer " + token }, cache: "no-store" },
         9000
       );
+      if (epochAtStart !== auditMutationEpochRef.current) return;
       if (res && res.ok && Array.isArray(res.logs)) {
         setAuditLogs(res.logs);
         if (showNotice) {
@@ -25391,6 +25398,14 @@ function AppInner() {
       toast(L("শুধুমাত্র ডেভেলপার লগ হিস্টোরি মুছতে পারবেন।", "Only Developer can delete audit history logs."), true);
       return false;
     }
+    const prevArr = Array.isArray(auditLogsRef.current) ? auditLogsRef.current : [];
+    const removedIdx = prevArr.findIndex(x => x && x.id === logId);
+    const removedItem = removedIdx >= 0 ? prevArr[removedIdx] : null;
+    auditMutationEpochRef.current += 1;
+    lastLocalAuditWriteAtRef.current = Date.now();
+    if (removedIdx >= 0) {
+      setAuditLogs(prev => prev.filter(x => x && x.id !== logId));
+    }
     try {
       const res = await fetch(`/api/audit-logs/${encodeURIComponent(logId)}`, {
         method: "DELETE",
@@ -25398,13 +25413,19 @@ function AppInner() {
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok || !json.ok) {
+        if (removedItem) {
+          setAuditLogs(prev => (prev.some(x => x && x.id === logId) ? prev : [removedItem, ...prev]));
+        }
         toast(json.message || L("লগ মুছে ফেলা যায়নি।", "Failed to delete log."), true);
         return false;
       }
-      if (Array.isArray(json.logs)) setAuditLogs(json.logs);
+      lastLocalAuditWriteAtRef.current = Date.now();
       toast(L("লগ হিস্টোরি স্থায়ীভাবে মুছে ফেলা হয়েছে।", "Audit log permanently deleted."));
       return true;
     } catch {
+      if (removedItem) {
+        setAuditLogs(prev => (prev.some(x => x && x.id === logId) ? prev : [removedItem, ...prev]));
+      }
       toast(L("সার্ভারের সাথে সংযোগ ব্যর্থ হয়েছে।", "Could not connect to server."), true);
       return false;
     }
@@ -25417,6 +25438,17 @@ function AppInner() {
       toast(L("শুধুমাত্র ডেভেলপার লগ হিস্টোরি মুছতে পারবেন।", "Only Developer can delete audit history logs."), true);
       return false;
     }
+    const prevSnapshot = Array.isArray(auditLogsRef.current) ? auditLogsRef.current : [];
+    const idSet = new Set(Array.isArray(ids) ? ids.map(x => String(x || "")).filter(Boolean) : []);
+    auditMutationEpochRef.current += 1;
+    lastLocalAuditWriteAtRef.current = Date.now();
+    if (mode === "all") {
+      setAuditLogs([]);
+    } else if (mode === "resolved") {
+      setAuditLogs(prev => prev.filter(x => x && x.status === "pending"));
+    } else if (idSet.size > 0) {
+      setAuditLogs(prev => prev.filter(x => x && !idSet.has(x.id)));
+    }
     try {
       const res = await fetch("/api/audit-logs/bulk-delete", {
         method: "POST",
@@ -25428,13 +25460,15 @@ function AppInner() {
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok || !json.ok) {
+        setAuditLogs(prevSnapshot);
         toast(json.message || L("লগ মুছে ফেলা যায়নি।", "Failed to delete logs."), true);
         return false;
       }
-      if (Array.isArray(json.logs)) setAuditLogs(json.logs);
+      lastLocalAuditWriteAtRef.current = Date.now();
       toast(L("নির্বাচিত লগ হিস্টোরি মুছে ফেলা হয়েছে।", "Audit logs cleared."));
       return true;
     } catch {
+      setAuditLogs(prevSnapshot);
       toast(L("সার্ভারের সাথে সংযোগ ব্যর্থ হয়েছে।", "Could not connect to server."), true);
       return false;
     }

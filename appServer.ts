@@ -1863,6 +1863,8 @@ async function persistSiteBillingControl(
 }
 
 let auditLogWriteQueue: Promise<unknown> = Promise.resolve();
+let auditLogsCache: { logs: AuditLogEntry[]; loadedAt: number } | null = null;
+const AUDIT_LOGS_CACHE_TTL_MS = 15000;
 
 function queueAuditMutation<T>(fn: () => Promise<T>): Promise<T> {
   const next = auditLogWriteQueue.catch(() => undefined).then(fn);
@@ -1870,23 +1872,37 @@ function queueAuditMutation<T>(fn: () => Promise<T>): Promise<T> {
   return next;
 }
 
-async function resolveAuditLogs(): Promise<AuditLogEntry[]> {
+async function resolveAuditLogs(forceRemote = false): Promise<AuditLogEntry[]> {
+  if (
+    !forceRemote &&
+    auditLogsCache &&
+    Date.now() - auditLogsCache.loadedAt < AUDIT_LOGS_CACHE_TTL_MS
+  ) {
+    return auditLogsCache.logs;
+  }
   if (getSupabaseConfig().configured) {
     const dbLogs = await loadAuditLogsFromSupabase();
     if (Array.isArray(dbLogs)) {
+      auditLogsCache = { logs: dbLogs, loadedAt: Date.now() };
       writeJsonFile(AUDIT_LOGS_FILE, { logs: dbLogs, updatedAt: new Date().toISOString() });
       return dbLogs;
     }
   }
   const localObj = readJsonFile<{ logs?: unknown[] }>(AUDIT_LOGS_FILE, { logs: [] });
-  return sanitizeAuditLogs(localObj?.logs);
+  const localLogs = sanitizeAuditLogs(localObj?.logs);
+  auditLogsCache = { logs: localLogs, loadedAt: Date.now() };
+  return localLogs;
 }
 
-async function persistAuditLogs(logs: AuditLogEntry[]): Promise<AuditLogEntry[]> {
-  const clean = sanitizeAuditLogs(logs).slice(0, 1200);
+async function persistAuditLogs(
+  logs: AuditLogEntry[],
+  alreadySanitized = false
+): Promise<AuditLogEntry[]> {
+  const clean = (alreadySanitized ? logs : sanitizeAuditLogs(logs)).slice(0, 1200);
+  auditLogsCache = { logs: clean, loadedAt: Date.now() };
   writeJsonFile(AUDIT_LOGS_FILE, { logs: clean, updatedAt: new Date().toISOString() });
   if (getSupabaseConfig().configured) {
-    await saveAuditLogsToSupabase(clean);
+    await saveAuditLogsToSupabase(clean, undefined, true);
   }
   return clean;
 }
@@ -6883,7 +6899,8 @@ export function createApiApp(): express.Express {
           message: "লগ হিস্টোরি ও রিসাইকেল বিন দেখার অনুমতি শিক্ষার্থীদের জন্য প্রযোজ্য নয়।",
         });
       }
-      const logs = await resolveAuditLogs();
+      const forceRemote = String(req.query?.force || "") === "1";
+      const logs = await resolveAuditLogs(forceRemote);
       return res.json({ ok: true, logs });
     }
   );
@@ -7044,7 +7061,7 @@ export function createApiApp(): express.Express {
           delete archive[id];
           writeStaffArchiveMap(archive);
         }
-        return persistAuditLogs(cur.filter((x) => x.id !== id));
+        return persistAuditLogs(cur.filter((x) => x.id !== id), true);
       });
       if (!result) {
         return res.status(404).json({ ok: false, message: "লগ এন্ট্রিটি পাওয়া যায়নি।" });
@@ -7071,13 +7088,14 @@ export function createApiApp(): express.Express {
         ? new Set(req.body.ids.map((x: unknown) => String(x || "").trim()).filter(Boolean))
         : new Set<string>();
       const nextLogs = await queueAuditMutation(async () => {
+        if (mode === "all") {
+          writeStaffArchiveMap({});
+          return persistAuditLogs([], true);
+        }
         const cur = await resolveAuditLogs();
         const archive = readStaffArchiveMap();
         let kept: AuditLogEntry[];
-        if (mode === "all") {
-          kept = [];
-          writeStaffArchiveMap({});
-        } else if (mode === "resolved") {
+        if (mode === "resolved") {
           kept = cur.filter((x) => x.status === "pending");
           for (const x of cur) {
             if (x.status !== "pending" && archive[x.id]) delete archive[x.id];
@@ -7090,7 +7108,7 @@ export function createApiApp(): express.Express {
           }
           writeStaffArchiveMap(archive);
         }
-        return persistAuditLogs(kept);
+        return persistAuditLogs(kept, true);
       });
       broadcastSchoolUpdate("audit-logs", ["office_docs"]);
       return res.json({ ok: true, logs: nextLogs });
