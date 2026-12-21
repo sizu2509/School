@@ -20494,42 +20494,93 @@ function TeacherForm({ initial, presetSubject, classes, activeYear, allTeachers,
 
 function TeacherPublicProfileModal({ teacher, settings, close }) {
   const { lang, L } = useLang();
+  const classTeacherLabel = teacher.classTeacherClass
+    ? `${tClass(teacher.classTeacherClass, lang)} (${tSection(teacher.classTeacherSection || "ক", lang)})`
+    : L("নির্ধারিত নয়", "Not assigned");
+  const teachingClasses = Array.isArray(teacher.teachingClasses) ? teacher.teachingClasses : [];
+  const teachingAssignments = Array.isArray(teacher.teachingAssignments) ? teacher.teachingAssignments : [];
+
   return (
-    <div className="modal-bg" onClick={e => { if (e.target === e.currentTarget) close(); }}>
-      <div className="modal wide">
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10, marginBottom: 12 }}>
-          <div>
-            <h2>{L("শিক্ষকের পরিচিতি ও একাডেমিক তথ্য", "Teacher Profile & Academic Info")}</h2>
-            <p className="sub" style={{ margin: 0 }}>{settings.name}</p>
+    <div className="modal-bg" style={{ padding: 16, alignItems: "center" }} onClick={e => { if (e.target === e.currentTarget) close(); }}>
+      <div
+        className="modal wide"
+        style={{
+          maxWidth: 760,
+          width: "100%",
+          maxHeight: "92vh",
+          overflowY: "auto",
+          padding: "18px 22px",
+          margin: "auto",
+        }}
+      >
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, marginBottom: 12 }}>
+          <div style={{ minWidth: 0 }}>
+            <h2 style={{ margin: 0, fontSize: 20, lineHeight: 1.25 }}>
+              {L("শিক্ষকের পরিচিতি ও একাডেমিক তথ্য", "Teacher Profile & Academic Info")}
+            </h2>
+            <p className="sub" style={{ margin: "2px 0 0", fontSize: 13 }}>{settings.name}</p>
           </div>
           <button type="button" className="btn btn-ghost btn-sm" onClick={close}>{L("বন্ধ করুন", "Close")}</button>
         </div>
-        <div className="hist-head">
-          {teacher.photo ? <img src={teacher.photo} alt={teacher.name} className="stu-ava" /> : <div className="stu-ava">{(teacher.name || L("শ", "T")).trim().charAt(0)}</div>}
-          <div style={{ flex: 1 }}>
-            <div style={{ fontSize: "12.5px", color: "var(--muted)", fontWeight: 700 }}>{teacher.teacherCode} · {tDesignation(teacher.designation || "সহকারী শিক্ষক", lang)}</div>
-            <h3 style={{ margin: "2px 0 4px", fontSize: 20 }}>{teacher.name}</h3>
-            <span className="sub-badge">{tSubject(teacher.subject, lang)}</span>
-          </div>
-        </div>
-        <div className="grid2">
-          <div className="card">
-            <div style={{ fontSize: "14px", display: "grid", gap: 6 }}>
-              <div><b>{L("শ্রেণি শিক্ষক:", "Class Teacher:")}</b> {teacher.classTeacherClass ? `${tClass(teacher.classTeacherClass, lang)} (${tSection(teacher.classTeacherSection || "ক", lang)})` : L("নির্ধারিত নয়", "Not assigned")}</div>
+
+        <div className="card" style={{ padding: "16px 18px", display: "grid", gap: 14 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap" }}>
+            {teacher.photo
+              ? <img src={teacher.photo} alt={teacher.name} className="stu-ava" style={{ width: 64, height: 64, borderRadius: 16 }} />
+              : <div className="stu-ava" style={{ width: 64, height: 64, borderRadius: 16, fontSize: 26 }}>{(teacher.name || L("শ", "T")).trim().charAt(0)}</div>}
+            <div style={{ flex: 1, minWidth: 200 }}>
+              <div style={{ fontSize: "12.5px", color: "var(--muted)", fontWeight: 700 }}>
+                {teacher.teacherCode} · {tDesignation(teacher.designation || "সহকারী শিক্ষক", lang)}
+              </div>
+              <h3 style={{ margin: "2px 0 6px", fontSize: 20, lineHeight: 1.2 }}>{teacher.name}</h3>
+              <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                <span className="sub-badge">{tSubject(teacher.subject, lang)}</span>
+                <span
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 4,
+                    padding: "3px 10px",
+                    borderRadius: 999,
+                    fontSize: 12.5,
+                    fontWeight: 700,
+                    background: "var(--surface2)",
+                    border: "1px solid var(--line)",
+                    color: "var(--ink)",
+                  }}
+                >
+                  {L("শ্রেণি শিক্ষক:", "Class Teacher:")} {classTeacherLabel}
+                </span>
+              </div>
             </div>
           </div>
-          <div className="card">
-            <h4 style={{ margin: "0 0 8px" }}>{L("যেসব শ্রেণিতে ক্লাস নেন", "Teaching Classes")}</h4>
-            <div className="class-chip-grid" style={{ marginBottom: 8 }}>
-              {(teacher.teachingClasses || []).map(c => <span key={c} className="class-chip-btn on">{tClass(c, lang)}</span>)}
-            </div>
-            {(teacher.teachingAssignments || []).length > 0 && (
-              <div style={{ fontSize: "13px", color: "var(--ink2)", display: "grid", gap: 4 }}>
-                {teacher.teachingAssignments.map((a, idx) => (
-                  <div key={idx}>• <b>{tClass(a.cls, lang)}</b> ({tSection(a.section, lang)}) — {tSubject(a.subject, lang)}</div>
-                ))}
+
+          <div style={{ borderTop: "1px solid var(--line)", paddingTop: 12 }}>
+            <h4 style={{ margin: "0 0 8px", fontSize: 15 }}>{L("যেসব শ্রেণিতে ক্লাস নেন", "Teaching Classes")}</h4>
+            {teachingClasses.length > 0 && (
+              <div className="class-chip-grid" style={{ marginBottom: teachingAssignments.length > 0 ? 10 : 0 }}>
+                {teachingClasses.map(c => <span key={c} className="class-chip-btn on">{tClass(c, lang)}</span>)}
               </div>
             )}
+            {teachingAssignments.length > 0 ? (
+              <div
+                style={{
+                  fontSize: "13px",
+                  color: "var(--ink2)",
+                  display: "grid",
+                  gridTemplateColumns: "repeat(auto-fit, minmax(250px, 1fr))",
+                  gap: "6px 14px",
+                }}
+              >
+                {teachingAssignments.map((a, idx) => (
+                  <div key={idx} style={{ padding: "5px 9px", borderRadius: 8, background: "var(--surface2)", border: "1px solid var(--line)" }}>
+                    • <b>{tClass(a.cls, lang)}</b> ({tSection(a.section, lang)}) — {tSubject(a.subject, lang)}
+                  </div>
+                ))}
+              </div>
+            ) : teachingClasses.length === 0 ? (
+              <div style={{ fontSize: 13, color: "var(--muted)" }}>{L("কোনো শ্রেণি নির্ধারিত নেই", "No classes assigned yet")}</div>
+            ) : null}
           </div>
         </div>
       </div>
