@@ -3367,25 +3367,6 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, open
                 </React.Fragment>
               )}
           </section>
-
-          <div className="admit-banner admit-banner-noimg">
-            <div className="in">
-              <h2>{L(`ভর্তি চলছে — ${fmtYear(curYr, lang)}`, `Admissions Open — ${fmtYear(curYr, lang)}`)}</h2>
-              {s.showYearlyCostAtAdmission !== false && (
-                <p style={{ fontWeight: 700, color: "#fff" }}>
-                  {L("বার্ষিক ফি:", "Annual Fee:")} {taka(costTypesOf(data).reduce((a, t) => a + (+t.amount || 0), 0))}
-                </p>
-              )}
-              <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 10 }}>
-                <button className="btn btn-accent" onClick={openAdmission}>{L("আবেদন করুন", "Apply Now")}</button>
-                <button type="button" className="btn btn-ghost" style={{ background: "rgba(255,255,255,.16)", color: "#fff", borderColor: "rgba(255,255,255,.4)" }} onClick={openAdmissionPdf}>
-                  📄 {L("ফরম PDF", "Form PDF")}
-                </button>
-              </div>
-            </div>
-          </div>
-
-          <section className="section"><ContactBlock /></section>
         </div>
       </div>}
 
@@ -20548,16 +20529,11 @@ function TeacherPublicProfileModal({ teacher, settings, close }) {
             <div style={{ fontSize: "12.5px", color: "var(--muted)", fontWeight: 700 }}>{teacher.teacherCode} · {tDesignation(teacher.designation || "সহকারী শিক্ষক", lang)}</div>
             <h3 style={{ margin: "2px 0 4px", fontSize: 20 }}>{teacher.name}</h3>
             <span className="sub-badge">{tSubject(teacher.subject, lang)}</span>
-            {teacher.qualification && <div style={{ fontSize: "13.5px", color: "var(--ink2)", marginTop: 4 }}>{L("যোগ্যতা:", "Qualification:")} <b>{teacher.qualification}</b></div>}
           </div>
         </div>
         <div className="grid2">
           <div className="card">
-            <h4 style={{ margin: "0 0 8px" }}>{L("পেশাগত তথ্য", "Professional Info")}</h4>
             <div style={{ fontSize: "14px", display: "grid", gap: 6 }}>
-              <div><b>{L("যোগদানের তারিখ:", "Joined:")}</b> {teacher.joinDate ? fmtDate(teacher.joinDate, lang) : "—"} ({tDuration(serviceDurationBn(teacher.joinDate), lang)})</div>
-              <div><b>{L("প্রধান বিষয়:", "Primary Subject:")}</b> {tSubject(teacher.subject, lang)}</div>
-              {(teacher.additionalSubjects || []).length > 0 && <div><b>{L("অন্যান্য পাঠদান বিষয়:", "Additional Subjects:")}</b> {teacher.additionalSubjects.map(s => tSubject(s, lang)).join(", ")}</div>}
               <div><b>{L("শ্রেণি শিক্ষক:", "Class Teacher:")}</b> {teacher.classTeacherClass ? `${tClass(teacher.classTeacherClass, lang)} (${tSection(teacher.classTeacherSection || "ক", lang)})` : L("নির্ধারিত নয়", "Not assigned")}</div>
             </div>
           </div>
