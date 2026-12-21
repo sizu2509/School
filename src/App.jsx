@@ -9956,25 +9956,66 @@ function Console({
           );
         })()}
         {mod === "dashboard" && !isStudent && (() => {
+          const hasExplicitDashWidgets = !isMaster && user && user.via === "staff" && Array.isArray(user.dashboardWidgets);
+          const dashWidgetSet = hasExplicitDashWidgets ? new Set(user.dashboardWidgets) : null;
+          const legacyWidgetFallback = {
+            stu: "students",
+            tch: "teachers",
+            col: "fees",
+            due: "fees",
+            cls: "classes",
+            emp: "employees",
+            sub: "classes",
+            adm: "admissions",
+            lib: "library",
+            exp: "expenses",
+            trn: "transport",
+            chart_class: "students",
+            gauge_fee: "fees",
+            gauge_att: "attendance",
+            shortcuts: null,
+          };
+          const canViewDash = key => {
+            if (isMaster) return true;
+            if (dashWidgetSet) return dashWidgetSet.has(key);
+            const fallbackMod = legacyWidgetFallback[key];
+            return fallbackMod ? allowedSet.has(fallbackMod) : true;
+          };
+
+          const serverDashCounts = (data && data.dashboardCounts && typeof data.dashboardCounts === "object") ? data.dashboardCounts : null;
+          const empDisplayCount = (isMaster || allowedSet.has("employees") || !serverDashCounts || serverDashCounts.employeeCount === undefined)
+            ? (data.employees || []).length
+            : Number(serverDashCounts.employeeCount || 0);
+          const admDisplayCount = (isMaster || allowedSet.has("admissions") || !serverDashCounts || serverDashCounts.pendingAdmissionsCount === undefined)
+            ? pendingAdm.length
+            : Number(serverDashCounts.pendingAdmissionsCount || 0);
+          const expDisplayTotal = (isMaster || allowedSet.has("expenses") || !serverDashCounts || serverDashCounts.officeExpTotal === undefined)
+            ? officeExpTotal
+            : Number(serverDashCounts.officeExpTotal || 0);
+
           const visibleSubjectCount = (data.subjects || []).filter(sb => !isAcademicRecordHidden(hiddenClassSet, hiddenSectionSet, sb?.classes === "সব শ্রেণি" ? "" : sb?.classes, sb?.section)).length;
           const primaryTiles = [
             { key: "stu", mod: "students", tone: "tone-emerald", icon: "🎓", label: L("মোট শিক্ষার্থী", "Students"), val: fmtNum(academicStudents.length, lang) },
             { key: "tch", mod: "teachers", tone: "tone-blue", icon: "👩‍🏫", label: L("শিক্ষক", "Teachers"), val: fmtNum(data.teachers.length, lang) },
             { key: "col", mod: "fees", tone: "tone-amber", icon: "💰", label: L("ফি আদায়", "Collected"), val: taka(collected) },
             { key: "due", mod: "fees", tone: "tone-rose", icon: "🧾", label: L("মোট বকেয়া", "Total Dues"), val: taka(dues) },
-          ];
+          ].filter(tile => canViewDash(tile.key));
+
           const secondaryTiles = [
             { key: "cls", mod: "classes", tone: "tone-teal", icon: "🏫", label: L("শ্রেণি", "Classes"), val: fmtNum(visibleAcademicClasses.length, lang) },
-            (isMaster || allowedSet.has("employees"))
-              ? { key: "emp", mod: "employees", tone: "tone-violet", icon: "🧑‍💼", label: L("অফিস কর্মী", "Office Staff"), val: fmtNum(data.employees.length, lang) }
-              : { key: "sub", mod: "classes", tone: "tone-violet", icon: "📚", label: L("বিষয়", "Subjects"), val: fmtNum(visibleSubjectCount, lang) },
-            (isMaster || allowedSet.has("admissions"))
-              ? { key: "adm", mod: "admissions", tone: "tone-orange", icon: "📝", label: L("ভর্তি আবেদন", "Admissions"), val: fmtNum(pendingAdm.length, lang) }
-              : { key: "lib", mod: "library", tone: "tone-orange", icon: "📖", label: L("লাইব্রেরি বই", "Books"), val: fmtNum(data.books.reduce((a, b) => a + (+b.copies || 0), 0), lang) },
-            (isMaster || allowedSet.has("expenses"))
-              ? { key: "exp", mod: "expenses", tone: "tone-indigo", icon: "💸", label: L("অফিস খরচ", "Expenses"), val: taka(officeExpTotal) }
-              : { key: "trn", mod: "transport", tone: "tone-indigo", icon: "🚌", label: L("পরিবহন রুট", "Routes"), val: fmtNum(data.routes.length, lang) },
-          ];
+            { key: "emp", mod: "employees", tone: "tone-violet", icon: "🧑‍💼", label: L("অফিস কর্মী", "Office Staff"), val: fmtNum(empDisplayCount, lang) },
+            { key: "sub", mod: "classes", tone: "tone-violet", icon: "📚", label: L("বিষয়", "Subjects"), val: fmtNum(visibleSubjectCount, lang) },
+            { key: "adm", mod: "admissions", tone: "tone-orange", icon: "📝", label: L("ভর্তি আবেদন", "Admissions"), val: fmtNum(admDisplayCount, lang) },
+            { key: "lib", mod: "library", tone: "tone-orange", icon: "📖", label: L("লাইব্রেরি বই", "Books"), val: fmtNum(data.books.reduce((a, b) => a + (+b.copies || 0), 0), lang) },
+            { key: "exp", mod: "expenses", tone: "tone-indigo", icon: "💸", label: L("অফিস খরচ", "Expenses"), val: taka(expDisplayTotal) },
+            { key: "trn", mod: "transport", tone: "tone-indigo", icon: "🚌", label: L("পরিবহন রুট", "Routes"), val: fmtNum(data.routes.length, lang) },
+          ].filter(tile => canViewDash(tile.key));
+
+          const showClassChart = canViewDash("chart_class");
+          const showFeeGauge = canViewDash("gauge_fee");
+          const showAttGauge = canViewDash("gauge_att");
+          const showGaugeCard = showFeeGauge || showAttGauge;
+          const showChartsGrid = showClassChart || showGaugeCard;
 
           const classOrder = CLASS_NAMES;
           const countMap = new Map();
@@ -10028,16 +10069,24 @@ function Console({
           const feeOffset = Math.round(ringCirc * (1 - feePct / 100));
           const attOffset = Math.round(ringCirc * (1 - attPct / 100));
 
-          const shortcuts = [
-            { id: "students", tone: "q-emerald", icon: "🎓", label: canEditMod("students") ? `+ ${L("শিক্ষার্থী", "Students")}` : L("শিক্ষার্থী", "Students"), onClick: () => { setMod("students"); if (canEditMod("students")) { setEditStudent(null); setShowStudentForm(true); } } },
-            { id: "attendance", tone: "q-teal", icon: "✓", label: L("হাজিরা", "Attendance"), onClick: () => setMod("attendance") },
-            { id: "results", tone: "q-blue", icon: "📊", label: L("ফলাফল", "Results"), onClick: () => setMod("results") },
-            { id: "routine", tone: "q-violet", icon: "🕐", label: L("রুটিন", "Routine"), onClick: () => setMod("routine") },
-            { id: "fees", tone: "q-amber", icon: "💰", label: L("ফি ও বকেয়া", "Fees"), onClick: () => setMod("fees") },
-            { id: "financial-accounts", tone: "q-emerald", icon: "💹", label: L("আর্থিক হিসাব", "Accounts"), onClick: () => { setFinFocusTab("all"); setMod("financial-accounts"); } },
-            { id: "payroll", tone: "q-blue", icon: "💵", label: L("বেতন", "Payroll"), onClick: () => setMod("payroll") },
-            { id: "notices", tone: "q-rose", icon: "📢", label: L("নোটিশ", "Notices"), onClick: () => setMod("notices") },
-          ].filter(sc => allowedSet.has(sc.id));
+          const shortcuts = canViewDash("shortcuts")
+            ? [
+                { id: "students", tone: "q-emerald", icon: "🎓", label: canEditMod("students") ? `+ ${L("শিক্ষার্থী", "Students")}` : L("শিক্ষার্থী", "Students"), onClick: () => { setMod("students"); if (canEditMod("students")) { setEditStudent(null); setShowStudentForm(true); } } },
+                { id: "attendance", tone: "q-teal", icon: "✓", label: L("হাজিরা", "Attendance"), onClick: () => setMod("attendance") },
+                { id: "results", tone: "q-blue", icon: "📊", label: L("ফলাফল", "Results"), onClick: () => setMod("results") },
+                { id: "routine", tone: "q-violet", icon: "🕐", label: L("রুটিন", "Routine"), onClick: () => setMod("routine") },
+                { id: "fees", tone: "q-amber", icon: "💰", label: L("ফি ও বকেয়া", "Fees"), onClick: () => setMod("fees") },
+                { id: "financial-accounts", tone: "q-emerald", icon: "💹", label: L("আর্থিক হিসাব", "Accounts"), onClick: () => { setFinFocusTab("all"); setMod("financial-accounts"); } },
+                { id: "payroll", tone: "q-blue", icon: "💵", label: L("বেতন", "Payroll"), onClick: () => setMod("payroll") },
+                { id: "notices", tone: "q-rose", icon: "📢", label: L("নোটিশ", "Notices"), onClick: () => setMod("notices") },
+              ].filter(sc => allowedSet.has(sc.id))
+            : [];
+
+          const hasAnyDashContent =
+            primaryTiles.length > 0 ||
+            secondaryTiles.length > 0 ||
+            showChartsGrid ||
+            shortcuts.length > 0;
 
           const renderTile = tile => {
             const canOpen = allowedSet.has(tile.mod);
@@ -10134,93 +10183,123 @@ function Console({
                 </div>
               </div>
 
-              <div className="dash-color-grid">
-                {primaryTiles.map(renderTile)}
-              </div>
+              {primaryTiles.length > 0 && (
+                <div className="dash-color-grid">
+                  {primaryTiles.map(renderTile)}
+                </div>
+              )}
 
-              <div className="dash-color-grid">
-                {secondaryTiles.map(renderTile)}
-              </div>
+              {secondaryTiles.length > 0 && (
+                <div className="dash-color-grid">
+                  {secondaryTiles.map(renderTile)}
+                </div>
+              )}
 
-              <div className="dash-charts-grid">
-                <div className="dash-chart-card">
-                  <div className="dash-chart-head">
-                    <h3>📊 {L("শ্রেণিভিত্তিক শিক্ষার্থী", "Students by Class")}</h3>
-                    <span className="dash-chart-count">{fmtNum(academicStudents.length, lang)} {L("জন", "Students")}</span>
-                  </div>
-                  {barRows.length === 0 ? (
-                    <div className="empty" style={{ padding: "22px 10px" }}><b>{L("কোনো শ্রেণি তথ্য নেই", "No class records")}</b></div>
-                  ) : (
-                    <div className="dash-bars" role="img" aria-label={L("শ্রেণিভিত্তিক শিক্ষার্থী চার্ট", "Class-wise student chart")}>
-                      {barRows.map((row, idx) => {
-                        const pctH = row.count > 0 ? Math.max(10, Math.round((row.count / maxBar) * 100)) : 6;
-                        return (
-                          <div className="dash-bar-col" key={row.name} title={`${tClass(row.name, lang)}: ${fmtNum(row.count, lang)}`}>
-                            <span className="dash-bar-val">{fmtNum(row.count, lang)}</span>
-                            <div className="dash-bar-track">
-                              <div
-                                className="dash-bar-fill"
-                                style={{ height: `${pctH}%`, animationDelay: `${Math.min(idx * 45, 360)}ms` }}
-                              />
+              {showChartsGrid && (
+                <div className="dash-charts-grid">
+                  {showClassChart && (
+                    <div className="dash-chart-card">
+                      <div className="dash-chart-head">
+                        <h3>📊 {L("শ্রেণিভিত্তিক শিক্ষার্থী", "Students by Class")}</h3>
+                        <span className="dash-chart-count">{fmtNum(academicStudents.length, lang)} {L("জন", "Students")}</span>
+                      </div>
+                      {barRows.length === 0 ? (
+                        <div className="empty" style={{ padding: "22px 10px" }}><b>{L("কোনো শ্রেণি তথ্য নেই", "No class records")}</b></div>
+                      ) : (
+                        <div className="dash-bars" role="img" aria-label={L("শ্রেণিভিত্তিক শিক্ষার্থী চার্ট", "Class-wise student chart")}>
+                          {barRows.map((row, idx) => {
+                            const pctH = row.count > 0 ? Math.max(10, Math.round((row.count / maxBar) * 100)) : 6;
+                            return (
+                              <div className="dash-bar-col" key={row.name} title={`${tClass(row.name, lang)}: ${fmtNum(row.count, lang)}`}>
+                                <span className="dash-bar-val">{fmtNum(row.count, lang)}</span>
+                                <div className="dash-bar-track">
+                                  <div
+                                    className="dash-bar-fill"
+                                    style={{ height: `${pctH}%`, animationDelay: `${Math.min(idx * 45, 360)}ms` }}
+                                  />
+                                </div>
+                                <span className="dash-bar-lbl">{tClass(row.name, lang)}</span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {showGaugeCard && (
+                    <div className="dash-chart-card accent-blue">
+                      <div className="dash-chart-head">
+                        <h3>
+                          🎯{" "}
+                          {showFeeGauge && showAttGauge
+                            ? L("আদায় ও হাজিরা", "Collection & Attendance")
+                            : showFeeGauge
+                              ? L("ফি আদায়", "Fee Collection")
+                              : L("আজকের হাজিরা", "Today's Attendance")}
+                        </h3>
+                      </div>
+                      <div className="dash-gauges-row">
+                        {showFeeGauge && (
+                          <div className="dash-gauge-box tone-amber">
+                            <div className="dash-ring" style={{ "--dash-circ": ringCirc, "--dash-offset": feeOffset }}>
+                              <svg viewBox="0 0 100 100" aria-hidden="true">
+                                <circle className="dash-ring-bg" cx="50" cy="50" r={ringRadius} />
+                                <circle
+                                  className="dash-ring-fg"
+                                  cx="50"
+                                  cy="50"
+                                  r={ringRadius}
+                                  stroke="#f97316"
+                                  strokeDasharray={ringCirc}
+                                  strokeDashoffset={feeOffset}
+                                />
+                              </svg>
+                              <span className="dash-ring-val">{fmtNum(feePct, lang)}%</span>
                             </div>
-                            <span className="dash-bar-lbl">{tClass(row.name, lang)}</span>
+                            <b>{L("ফি আদায়", "Fee Collected")}</b>
+                            <small>{taka(collected)}</small>
                           </div>
-                        );
-                      })}
+                        )}
+                        {showAttGauge && (
+                          <div className="dash-gauge-box tone-emerald">
+                            <div className="dash-ring" style={{ "--dash-circ": ringCirc, "--dash-offset": attOffset }}>
+                              <svg viewBox="0 0 100 100" aria-hidden="true">
+                                <circle className="dash-ring-bg" cx="50" cy="50" r={ringRadius} />
+                                <circle
+                                  className="dash-ring-fg"
+                                  cx="50"
+                                  cy="50"
+                                  r={ringRadius}
+                                  stroke="#0ea5e9"
+                                  strokeDasharray={ringCirc}
+                                  strokeDashoffset={attOffset}
+                                />
+                              </svg>
+                              <span className="dash-ring-val">{fmtNum(attPct, lang)}%</span>
+                            </div>
+                            <b>{L("হাজিরা", "Attendance")}</b>
+                            <small>
+                              {markedToday > 0
+                                ? `${fmtNum(presentToday, lang)} / ${fmtNum(markedToday, lang)}`
+                                : `${fmtNum(todayAttKeys.length, lang)} / ${fmtNum(visibleAcademicClasses.length, lang)}`}
+                            </small>
+                          </div>
+                        )}
+                      </div>
                     </div>
                   )}
                 </div>
+              )}
 
-                <div className="dash-chart-card accent-blue">
-                  <div className="dash-chart-head">
-                    <h3>🎯 {L("আদায় ও হাজিরা", "Collection & Attendance")}</h3>
-                  </div>
-                  <div className="dash-gauges-row">
-                    <div className="dash-gauge-box tone-amber">
-                      <div className="dash-ring" style={{ "--dash-circ": ringCirc, "--dash-offset": feeOffset }}>
-                        <svg viewBox="0 0 100 100" aria-hidden="true">
-                          <circle className="dash-ring-bg" cx="50" cy="50" r={ringRadius} />
-                          <circle
-                            className="dash-ring-fg"
-                            cx="50"
-                            cy="50"
-                            r={ringRadius}
-                            stroke="#f97316"
-                            strokeDasharray={ringCirc}
-                            strokeDashoffset={feeOffset}
-                          />
-                        </svg>
-                        <span className="dash-ring-val">{fmtNum(feePct, lang)}%</span>
-                      </div>
-                      <b>{L("ফি আদায়", "Fee Collected")}</b>
-                      <small>{taka(collected)}</small>
-                    </div>
-                    <div className="dash-gauge-box tone-emerald">
-                      <div className="dash-ring" style={{ "--dash-circ": ringCirc, "--dash-offset": attOffset }}>
-                        <svg viewBox="0 0 100 100" aria-hidden="true">
-                          <circle className="dash-ring-bg" cx="50" cy="50" r={ringRadius} />
-                          <circle
-                            className="dash-ring-fg"
-                            cx="50"
-                            cy="50"
-                            r={ringRadius}
-                            stroke="#0ea5e9"
-                            strokeDasharray={ringCirc}
-                            strokeDashoffset={attOffset}
-                          />
-                        </svg>
-                        <span className="dash-ring-val">{fmtNum(attPct, lang)}%</span>
-                      </div>
-                      <b>{L("হাজিরা", "Attendance")}</b>
-                      <small>
-                        {markedToday > 0
-                          ? `${fmtNum(presentToday, lang)} / ${fmtNum(markedToday, lang)}`
-                          : `${fmtNum(todayAttKeys.length, lang)} / ${fmtNum(visibleAcademicClasses.length, lang)}`}
-                      </small>
-                    </div>
-                  </div>
+              {!hasAnyDashContent && (
+                <div className="card empty" style={{ padding: 26 }}>
+                  <b>📊 {L("ড্যাশবোর্ডের কোনো অপশন নির্বাচন করা হয়নি", "No Dashboard Options Selected")}</b>
+                  <p style={{ margin: "6px 0 0", color: "var(--muted)" }}>
+                    {L("ড্যাশবোর্ডে কোন কোন তথ্য দেখতে পারবেন তা নির্ধারণের জন্য অ্যাডমিনের সাথে যোগাযোগ করুন।", "Contact Master Admin to select which Dashboard items you can view.")}
+                  </p>
                 </div>
-              </div>
+              )}
 
               {shortcuts.length > 0 && (
                 <div className="dash-quick-bar">
@@ -25084,6 +25163,9 @@ function AppInner() {
         recruitmentApplications: isRestrictedStaff
           ? (Array.isArray(snapData.recruitmentApplications) ? snapData.recruitmentApplications : [])
           : (Array.isArray(snapData.recruitmentApplications) ? snapData.recruitmentApplications : (prev.recruitmentApplications || [])),
+        dashboardCounts: snapData.dashboardCounts && typeof snapData.dashboardCounts === "object"
+          ? snapData.dashboardCounts
+          : null,
       };
 
       let syncBaseline = next;

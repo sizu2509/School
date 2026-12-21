@@ -3,6 +3,26 @@ import ReactDOM from "react-dom/client";
 import App from "./App.jsx";
 import "./index.css";
 
+function isChunkError(err) {
+  const msg = String(err?.message || err || "");
+  return /ChunkLoadError|Failed to fetch dynamically imported module|Importing a module script failed|error loading dynamically imported module|Loading chunk/i.test(msg);
+}
+
+if (typeof window !== "undefined") {
+  window.addEventListener("vite:preloadError", (event) => {
+    try {
+      const key = "vite_preload_auto_reloaded";
+      if (!sessionStorage.getItem(key)) {
+        event.preventDefault();
+        sessionStorage.setItem(key, "1");
+        window.location.reload();
+      }
+    } catch {
+      // ignore storage errors
+    }
+  });
+}
+
 class AppErrorBoundary extends React.Component {
   constructor(props) {
     super(props);
@@ -18,6 +38,17 @@ class AppErrorBoundary extends React.Component {
 
   componentDidCatch(error) {
     console.error("AppErrorBoundary caught:", error);
+    if (isChunkError(error) && typeof window !== "undefined") {
+      try {
+        const key = "root_chunk_auto_reloaded";
+        if (!sessionStorage.getItem(key)) {
+          sessionStorage.setItem(key, "1");
+          window.location.reload();
+        }
+      } catch {
+        // ignore storage errors
+      }
+    }
   }
 
   render() {
@@ -48,13 +79,37 @@ class AppErrorBoundary extends React.Component {
             }}
           >
             <h2 style={{ margin: "0 0 8px", fontSize: "20px" }}>পৃষ্ঠাটি লোড করতে সমস্যা হয়েছে</h2>
-            <p style={{ margin: "0 0 18px", fontSize: "14px", color: "#cbd5e1", lineHeight: 1.5 }}>
+            <p style={{ margin: "0 0 12px", fontSize: "14px", color: "#cbd5e1", lineHeight: 1.5 }}>
               অনুগ্রহ করে পুনরায় লোড করুন অথবা লোকাল ক্যাশ পরিষ্কার করে আবার চেষ্টা করুন।
             </p>
+            {this.state.message && (
+              <p
+                style={{
+                  margin: "0 0 16px",
+                  padding: "7px 10px",
+                  borderRadius: "8px",
+                  background: "rgba(239,68,68,0.16)",
+                  border: "1px solid rgba(248,113,113,0.35)",
+                  color: "#fecaca",
+                  fontSize: "12px",
+                  wordBreak: "break-word",
+                }}
+              >
+                {this.state.message}
+              </p>
+            )}
             <div style={{ display: "flex", gap: "10px", justifyContent: "center", flexWrap: "wrap" }}>
               <button
                 type="button"
-                onClick={() => window.location.reload()}
+                onClick={() => {
+                  try {
+                    window.sessionStorage.removeItem("root_chunk_auto_reloaded");
+                    window.sessionStorage.removeItem("vite_preload_auto_reloaded");
+                  } catch {
+                    // Ignore storage error
+                  }
+                  window.location.reload();
+                }}
                 style={{
                   padding: "10px 16px",
                   borderRadius: "10px",

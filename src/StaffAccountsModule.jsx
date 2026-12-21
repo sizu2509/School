@@ -1,6 +1,13 @@
 import React, { useState, useMemo, useEffect } from "react";
 import { useLang, fmtNum, fmtDate, tDesignation } from "./i18n.js";
 import { EditHistoryBadge } from "./AuditLogModule.jsx";
+import {
+  DASHBOARD_WIDGET_OPTIONS,
+  DASHBOARD_WIDGET_GROUPS,
+  ALL_DASHBOARD_WIDGET_IDS,
+  PRIMARY_DASHBOARD_WIDGET_IDS,
+  normalizeDashboardWidgetsList,
+} from "./dashboardWidgets.js";
 
 function safePhotoSrc(raw) {
   if (typeof raw !== "string") return "";
@@ -110,6 +117,7 @@ const EMPTY_FORM = {
   removePhoto: false,
   active: true,
   modulePermissions: {},
+  dashboardWidgets: [],
 };
 
 export default function StaffAccountsModule({
@@ -354,6 +362,9 @@ export default function StaffAccountsModule({
         acc.modulePermissions && typeof acc.modulePermissions === "object" && !Array.isArray(acc.modulePermissions)
           ? { ...acc.modulePermissions }
           : {},
+      dashboardWidgets: Array.isArray(acc.dashboardWidgets)
+        ? normalizeDashboardWidgetsList(acc.dashboardWidgets)
+        : [],
     });
     setShowPass(Boolean(initPw));
     setFormErr("");
@@ -383,16 +394,40 @@ export default function StaffAccountsModule({
     });
   };
 
+  const toggleDashboardWidget = (widgetId) => {
+    setForm((prev) => {
+      const cur = Array.isArray(prev.dashboardWidgets) ? prev.dashboardWidgets : [];
+      const next = cur.includes(widgetId)
+        ? cur.filter((id) => id !== widgetId)
+        : [...cur, widgetId];
+      return { ...prev, dashboardWidgets: next };
+    });
+  };
+
+  const applyDashboardPreset = (ids) => {
+    setForm((prev) => ({
+      ...prev,
+      dashboardWidgets: Array.isArray(ids) ? [...ids] : [],
+    }));
+  };
+
   const applyAllModulesPreset = (level) => {
     if (!level) {
-      setForm((prev) => ({ ...prev, modulePermissions: {} }));
+      setForm((prev) => ({ ...prev, modulePermissions: {}, dashboardWidgets: [] }));
       return;
     }
     const next = {};
     ASSIGNABLE_MODULES.forEach((m) => {
       next[m.id] = level;
     });
-    setForm((prev) => ({ ...prev, modulePermissions: next }));
+    setForm((prev) => ({
+      ...prev,
+      modulePermissions: next,
+      dashboardWidgets:
+        Array.isArray(prev.dashboardWidgets) && prev.dashboardWidgets.length > 0
+          ? prev.dashboardWidgets
+          : [...ALL_DASHBOARD_WIDGET_IDS],
+    }));
   };
 
   const applyDirectoryPick = (key) => {
@@ -486,6 +521,10 @@ export default function StaffAccountsModule({
         phone,
         active: form.active,
         modulePermissions: form.modulePermissions || {},
+        dashboardWidgets:
+          form.modulePermissions && form.modulePermissions.dashboard
+            ? normalizeDashboardWidgetsList(form.dashboardWidgets) || []
+            : [],
         ...(pwChanged ? { password } : {}),
         ...(form.removePhoto
           ? { removePhoto: true }
@@ -1037,9 +1076,9 @@ export default function StaffAccountsModule({
                       const assigned = (form.modulePermissions || {})[m.id] || "";
                       const isEnabled = Boolean(assigned);
                       return (
-                        <div
-                          key={m.id}
-                          style={{
+                        <React.Fragment key={m.id}>
+                          <div
+                            style={{
                             display: "flex",
                             alignItems: "center",
                             justifyContent: "space-between",
@@ -1127,6 +1166,110 @@ export default function StaffAccountsModule({
                             })}
                           </div>
                         </div>
+                        {m.id === "dashboard" && isEnabled && (
+                          <div
+                            style={{
+                              marginTop: 4,
+                              marginLeft: 12,
+                              padding: 12,
+                              borderRadius: 10,
+                              border: "1px dashed var(--brand)",
+                              background: "var(--surface)",
+                            }}
+                          >
+                            <div
+                              style={{
+                                display: "flex",
+                                justifyContent: "space-between",
+                                alignItems: "center",
+                                gap: 8,
+                                flexWrap: "wrap",
+                                marginBottom: 8,
+                              }}
+                            >
+                              <div>
+                                <div style={{ fontWeight: 700, fontSize: 13, color: "var(--ink)" }}>
+                                  📊 {L("ড্যাশবোর্ডে কোন কোন অপশন দেখতে পারবে (View Access)", "Select Dashboard View Options")}
+                                </div>
+                                <div style={{ fontSize: 11.5, color: "var(--muted)" }}>
+                                  {L(
+                                    "যে অপশনগুলোতে টিক দেবেন, লগইনের পর ড্যাশবোর্ডে শুধু সেগুলোই দেখা যাবে।",
+                                    "Only the ticked widgets will appear on this user's Dashboard."
+                                  )}
+                                </div>
+                              </div>
+                              <div style={{ display: "flex", gap: 5, flexWrap: "wrap", alignItems: "center" }}>
+                                <span
+                                  style={{
+                                    padding: "2px 8px",
+                                    borderRadius: 6,
+                                    background: "var(--brand-soft)",
+                                    color: "var(--brand-dark)",
+                                    fontWeight: 700,
+                                    fontSize: 11.5,
+                                  }}
+                                >
+                                  {fmtNum((form.dashboardWidgets || []).length, lang)}/{fmtNum(ALL_DASHBOARD_WIDGET_IDS.length, lang)}
+                                </span>
+                                <button type="button" className="mini-btn" onClick={() => applyDashboardPreset(ALL_DASHBOARD_WIDGET_IDS)}>
+                                  {L("সব নির্বাচন", "All")}
+                                </button>
+                                <button type="button" className="mini-btn" onClick={() => applyDashboardPreset(PRIMARY_DASHBOARD_WIDGET_IDS)}>
+                                  {L("মূল ৪টি", "Primary 4")}
+                                </button>
+                                <button type="button" className="mini-btn red" onClick={() => applyDashboardPreset([])}>
+                                  {L("সব বাতিল", "Clear")}
+                                </button>
+                              </div>
+                            </div>
+                            <div style={{ display: "grid", gap: 8 }}>
+                              {DASHBOARD_WIDGET_GROUPS.map((wg) => {
+                                const wItems = DASHBOARD_WIDGET_OPTIONS.filter((w) => w.group === wg.key);
+                                return (
+                                  <div key={wg.key}>
+                                    <div style={{ fontSize: 11, fontWeight: 700, color: "var(--muted)", marginBottom: 4 }}>
+                                      {lang === "en" ? wg.en : wg.bn}
+                                    </div>
+                                    <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                                      {wItems.map((w) => {
+                                        const checked = (form.dashboardWidgets || []).includes(w.id);
+                                        return (
+                                          <label
+                                            key={w.id}
+                                            style={{
+                                              display: "inline-flex",
+                                              alignItems: "center",
+                                              gap: 5,
+                                              padding: "4px 9px",
+                                              borderRadius: 7,
+                                              cursor: "pointer",
+                                              fontSize: 12,
+                                              fontWeight: checked ? 700 : 500,
+                                              border: checked ? "1px solid var(--brand)" : "1px solid var(--line)",
+                                              background: checked ? "#dcfce7" : "var(--surface2)",
+                                              color: checked ? "#166534" : "var(--ink2)",
+                                              margin: 0,
+                                            }}
+                                          >
+                                            <input
+                                              type="checkbox"
+                                              checked={checked}
+                                              onChange={() => toggleDashboardWidget(w.id)}
+                                              style={{ width: 14, height: 14, accentColor: "var(--brand)" }}
+                                            />
+                                            <span>{w.icon}</span>
+                                            <span>{lang === "en" ? w.en : w.bn}</span>
+                                          </label>
+                                        );
+                                      })}
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
+                        </React.Fragment>
                       );
                     })}
                   </div>
@@ -1410,6 +1553,31 @@ export default function StaffAccountsModule({
                                 }}
                               >
                                 +{fmtNum(permEntries.length - 3, lang)} {L("আরও", "more")}
+                              </span>
+                            )}
+                            {permMap.dashboard && Array.isArray(acc.dashboardWidgets) && (
+                              <span
+                                title={
+                                  acc.dashboardWidgets.length > 0
+                                    ? acc.dashboardWidgets
+                                        .map((id) => {
+                                          const w = DASHBOARD_WIDGET_OPTIONS.find((o) => o.id === id);
+                                          return w ? (lang === "en" ? w.en : w.bn) : id;
+                                        })
+                                        .join(", ")
+                                    : L("কোনো ড্যাশবোর্ড অপশন নির্বাচিত নয়", "No dashboard widgets selected")
+                                }
+                                style={{
+                                  display: "inline-block",
+                                  padding: "2px 7px",
+                                  borderRadius: 6,
+                                  fontSize: 11.5,
+                                  fontWeight: 700,
+                                  background: "#e0f2fe",
+                                  color: "#075985",
+                                }}
+                              >
+                                📊 {fmtNum(acc.dashboardWidgets.length, lang)}/{fmtNum(ALL_DASHBOARD_WIDGET_IDS.length, lang)}
                               </span>
                             )}
                           </div>

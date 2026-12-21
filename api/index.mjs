@@ -4904,6 +4904,56 @@ var VALID_PERM_LEVELS = /* @__PURE__ */ new Set([
   "view_edit",
   "view_edit_delete"
 ]);
+var DASHBOARD_WIDGET_IDS = [
+  "stu",
+  "tch",
+  "col",
+  "due",
+  "cls",
+  "emp",
+  "sub",
+  "adm",
+  "lib",
+  "exp",
+  "trn",
+  "chart_class",
+  "gauge_fee",
+  "gauge_att",
+  "shortcuts"
+];
+var DASHBOARD_WIDGET_SET = new Set(DASHBOARD_WIDGET_IDS);
+function sanitizeDashboardWidgets(raw) {
+  if (!Array.isArray(raw)) return void 0;
+  const out = [];
+  const seen = /* @__PURE__ */ new Set();
+  for (const item of raw) {
+    const id = String(item || "").trim();
+    if (DASHBOARD_WIDGET_SET.has(id) && !seen.has(id)) {
+      seen.add(id);
+      out.push(id);
+    }
+  }
+  return out;
+}
+function buildRestrictedDashboardCounts(u, source) {
+  if (!u || u.role === "student" || u.via !== "staff") return void 0;
+  if (!u.modulePermissions || !u.modulePermissions.dashboard) return void 0;
+  const widgetSet = Array.isArray(u.dashboardWidgets) ? new Set(u.dashboardWidgets) : null;
+  if (!widgetSet) return void 0;
+  const counts = {};
+  if (widgetSet.has("emp")) {
+    counts.employeeCount = Array.isArray(source.employees) ? source.employees.length : 0;
+  }
+  if (widgetSet.has("adm")) {
+    const adms = Array.isArray(source.admissions) ? source.admissions : [];
+    counts.pendingAdmissionsCount = adms.filter((a) => a && a.status === "pending").length;
+  }
+  if (widgetSet.has("exp")) {
+    const exps = Array.isArray(source.expenses) ? source.expenses : [];
+    counts.officeExpTotal = exps.reduce((sum, e) => sum + (Number(e?.amount) || 0), 0);
+  }
+  return Object.keys(counts).length > 0 ? counts : void 0;
+}
 function sanitizeModulePermissions(raw) {
   const out = {};
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
@@ -6019,6 +6069,7 @@ function sanitizeStaffAccount(acc) {
     photoUrl: acc.photoUrl || "",
     active: acc.active !== false,
     modulePermissions: sanitizeModulePermissions(acc.modulePermissions),
+    ...Array.isArray(acc.dashboardWidgets) ? { dashboardWidgets: sanitizeDashboardWidgets(acc.dashboardWidgets) || [] } : {},
     createdAt: acc.createdAt,
     updatedAt: acc.updatedAt
   };
@@ -6623,6 +6674,7 @@ function createApiApp() {
       } catch {
       }
       const modulePermissions = sanitizeModulePermissions(matched.modulePermissions);
+      const dashboardWidgets = sanitizeDashboardWidgets(matched.dashboardWidgets);
       const user = {
         id: matched.email,
         role: "admin",
@@ -6635,6 +6687,7 @@ function createApiApp() {
         isMasterAdmin: false,
         allowedModules: Object.keys(modulePermissions),
         modulePermissions,
+        ...dashboardWidgets !== void 0 ? { dashboardWidgets } : {},
         via: "staff"
       };
       const token = signToken(user, secret);
@@ -7140,6 +7193,7 @@ function createApiApp() {
           mergeLeadershipIntoSettings(d.settings, leaderProf),
           siteBrand
         );
+        res.setHeader("Cache-Control", "public, s-maxage=15, stale-while-revalidate=60");
         return res.json({
           ...snap,
           ...devProf ? { developerProfile: devProf } : {},
@@ -7886,6 +7940,11 @@ function createApiApp() {
           "recruitment",
           "financial-accounts"
         ]);
+        const dashboardCounts = buildRestrictedDashboardCounts(u, {
+          employees: safeStaffD.employees,
+          admissions: safeStaffD.admissions,
+          expenses: safeStaffD.expenses
+        });
         const [devProf, leaderProf, siteBrand] = await Promise.all([
           resolveDeveloperProfile(),
           resolveLeadershipProfiles(),
@@ -7896,6 +7955,7 @@ function createApiApp() {
           siteBillingControl: siteCtrl,
           data: {
             ...safeStaffD,
+            ...dashboardCounts ? { dashboardCounts } : {},
             siteBillingControl: siteCtrl,
             settings: mergeDeveloperProfileIntoSettings(
               mergeSiteBrandingIntoSettings(
@@ -7931,7 +7991,7 @@ function createApiApp() {
             payroll: canViewAnyModule(u, ["payroll", "financial-accounts"]) ? safeStaffD.payroll : [],
             salaryAdvances: canViewAnyModule(u, ["payroll", "financial-accounts"]) ? safeStaffD.salaryAdvances || [] : [],
             tasks: canViewAnyModule(u, ["tasks"]) ? safeStaffD.tasks : [],
-            expenses: canViewAnyModule(u, ["expenses", "financial-accounts", "dashboard"]) ? safeStaffD.expenses : [],
+            expenses: canViewAnyModule(u, ["expenses", "financial-accounts"]) || canViewAnyModule(u, ["dashboard"]) && !Array.isArray(u.dashboardWidgets) ? safeStaffD.expenses : [],
             financialAccounts: canViewAnyModule(u, ["financial-accounts"]) ? safeStaffD.financialAccounts : [],
             officeDocs: canViewAnyModule(u, ["office-docs"]) ? safeStaffD.officeDocs : [],
             questionBank: canViewAnyModule(u, ["question-bank"]) ? safeStaffD.questionBank : []
@@ -8017,6 +8077,11 @@ function createApiApp() {
         ),
         devProfLocal
       ) : void 0;
+      const dashboardCountsLocal = buildRestrictedDashboardCounts(u, {
+        employees: localStore.employees,
+        admissions: localStore.admissions,
+        expenses: localStore.expenses
+      });
       return res.json({
         ok: true,
         configured: snap.configured,
@@ -8024,6 +8089,7 @@ function createApiApp() {
         siteBillingControl: siteCtrl,
         data: {
           siteBillingControl: siteCtrl,
+          ...dashboardCountsLocal ? { dashboardCounts: dashboardCountsLocal } : {},
           ...mergedLocalSettings ? { settings: mergedLocalSettings } : {},
           ...Array.isArray(localStore.classes) ? { classes: localStore.classes } : {},
           ...Array.isArray(localStore.subjects) ? { subjects: localStore.subjects } : {},
@@ -9559,6 +9625,7 @@ function createApiApp() {
         resolveSessionSecret()
       ]);
       const modulePermissions = sanitizeModulePermissions(b.modulePermissions);
+      const dashboardWidgets = sanitizeDashboardWidgets(b.dashboardWidgets);
       const nowIso = (/* @__PURE__ */ new Date()).toISOString();
       const entry = {
         id: `stf-${Date.now()}-${crypto2.randomUUID().slice(0, 6)}`,
@@ -9573,6 +9640,7 @@ function createApiApp() {
         encPassword: encryptStudentPassword(password, sessionSecret),
         active: b.active !== false,
         modulePermissions,
+        ...dashboardWidgets !== void 0 ? { dashboardWidgets } : {},
         createdAt: nowIso,
         updatedAt: nowIso,
         createdBy: u.id
@@ -9690,7 +9758,10 @@ function createApiApp() {
     const active = b.active !== void 0 ? Boolean(b.active) : existing.active !== false;
     const prevPerms = sanitizeModulePermissions(existing.modulePermissions);
     const modulePermissions = b.modulePermissions !== void 0 ? sanitizeModulePermissions(b.modulePermissions) : prevPerms;
+    const prevDashWidgets = sanitizeDashboardWidgets(existing.dashboardWidgets);
+    const dashboardWidgets = b.dashboardWidgets !== void 0 ? sanitizeDashboardWidgets(b.dashboardWidgets) : prevDashWidgets;
     const permsChanged = JSON.stringify(prevPerms) !== JSON.stringify(modulePermissions);
+    const dashWidgetsChanged = JSON.stringify(prevDashWidgets) !== JSON.stringify(dashboardWidgets);
     const updated = {
       ...existing,
       name,
@@ -9704,6 +9775,7 @@ function createApiApp() {
       encPassword,
       active,
       modulePermissions,
+      ...dashboardWidgets !== void 0 ? { dashboardWidgets } : {},
       updatedAt: (/* @__PURE__ */ new Date()).toISOString()
     };
     const nextList = curList.map((x) => x.id === id ? updated : x);
@@ -9714,7 +9786,7 @@ function createApiApp() {
         message: "\u09AA\u09B0\u09BF\u09AC\u09B0\u09CD\u09A4\u09A8 \u09B8\u0982\u09B0\u0995\u09CD\u09B7\u09A3 \u0995\u09B0\u09BE \u09AF\u09BE\u09DF\u09A8\u09BF\u0964"
       });
     }
-    if (!updated.active || Boolean(newPassword) || nextEmail !== existing.email.trim().toLowerCase() || permsChanged) {
+    if (!updated.active || Boolean(newPassword) || nextEmail !== existing.email.trim().toLowerCase() || permsChanged || dashWidgetsChanged) {
       const nowRevoke = Date.now();
       revokedStaffBefore.set(existing.email.trim().toLowerCase(), nowRevoke);
       revokedStaffBefore.set(nextEmail, nowRevoke);
@@ -9733,6 +9805,7 @@ function createApiApp() {
       if (Boolean(existing.active) !== Boolean(updated.active)) changedFields.push({ field: "active", label: "Active", before: existing.active ? "Active" : "Inactive", after: updated.active ? "Active" : "Inactive" });
       if (newPassword) changedFields.push({ field: "password", label: "Password", before: "\u2022\u2022\u2022\u2022\u2022\u2022", after: "\u2022\u2022\u2022\u2022\u2022\u2022 (Updated)" });
       if (permsChanged) changedFields.push({ field: "modulePermissions", label: "Permissions", before: JSON.stringify(prevPerms), after: JSON.stringify(modulePermissions) });
+      if (dashWidgetsChanged) changedFields.push({ field: "dashboardWidgets", label: "Dashboard View", before: JSON.stringify(prevDashWidgets || []), after: JSON.stringify(dashboardWidgets || []) });
       const curLogs = await resolveAuditLogs();
       const entry = sanitizeAuditLogEntry({
         id: logId,
@@ -9979,6 +10052,7 @@ function createApiApp() {
       }
     });
     const modulePermissions = sanitizeModulePermissions(updated.modulePermissions);
+    const dashboardWidgets = sanitizeDashboardWidgets(updated.dashboardWidgets);
     const freshUser = {
       id: updated.email,
       role: "admin",
@@ -9991,6 +10065,7 @@ function createApiApp() {
       isMasterAdmin: false,
       allowedModules: Object.keys(modulePermissions),
       modulePermissions,
+      ...dashboardWidgets !== void 0 ? { dashboardWidgets } : {},
       via: "staff"
     };
     const token = signToken(freshUser, sessionSecret);

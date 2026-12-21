@@ -4828,6 +4828,7 @@ export interface StaffAuthAccount {
   encPassword?: string;
   active: boolean;
   modulePermissions?: Record<string, StaffPermissionLevel>;
+  dashboardWidgets?: string[];
   createdAt: string;
   updatedAt: string;
   createdBy?: string;

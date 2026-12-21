@@ -1,6 +1,11 @@
 import React, { useState, useEffect, useMemo } from "react";
 import { useLang, fmtNum, fmtDate, fmtYear, tClass, tSection, tDesignation } from "./i18n.js";
 import { EditHistoryBadge } from "./AuditLogModule.jsx";
+import {
+  DASHBOARD_WIDGET_OPTIONS,
+  ALL_DASHBOARD_WIDGET_IDS,
+  normalizeDashboardWidgetsList,
+} from "./dashboardWidgets.js";
 
 const DEFAULT_FAVICON_SVG_URL =
   "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%230b5ed7'/%3E%3Cstop offset='1' stop-color='%230ea5e9'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23g)'/%3E%3Cpath d='M32 14L10 25l22 11 22-11-22-11zm-14 16v12c0 4 6.3 8 14 8s14-4 14-8V30l-14 7-14-7z' fill='%23fff'/%3E%3C/svg%3E";
@@ -235,6 +240,7 @@ export default function DeveloperAccountsHub({
     password: "",
     active: true,
     modulePermissions: {},
+    dashboardWidgets: [],
   });
   const [showStaffModalPw, setShowStaffModalPw] = useState(false);
   const [staffBusy, setStaffBusy] = useState(false);
@@ -774,6 +780,7 @@ export default function DeveloperAccountsHub({
       password: "",
       active: true,
       modulePermissions: { dashboard: "view", students: "view_edit", attendance: "view_edit", results: "view_edit" },
+      dashboardWidgets: [...ALL_DASHBOARD_WIDGET_IDS],
     });
   };
 
@@ -789,19 +796,29 @@ export default function DeveloperAccountsHub({
       password: acc.passwordPlain || "",
       active: acc.active !== false,
       modulePermissions: acc.modulePermissions && typeof acc.modulePermissions === "object" ? { ...acc.modulePermissions } : {},
+      dashboardWidgets: Array.isArray(acc.dashboardWidgets)
+        ? normalizeDashboardWidgetsList(acc.dashboardWidgets)
+        : [],
     });
   };
 
   const applyStaffPermPreset = level => {
     if (!level) {
-      setStaffModalForm(f => ({ ...f, modulePermissions: {} }));
+      setStaffModalForm(f => ({ ...f, modulePermissions: {}, dashboardWidgets: [] }));
       return;
     }
     const next = {};
     ASSIGNABLE_MODULES.forEach(m => {
       next[m.id] = level;
     });
-    setStaffModalForm(f => ({ ...f, modulePermissions: next }));
+    setStaffModalForm(f => ({
+      ...f,
+      modulePermissions: next,
+      dashboardWidgets:
+        Array.isArray(f.dashboardWidgets) && f.dashboardWidgets.length > 0
+          ? f.dashboardWidgets
+          : [...ALL_DASHBOARD_WIDGET_IDS],
+    }));
   };
 
   const saveStaffModal = async e => {
@@ -835,6 +852,10 @@ export default function DeveloperAccountsHub({
         phone: staffModalForm.phone.trim(),
         active: staffModalForm.active,
         modulePermissions: staffModalForm.modulePermissions,
+        dashboardWidgets:
+          staffModalForm.modulePermissions && staffModalForm.modulePermissions.dashboard
+            ? normalizeDashboardWidgetsList(staffModalForm.dashboardWidgets) || []
+            : [],
         ...(pwChanged
           ? isAdd
             ? { password: staffModalForm.password }
@@ -1808,6 +1829,61 @@ export default function DeveloperAccountsHub({
                     );
                   })}
                 </div>
+                {Boolean(staffModalForm.modulePermissions?.dashboard) && (
+                  <div style={{ marginTop: 10, padding: 8, border: "1px dashed var(--brand)", borderRadius: 10, background: "var(--surface)" }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 6, marginBottom: 6 }}>
+                      <b style={{ fontSize: 12.5 }}>
+                        📊 {L("ড্যাশবোর্ড ভিউ অপশন", "Dashboard View Options")} ({fmtNum((staffModalForm.dashboardWidgets || []).length, lang)}/{fmtNum(ALL_DASHBOARD_WIDGET_IDS.length, lang)})
+                      </b>
+                      <div style={{ display: "flex", gap: 5 }}>
+                        <button type="button" className="mini-btn" onClick={() => setStaffModalForm(f => ({ ...f, dashboardWidgets: [...ALL_DASHBOARD_WIDGET_IDS] }))}>
+                          {L("সব", "All")}
+                        </button>
+                        <button type="button" className="mini-btn red" onClick={() => setStaffModalForm(f => ({ ...f, dashboardWidgets: [] }))}>
+                          {L("বাতিল", "Clear")}
+                        </button>
+                      </div>
+                    </div>
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: 5 }}>
+                      {DASHBOARD_WIDGET_OPTIONS.map(w => {
+                        const checked = (staffModalForm.dashboardWidgets || []).includes(w.id);
+                        return (
+                          <label
+                            key={w.id}
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: 4,
+                              padding: "3px 8px",
+                              borderRadius: 6,
+                              cursor: "pointer",
+                              fontSize: 11.5,
+                              fontWeight: checked ? 700 : 500,
+                              border: checked ? "1px solid var(--brand)" : "1px solid var(--line)",
+                              background: checked ? "#dcfce7" : "var(--surface2)",
+                              color: checked ? "#166534" : "var(--ink2)",
+                              margin: 0,
+                            }}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => {
+                                setStaffModalForm(f => {
+                                  const cur = Array.isArray(f.dashboardWidgets) ? f.dashboardWidgets : [];
+                                  const next = cur.includes(w.id) ? cur.filter(x => x !== w.id) : [...cur, w.id];
+                                  return { ...f, dashboardWidgets: next };
+                                });
+                              }}
+                              style={{ width: 13, height: 13, accentColor: "var(--brand)" }}
+                            />
+                            <span>{w.icon} {L(w.bn, w.en)}</span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
             <div style={{ display: "flex", gap: 8, marginTop: 14, flexWrap: "wrap" }}>
