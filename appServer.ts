@@ -62,6 +62,8 @@ import {
   saveCredentialVaultToSupabase,
   renameStudentUserIdInSupabase,
   broadcastSchoolUpdate,
+  registerPublicCacheInvalidator,
+  sanitizePublicYearState,
   ensure2026TenFullInfoSeedInSupabase,
   type SiteBillingControl,
   DEFAULT_SITE_BILLING_CONTROL,
@@ -3033,42 +3035,74 @@ export function createApiApp(): express.Express {
     }
   });
 
+  let publicPayloadCache: { body: Record<string, unknown>; expiresAt: number } | null = null;
+  let publicPayloadInflight: Promise<{ body: Record<string, unknown>; cacheable: boolean }> | null = null;
+  registerPublicCacheInvalidator(() => {
+    publicPayloadCache = null;
+  });
+
   app.get("/api/school/public", async (_req: Request, res: Response) => {
     try {
-      await Promise.race([
-        ensureServer2026StudentsSeededOnce(),
-        new Promise<void>((resolve) => setTimeout(resolve, 1800)),
-      ]);
-      const [snap, devProf, leaderProf, siteBrand, siteCtrl] = await Promise.all([
-        loadPublicSnapshot(),
-        resolveDeveloperProfile(),
-        resolveLeadershipProfiles(),
-        resolveSiteBranding(),
-        resolveSiteBillingControl(),
-      ]);
-      if (snap.ok && snap.data) {
-        const d = snap.data as Record<string, unknown>;
-        const withBrand = mergeSiteBrandingIntoSettings(
-          mergeLeadershipIntoSettings(d.settings, leaderProf),
-          siteBrand
-        );
-        res.setHeader("Cache-Control", "public, s-maxage=15, stale-while-revalidate=60");
-        return res.json({
-          ...snap,
-          ...(devProf ? { developerProfile: devProf } : {}),
-          ...(leaderProf ? { leadershipProfiles: leaderProf } : {}),
-          ...(siteBrand ? { siteBranding: siteBrand } : {}),
-          siteBillingControl: siteCtrl,
-          data: {
-            ...d,
-            ...(devProf ? { developerProfile: devProf } : {}),
-            ...(leaderProf ? { leadershipProfiles: leaderProf } : {}),
-            ...(siteBrand ? { siteBranding: siteBrand } : {}),
-            siteBillingControl: siteCtrl,
-            settings: mergeDeveloperProfileIntoSettings(withBrand, devProf),
-          },
+      const now = Date.now();
+      if (publicPayloadCache && publicPayloadCache.expiresAt > now) {
+        res.setHeader("Cache-Control", "public, max-age=5, s-maxage=60, stale-while-revalidate=300");
+        res.setHeader("X-Public-Cache", "HIT");
+        return res.json(publicPayloadCache.body);
+      }
+      if (!publicPayloadInflight) {
+        publicPayloadInflight = (async () => {
+          const [snap, devProf, leaderProf, siteBrand, siteCtrl] = await Promise.all([
+            loadPublicSnapshot(),
+            resolveDeveloperProfile(),
+            resolveLeadershipProfiles(),
+            resolveSiteBranding(),
+            resolveSiteBillingControl(),
+          ]);
+          if (snap.ok && snap.data) {
+            const d = snap.data as Record<string, unknown>;
+            const withBrand = mergeSiteBrandingIntoSettings(
+              mergeLeadershipIntoSettings(d.settings, leaderProf),
+              siteBrand
+            );
+            const body = {
+              ...snap,
+              ...(devProf ? { developerProfile: devProf } : {}),
+              ...(leaderProf ? { leadershipProfiles: leaderProf } : {}),
+              ...(siteBrand ? { siteBranding: siteBrand } : {}),
+              siteBillingControl: siteCtrl,
+              data: {
+                ...d,
+                ...(devProf ? { developerProfile: devProf } : {}),
+                ...(leaderProf ? { leadershipProfiles: leaderProf } : {}),
+                ...(siteBrand ? { siteBranding: siteBrand } : {}),
+                siteBillingControl: siteCtrl,
+                settings: mergeDeveloperProfileIntoSettings(withBrand, devProf),
+              },
+            };
+            publicPayloadCache = { body, expiresAt: Date.now() + 25000 };
+            return { body, cacheable: true };
+          }
+          return {
+            body: { snap, devProf, leaderProf, siteBrand, siteCtrl },
+            cacheable: false,
+          };
+        })().finally(() => {
+          publicPayloadInflight = null;
         });
       }
+      const result = await publicPayloadInflight;
+      if (result.cacheable) {
+        res.setHeader("Cache-Control", "public, max-age=5, s-maxage=60, stale-while-revalidate=300");
+        res.setHeader("X-Public-Cache", "MISS");
+        return res.json(result.body);
+      }
+      const { snap, devProf, leaderProf, siteBrand, siteCtrl } = result.body as {
+        snap: Record<string, unknown>;
+        devProf: Record<string, unknown> | null;
+        leaderProf: Record<string, unknown> | null;
+        siteBrand: Record<string, unknown> | null;
+        siteCtrl: SiteBillingControl;
+      };
       const localStore = readLocalSchoolStore();
       const offlineSettingsBase =
         localStore.settings && typeof localStore.settings === "object" && Object.keys(localStore.settings).length > 0
@@ -3133,7 +3167,9 @@ export function createApiApp(): express.Express {
             ...(Array.isArray(localStore.circulars) ? { circulars: localStore.circulars } : {}),
             ...(Array.isArray(localStore.achievements) ? { achievements: localStore.achievements } : {}),
             ...(localStore.routine ? { routine: localStore.routine } : {}),
-            ...(localStore.yearState ? { yearState: localStore.yearState } : {}),
+            ...(localStore.yearState
+              ? { yearState: sanitizePublicYearState(localStore.yearState as Record<string, unknown>) }
+              : {}),
             siteBillingControl: siteCtrl,
             studentCount: offlineVisibleStuCount,
             classStudentCounts: offlineClassCounts,
@@ -7397,29 +7433,41 @@ export function createApiApp(): express.Express {
     requireAuth,
     async (req: AuthedRequest, res: Response) => {
       const u = req.authUser!;
-      if (u.role !== "developer") {
+      const isDev = u.role === "developer";
+      const isMasterOrDev = isMasterAdminUser(u);
+      if (!isMasterOrDev) {
         return res.status(403).json({
           ok: false,
-          message: "লগ হিস্টোরি বা রিসাইকেল বিন এন্ট্রি ডিলিট করার অনুমতি শুধুমাত্র ডেভেলপারের আছে।",
+          message: "রিসাইকেল বিন লগ ডিলিট করার অনুমতি শুধুমাত্র মাস্টার অ্যাডমিন ও ডেভেলপারের আছে।",
         });
       }
       const id = String(req.params.id || "").trim();
-      const result = await queueAuditMutation(async () => {
+      const outcome = await queueAuditMutation(async () => {
         const cur = await resolveAuditLogs();
-        const exists = cur.some((x) => x.id === id);
-        if (!exists) return null;
+        const target = cur.find((x) => x.id === id);
+        if (!target) return { status: "not_found" as const, logs: null };
+        if (!isDev && target.kind !== "delete") {
+          return { status: "forbidden_edit" as const, logs: null };
+        }
         const archive = readStaffArchiveMap();
         if (archive[id]) {
           delete archive[id];
           writeStaffArchiveMap(archive);
         }
-        return persistAuditLogs(cur.filter((x) => x.id !== id), true);
+        const logs = await persistAuditLogs(cur.filter((x) => x.id !== id), true);
+        return { status: "ok" as const, logs };
       });
-      if (!result) {
+      if (outcome.status === "not_found") {
         return res.status(404).json({ ok: false, message: "লগ এন্ট্রিটি পাওয়া যায়নি।" });
       }
+      if (outcome.status === "forbidden_edit") {
+        return res.status(403).json({
+          ok: false,
+          message: "এডিট হিস্টোরি লগ ডিলিট করার অনুমতি শুধুমাত্র ডেভেলপারের আছে। অ্যাডমিন শুধু রিসাইকেল বিন লগ ডিলিট করতে পারবেন।",
+        });
+      }
       broadcastSchoolUpdate("audit-logs", ["office_docs"]);
-      return res.json({ ok: true, logs: result });
+      return res.json({ ok: true, logs: outcome.logs });
     }
   );
 
@@ -7429,16 +7477,25 @@ export function createApiApp(): express.Express {
     express.json({ limit: "256kb" }),
     async (req: AuthedRequest, res: Response) => {
       const u = req.authUser!;
-      if (u.role !== "developer") {
+      const isDev = u.role === "developer";
+      const isMasterOrDev = isMasterAdminUser(u);
+      if (!isMasterOrDev) {
         return res.status(403).json({
           ok: false,
-          message: "লগ হিস্টোরি ডিলিট করার অনুমতি শুধুমাত্র ডেভেলপারের আছে।",
+          message: "রিসাইকেল বিন লগ ডিলিট করার অনুমতি শুধুমাত্র মাস্টার অ্যাডমিন ও ডেভেলপারের আছে।",
         });
       }
       const mode = String(req.body?.mode || "ids").trim().toLowerCase();
       const ids = Array.isArray(req.body?.ids)
         ? new Set(req.body.ids.map((x: unknown) => String(x || "").trim()).filter(Boolean))
         : new Set<string>();
+      const allowedMasterModes = new Set(["recycle-all", "recycle-resolved", "ids"]);
+      if (!isDev && !allowedMasterModes.has(mode)) {
+        return res.status(403).json({
+          ok: false,
+          message: "এডিট হিস্টোরি লগসহ সব লগ ডিলিট করার অনুমতি শুধুমাত্র ডেভেলপারের আছে। অ্যাডমিন শুধু রিসাইকেল বিন লগ ডিলিট করতে পারবেন।",
+        });
+      }
       const nextLogs = await queueAuditMutation(async () => {
         if (mode === "all") {
           writeStaffArchiveMap({});
@@ -7447,16 +7504,28 @@ export function createApiApp(): express.Express {
         const cur = await resolveAuditLogs();
         const archive = readStaffArchiveMap();
         let kept: AuditLogEntry[];
-        if (mode === "resolved") {
+        if (mode === "recycle-all") {
+          kept = cur.filter((x) => x.kind !== "delete");
+          for (const x of cur) {
+            if (x.kind === "delete" && archive[x.id]) delete archive[x.id];
+          }
+          writeStaffArchiveMap(archive);
+        } else if (mode === "recycle-resolved") {
+          kept = cur.filter((x) => !(x.kind === "delete" && x.status !== "pending"));
+          for (const x of cur) {
+            if (x.kind === "delete" && x.status !== "pending" && archive[x.id]) delete archive[x.id];
+          }
+          writeStaffArchiveMap(archive);
+        } else if (mode === "resolved") {
           kept = cur.filter((x) => x.status === "pending");
           for (const x of cur) {
             if (x.status !== "pending" && archive[x.id]) delete archive[x.id];
           }
           writeStaffArchiveMap(archive);
         } else {
-          kept = cur.filter((x) => !ids.has(x.id));
-          for (const id of ids) {
-            if (archive[id]) delete archive[id];
+          kept = cur.filter((x) => !(ids.has(x.id) && (isDev || x.kind === "delete")));
+          for (const x of cur) {
+            if (ids.has(x.id) && (isDev || x.kind === "delete") && archive[x.id]) delete archive[x.id];
           }
           writeStaffArchiveMap(archive);
         }

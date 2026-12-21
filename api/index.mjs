@@ -873,7 +873,19 @@ async function loadPublicSnapshot() {
       costTypesRes,
       mediaRes,
       loansCountRes,
-      stuClsRes
+      stuClsRes,
+      teacherMetaMap,
+      savedRoutine,
+      savedYearState,
+      savedExamSeatPlans,
+      savedCirculars,
+      savedHomework,
+      savedAchievements,
+      savedDevProfile,
+      savedLeadershipProfiles,
+      savedSiteBranding,
+      savedClassVis,
+      savedSiteBillingControl
     ] = await Promise.all([
       client.from("school_settings").select("*").eq("id", "main").maybeSingle(),
       fetchAllRows(client, "classes", "*", "display_order"),
@@ -887,8 +899,20 @@ async function loadPublicSnapshot() {
       fetchAllRows(client, "transport_routes", "*", "id"),
       fetchAllRows(client, "cost_types", "*", "id"),
       client.from("school_media").select("*").order("created_at", { ascending: false }),
-      client.from("book_loans").select("id", { count: "exact" }).eq("returned", false).limit(1),
-      fetchAllRows(client, "students", "id, cls, section", "id")
+      client.from("book_loans").select("id", { count: "exact", head: true }).eq("returned", false),
+      fetchAllRows(client, "students", "id, cls, section", "id"),
+      loadTeacherMetaMapFromSupabase(client),
+      loadRoutineFromSupabase(client),
+      loadYearStateFromSupabase(client),
+      loadExamSeatPlansFromSupabase(client),
+      loadCircularsFromSupabase(client),
+      loadHomeworkFromSupabase(client),
+      loadAchievementsFromSupabase(client),
+      loadDeveloperProfileFromSupabase(client),
+      loadLeadershipProfilesFromSupabase(client),
+      loadSiteBrandingFromSupabase(client),
+      loadClassVisibilityFromSupabase(client),
+      loadSiteBillingControlFromSupabase(client)
     ]);
     const possibleErr = settingsRes.error || classesRes.error || sectionsRes.error || subjectsRes.error || teachersRes.error || noticesRes.error || mediaRes.error || stuClsRes.error;
     if (possibleErr) {
@@ -906,20 +930,6 @@ async function loadPublicSnapshot() {
       boardBooksRes.rows,
       extraActsRes.rows
     );
-    const [teacherMetaMap, savedRoutine, savedYearState, savedExamSeatPlans, savedCirculars, savedHomework, savedAchievements, savedDevProfile, savedLeadershipProfiles, savedSiteBranding, savedClassVis, savedSiteBillingControl] = await Promise.all([
-      loadTeacherMetaMapFromSupabase(client),
-      loadRoutineFromSupabase(client),
-      loadYearStateFromSupabase(client),
-      loadExamSeatPlansFromSupabase(client),
-      loadCircularsFromSupabase(client),
-      loadHomeworkFromSupabase(client),
-      loadAchievementsFromSupabase(client),
-      loadDeveloperProfileFromSupabase(client),
-      loadLeadershipProfilesFromSupabase(client),
-      loadSiteBrandingFromSupabase(client),
-      loadClassVisibilityFromSupabase(client),
-      loadSiteBillingControlFromSupabase(client)
-    ]);
     const visById = savedClassVis?.byId || {};
     const visByName = savedClassVis?.byName || {};
     const secById = savedClassVis?.secById || {};
@@ -2883,7 +2893,17 @@ async function deleteMediaFromSupabase(id) {
   broadcastSchoolUpdate("media", ["school_media"]);
   return { ok: true };
 }
+var updateInvalidators = /* @__PURE__ */ new Set();
+function registerPublicCacheInvalidator(fn) {
+  if (typeof fn === "function") updateInvalidators.add(fn);
+}
 function broadcastSchoolUpdate(reason, tables = []) {
+  for (const inv of updateInvalidators) {
+    try {
+      inv();
+    } catch {
+    }
+  }
   const payload = JSON.stringify({
     type: "db-updated",
     reason,
@@ -3423,6 +3443,43 @@ async function loadYearStateFromSupabase(client) {
     return null;
   }
 }
+var PUBLIC_TEACHER_KEYS = [
+  "id",
+  "name",
+  "nameBn",
+  "nameEn",
+  "shortCode",
+  "teacherCode",
+  "subject",
+  "additionalSubjects",
+  "subjects",
+  "designation",
+  "phone",
+  "qualification",
+  "joinDate",
+  "classTeacherClass",
+  "classTeacherSection",
+  "teachingClasses",
+  "teachingAssignments",
+  "bloodGroup",
+  "status",
+  "photo"
+];
+function sanitizePublicTeacherForSnapshot(t) {
+  if (!t || typeof t !== "object") return t;
+  const tr = t;
+  const out = {};
+  for (const k of PUBLIC_TEACHER_KEYS) {
+    if (!(k in tr) || tr[k] === void 0) continue;
+    if (k === "photo") {
+      const p = typeof tr.photo === "string" ? tr.photo : "";
+      out.photo = p.startsWith("data:") && p.length > 4e3 ? "" : p;
+    } else {
+      out[k] = tr[k];
+    }
+  }
+  return out;
+}
 function sanitizePublicYearState(raw) {
   if (!raw || typeof raw !== "object") return null;
   const rawSnaps = raw.yearSnapshots && typeof raw.yearSnapshots === "object" ? raw.yearSnapshots : {};
@@ -3433,15 +3490,7 @@ function sanitizePublicYearState(raw) {
       settings: snap.settings || null,
       classes: Array.isArray(snap.classes) ? snap.classes : [],
       subjects: Array.isArray(snap.subjects) ? snap.subjects : [],
-      teachers: Array.isArray(snap.teachers) ? snap.teachers.map((t) => {
-        if (!t || typeof t !== "object") return t;
-        const tr = t;
-        const p = typeof tr.photo === "string" ? tr.photo : "";
-        if (p.startsWith("data:") && p.length > 4e3) {
-          return { ...tr, photo: "" };
-        }
-        return tr;
-      }) : [],
+      teachers: Array.isArray(snap.teachers) ? snap.teachers.map(sanitizePublicTeacherForSnapshot) : [],
       notices: Array.isArray(snap.notices) ? snap.notices : [],
       books: Array.isArray(snap.books) ? snap.books : [],
       routes: Array.isArray(snap.routes) ? snap.routes : [],
@@ -7174,42 +7223,67 @@ function createApiApp() {
       });
     }
   });
+  let publicPayloadCache = null;
+  let publicPayloadInflight = null;
+  registerPublicCacheInvalidator(() => {
+    publicPayloadCache = null;
+  });
   app2.get("/api/school/public", async (_req, res) => {
     try {
-      await Promise.race([
-        ensureServer2026StudentsSeededOnce(),
-        new Promise((resolve) => setTimeout(resolve, 1800))
-      ]);
-      const [snap, devProf, leaderProf, siteBrand, siteCtrl] = await Promise.all([
-        loadPublicSnapshot(),
-        resolveDeveloperProfile(),
-        resolveLeadershipProfiles(),
-        resolveSiteBranding(),
-        resolveSiteBillingControl()
-      ]);
-      if (snap.ok && snap.data) {
-        const d = snap.data;
-        const withBrand = mergeSiteBrandingIntoSettings(
-          mergeLeadershipIntoSettings(d.settings, leaderProf),
-          siteBrand
-        );
-        res.setHeader("Cache-Control", "public, s-maxage=15, stale-while-revalidate=60");
-        return res.json({
-          ...snap,
-          ...devProf ? { developerProfile: devProf } : {},
-          ...leaderProf ? { leadershipProfiles: leaderProf } : {},
-          ...siteBrand ? { siteBranding: siteBrand } : {},
-          siteBillingControl: siteCtrl,
-          data: {
-            ...d,
-            ...devProf ? { developerProfile: devProf } : {},
-            ...leaderProf ? { leadershipProfiles: leaderProf } : {},
-            ...siteBrand ? { siteBranding: siteBrand } : {},
-            siteBillingControl: siteCtrl,
-            settings: mergeDeveloperProfileIntoSettings(withBrand, devProf)
+      const now = Date.now();
+      if (publicPayloadCache && publicPayloadCache.expiresAt > now) {
+        res.setHeader("Cache-Control", "public, max-age=5, s-maxage=60, stale-while-revalidate=300");
+        res.setHeader("X-Public-Cache", "HIT");
+        return res.json(publicPayloadCache.body);
+      }
+      if (!publicPayloadInflight) {
+        publicPayloadInflight = (async () => {
+          const [snap2, devProf2, leaderProf2, siteBrand2, siteCtrl2] = await Promise.all([
+            loadPublicSnapshot(),
+            resolveDeveloperProfile(),
+            resolveLeadershipProfiles(),
+            resolveSiteBranding(),
+            resolveSiteBillingControl()
+          ]);
+          if (snap2.ok && snap2.data) {
+            const d = snap2.data;
+            const withBrand = mergeSiteBrandingIntoSettings(
+              mergeLeadershipIntoSettings(d.settings, leaderProf2),
+              siteBrand2
+            );
+            const body = {
+              ...snap2,
+              ...devProf2 ? { developerProfile: devProf2 } : {},
+              ...leaderProf2 ? { leadershipProfiles: leaderProf2 } : {},
+              ...siteBrand2 ? { siteBranding: siteBrand2 } : {},
+              siteBillingControl: siteCtrl2,
+              data: {
+                ...d,
+                ...devProf2 ? { developerProfile: devProf2 } : {},
+                ...leaderProf2 ? { leadershipProfiles: leaderProf2 } : {},
+                ...siteBrand2 ? { siteBranding: siteBrand2 } : {},
+                siteBillingControl: siteCtrl2,
+                settings: mergeDeveloperProfileIntoSettings(withBrand, devProf2)
+              }
+            };
+            publicPayloadCache = { body, expiresAt: Date.now() + 25e3 };
+            return { body, cacheable: true };
           }
+          return {
+            body: { snap: snap2, devProf: devProf2, leaderProf: leaderProf2, siteBrand: siteBrand2, siteCtrl: siteCtrl2 },
+            cacheable: false
+          };
+        })().finally(() => {
+          publicPayloadInflight = null;
         });
       }
+      const result = await publicPayloadInflight;
+      if (result.cacheable) {
+        res.setHeader("Cache-Control", "public, max-age=5, s-maxage=60, stale-while-revalidate=300");
+        res.setHeader("X-Public-Cache", "MISS");
+        return res.json(result.body);
+      }
+      const { snap, devProf, leaderProf, siteBrand, siteCtrl } = result.body;
       const localStore = readLocalSchoolStore();
       const offlineSettingsBase = localStore.settings && typeof localStore.settings === "object" && Object.keys(localStore.settings).length > 0 ? scrubSettingsForRestricted(localStore.settings) : void 0;
       const offlineSettingsMerged = offlineSettingsBase || devProf || leaderProf || siteBrand ? mergeDeveloperProfileIntoSettings(
@@ -7265,7 +7339,7 @@ function createApiApp() {
         ...Array.isArray(localStore.circulars) ? { circulars: localStore.circulars } : {},
         ...Array.isArray(localStore.achievements) ? { achievements: localStore.achievements } : {},
         ...localStore.routine ? { routine: localStore.routine } : {},
-        ...localStore.yearState ? { yearState: localStore.yearState } : {},
+        ...localStore.yearState ? { yearState: sanitizePublicYearState(localStore.yearState) } : {},
         siteBillingControl: siteCtrl,
         studentCount: offlineVisibleStuCount,
         classStudentCounts: offlineClassCounts
@@ -10854,29 +10928,41 @@ function createApiApp() {
     requireAuth,
     async (req, res) => {
       const u = req.authUser;
-      if (u.role !== "developer") {
+      const isDev = u.role === "developer";
+      const isMasterOrDev = isMasterAdminUser(u);
+      if (!isMasterOrDev) {
         return res.status(403).json({
           ok: false,
-          message: "\u09B2\u0997 \u09B9\u09BF\u09B8\u09CD\u099F\u09CB\u09B0\u09BF \u09AC\u09BE \u09B0\u09BF\u09B8\u09BE\u0987\u0995\u09C7\u09B2 \u09AC\u09BF\u09A8 \u098F\u09A8\u09CD\u099F\u09CD\u09B0\u09BF \u09A1\u09BF\u09B2\u09BF\u099F \u0995\u09B0\u09BE\u09B0 \u0985\u09A8\u09C1\u09AE\u09A4\u09BF \u09B6\u09C1\u09A7\u09C1\u09AE\u09BE\u09A4\u09CD\u09B0 \u09A1\u09C7\u09AD\u09C7\u09B2\u09AA\u09BE\u09B0\u09C7\u09B0 \u0986\u099B\u09C7\u0964"
+          message: "\u09B0\u09BF\u09B8\u09BE\u0987\u0995\u09C7\u09B2 \u09AC\u09BF\u09A8 \u09B2\u0997 \u09A1\u09BF\u09B2\u09BF\u099F \u0995\u09B0\u09BE\u09B0 \u0985\u09A8\u09C1\u09AE\u09A4\u09BF \u09B6\u09C1\u09A7\u09C1\u09AE\u09BE\u09A4\u09CD\u09B0 \u09AE\u09BE\u09B8\u09CD\u099F\u09BE\u09B0 \u0985\u09CD\u09AF\u09BE\u09A1\u09AE\u09BF\u09A8 \u0993 \u09A1\u09C7\u09AD\u09C7\u09B2\u09AA\u09BE\u09B0\u09C7\u09B0 \u0986\u099B\u09C7\u0964"
         });
       }
       const id = String(req.params.id || "").trim();
-      const result = await queueAuditMutation(async () => {
+      const outcome = await queueAuditMutation(async () => {
         const cur = await resolveAuditLogs();
-        const exists = cur.some((x) => x.id === id);
-        if (!exists) return null;
+        const target = cur.find((x) => x.id === id);
+        if (!target) return { status: "not_found", logs: null };
+        if (!isDev && target.kind !== "delete") {
+          return { status: "forbidden_edit", logs: null };
+        }
         const archive = readStaffArchiveMap();
         if (archive[id]) {
           delete archive[id];
           writeStaffArchiveMap(archive);
         }
-        return persistAuditLogs(cur.filter((x) => x.id !== id), true);
+        const logs = await persistAuditLogs(cur.filter((x) => x.id !== id), true);
+        return { status: "ok", logs };
       });
-      if (!result) {
+      if (outcome.status === "not_found") {
         return res.status(404).json({ ok: false, message: "\u09B2\u0997 \u098F\u09A8\u09CD\u099F\u09CD\u09B0\u09BF\u099F\u09BF \u09AA\u09BE\u0993\u09DF\u09BE \u09AF\u09BE\u09DF\u09A8\u09BF\u0964" });
       }
+      if (outcome.status === "forbidden_edit") {
+        return res.status(403).json({
+          ok: false,
+          message: "\u098F\u09A1\u09BF\u099F \u09B9\u09BF\u09B8\u09CD\u099F\u09CB\u09B0\u09BF \u09B2\u0997 \u09A1\u09BF\u09B2\u09BF\u099F \u0995\u09B0\u09BE\u09B0 \u0985\u09A8\u09C1\u09AE\u09A4\u09BF \u09B6\u09C1\u09A7\u09C1\u09AE\u09BE\u09A4\u09CD\u09B0 \u09A1\u09C7\u09AD\u09C7\u09B2\u09AA\u09BE\u09B0\u09C7\u09B0 \u0986\u099B\u09C7\u0964 \u0985\u09CD\u09AF\u09BE\u09A1\u09AE\u09BF\u09A8 \u09B6\u09C1\u09A7\u09C1 \u09B0\u09BF\u09B8\u09BE\u0987\u0995\u09C7\u09B2 \u09AC\u09BF\u09A8 \u09B2\u0997 \u09A1\u09BF\u09B2\u09BF\u099F \u0995\u09B0\u09A4\u09C7 \u09AA\u09BE\u09B0\u09AC\u09C7\u09A8\u0964"
+        });
+      }
       broadcastSchoolUpdate("audit-logs", ["office_docs"]);
-      return res.json({ ok: true, logs: result });
+      return res.json({ ok: true, logs: outcome.logs });
     }
   );
   app2.post(
@@ -10885,14 +10971,23 @@ function createApiApp() {
     express.json({ limit: "256kb" }),
     async (req, res) => {
       const u = req.authUser;
-      if (u.role !== "developer") {
+      const isDev = u.role === "developer";
+      const isMasterOrDev = isMasterAdminUser(u);
+      if (!isMasterOrDev) {
         return res.status(403).json({
           ok: false,
-          message: "\u09B2\u0997 \u09B9\u09BF\u09B8\u09CD\u099F\u09CB\u09B0\u09BF \u09A1\u09BF\u09B2\u09BF\u099F \u0995\u09B0\u09BE\u09B0 \u0985\u09A8\u09C1\u09AE\u09A4\u09BF \u09B6\u09C1\u09A7\u09C1\u09AE\u09BE\u09A4\u09CD\u09B0 \u09A1\u09C7\u09AD\u09C7\u09B2\u09AA\u09BE\u09B0\u09C7\u09B0 \u0986\u099B\u09C7\u0964"
+          message: "\u09B0\u09BF\u09B8\u09BE\u0987\u0995\u09C7\u09B2 \u09AC\u09BF\u09A8 \u09B2\u0997 \u09A1\u09BF\u09B2\u09BF\u099F \u0995\u09B0\u09BE\u09B0 \u0985\u09A8\u09C1\u09AE\u09A4\u09BF \u09B6\u09C1\u09A7\u09C1\u09AE\u09BE\u09A4\u09CD\u09B0 \u09AE\u09BE\u09B8\u09CD\u099F\u09BE\u09B0 \u0985\u09CD\u09AF\u09BE\u09A1\u09AE\u09BF\u09A8 \u0993 \u09A1\u09C7\u09AD\u09C7\u09B2\u09AA\u09BE\u09B0\u09C7\u09B0 \u0986\u099B\u09C7\u0964"
         });
       }
       const mode = String(req.body?.mode || "ids").trim().toLowerCase();
       const ids = Array.isArray(req.body?.ids) ? new Set(req.body.ids.map((x) => String(x || "").trim()).filter(Boolean)) : /* @__PURE__ */ new Set();
+      const allowedMasterModes = /* @__PURE__ */ new Set(["recycle-all", "recycle-resolved", "ids"]);
+      if (!isDev && !allowedMasterModes.has(mode)) {
+        return res.status(403).json({
+          ok: false,
+          message: "\u098F\u09A1\u09BF\u099F \u09B9\u09BF\u09B8\u09CD\u099F\u09CB\u09B0\u09BF \u09B2\u0997\u09B8\u09B9 \u09B8\u09AC \u09B2\u0997 \u09A1\u09BF\u09B2\u09BF\u099F \u0995\u09B0\u09BE\u09B0 \u0985\u09A8\u09C1\u09AE\u09A4\u09BF \u09B6\u09C1\u09A7\u09C1\u09AE\u09BE\u09A4\u09CD\u09B0 \u09A1\u09C7\u09AD\u09C7\u09B2\u09AA\u09BE\u09B0\u09C7\u09B0 \u0986\u099B\u09C7\u0964 \u0985\u09CD\u09AF\u09BE\u09A1\u09AE\u09BF\u09A8 \u09B6\u09C1\u09A7\u09C1 \u09B0\u09BF\u09B8\u09BE\u0987\u0995\u09C7\u09B2 \u09AC\u09BF\u09A8 \u09B2\u0997 \u09A1\u09BF\u09B2\u09BF\u099F \u0995\u09B0\u09A4\u09C7 \u09AA\u09BE\u09B0\u09AC\u09C7\u09A8\u0964"
+        });
+      }
       const nextLogs = await queueAuditMutation(async () => {
         if (mode === "all") {
           writeStaffArchiveMap({});
@@ -10901,16 +10996,28 @@ function createApiApp() {
         const cur = await resolveAuditLogs();
         const archive = readStaffArchiveMap();
         let kept;
-        if (mode === "resolved") {
+        if (mode === "recycle-all") {
+          kept = cur.filter((x) => x.kind !== "delete");
+          for (const x of cur) {
+            if (x.kind === "delete" && archive[x.id]) delete archive[x.id];
+          }
+          writeStaffArchiveMap(archive);
+        } else if (mode === "recycle-resolved") {
+          kept = cur.filter((x) => !(x.kind === "delete" && x.status !== "pending"));
+          for (const x of cur) {
+            if (x.kind === "delete" && x.status !== "pending" && archive[x.id]) delete archive[x.id];
+          }
+          writeStaffArchiveMap(archive);
+        } else if (mode === "resolved") {
           kept = cur.filter((x) => x.status === "pending");
           for (const x of cur) {
             if (x.status !== "pending" && archive[x.id]) delete archive[x.id];
           }
           writeStaffArchiveMap(archive);
         } else {
-          kept = cur.filter((x) => !ids.has(x.id));
-          for (const id of ids) {
-            if (archive[id]) delete archive[id];
+          kept = cur.filter((x) => !(ids.has(x.id) && (isDev || x.kind === "delete")));
+          for (const x of cur) {
+            if (ids.has(x.id) && (isDev || x.kind === "delete") && archive[x.id]) delete archive[x.id];
           }
           writeStaffArchiveMap(archive);
         }

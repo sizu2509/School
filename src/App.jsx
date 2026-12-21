@@ -17319,6 +17319,7 @@ function Console({
               user={user}
               canApprove={isMaster}
               canDeleteLogs={isDeveloper}
+              canDeleteRecycleLogs={isMaster}
               onDecision={onAuditDecision}
               onDeleteLog={onDeleteAuditLog}
               onBulkDeleteLogs={onBulkDeleteAuditLogs}
@@ -25241,14 +25242,14 @@ function AppInner() {
   const refreshFromDb = async (showToast, forceApply = false) => {
     try {
       const token = authTokenRef.current;
-      const statusPromise = fetchJsonWithTimeout("/api/school/status", {}, 8000).catch(() => null);
+      const statusPromise = fetchJsonWithTimeout("/api/school/status", {}, 12000).catch(() => null);
       const dataPromise = token
         ? fetchJsonWithTimeout(
             "/api/school/bootstrap",
             { headers: { Authorization: "Bearer " + token } },
-            11000
+            22000
           ).catch(() => null)
-        : fetchJsonWithTimeout("/api/school/public", {}, 10000).catch(() => null);
+        : fetchJsonWithTimeout("/api/school/public", {}, 22000).catch(() => null);
 
       const [statusRes, primaryRes] = await Promise.all([statusPromise, dataPromise]);
       if (statusRes) {
@@ -25274,7 +25275,7 @@ function AppInner() {
         }
       }
       const pub = token
-        ? await fetchJsonWithTimeout("/api/school/public", {}, 10000).catch(() => null)
+        ? await fetchJsonWithTimeout("/api/school/public", {}, 22000).catch(() => null)
         : primaryRes;
       if (pub?.siteBillingControl || pub?.data?.siteBillingControl) {
         applyServerSiteControl(pub.siteBillingControl || pub.data.siteBillingControl);
@@ -25554,13 +25555,15 @@ function AppInner() {
   const handleDeleteAuditLog = async logId => {
     const token = authTokenRef.current;
     const curU = userRef.current;
-    if (!token || !curU || curU.role !== "developer") {
-      toast(L("শুধুমাত্র ডেভেলপার লগ হিস্টোরি মুছতে পারবেন।", "Only Developer can delete audit history logs."), true);
-      return false;
-    }
+    const isDev = Boolean(curU && curU.role === "developer");
+    const isMasterOrDev = Boolean(curU && (curU.role === "developer" || curU.isMasterAdmin || curU.isSuper));
     const prevArr = Array.isArray(auditLogsRef.current) ? auditLogsRef.current : [];
     const removedIdx = prevArr.findIndex(x => x && x.id === logId);
     const removedItem = removedIdx >= 0 ? prevArr[removedIdx] : null;
+    if (!token || !isMasterOrDev || (!isDev && removedItem && removedItem.kind !== "delete")) {
+      toast(L("এডিট হিস্টোরি লগ শুধুমাত্র ডেভেলপার মুছতে পারবেন।", "Only Developer can delete Edit History logs."), true);
+      return false;
+    }
     auditMutationEpochRef.current += 1;
     lastLocalAuditWriteAtRef.current = Date.now();
     if (removedIdx >= 0) {
@@ -25594,8 +25597,11 @@ function AppInner() {
   const handleBulkDeleteAuditLogs = async ({ mode = "resolved", ids = [] } = {}) => {
     const token = authTokenRef.current;
     const curU = userRef.current;
-    if (!token || !curU || curU.role !== "developer") {
-      toast(L("শুধুমাত্র ডেভেলপার লগ হিস্টোরি মুছতে পারবেন।", "Only Developer can delete audit history logs."), true);
+    const isDev = Boolean(curU && curU.role === "developer");
+    const isMasterOrDev = Boolean(curU && (curU.role === "developer" || curU.isMasterAdmin || curU.isSuper));
+    const isRecycleMode = mode === "recycle-all" || mode === "recycle-resolved";
+    if (!token || !isMasterOrDev || (!isDev && !isRecycleMode && mode !== "ids")) {
+      toast(L("এডিট হিস্টোরি লগ শুধুমাত্র ডেভেলপার মুছতে পারবেন।", "Only Developer can delete Edit History logs."), true);
       return false;
     }
     const prevSnapshot = Array.isArray(auditLogsRef.current) ? auditLogsRef.current : [];
@@ -25604,10 +25610,14 @@ function AppInner() {
     lastLocalAuditWriteAtRef.current = Date.now();
     if (mode === "all") {
       setAuditLogs([]);
+    } else if (mode === "recycle-all") {
+      setAuditLogs(prev => prev.filter(x => x && x.kind !== "delete"));
+    } else if (mode === "recycle-resolved") {
+      setAuditLogs(prev => prev.filter(x => !(x && x.kind === "delete" && x.status !== "pending")));
     } else if (mode === "resolved") {
       setAuditLogs(prev => prev.filter(x => x && x.status === "pending"));
     } else if (idSet.size > 0) {
-      setAuditLogs(prev => prev.filter(x => x && !idSet.has(x.id)));
+      setAuditLogs(prev => prev.filter(x => !(x && idSet.has(x.id) && (isDev || x.kind === "delete"))));
     }
     try {
       const res = await fetch("/api/audit-logs/bulk-delete", {
@@ -27168,8 +27178,12 @@ class AppErrorBoundary extends React.Component {
                 type="button"
                 onClick={() => {
                   try {
-                    localStorage.removeItem("amar_school_year_archive_v1");
+                    Object.keys(localStorage).forEach(k => {
+                      if (k.startsWith("amar_school_")) localStorage.removeItem(k);
+                    });
                     sessionStorage.removeItem("app_chunk_auto_reloaded");
+                    sessionStorage.removeItem("vite_preload_auto_reloaded");
+                    sessionStorage.removeItem("root_chunk_auto_reloaded");
                   } catch {}
                   window.location.reload();
                 }}

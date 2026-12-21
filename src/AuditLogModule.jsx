@@ -368,6 +368,7 @@ export default function AuditLogRecycleBinPanel({
   user = null,
   canApprove = false,
   canDeleteLogs = false,
+  canDeleteRecycleLogs = false,
   onDecision,
   onDeleteLog,
   onBulkDeleteLogs,
@@ -465,8 +466,13 @@ export default function AuditLogRecycleBinPanel({
     }
   };
 
-  const handleDelete = async (id) => {
-    if (!canDeleteLogs || busyId) return;
+  const canDeleteEntry = (entry) =>
+    Boolean(canDeleteLogs || (canDeleteRecycleLogs && entry && entry.kind === "delete"));
+
+  const handleDelete = async (entryOrId) => {
+    const id = typeof entryOrId === "object" && entryOrId ? entryOrId.id : entryOrId;
+    const entryObj = typeof entryOrId === "object" && entryOrId ? entryOrId : logs.find((x) => x && x.id === id);
+    if (!canDeleteEntry(entryObj) || busyId) return;
     setBusyId(id);
     try {
       await onDeleteLog(id);
@@ -476,7 +482,9 @@ export default function AuditLogRecycleBinPanel({
   };
 
   const handleBulkClear = async (mode) => {
-    if (!canDeleteLogs || bulkBusy) return;
+    const isRecycleMode = mode === "recycle-all" || mode === "recycle-resolved";
+    const allowed = isRecycleMode ? (canDeleteLogs || canDeleteRecycleLogs) : canDeleteLogs;
+    if (!allowed || bulkBusy) return;
     setBulkBusy(true);
     try {
       await onBulkDeleteLogs({ mode });
@@ -498,7 +506,7 @@ export default function AuditLogRecycleBinPanel({
           <button type="button" className="btn btn-ghost btn-sm" onClick={() => onRefreshLogs && onRefreshLogs(true)}>
             ↻ {L("রিফ্রেশ", "Refresh")}
           </button>
-          {canDeleteLogs && logs.length > 0 && (
+          {canDeleteLogs && logs.length > 0 && subTab === "edits" && (
             <>
               <button
                 type="button"
@@ -530,6 +538,44 @@ export default function AuditLogRecycleBinPanel({
                   onClick={() => setConfirmClearAll(true)}
                 >
                   🗑 {L("সব লগ মুছুন (ডেভেলপার)", "Delete All Logs (Dev)")}
+                </button>
+              )}
+            </>
+          )}
+          {(canDeleteLogs || canDeleteRecycleLogs) && subTab === "recycle" && recycleLogs.length > 0 && (
+            <>
+              {recycleLogs.some((x) => x && x.status !== "pending") && (
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  disabled={bulkBusy}
+                  onClick={() => handleBulkClear("recycle-resolved")}
+                >
+                  🧹 {L("নিষ্পত্তিকৃত রিসাইকেল লগ মুছুন", "Clear Reviewed Recycle Logs")}
+                </button>
+              )}
+              {confirmClearAll ? (
+                <div style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>
+                  <button
+                    type="button"
+                    className="btn btn-accent btn-sm"
+                    disabled={bulkBusy}
+                    onClick={() => handleBulkClear("recycle-all")}
+                  >
+                    ✓ {L("নিশ্চিত সব রিসাইকেল লগ মুছুন", "Confirm Clear Recycle Bin")}
+                  </button>
+                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => setConfirmClearAll(false)}>
+                    {L("না", "Cancel")}
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  style={{ color: "var(--danger)", borderColor: "#fecaca" }}
+                  onClick={() => setConfirmClearAll(true)}
+                >
+                  🗑 {L("সব রিসাইকেল লগ মুছুন", "Clear All Recycle Logs")}
                 </button>
               )}
             </>
@@ -597,7 +643,9 @@ export default function AuditLogRecycleBinPanel({
             />
             {!canDeleteLogs && (
               <span className="pill pill-info">
-                🔒 {L("শুধুমাত্র ডেভেলপার লগ মুছতে পারবেন", "Only Developer can delete logs")}
+                {subTab === "recycle" && canDeleteRecycleLogs
+                  ? `🗑 ${L("অ্যাডমিন রিসাইকেল বিন লগ মুছতে পারবেন", "Admin can delete Recycle Bin logs")}`
+                  : `🔒 ${L("শুধুমাত্র ডেভেলপার এডিট হিস্টোরি লগ মুছতে পারবেন", "Only Developer can delete Edit History logs")}`}
               </span>
             )}
           </div>
@@ -725,12 +773,12 @@ export default function AuditLogRecycleBinPanel({
                     <button type="button" className="mini-btn" onClick={() => toggleSnap(entry.id)}>
                       {snapOpen ? L("বিস্তারিত লুকান", "Hide Details") : L("বিস্তারিত দেখুন", "View Details")}
                     </button>
-                    {canDeleteLogs && (
+                    {canDeleteEntry(entry) && (
                       <button
                         type="button"
                         disabled={isBusy}
                         className="mini-btn danger"
-                        onClick={() => handleDelete(entry.id)}
+                        onClick={() => handleDelete(entry)}
                       >
                         🗑 {L("লগ মুছুন", "Delete Log")}
                       </button>

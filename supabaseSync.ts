@@ -422,6 +422,18 @@ export async function loadPublicSnapshot() {
       mediaRes,
       loansCountRes,
       stuClsRes,
+      teacherMetaMap,
+      savedRoutine,
+      savedYearState,
+      savedExamSeatPlans,
+      savedCirculars,
+      savedHomework,
+      savedAchievements,
+      savedDevProfile,
+      savedLeadershipProfiles,
+      savedSiteBranding,
+      savedClassVis,
+      savedSiteBillingControl,
     ] = await Promise.all([
       client.from("school_settings").select("*").eq("id", "main").maybeSingle(),
       fetchAllRows(client, "classes", "*", "display_order"),
@@ -435,8 +447,20 @@ export async function loadPublicSnapshot() {
       fetchAllRows(client, "transport_routes", "*", "id"),
       fetchAllRows(client, "cost_types", "*", "id"),
       client.from("school_media").select("*").order("created_at", { ascending: false }),
-      client.from("book_loans").select("id", { count: "exact" }).eq("returned", false).limit(1),
+      client.from("book_loans").select("id", { count: "exact", head: true }).eq("returned", false),
       fetchAllRows<{ id: string; cls: string; section?: string }>(client, "students", "id, cls, section", "id"),
+      loadTeacherMetaMapFromSupabase(client),
+      loadRoutineFromSupabase(client),
+      loadYearStateFromSupabase(client),
+      loadExamSeatPlansFromSupabase(client),
+      loadCircularsFromSupabase(client),
+      loadHomeworkFromSupabase(client),
+      loadAchievementsFromSupabase(client),
+      loadDeveloperProfileFromSupabase(client),
+      loadLeadershipProfilesFromSupabase(client),
+      loadSiteBrandingFromSupabase(client),
+      loadClassVisibilityFromSupabase(client),
+      loadSiteBillingControlFromSupabase(client),
     ]);
 
     const possibleErr =
@@ -465,21 +489,6 @@ export async function loadPublicSnapshot() {
       boardBooksRes.rows,
       extraActsRes.rows
     );
-
-    const [teacherMetaMap, savedRoutine, savedYearState, savedExamSeatPlans, savedCirculars, savedHomework, savedAchievements, savedDevProfile, savedLeadershipProfiles, savedSiteBranding, savedClassVis, savedSiteBillingControl] = await Promise.all([
-      loadTeacherMetaMapFromSupabase(client),
-      loadRoutineFromSupabase(client),
-      loadYearStateFromSupabase(client),
-      loadExamSeatPlansFromSupabase(client),
-      loadCircularsFromSupabase(client),
-      loadHomeworkFromSupabase(client),
-      loadAchievementsFromSupabase(client),
-      loadDeveloperProfileFromSupabase(client),
-      loadLeadershipProfilesFromSupabase(client),
-      loadSiteBrandingFromSupabase(client),
-      loadClassVisibilityFromSupabase(client),
-      loadSiteBillingControlFromSupabase(client),
-    ]);
 
     const visById = savedClassVis?.byId || {};
     const visByName = savedClassVis?.byName || {};
@@ -2873,7 +2882,20 @@ export async function deleteMediaFromSupabase(id: string) {
   return { ok: true };
 }
 
+const updateInvalidators = new Set<() => void>();
+
+export function registerPublicCacheInvalidator(fn: () => void): void {
+  if (typeof fn === "function") updateInvalidators.add(fn);
+}
+
 export function broadcastSchoolUpdate(reason: string, tables: string[] = []): void {
+  for (const inv of updateInvalidators) {
+    try {
+      inv();
+    } catch {
+      // ignore invalidator error
+    }
+  }
   const payload = JSON.stringify({
     type: "db-updated",
     reason,
@@ -3618,7 +3640,46 @@ async function loadYearStateFromSupabase(
   }
 }
 
-function sanitizePublicYearState(
+const PUBLIC_TEACHER_KEYS = [
+  "id",
+  "name",
+  "nameBn",
+  "nameEn",
+  "shortCode",
+  "teacherCode",
+  "subject",
+  "additionalSubjects",
+  "subjects",
+  "designation",
+  "phone",
+  "qualification",
+  "joinDate",
+  "classTeacherClass",
+  "classTeacherSection",
+  "teachingClasses",
+  "teachingAssignments",
+  "bloodGroup",
+  "status",
+  "photo",
+];
+
+function sanitizePublicTeacherForSnapshot(t: unknown): unknown {
+  if (!t || typeof t !== "object") return t;
+  const tr = t as Record<string, unknown>;
+  const out: Record<string, unknown> = {};
+  for (const k of PUBLIC_TEACHER_KEYS) {
+    if (!(k in tr) || tr[k] === undefined) continue;
+    if (k === "photo") {
+      const p = typeof tr.photo === "string" ? tr.photo : "";
+      out.photo = p.startsWith("data:") && p.length > 4000 ? "" : p;
+    } else {
+      out[k] = tr[k];
+    }
+  }
+  return out;
+}
+
+export function sanitizePublicYearState(
   raw: Record<string, unknown> | null
 ): Record<string, unknown> | null {
   if (!raw || typeof raw !== "object") return null;
@@ -3634,15 +3695,7 @@ function sanitizePublicYearState(
       classes: Array.isArray(snap.classes) ? snap.classes : [],
       subjects: Array.isArray(snap.subjects) ? snap.subjects : [],
       teachers: Array.isArray(snap.teachers)
-        ? snap.teachers.map((t) => {
-            if (!t || typeof t !== "object") return t;
-            const tr = t as Record<string, unknown>;
-            const p = typeof tr.photo === "string" ? tr.photo : "";
-            if (p.startsWith("data:") && p.length > 4000) {
-              return { ...tr, photo: "" };
-            }
-            return tr;
-          })
+        ? snap.teachers.map(sanitizePublicTeacherForSnapshot)
         : [],
       notices: Array.isArray(snap.notices) ? snap.notices : [],
       books: Array.isArray(snap.books) ? snap.books : [],
