@@ -3057,25 +3057,6 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, open
             {stats.map((st, i) => <div className="stat" key={i}><b>{st.n}</b><span>{st.l}</span></div>)}
           </div></div>
 
-          <section className="section">
-            <div className="sec-head">
-              <h2>{L("আমাদের বৈশিষ্ট্য", "Why Our School")}</h2>
-            </div>
-            <div className="grid4">
-              {[
-                { ic: IC.users, t: L("অভিজ্ঞ শিক্ষকমণ্ডলী", "Experienced Faculty") },
-                { ic: IC.book, t: L("সমৃদ্ধ লাইব্রেরি", "Rich Library") },
-                { ic: IC.flask, t: L("বিজ্ঞানাগার ও ল্যাব", "Science & Labs") },
-                { ic: IC.award, t: L("ধারাবাহিক সাফল্য", "Consistent Results") }
-              ].map((w, i) => (
-                <div className={`card why-item why-${i}`} key={i} style={{ display: "flex", flexDirection: "column", alignItems: "center", textAlign: "center", padding: "18px 14px" }}>
-                  <div className="why-ic"><Icon d={w.ic} /></div>
-                  <h3 style={{ margin: "10px 0 0" }}>{w.t}</h3>
-                </div>
-              ))}
-            </div>
-          </section>
-
           {(data.media || []).length > 0 && (
             <section className="section">
               <div className="sec-head">
