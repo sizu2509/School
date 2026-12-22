@@ -27275,7 +27275,7 @@ class AppErrorBoundary extends React.Component {
               </button>
               <button
                 type="button"
-                onClick={() => {
+                onClick={async () => {
                   try {
                     Object.keys(localStorage).forEach(k => {
                       if (k.startsWith("amar_school_")) localStorage.removeItem(k);
@@ -27283,6 +27283,14 @@ class AppErrorBoundary extends React.Component {
                     sessionStorage.removeItem("app_chunk_auto_reloaded");
                     sessionStorage.removeItem("vite_preload_auto_reloaded");
                     sessionStorage.removeItem("root_chunk_auto_reloaded");
+                    if ("serviceWorker" in navigator) {
+                      const regs = await navigator.serviceWorker.getRegistrations();
+                      await Promise.all(regs.map(r => r.unregister()));
+                    }
+                    if ("caches" in window) {
+                      const keys = await window.caches.keys();
+                      await Promise.all(keys.map(k => window.caches.delete(k)));
+                    }
                   } catch {}
                   window.location.reload();
                 }}

@@ -1,6 +1,6 @@
-const SHELL_CACHE = "amar-school-shell-v1";
-const PUBLIC_CACHE = "amar-school-public-v1";
-const FONT_CACHE = "amar-school-fonts-v1";
+const SHELL_CACHE = "amar-school-shell-v2";
+const PUBLIC_CACHE = "amar-school-public-v2";
+const FONT_CACHE = "amar-school-fonts-v2";
 const KNOWN_CACHES = new Set([SHELL_CACHE, PUBLIC_CACHE, FONT_CACHE]);
 
 const PRECACHE_URLS = [
@@ -11,6 +11,21 @@ const PRECACHE_URLS = [
   "/pwa-512x512.png",
   "/apple-touch-icon.png",
 ];
+
+function isDevOrInternalRequest(url) {
+  if (
+    url.pathname.startsWith("/@") ||
+    url.pathname.startsWith("/node_modules/") ||
+    url.pathname.startsWith("/src/") ||
+    url.pathname === "/sw.js"
+  ) {
+    return true;
+  }
+  if (url.search && /[?&](?:v|t|import|raw|direct|url)=?/i.test(url.search)) {
+    return true;
+  }
+  return false;
+}
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -70,6 +85,9 @@ self.addEventListener("fetch", (event) => {
   // Only handle same-origin requests from here on
   if (url.origin !== self.location.origin) return;
 
+  // STRICT: Never cache Vite dev modules, node_modules, or /src/
+  if (isDevOrInternalRequest(url)) return;
+
   // Public school snapshot: Network-First with cache fallback (NO auth/private data cached)
   if (url.pathname === "/api/school/public") {
     event.respondWith(
@@ -116,10 +134,10 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Hashed static assets & icons: Cache-First with network fill
+  // Hashed production bundles (/assets/*) & static icons/images: Cache-First
   if (
     url.pathname.startsWith("/assets/") ||
-    /\.(?:js|css|png|jpg|jpeg|webp|svg|ico|woff2?|webmanifest)$/i.test(url.pathname)
+    /\.(?:png|jpg|jpeg|webp|svg|ico|woff2?|webmanifest)$/i.test(url.pathname)
   ) {
     event.respondWith(
       caches.open(SHELL_CACHE).then(async (cache) => {

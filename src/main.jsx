@@ -124,10 +124,18 @@ class AppErrorBoundary extends React.Component {
               </button>
               <button
                 type="button"
-                onClick={() => {
+                onClick={async () => {
                   try {
                     window.localStorage.clear();
                     window.sessionStorage.clear();
+                    if ("serviceWorker" in navigator) {
+                      const regs = await navigator.serviceWorker.getRegistrations();
+                      await Promise.all(regs.map((r) => r.unregister()));
+                    }
+                    if ("caches" in window) {
+                      const keys = await window.caches.keys();
+                      await Promise.all(keys.map((k) => window.caches.delete(k)));
+                    }
                   } catch {
                     // Ignore storage error
                   }
@@ -175,9 +183,24 @@ try {
 
 if (typeof window !== "undefined" && "serviceWorker" in navigator) {
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("/sw.js").catch(() => {
-      // ignore service worker registration errors in unsupported environments
-    });
+    if (import.meta.env.PROD) {
+      navigator.serviceWorker.register("/sw.js").catch(() => {
+        // ignore service worker registration errors in unsupported environments
+      });
+    } else {
+      navigator.serviceWorker.getRegistrations().then(async (regs) => {
+        const hadSw = regs.length > 0;
+        await Promise.all(regs.map((r) => r.unregister()));
+        if ("caches" in window) {
+          const keys = await window.caches.keys();
+          await Promise.all(keys.map((k) => window.caches.delete(k)));
+        }
+        if (hadSw && !sessionStorage.getItem("dev_sw_cleaned")) {
+          sessionStorage.setItem("dev_sw_cleaned", "1");
+          window.location.reload();
+        }
+      }).catch(() => {});
+    }
   });
 }
 
