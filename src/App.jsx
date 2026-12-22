@@ -25258,19 +25258,21 @@ function AppInner() {
   const refreshFromDb = async (showToast, forceApply = false) => {
     try {
       const token = authTokenRef.current;
-      const statusPromise = fetchJsonWithTimeout("/api/school/status", {}, 12000).catch(() => null);
-      const dataPromise = token
-        ? fetchJsonWithTimeout(
+      // Fire status check in the background so it never blocks page data rendering
+      if (token || showToast) {
+        fetchJsonWithTimeout("/api/school/status", {}, 12000)
+          .then(statusRes => {
+            if (statusRes) setSyncStatus(prev => ({ ...prev, ...statusRes }));
+          })
+          .catch(() => {});
+      }
+      const primaryRes = token
+        ? await fetchJsonWithTimeout(
             "/api/school/bootstrap",
             { headers: { Authorization: "Bearer " + token } },
             22000
           ).catch(() => null)
-        : fetchJsonWithTimeout("/api/school/public", {}, 22000).catch(() => null);
-
-      const [statusRes, primaryRes] = await Promise.all([statusPromise, dataPromise]);
-      if (statusRes) {
-        setSyncStatus(prev => ({ ...prev, ...statusRes }));
-      }
+        : await fetchJsonWithTimeout("/api/school/public", {}, 22000).catch(() => null);
       if (token) {
         const boot = primaryRes;
         if (boot?.siteBillingControl || boot?.data?.siteBillingControl) {
@@ -25382,6 +25384,14 @@ function AppInner() {
   };
 
   useEffect(() => {
+    // Instant first paint from local cache while fresh data loads in the background
+    if (!authTokenRef.current) {
+      loadPublicOfflineCache()
+        .then(cached => {
+          if (cached && !isHydratedRef.current) applyPublicSnapshot(cached);
+        })
+        .catch(() => {});
+    }
     refreshFromDb(false);
     let es = null;
     let refreshTimer = null;

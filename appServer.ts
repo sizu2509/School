@@ -3007,23 +3007,47 @@ export function createApiApp(): express.Express {
   // Supabase ডাটাবেস, ফটো/ভিডিও স্টোরেজ ও লাইভ রিয়েলটাইম API
   // ============================================================
 
+  let statusCache: { body: Record<string, unknown>; expiresAt: number } | null = null;
+  let statusInflight: Promise<Record<string, unknown>> | null = null;
+
   app.get("/api/school/status", async (_req: Request, res: Response) => {
     try {
-      const status = await Promise.race([
-        getSupabaseStatus(),
-        new Promise<{ configured: boolean; schemaReady: boolean; storageReady: boolean; message: string }>((resolve) =>
-          setTimeout(
-            () =>
-              resolve({
-                configured: getSupabaseConfig().configured,
-                schemaReady: false,
-                storageReady: false,
-                message: "Connecting to database…",
-              }),
-            4500
-          )
-        ),
-      ]);
+      const now = Date.now();
+      if (statusCache && statusCache.expiresAt > now) {
+        res.setHeader("Cache-Control", "public, max-age=10, s-maxage=30, stale-while-revalidate=60");
+        res.setHeader("X-Status-Cache", "HIT");
+        return res.json(statusCache.body);
+      }
+      if (!statusInflight) {
+        statusInflight = Promise.race([
+          getSupabaseStatus(),
+          new Promise<{ configured: boolean; schemaReady: boolean; storageReady: boolean; message: string }>((resolve) =>
+            setTimeout(
+              () =>
+                resolve({
+                  configured: getSupabaseConfig().configured,
+                  schemaReady: false,
+                  storageReady: false,
+                  message: "Connecting to database…",
+                }),
+              4500
+            )
+          ),
+        ])
+          .then((s) => {
+            const obj = s as Record<string, unknown>;
+            if (obj.schemaReady === true) {
+              statusCache = { body: obj, expiresAt: Date.now() + 45000 };
+            }
+            return obj;
+          })
+          .finally(() => {
+            statusInflight = null;
+          });
+      }
+      const status = await statusInflight;
+      res.setHeader("Cache-Control", "public, max-age=10, s-maxage=30, stale-while-revalidate=60");
+      res.setHeader("X-Status-Cache", "MISS");
       res.json(status);
     } catch {
       res.json({
@@ -3039,6 +3063,7 @@ export function createApiApp(): express.Express {
   let publicPayloadInflight: Promise<{ body: Record<string, unknown>; cacheable: boolean }> | null = null;
   registerPublicCacheInvalidator(() => {
     publicPayloadCache = null;
+    statusCache = null;
   });
 
   app.get("/api/school/public", async (_req: Request, res: Response) => {
@@ -3079,7 +3104,7 @@ export function createApiApp(): express.Express {
                 settings: mergeDeveloperProfileIntoSettings(withBrand, devProf),
               },
             };
-            publicPayloadCache = { body, expiresAt: Date.now() + 25000 };
+            publicPayloadCache = { body, expiresAt: Date.now() + 60000 };
             return { body, cacheable: true };
           }
           return {

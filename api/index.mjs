@@ -816,10 +816,11 @@ async function getSupabaseStatus() {
   let storageReady = false;
   let message = "Supabase \u09B8\u0982\u09AF\u09C1\u0995\u09CD\u09A4 \u0986\u099B\u09C7\u0964";
   try {
-    const [settingsRes, studentsRes, mediaRes] = await Promise.all([
-      client.from("school_settings").select("id", { count: "exact" }).limit(1),
-      client.from("students").select("id", { count: "exact" }).limit(1),
-      client.from("school_media").select("id", { count: "exact" }).limit(1)
+    const [settingsRes, studentsRes, mediaRes, bucketRes] = await Promise.all([
+      client.from("school_settings").select("id", { count: "exact", head: true }),
+      client.from("students").select("id", { count: "exact", head: true }),
+      client.from("school_media").select("id", { count: "exact", head: true }),
+      client.storage.getBucket(STORAGE_BUCKET).catch((err) => ({ error: err }))
     ]);
     if (!settingsRes.error && !studentsRes.error && !mediaRes.error) {
       schemaReady = true;
@@ -829,19 +830,14 @@ async function getSupabaseStatus() {
       const firstErr = settingsRes.error || studentsRes.error || mediaRes.error;
       message = isSchemaMissingError(firstErr) ? "Supabase-\u098F \u09B8\u0982\u09AF\u09CB\u0997 \u0986\u099B\u09C7, \u09A4\u09AC\u09C7 SQL \u09B8\u09CD\u0995\u09BF\u09AE\u09BE (\u099F\u09C7\u09AC\u09BF\u09B2\u09B8\u09AE\u09C2\u09B9) \u098F\u0996\u09A8\u0993 \u09B0\u09BE\u09A8 \u0995\u09B0\u09BE \u09B9\u09AF\u09BC\u09A8\u09BF\u0964 supabase.sql \u099A\u09BE\u09B2\u09BE\u09A8\u0964" : String(firstErr?.message || "\u099F\u09C7\u09AC\u09BF\u09B2 \u09AF\u09BE\u099A\u09BE\u0987 \u09AC\u09CD\u09AF\u09B0\u09CD\u09A5 \u09B9\u09AF\u09BC\u09C7\u099B\u09C7\u0964");
     }
-  } catch (err) {
-    message = String(err?.message || "Supabase \u09AF\u09BE\u099A\u09BE\u0987 \u09AC\u09CD\u09AF\u09B0\u09CD\u09A5 \u09B9\u09AF\u09BC\u09C7\u099B\u09C7\u0964");
-  }
-  try {
-    const { error: stErr } = await client.storage.getBucket(STORAGE_BUCKET);
-    if (!stErr) {
+    if (!bucketRes?.error) {
       storageReady = true;
     } else if (schemaReady) {
       const { error: listErr } = await client.storage.from(STORAGE_BUCKET).list("", { limit: 1 });
       storageReady = !listErr;
     }
-  } catch {
-    storageReady = false;
+  } catch (err) {
+    message = String(err?.message || "Supabase \u09AF\u09BE\u099A\u09BE\u0987 \u09AC\u09CD\u09AF\u09B0\u09CD\u09A5 \u09B9\u09AF\u09BC\u09C7\u099B\u09C7\u0964");
   }
   return {
     configured: true,
@@ -3483,6 +3479,7 @@ function sanitizePublicTeacherForSnapshot(t) {
 function sanitizePublicYearState(raw) {
   if (!raw || typeof raw !== "object") return null;
   const rawSnaps = raw.yearSnapshots && typeof raw.yearSnapshots === "object" ? raw.yearSnapshots : {};
+  const activeYr = String(raw.activeYear || "2026");
   const publicSnaps = {};
   for (const [yr, snap] of Object.entries(rawSnaps)) {
     if (!snap || typeof snap !== "object") continue;
@@ -3495,13 +3492,14 @@ function sanitizePublicYearState(raw) {
       books: Array.isArray(snap.books) ? snap.books : [],
       routes: Array.isArray(snap.routes) ? snap.routes : [],
       costTypes: Array.isArray(snap.costTypes) ? snap.costTypes : [],
-      routine: snap.routine || null,
+      // Keep routine only for the active year to cut public payload size sharply
+      routine: yr === activeYr ? snap.routine || null : null,
       ...snap.seed2026Done === true ? { seed2026Done: true } : {},
       ...snap._userModified2026 === true ? { _userModified2026: true } : {}
     };
   }
   return {
-    activeYear: String(raw.activeYear || "2026"),
+    activeYear: activeYr,
     availableYears: Array.isArray(raw.availableYears) ? raw.availableYears : [],
     yearSnapshots: publicSnaps
   };
@@ -7197,22 +7195,43 @@ function createApiApp() {
       modulePermissions: u.modulePermissions || (u.isMasterAdmin ? void 0 : {})
     });
   });
+  let statusCache = null;
+  let statusInflight = null;
   app2.get("/api/school/status", async (_req, res) => {
     try {
-      const status = await Promise.race([
-        getSupabaseStatus(),
-        new Promise(
-          (resolve) => setTimeout(
-            () => resolve({
-              configured: getSupabaseConfig().configured,
-              schemaReady: false,
-              storageReady: false,
-              message: "Connecting to database\u2026"
-            }),
-            4500
+      const now = Date.now();
+      if (statusCache && statusCache.expiresAt > now) {
+        res.setHeader("Cache-Control", "public, max-age=10, s-maxage=30, stale-while-revalidate=60");
+        res.setHeader("X-Status-Cache", "HIT");
+        return res.json(statusCache.body);
+      }
+      if (!statusInflight) {
+        statusInflight = Promise.race([
+          getSupabaseStatus(),
+          new Promise(
+            (resolve) => setTimeout(
+              () => resolve({
+                configured: getSupabaseConfig().configured,
+                schemaReady: false,
+                storageReady: false,
+                message: "Connecting to database\u2026"
+              }),
+              4500
+            )
           )
-        )
-      ]);
+        ]).then((s) => {
+          const obj = s;
+          if (obj.schemaReady === true) {
+            statusCache = { body: obj, expiresAt: Date.now() + 45e3 };
+          }
+          return obj;
+        }).finally(() => {
+          statusInflight = null;
+        });
+      }
+      const status = await statusInflight;
+      res.setHeader("Cache-Control", "public, max-age=10, s-maxage=30, stale-while-revalidate=60");
+      res.setHeader("X-Status-Cache", "MISS");
       res.json(status);
     } catch {
       res.json({
@@ -7227,6 +7246,7 @@ function createApiApp() {
   let publicPayloadInflight = null;
   registerPublicCacheInvalidator(() => {
     publicPayloadCache = null;
+    statusCache = null;
   });
   app2.get("/api/school/public", async (_req, res) => {
     try {
@@ -7266,7 +7286,7 @@ function createApiApp() {
                 settings: mergeDeveloperProfileIntoSettings(withBrand, devProf2)
               }
             };
-            publicPayloadCache = { body, expiresAt: Date.now() + 25e3 };
+            publicPayloadCache = { body, expiresAt: Date.now() + 6e4 };
             return { body, cacheable: true };
           }
           return {

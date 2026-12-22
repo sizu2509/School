@@ -357,10 +357,11 @@ export async function getSupabaseStatus() {
   let message = "Supabase সংযুক্ত আছে।";
 
   try {
-    const [settingsRes, studentsRes, mediaRes] = await Promise.all([
-      client.from("school_settings").select("id", { count: "exact" }).limit(1),
-      client.from("students").select("id", { count: "exact" }).limit(1),
-      client.from("school_media").select("id", { count: "exact" }).limit(1),
+    const [settingsRes, studentsRes, mediaRes, bucketRes] = await Promise.all([
+      client.from("school_settings").select("id", { count: "exact", head: true }),
+      client.from("students").select("id", { count: "exact", head: true }),
+      client.from("school_media").select("id", { count: "exact", head: true }),
+      client.storage.getBucket(STORAGE_BUCKET).catch((err) => ({ error: err })),
     ]);
 
     if (!settingsRes.error && !studentsRes.error && !mediaRes.error) {
@@ -373,20 +374,15 @@ export async function getSupabaseStatus() {
         ? "Supabase-এ সংযোগ আছে, তবে SQL স্কিমা (টেবিলসমূহ) এখনও রান করা হয়নি। supabase.sql চালান।"
         : String(firstErr?.message || "টেবিল যাচাই ব্যর্থ হয়েছে।");
     }
-  } catch (err) {
-    message = String((err as Error)?.message || "Supabase যাচাই ব্যর্থ হয়েছে।");
-  }
 
-  try {
-    const { error: stErr } = await client.storage.getBucket(STORAGE_BUCKET);
-    if (!stErr) {
+    if (!bucketRes?.error) {
       storageReady = true;
     } else if (schemaReady) {
       const { error: listErr } = await client.storage.from(STORAGE_BUCKET).list("", { limit: 1 });
       storageReady = !listErr;
     }
-  } catch {
-    storageReady = false;
+  } catch (err) {
+    message = String((err as Error)?.message || "Supabase যাচাই ব্যর্থ হয়েছে।");
   }
 
   return {
@@ -3687,6 +3683,7 @@ export function sanitizePublicYearState(
     raw.yearSnapshots && typeof raw.yearSnapshots === "object"
       ? (raw.yearSnapshots as Record<string, Record<string, unknown>>)
       : {};
+  const activeYr = String(raw.activeYear || "2026");
   const publicSnaps: Record<string, Record<string, unknown>> = {};
   for (const [yr, snap] of Object.entries(rawSnaps)) {
     if (!snap || typeof snap !== "object") continue;
@@ -3701,13 +3698,14 @@ export function sanitizePublicYearState(
       books: Array.isArray(snap.books) ? snap.books : [],
       routes: Array.isArray(snap.routes) ? snap.routes : [],
       costTypes: Array.isArray(snap.costTypes) ? snap.costTypes : [],
-      routine: snap.routine || null,
+      // Keep routine only for the active year to cut public payload size sharply
+      routine: yr === activeYr ? (snap.routine || null) : null,
       ...(snap.seed2026Done === true ? { seed2026Done: true } : {}),
       ...(snap._userModified2026 === true ? { _userModified2026: true } : {}),
     };
   }
   return {
-    activeYear: String(raw.activeYear || "2026"),
+    activeYear: activeYr,
     availableYears: Array.isArray(raw.availableYears) ? raw.availableYears : [],
     yearSnapshots: publicSnaps,
   };
