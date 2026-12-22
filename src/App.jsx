@@ -29,6 +29,13 @@ import {
 
 import StaffAccountsModule from "./StaffAccountsModule.jsx";
 import StaffPasswordModal from "./StaffPasswordModal.jsx";
+import { PWAInstallButton, OfflineSyncIndicator } from "./OfflinePwaBar.jsx";
+import {
+  enqueueOfflineSync,
+  flushOfflineSyncQueue,
+  savePublicOfflineCache,
+  loadPublicOfflineCache,
+} from "./offlineSync.js";
 
 function isChunkLoadError(err) {
   const msg = String(err?.message || err || "");
@@ -2954,6 +2961,7 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, open
         <span>{s.address || L("আমাদের স্কুলে স্বাগতম", "Welcome to Our School")}</span>
         <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
           <span>{s.phone ? "☎ " + s.phone : ""}{s.email ? " · ✉ " + s.email : ""}</span>
+          <PWAInstallButton />
           <LangSwitch compact dark />
         </div>
       </div></div>
@@ -25292,6 +25300,7 @@ function AppInner() {
         return;
       }
       if (pub && pub.ok && pub.data) {
+        savePublicOfflineCache(pub.data).catch(() => {});
         applyPublicSnapshot(pub.data);
         setSyncStatus(prev => ({
           ...prev,
@@ -25299,6 +25308,12 @@ function AppInner() {
           lastSyncedAt: nowTimeBn(),
         }));
         if (showToast) toast(L("Supabase থেকে লাইভ ডেটা আপডেট হয়েছে", "Live data refreshed from Supabase"));
+      } else if (!pub) {
+        const cachedPub = await loadPublicOfflineCache();
+        if (cachedPub) {
+          applyPublicSnapshot(cachedPub);
+          if (showToast) toast(L("অফলাইন ক্যাশ থেকে তথ্য দেখানো হচ্ছে", "Showing cached data offline"));
+        }
       } else if (pub && ((pub.settings && typeof pub.settings === "object") || (pub.developerProfile && typeof pub.developerProfile === "object") || (pub.leadershipProfiles && typeof pub.leadershipProfiles === "object") || (pub.siteBranding && typeof pub.siteBranding === "object"))) {
         const offlineBaseSet = pub.settings && typeof pub.settings === "object" ? cleanBaseSettings(pub.settings) : {};
         const offlineDev = pub.developerProfile && typeof pub.developerProfile === "object" ? pickDevInfo(pub.developerProfile) : {};
@@ -25330,7 +25345,13 @@ function AppInner() {
         }
       }
     } catch {
-      if (showToast) toast(L("Supabase থেকে ডেটা লোড করা যায়নি", "Failed to load data from Supabase"), true);
+      const cachedPub = await loadPublicOfflineCache().catch(() => null);
+      if (cachedPub) {
+        applyPublicSnapshot(cachedPub);
+        if (showToast) toast(L("অফলাইন ক্যাশ থেকে তথ্য দেখানো হচ্ছে", "Showing cached data offline"));
+      } else if (showToast) {
+        toast(L("Supabase থেকে ডেটা লোড করা যায়নি", "Failed to load data from Supabase"), true);
+      }
     }
   };
 
@@ -25659,6 +25680,21 @@ function AppInner() {
         lastSyncErrorRef.current = L("অনুগ্রহ করে অ্যাডমিন হিসেবে লগইন করুন।", "Please log in as admin.");
         return false;
       }
+      if (typeof navigator !== "undefined" && !navigator.onLine) {
+        const count = await enqueueOfflineSync(changes, removals);
+        lastSyncedRef.current = nextRefSnapshot;
+        lastSyncOfflineRef.current = true;
+        setSyncStatus(prev => ({
+          ...prev,
+          syncing: false,
+          message: L(
+            `অফলাইন: পরিবর্তনটি সংরক্ষিত (${count}টি সিঙ্কের অপেক্ষায়)। অনলাইন হলেই সিঙ্ক হবে।`,
+            `Offline: saved locally (${count} pending). Will sync when back online.`
+          ),
+        }));
+        toast(L("ইন্টারনেট নেই — পরিবর্তনটি অফলাইনে সেভ হয়েছে, অনলাইন হলেই সিঙ্ক হবে", "Offline — saved locally and will sync when back online"));
+        return true;
+      }
       isSyncingRef.current = true;
       lastLocalWriteAtRef.current = Date.now();
       lastSyncErrorRef.current = "";
@@ -25710,9 +25746,20 @@ function AppInner() {
         }));
         return false;
       } catch {
+        const count = await enqueueOfflineSync(changes, removals);
+        lastSyncedRef.current = nextRefSnapshot;
+        lastSyncOfflineRef.current = true;
         lastSyncErrorRef.current = L("সার্ভারের সাথে সংযোগ বিচ্ছিন্ন হয়েছে।", "Could not connect to server.");
-        setSyncStatus(prev => ({ ...prev, syncing: false }));
-        return false;
+        setSyncStatus(prev => ({
+          ...prev,
+          syncing: false,
+          message: L(
+            `সংযোগ বিচ্ছিন্ন: পরিবর্তনটি অফলাইনে সেভ হয়েছে (${count}টি সিঙ্কের অপেক্ষায়)।`,
+            `Disconnected: saved offline (${count} pending sync).`
+          ),
+        }));
+        toast(L("ইন্টারনেট নেই — পরিবর্তনটি অফলাইনে সেভ হয়েছে, অনলাইন হলেই সিঙ্ক হবে", "Offline — saved locally and will sync when back online"));
+        return true;
       } finally {
         isSyncingRef.current = false;
         lastLocalWriteAtRef.current = Date.now();
@@ -25722,6 +25769,45 @@ function AppInner() {
     syncQueueRef.current = queued;
     return queued;
   };
+
+  const flushOfflineQueueNow = async (silent = false) => {
+    const token = authTokenRef.current;
+    const curU = userRef.current;
+    if (!token || !curU || curU.role === "student") return;
+    if (typeof navigator !== "undefined" && !navigator.onLine) return;
+    setSyncStatus(prev => ({ ...prev, syncing: true }));
+    try {
+      const result = await flushOfflineSyncQueue(token);
+      if (result.synced > 0) {
+        toast(
+          L(
+            `${fmtNum(result.synced, lang)}টি অফলাইন পরিবর্তন অনলাইনে সিঙ্ক হয়েছে`,
+            `${result.synced} offline change(s) synced online`
+          )
+        );
+        await refreshFromDb(false, true);
+      } else if (result.authFailed && !silent) {
+        toast(L("সিঙ্ক করতে আবার লগইন করুন", "Please log in again to sync offline changes"), true);
+      }
+    } finally {
+      setSyncStatus(prev => ({ ...prev, syncing: false }));
+    }
+  };
+
+  useEffect(() => {
+    if (typeof window === "undefined") return undefined;
+    const handleOnline = () => {
+      flushOfflineQueueNow(true).catch(() => {});
+    };
+    window.addEventListener("online", handleOnline);
+    return () => window.removeEventListener("online", handleOnline);
+  }, []);
+
+  useEffect(() => {
+    if (authToken && user && user.role !== "student" && (typeof navigator === "undefined" || navigator.onLine)) {
+      flushOfflineQueueNow(true).catch(() => {});
+    }
+  }, [authToken, user?.role]);
 
   const updateSiteBillingControl = async patchBody => {
     const token = authTokenRef.current;
@@ -26956,6 +27042,11 @@ function AppInner() {
     <AuditLogContext.Provider value={auditContextValue}>
     <div>
       <LiquidGlassBackdrop themeSettings={view === "landing" || !user ? data.settings : null} />
+      <OfflineSyncIndicator
+        canSync={Boolean(authToken && user && user.role !== "student")}
+        syncing={Boolean(syncStatus?.syncing)}
+        onSyncNow={() => flushOfflineQueueNow(false)}
+      />
       {view === "console" && user && authToken
         ? <Console data={data} setData={guardedConsoleSetData} user={user} authToken={authToken} toast={toast}
             initialSecKey={consoleInitSec}
