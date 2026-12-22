@@ -3,8 +3,12 @@ name: Build Android APK
 on:
   workflow_dispatch:
   push:
-    tags:
-      - "android-v*"
+    branches:
+      - main
+      - master
+    paths:
+      - "android-app/**"
+      - ".github/workflows/build-android-apk.yml"
 
 permissions:
   contents: read
@@ -30,14 +34,25 @@ jobs:
           distribution: "temurin"
           java-version: "21"
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Prepare Android SDK & licenses
+        shell: bash
+        run: |
+          SDK_DIR="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "ANDROID_HOME=$SDK_DIR" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_DIR" >> "$GITHUB_ENV"
+          if [ -x "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" ]; then
+            yes | "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          fi
 
-      - name: Install ImageMagick (for launcher icons)
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq imagemagick || true
+      - name: Ensure ImageMagick (for launcher icons)
+        shell: bash
+        run: |
+          if ! command -v magick >/dev/null 2>&1 && ! command -v convert >/dev/null 2>&1; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq imagemagick || true
+          fi
 
       - name: Install Capacitor dependencies
-        run: npm install
+        run: npm install --no-audit --no-fund
 
       - name: Generate & configure Android project
         run: |
