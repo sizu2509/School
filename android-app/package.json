@@ -1,0 +1,19 @@
+{
+  "name": "amar-school-android",
+  "version": "1.0.0",
+  "description": "Android APK wrapper for Amar School Management System",
+  "private": true,
+  "scripts": {
+    "cap:add": "npx cap add android",
+    "cap:configure": "node configure-android.mjs",
+    "cap:sync": "npx cap sync android",
+    "build:apk": "npm run cap:add && npm run cap:configure && npm run cap:sync"
+  },
+  "dependencies": {
+    "@capacitor/android": "^7.0.0",
+    "@capacitor/core": "^7.0.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^7.0.0"
+  }
+}

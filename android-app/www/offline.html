@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="bn">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Amar School — Offline</title>
+    <style>
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 20px;
+        background: linear-gradient(155deg, #f8fbff 0%, #dbeafe 60%, #eff6ff 100%);
+        color: #0f172a;
+        font-family: "Hind Siliguri", "Noto Sans Bengali", system-ui, -apple-system, sans-serif;
+      }
+      .card {
+        width: 100%;
+        max-width: 400px;
+        background: #ffffff;
+        border: 1px solid #cbd5e1;
+        border-radius: 20px;
+        padding: 28px 22px;
+        text-align: center;
+        box-shadow: 0 18px 40px rgba(15, 23, 42, 0.08);
+      }
+      .icon {
+        width: 58px;
+        height: 58px;
+        margin: 0 auto 14px;
+        border-radius: 16px;
+        background: linear-gradient(135deg, #0b5ed7, #0ea5e9);
+        color: #fff;
+        font-size: 28px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      h1 {
+        margin: 0 0 8px;
+        font-size: 19px;
+      }
+      p {
+        margin: 0 0 20px;
+        font-size: 14px;
+        color: #475569;
+        line-height: 1.6;
+      }
+      button {
+        width: 100%;
+        border: 0;
+        border-radius: 12px;
+        padding: 13px 20px;
+        background: #0b5ed7;
+        color: #fff;
+        font-size: 15px;
+        font-weight: 700;
+        cursor: pointer;
+      }
+      button:active {
+        background: #084298;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="card">
+      <div class="icon">📡</div>
+      <h1>ইন্টারনেট সংযোগ পাওয়া যাচ্ছে না</h1>
+      <p>
+        প্রথমবার অ্যাপটি লোড করতে ইন্টারনেট সংযোগ প্রয়োজন। একবার লোড হয়ে গেলে সাধারণ তথ্য ও অফলাইন পরিবর্তন সংযোগ ছাড়াই কাজ করবে।
+      </p>
+      <button type="button" id="retry-btn">আবার চেষ্টা করুন</button>
+    </div>
+    <script>
+      document.getElementById("retry-btn").addEventListener("click", function () {
+        window.location.href = "https://schoolsbd.vercel.app";
+      });
+    </script>
+  </body>
+</html>

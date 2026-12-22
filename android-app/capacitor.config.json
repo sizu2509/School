@@ -1,0 +1,19 @@
+{
+  "appId": "com.schoolsbd.amarschool",
+  "appName": "Amar School",
+  "webDir": "www",
+  "server": {
+    "url": "https://schoolsbd.vercel.app",
+    "cleartext": false,
+    "androidScheme": "https",
+    "errorPath": "offline.html",
+    "allowNavigation": [
+      "schoolsbd.vercel.app",
+      "*.vercel.app"
+    ]
+  },
+  "android": {
+    "allowMixedContent": false,
+    "backgroundColor": "#f8fbff"
+  }
+}
