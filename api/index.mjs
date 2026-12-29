@@ -5755,11 +5755,12 @@ var ALL_MODULES = [
   "financial-accounts",
   "office-docs",
   "live-chat",
+  "multi-client",
   "audit-logs",
   "settings"
 ];
 var STAFF_ASSIGNABLE_MODULES = ALL_MODULES.filter(
-  (m) => m !== "staff-ids" && m !== "audit-logs"
+  (m) => m !== "staff-ids" && m !== "audit-logs" && m !== "multi-client"
 );
 var STAFF_ASSIGNABLE_SET = new Set(STAFF_ASSIGNABLE_MODULES);
 var VALID_PERM_LEVELS = /* @__PURE__ */ new Set([

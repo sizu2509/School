@@ -160,12 +160,13 @@ const ALL_MODULES = [
   "financial-accounts",
   "office-docs",
   "live-chat",
+  "multi-client",
   "audit-logs",
   "settings",
 ];
 
 const STAFF_ASSIGNABLE_MODULES = ALL_MODULES.filter(
-  (m) => m !== "staff-ids" && m !== "audit-logs"
+  (m) => m !== "staff-ids" && m !== "audit-logs" && m !== "multi-client"
 );
 const STAFF_ASSIGNABLE_SET = new Set(STAFF_ASSIGNABLE_MODULES);
 const VALID_PERM_LEVELS = new Set<StaffPermissionLevel>([

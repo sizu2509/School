@@ -5523,7 +5523,7 @@ function Console({
       if (mp) {
         const s = new Set(
           Object.entries(mp)
-            .filter(([k, lvl]) => k !== "staff-ids" && k !== "audit-logs" && VALID_STAFF_PERMS.includes(lvl))
+            .filter(([k, lvl]) => k !== "staff-ids" && k !== "audit-logs" && k !== "multi-client" && VALID_STAFF_PERMS.includes(lvl))
             .map(([k]) => k)
         );
         if (s.has("notices") || s.has("admissions") || s.has("office-docs")) {
@@ -5532,7 +5532,7 @@ function Console({
         return s;
       }
       if (Array.isArray(user.allowedModules)) {
-        const s = new Set(user.allowedModules.filter(id => id !== "staff-ids" && id !== "audit-logs"));
+        const s = new Set(user.allowedModules.filter(id => id !== "staff-ids" && id !== "audit-logs" && id !== "multi-client"));
         if (s.has("notices") || s.has("admissions") || s.has("office-docs")) {
           s.add("live-chat");
         }
@@ -9044,6 +9044,24 @@ function Console({
               </span>
             </button>
           )}
+          {(isDeveloper || user?.isPlatformOwner) && (
+            <button
+              type="button"
+              className={`side-main-btn${mod === "multi-client" ? " is-open has-active" : ""}`}
+              style={{
+                background: mod === "multi-client"
+                  ? "linear-gradient(135deg, #0284c7, #0d9488)"
+                  : "rgba(14,165,233,0.18)",
+                border: "1px solid rgba(56,189,248,0.4)",
+              }}
+              onClick={() => { setMod("multi-client"); setSearch(""); }}
+            >
+              <span className="side-main-left">
+                <span className="ic">🏢</span>
+                <span className="side-main-label">{L("প্রতিষ্ঠান ও ব্যাকআপ", "Institutions & Backup")}</span>
+              </span>
+            </button>
+          )}
           {academicModules.length > 0 && (() => {
             const isOpen = openAdminGroup === "academic";
             const hasActive = academicModules.some(m => m.id === mod);
@@ -9344,6 +9362,9 @@ function Console({
                       ⬇ {L("ডেটাবেস রিফ্রেশ", "Refresh DB")}
                     </button>
                   )}
+                  <button type="button" className="dash-head-btn primary" onClick={() => setMod("multi-client")}>
+                    🏢 {L("সব প্রতিষ্ঠান ও ব্যাকআপ", "All Institutions")}
+                  </button>
                   <button type="button" className="dash-head-btn" onClick={downloadBackup}>
                     💾 {L("ব্যাকআপ", "Backup")}
                   </button>
@@ -9440,6 +9461,17 @@ function Console({
                     <b className="dash-color-val">{tile.val}</b>
                   </button>
                 ))}
+              </div>
+
+              <div className="dev-section-card" style={{ padding: 14 }}>
+                <Suspense fallback={<LazyModuleFallback />}>
+                  <MultiClientHub
+                    authToken={authToken}
+                    user={user}
+                    onSwitchSession={onUpdateSession}
+                    toast={toast}
+                  />
+                </Suspense>
               </div>
 
               <Suspense fallback={<LazyModuleFallback />}>
