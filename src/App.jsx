@@ -3,7 +3,7 @@ import CircularsModule, { CircularsPublicSection } from "./CircularsModule.jsx";
 import HomeworkModule, { HomeworkPublicSection } from "./HomeworkModule.jsx";
 import AchievementsModule, { AchievementsPublicSection } from "./AchievementsModule.jsx";
 import RecruitmentAdminModule, { RecruitmentPublicModal, CertificateViewerModal, safeAssetUrl, isTeacherDesignation } from "./RecruitmentModule.jsx";
-import LampLoginVisual, { LAMP_MOODS } from "./LampLoginVisual.jsx";
+import LampLoginVisual, { LAMP_MOODS, HolographicAtmosphere } from "./LampLoginVisual.jsx";
 import {
   buildThemeCssVars,
   pickThemeSettings,
@@ -3860,15 +3860,37 @@ function LoginModal({ close, onLogin, activeYear, availableYears, settings = {} 
 
   const [lampOn, setLampOn] = useState(false);
   const [moodIndex, setMoodIndex] = useState(0);
-  const [brightness, setBrightness] = useState(92);
+  const [brightness, setBrightness] = useState(95);
   const [cordTugging, setCordTugging] = useState(false);
+  const [burstActive, setBurstActive] = useState(false);
+  const [morphPulse, setMorphPulse] = useState(false);
   const tugTimerRef = useRef(null);
+  const burstTimerRef = useRef(null);
+  const morphTimerRef = useRef(null);
 
   useEffect(() => {
     return () => {
       if (tugTimerRef.current) clearTimeout(tugTimerRef.current);
+      if (burstTimerRef.current) clearTimeout(burstTimerRef.current);
+      if (morphTimerRef.current) clearTimeout(morphTimerRef.current);
     };
   }, []);
+
+  const triggerBurst = () => {
+    if (burstTimerRef.current) clearTimeout(burstTimerRef.current);
+    setBurstActive(true);
+    burstTimerRef.current = setTimeout(() => setBurstActive(false), 950);
+  };
+
+  const triggerMorph = () => {
+    if (morphTimerRef.current) clearTimeout(morphTimerRef.current);
+    setMorphPulse(false);
+    // Restart animation cleanly on next frame
+    requestAnimationFrame(() => {
+      setMorphPulse(true);
+      morphTimerRef.current = setTimeout(() => setMorphPulse(false), 420);
+    });
+  };
 
   const triggerCordTug = actionFn => {
     if (tugTimerRef.current) clearTimeout(tugTimerRef.current);
@@ -3879,16 +3901,14 @@ function LoginModal({ close, onLogin, activeYear, availableYears, settings = {} 
 
   const handlePullCord = () => {
     triggerCordTug(() => {
-      if (!lampOn) {
-        setLampOn(true);
-      } else {
-        setMoodIndex(prev => (prev + 1) % LAMP_MOODS.length);
-      }
+      triggerBurst();
+      setLampOn(prev => !prev);
     });
   };
 
   const handleTogglePower = () => {
     triggerCordTug(() => {
+      triggerBurst();
       setLampOn(prev => !prev);
     });
   };
@@ -3936,6 +3956,7 @@ function LoginModal({ close, onLogin, activeYear, availableYears, settings = {} 
     setDevAuthKey("");
     if (nextRole === "master") setId(authStatus.masterAdminEmail || MASTER_ADMIN_ID);
     else setId("");
+    triggerMorph();
   };
 
   const openForgotMode = () => {
@@ -3944,6 +3965,7 @@ function LoginModal({ close, onLogin, activeYear, availableYears, settings = {} 
     setNoticeMsg("");
     setPass("");
     setConfirmPass("");
+    triggerMorph();
   };
 
   const closeForgotMode = () => {
@@ -3951,6 +3973,7 @@ function LoginModal({ close, onLogin, activeYear, availableYears, settings = {} 
     setError("");
     setPass("");
     setConfirmPass("");
+    triggerMorph();
   };
 
   const submitRecover = async e => {
@@ -4152,33 +4175,27 @@ function LoginModal({ close, onLogin, activeYear, availableYears, settings = {} 
 
   return (
     <div
-      className={`modal-bg lamp-login-backdrop ${lampOn ? "is-lit" : "is-dark"}`}
+      className={`modal-bg lamp-login-backdrop ${lampOn ? "is-lit" : "is-dark"} ${burstActive ? "is-burst" : ""}`}
       style={lampCssVars}
       onClick={e => { if (e.target === e.currentTarget) close(); }}
     >
+      <HolographicAtmosphere isOpen={lampOn} burstActive={burstActive} />
+
+      <div className="lamp-dim-top-actions">
+        <LangSwitch compact dark />
+        <button type="button" className="lamp-close-btn" onClick={close} aria-label={L("বন্ধ করুন", "Close")}>
+          ✕
+        </button>
+      </div>
+
       <div className={`lamp-login-stage ${lampOn ? "is-lit" : "is-dark"}`}>
-        {!lampOn && (
-          <div className="lamp-dim-top-actions">
-            <LangSwitch compact dark />
-            <button type="button" className="lamp-close-btn" onClick={close} aria-label={L("বন্ধ করুন", "Close")}>
-              ✕
-            </button>
-          </div>
-        )}
-
-        <LampLoginVisual
-          isOn={lampOn}
-          moodIndex={moodIndex}
-          brightness={brightness}
-          cordTugging={cordTugging}
-          onPullCord={handlePullCord}
-          onSelectMood={handleSelectMood}
-          onTogglePower={handleTogglePower}
-          onChangeBrightness={handleChangeBrightness}
-        />
-
         {lampOn && (
-        <form className="lamp-glass-card is-lit" onSubmit={submit} data-allow-when-locked="true">
+        <form
+          className={`lamp-glass-card is-lit ${morphPulse ? "is-morph" : ""}`}
+          onSubmit={submit}
+          data-allow-when-locked="true"
+        >
+          <span className="holo-card-scanline" aria-hidden="true" />
           <div className="lamp-card-top">
             <div className="lamp-brand-lockup">
               <div className="lamp-brand-emblem">
@@ -4187,15 +4204,25 @@ function LoginModal({ close, onLogin, activeYear, availableYears, settings = {} 
               <span className="lamp-brand-name">{schoolTitle}</span>
             </div>
             <div className="lamp-top-actions">
-              <LangSwitch compact dark />
-              <button type="button" className="lamp-close-btn" onClick={close} aria-label={L("বন্ধ করুন", "Close")}>
-                ✕
+              <button
+                type="button"
+                className="lamp-close-btn"
+                onClick={handleTogglePower}
+                title={L("লগইন প্যানেল ভাঁজ করুন", "Collapse panel")}
+                aria-label={L("লগইন প্যানেল ভাঁজ করুন", "Collapse panel")}
+              >
+                ⌄
               </button>
             </div>
           </div>
 
           <div className="lamp-heading-block">
-            <h2>{forgotMode ? L("পাসওয়ার্ড রিকভারি", "Password Recovery") : L("স্বাগতম।", "Welcome back.")}</h2>
+            <h2>{forgotMode ? L("পাসওয়ার্ড রিকভারি", "Password Recovery") : L("স্বাগতম।", "Welcome Back")}</h2>
+            <p className="holo-subtitle">
+              {forgotMode
+                ? L("যাচাই করে নতুন পাসওয়ার্ড সেট করুন", "Verify your account to reset password")
+                : L("আপনার ড্যাশবোর্ডে প্রবেশ করতে সাইন ইন করুন", "Sign in to access your dashboard")}
+            </p>
           </div>
 
           <div className="role-tabs three lamp-role-tabs" ref={roleTabsRef}>
@@ -4353,9 +4380,12 @@ function LoginModal({ close, onLogin, activeYear, availableYears, settings = {} 
 
           <div className="lamp-submit-row">
             <button type="submit" className="lamp-submit-btn" disabled={busy || authStatus.loading}>
-              {forgotMode
-                ? (busy ? L("আপডেট হচ্ছে...", "Resetting...") : L("পাসওয়ার্ড রিসেট করুন", "Reset Password"))
-                : (busy ? L("যাচাই হচ্ছে...", "Verifying...") : (showSetup || showDevSetup) ? L("সক্রিয় করে প্রবেশ করুন", "Activate & Enter") : L("লগইন", "Login"))}
+              <span>
+                {forgotMode
+                  ? (busy ? L("আপডেট হচ্ছে...", "Resetting...") : L("পাসওয়ার্ড রিসেট করুন", "Reset Password"))
+                  : (busy ? L("যাচাই হচ্ছে...", "Verifying...") : (showSetup || showDevSetup) ? L("সক্রিয় করে প্রবেশ করুন", "Activate & Enter") : L("লগইন", "Sign In"))}
+              </span>
+              {!busy && <span aria-hidden="true">→</span>}
             </button>
             <button type="button" className="lamp-cancel-btn" onClick={forgotMode ? closeForgotMode : close}>
               {forgotMode ? L("← ফিরে যান", "← Back") : L("বন্ধ করুন", "Close")}
@@ -4365,12 +4395,24 @@ function LoginModal({ close, onLogin, activeYear, availableYears, settings = {} 
           {!forgotMode && !showSetup && (
             <div className="lamp-forgot-row">
               <button type="button" className="lamp-forgot-btn" onClick={openForgotMode}>
-                {L("পাসওয়ার্ড ভুলে গেছেন?", "Forget Password")}
+                {L("পাসওয়ার্ড ভুলে গেছেন?", "Forgot Password?")}
               </button>
             </div>
           )}
         </form>
         )}
+
+        <LampLoginVisual
+          isOn={lampOn}
+          burstActive={burstActive}
+          moodIndex={moodIndex}
+          brightness={brightness}
+          cordTugging={cordTugging}
+          onPullCord={handlePullCord}
+          onSelectMood={handleSelectMood}
+          onTogglePower={handleTogglePower}
+          onChangeBrightness={handleChangeBrightness}
+        />
       </div>
     </div>
   );
