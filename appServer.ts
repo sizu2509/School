@@ -94,6 +94,34 @@ import {
   type CredentialVaultData,
 } from "./supabaseSync.ts";
 import {
+  DEFAULT_TENANT_ID,
+  normalizeTenantId,
+  isValidCustomTenantId,
+  isDefaultTenant,
+  sanitizePublicTenantSummary,
+  loadTenantRegistry,
+  saveTenantRegistry,
+  findTenantEntry,
+  createEmptyTenantData,
+  loadTenantData,
+  saveTenantData,
+  loadTenantStaffAccounts,
+  saveTenantStaffAccounts,
+  loadTenantStudentAuthMap,
+  saveTenantStudentAuthMap,
+  loadTenantLiveChatStore,
+  saveTenantLiveChatStore,
+  loadTenantAuditLogs,
+  saveTenantAuditLogs,
+  deleteTenantStorage,
+  applyTenantSyncChanges,
+  buildPublicTenantSnapshot,
+  computeTenantStats,
+  buildSanitizedBackupPayload,
+  type TenantRegistryEntry,
+  type PublicTenantSummary,
+} from "./tenantStore.ts";
+import {
   buildTenFullInfoStudentsData,
   yearSnapshotNeeds2026TenFullInfoSeed,
 } from "./src/studentSeedUtils.js";
@@ -397,6 +425,9 @@ interface AuthUser {
   modulePermissions?: Record<string, StaffPermissionLevel>;
   dashboardWidgets?: string[];
   via: string;
+  tenantId?: string;
+  tenantName?: string;
+  isPlatformOwner?: boolean;
 }
 
 interface TokenPayload extends AuthUser {
@@ -2035,6 +2066,94 @@ async function requireAuth(req: AuthedRequest, res: Response, next: NextFunction
   next();
 }
 
+function getAuthTenantId(u: AuthUser | undefined): string {
+  const clean = normalizeTenantId(u?.tenantId);
+  return clean || DEFAULT_TENANT_ID;
+}
+
+function getRequestTenantId(req: Request): string {
+  const bodyObj = req.body && typeof req.body === "object" ? (req.body as Record<string, unknown>) : {};
+  const raw =
+    req.query?.tenant ??
+    req.query?.school ??
+    req.query?.inst ??
+    req.headers["x-tenant-id"] ??
+    bodyObj.tenantId ??
+    bodyObj.institutionId ??
+    "";
+  return normalizeTenantId(raw);
+}
+
+function isPlatformOwnerUser(u: AuthUser | undefined): boolean {
+  return Boolean(u && (u.role === "developer" || u.isPlatformOwner === true));
+}
+
+function isDefaultMasterOrPlatform(u: AuthUser | undefined): boolean {
+  return isPlatformOwnerUser(u) || (isMasterAdminUser(u) && isDefaultTenant(getAuthTenantId(u)));
+}
+
+function requirePlatformOwner(req: AuthedRequest, res: Response, next: NextFunction) {
+  if (!isPlatformOwnerUser(req.authUser)) {
+    return res.status(403).json({
+      ok: false,
+      error: "PLATFORM_OWNER_ONLY",
+      message: "এই সুবিধাটি শুধুমাত্র ওয়েবসাইটের মালিকের (প্ল্যাটফর্ম ওনার) জন্য সংরক্ষিত।",
+    });
+  }
+  next();
+}
+
+async function resolveTenantName(tenantId: string): Promise<string> {
+  if (isDefaultTenant(tenantId)) return "প্রধান প্রতিষ্ঠান";
+  const entry = await findTenantEntry(tenantId);
+  return entry?.name || tenantId;
+}
+
+async function resolveStaffAccountsForTenant(tenantId: string): Promise<StaffAuthAccount[]> {
+  if (isDefaultTenant(tenantId)) return resolveStaffAccounts();
+  return loadTenantStaffAccounts(tenantId);
+}
+
+async function persistStaffAccountsForTenant(tenantId: string, list: StaffAuthAccount[]): Promise<boolean> {
+  if (isDefaultTenant(tenantId)) return persistStaffAccounts(list);
+  const name = await resolveTenantName(tenantId);
+  return saveTenantStaffAccounts(tenantId, name, list);
+}
+
+async function resolveStudentAuthMapForTenant(tenantId: string): Promise<Record<string, StudentAuthEntry>> {
+  if (isDefaultTenant(tenantId)) return resolveStudentAuthMap();
+  return loadTenantStudentAuthMap(tenantId);
+}
+
+async function persistStudentAuthMapForTenant(
+  tenantId: string,
+  map: Record<string, StudentAuthEntry>
+): Promise<void> {
+  if (isDefaultTenant(tenantId)) {
+    await persistStudentAuthMap(map);
+    return;
+  }
+  const name = await resolveTenantName(tenantId);
+  await saveTenantStudentAuthMap(tenantId, name, map);
+}
+
+async function resolveAuditLogsForTenant(tenantId: string, forceRemote = false): Promise<AuditLogEntry[]> {
+  if (isDefaultTenant(tenantId)) return resolveAuditLogs(forceRemote);
+  return loadTenantAuditLogs(tenantId, forceRemote);
+}
+
+async function persistAuditLogsForTenant(
+  tenantId: string,
+  logs: AuditLogEntry[],
+  alreadySanitized = false
+): Promise<AuditLogEntry[]> {
+  if (isDefaultTenant(tenantId)) return persistAuditLogs(logs, alreadySanitized);
+  const name = await resolveTenantName(tenantId);
+  const clean = (alreadySanitized ? logs : sanitizeAuditLogs(logs)).slice(0, 1200);
+  await saveTenantAuditLogs(tenantId, name, clean);
+  return clean;
+}
+
 export function createApiApp(): express.Express {
   const app = express();
   const smallJsonParser = express.json({ limit: "256kb" });
@@ -2315,6 +2434,20 @@ export function createApiApp(): express.Express {
     const rawId = typeof req.body?.id === "string" ? req.body.id.trim() : "";
     const password = typeof req.body?.password === "string" ? req.body.password : "";
     const year = typeof req.body?.year === "string" ? req.body.year.trim() : "২০২৬";
+    const rawTenantInput =
+      typeof req.body?.tenantId === "string"
+        ? req.body.tenantId
+        : typeof req.body?.institutionId === "string"
+        ? req.body.institutionId
+        : "";
+    const requestedTenantId = normalizeTenantId(rawTenantInput);
+
+    if (!requestedTenantId) {
+      return res.status(400).json({
+        error: "INVALID_TENANT_ID",
+        message: "সঠিক প্রতিষ্ঠান আইডি দিন (ছোট হাতের ইংরেজি অক্ষর, সংখ্যা, - বা _)।",
+      });
+    }
 
     if (!rawId || !password) {
       return res.status(400).json({
@@ -2327,6 +2460,7 @@ export function createApiApp(): express.Express {
     const resolvedMasterForLogin = await resolveClaimedMaster();
     const activeMasterEmail = resolvedMasterForLogin?.email || MASTER_ADMIN_EMAIL;
 
+    // Platform Owner (Developer) can always sign in regardless of selected institution ID
     if (rawRole === "master" || rawRole === "developer") {
       const envDevEmail = getEnvDeveloperEmail();
       const envDevPw = getEnvDeveloperPassword();
@@ -2334,6 +2468,7 @@ export function createApiApp(): express.Express {
       const expectedDevEmail = envDevEmail || resolvedDev?.email || "";
 
       if (
+        requestedTenantId === DEFAULT_TENANT_ID &&
         normalizedId !== activeMasterEmail &&
         !envDevPw &&
         !resolvedDev &&
@@ -2376,12 +2511,24 @@ export function createApiApp(): express.Express {
           });
         }
 
+        let targetTenantId = DEFAULT_TENANT_ID;
+        let targetTenantName = "প্রধান প্রতিষ্ঠান";
+        if (requestedTenantId !== DEFAULT_TENANT_ID) {
+          const tEntry = await findTenantEntry(requestedTenantId);
+          if (tEntry) {
+            targetTenantId = tEntry.id;
+            targetTenantName = tEntry.name;
+          }
+        }
         const user: AuthUser = {
           id: expectedDevEmail,
           role: "developer",
           year,
           isSuper: true,
           isMasterAdmin: true,
+          isPlatformOwner: true,
+          tenantId: targetTenantId,
+          tenantName: targetTenantName,
           allowedModules: ALL_MODULES,
           via: "developer",
         };
@@ -2401,6 +2548,130 @@ export function createApiApp(): express.Express {
         const token = signToken(user, secret);
         return res.json({ token, user });
       }
+    }
+
+    // Strictly isolated login path for non-default client institutions
+    if (requestedTenantId !== DEFAULT_TENANT_ID) {
+      const tenantEntry = await findTenantEntry(requestedTenantId, true);
+      if (!tenantEntry) {
+        return res.status(404).json({
+          error: "TENANT_NOT_FOUND",
+          message: "এই প্রতিষ্ঠান আইডিটি পাওয়া যায়নি। সঠিক প্রতিষ্ঠান আইডি যাচাই করুন।",
+        });
+      }
+      if (tenantEntry.status === "suspended") {
+        return res.status(403).json({
+          error: "TENANT_SUSPENDED",
+          message: "এই প্রতিষ্ঠানটির অ্যাকাউন্টটি সাময়িকভাবে স্থগিত রয়েছে। ওয়েবসাইটের মালিকের সাথে যোগাযোগ করুন।",
+        });
+      }
+      const secret = await resolveSessionSecret();
+
+      if (rawRole === "master") {
+        const owner = tenantEntry.owner;
+        if (
+          !owner ||
+          owner.email.trim().toLowerCase() !== normalizedId ||
+          !verifyScryptPassword(password, owner.salt, owner.hash)
+        ) {
+          return res.status(401).json({
+            error: "INVALID_CREDENTIALS",
+            message: "এই প্রতিষ্ঠানের মালিক আইডি বা পাসওয়ার্ড সঠিক নয়।",
+          });
+        }
+        const user: AuthUser = {
+          id: owner.email,
+          name: owner.name || tenantEntry.name,
+          role: "master",
+          year,
+          isSuper: true,
+          isMasterAdmin: true,
+          isPlatformOwner: false,
+          tenantId: tenantEntry.id,
+          tenantName: tenantEntry.name,
+          allowedModules: ALL_MODULES,
+          via: "tenant-owner",
+        };
+        const token = signToken(user, secret);
+        return res.json({ token, user });
+      }
+
+      if (rawRole === "admin") {
+        const staffList = await loadTenantStaffAccounts(tenantEntry.id, true);
+        const matched = staffList.find(
+          (acc) => acc && acc.email && acc.email.trim().toLowerCase() === normalizedId
+        );
+        if (!matched || !matched.salt || !matched.hash || !verifyScryptPassword(password, matched.salt, matched.hash)) {
+          return res.status(401).json({
+            error: "INVALID_CREDENTIALS",
+            message: "এই প্রতিষ্ঠানের শিক্ষক/কর্মচারী আইডি বা পাসওয়ার্ড সঠিক নয়।",
+          });
+        }
+        if (matched.active === false) {
+          return res.status(403).json({
+            error: "ACCOUNT_DISABLED",
+            message: "এই আইডিটি বর্তমানে নিষ্ক্রিয় করা হয়েছে।",
+          });
+        }
+        const modulePermissions = sanitizeModulePermissions(matched.modulePermissions);
+        const dashboardWidgets = sanitizeDashboardWidgets(matched.dashboardWidgets);
+        const user: AuthUser = {
+          id: matched.email,
+          role: "admin",
+          year,
+          name: matched.name,
+          designation: matched.designation,
+          phone: matched.phone,
+          photoUrl: matched.photoUrl || "",
+          isSuper: false,
+          isMasterAdmin: false,
+          isPlatformOwner: false,
+          tenantId: tenantEntry.id,
+          tenantName: tenantEntry.name,
+          allowedModules: Object.keys(modulePermissions),
+          modulePermissions,
+          ...(dashboardWidgets !== undefined ? { dashboardWidgets } : {}),
+          via: "staff",
+        };
+        const token = signToken(user, secret);
+        return res.json({ token, user });
+      }
+
+      if (rawRole === "student") {
+        const studentUid = rawId.trim().toUpperCase();
+        const authMap = await loadTenantStudentAuthMap(tenantEntry.id, true);
+        const cred = authMap[studentUid];
+        if (!cred || !verifyScryptPassword(password, cred.salt, cred.hash)) {
+          return res.status(401).json({
+            error: "INVALID_CREDENTIALS",
+            message: "এই প্রতিষ্ঠানের শিক্ষার্থী ইউজার আইডি বা পাসওয়ার্ড সঠিক নয়।",
+          });
+        }
+        const user: AuthUser = {
+          id: cred.userId,
+          role: "student",
+          year: String(cred.year || year || "2026"),
+          name: cred.name || cred.userId,
+          admissionId: String(cred.admissionId || ""),
+          linkedStudentId: String(cred.linkedStudentId || ""),
+          cls: String(cred.cls || ""),
+          section: String(cred.section || "ক"),
+          isSuper: false,
+          isMasterAdmin: false,
+          isPlatformOwner: false,
+          tenantId: tenantEntry.id,
+          tenantName: tenantEntry.name,
+          allowedModules: STUDENT_MODULES,
+          via: "student",
+        };
+        const token = signToken(user, secret);
+        return res.json({ token, user });
+      }
+
+      return res.status(400).json({
+        error: "INVALID_ROLE",
+        message: "অবৈধ ভূমিকা নির্বাচন করা হয়েছে।",
+      });
     }
 
     const isMasterAttempt =
@@ -2639,6 +2910,9 @@ export function createApiApp(): express.Express {
         section: u.section,
         isSuper: u.isSuper,
         isMasterAdmin: u.isMasterAdmin,
+        isPlatformOwner: isPlatformOwnerUser(u),
+        tenantId: getAuthTenantId(u),
+        tenantName: u.tenantName || (isDefaultTenant(u.tenantId) ? "প্রধান প্রতিষ্ঠান" : u.tenantId || ""),
         allowedModules: u.allowedModules,
         ...(u.modulePermissions ? { modulePermissions: u.modulePermissions } : {}),
         via: u.via,
@@ -3077,7 +3351,29 @@ export function createApiApp(): express.Express {
     statusCache = null;
   });
 
-  app.get("/api/school/public", async (_req: Request, res: Response) => {
+  app.get("/api/school/public", async (req: Request, res: Response) => {
+    const reqTenantId = getRequestTenantId(req);
+    if (reqTenantId && reqTenantId !== DEFAULT_TENANT_ID) {
+      try {
+        const tenantEntry = await findTenantEntry(reqTenantId);
+        if (!tenantEntry) {
+          return res.status(404).json({
+            ok: false,
+            error: "TENANT_NOT_FOUND",
+            message: "এই প্রতিষ্ঠানটি খুঁজে পাওয়া যায়নি।",
+          });
+        }
+        const tenantData = await loadTenantData(tenantEntry.id, tenantEntry);
+        const pubData = buildPublicTenantSnapshot(tenantData, tenantEntry);
+        return res.json({
+          ok: true,
+          tenant: sanitizePublicTenantSummary(tenantEntry),
+          data: pubData,
+        });
+      } catch {
+        return res.status(500).json({ ok: false, message: "প্রতিষ্ঠানের তথ্য লোড করা যায়নি।" });
+      }
+    }
     try {
       const now = Date.now();
       if (publicPayloadCache && publicPayloadCache.expiresAt > now) {
@@ -3817,6 +4113,68 @@ export function createApiApp(): express.Express {
         });
       }
 
+      const admTenantId = getRequestTenantId(req);
+      if (admTenantId && admTenantId !== DEFAULT_TENANT_ID) {
+        const tEntry = await findTenantEntry(admTenantId);
+        if (!tEntry) {
+          return res.status(404).json({ ok: false, message: "প্রতিষ্ঠানটি পাওয়া যায়নি।" });
+        }
+        if (tEntry.status === "suspended") {
+          return res.status(403).json({ ok: false, message: "এই প্রতিষ্ঠানের ভর্তি কার্যক্রম সাময়িকভাবে বন্ধ আছে।" });
+        }
+        const tAuthMap = await loadTenantStudentAuthMap(tEntry.id, true);
+        const finalUid = generateUniqueStudentUserId(requestedUserId, admYear, cls, section, tAuthMap);
+        const { salt: tSalt, hash: tHash } = hashPassword(studentPassword);
+        const {
+          studentPassword: _tsp,
+          confirmStudentPassword: _tcsp,
+          password: _tpw,
+          salt: _ts,
+          hash: _th,
+          ...tSanitized
+        } = b as Record<string, unknown>;
+        const admRecord: Record<string, unknown> = {
+          ...tSanitized,
+          id: typeof b.id === "string" ? b.id : `adm-${Date.now()}-${crypto.randomUUID().slice(0, 6)}`,
+          year: admYear,
+          studentUserId: finalUid,
+          name,
+          cls,
+          section,
+          guardian,
+          phone,
+          address: typeof b.address === "string" ? b.address.trim() : "",
+          date: typeof b.date === "string" ? b.date : new Date().toISOString().slice(0, 10),
+          status: "pending",
+        };
+        const tData = await loadTenantData(tEntry.id, tEntry, true);
+        const existingAdms = Array.isArray(tData.admissions) ? (tData.admissions as Record<string, unknown>[]) : [];
+        await saveTenantData(tEntry.id, tEntry.name, {
+          ...tData,
+          admissions: [...existingAdms.filter((x) => x.id !== admRecord.id), admRecord],
+        });
+        const tSecret = await resolveSessionSecret();
+        tAuthMap[finalUid] = {
+          userId: finalUid,
+          salt: tSalt,
+          hash: tHash,
+          encPassword: encryptStudentPassword(studentPassword, tSecret),
+          admissionId: String(admRecord.id),
+          linkedStudentId: "",
+          name,
+          cls,
+          section,
+          year: admYear,
+          createdAt: new Date().toISOString(),
+        };
+        await saveTenantStudentAuthMap(tEntry.id, tEntry.name, tAuthMap);
+        return res.status(201).json({
+          ok: true,
+          admission: admRecord,
+          studentUserId: finalUid,
+        });
+      }
+
       const existingAuthMap = await resolveStudentAuthMap();
       const finalStudentUserId = generateUniqueStudentUserId(
         requestedUserId,
@@ -3930,13 +4288,77 @@ export function createApiApp(): express.Express {
     "/api/school/bootstrap",
     requireAuth,
     async (req: AuthedRequest, res: Response) => {
-      await ensureServer2026StudentsSeededOnce();
       const u = req.authUser!;
+      const activeTenantId = getAuthTenantId(u);
       const isStudentUser = u.role === "student";
+      const isMasterUser = isMasterAdminUser(u);
+
+      // Strictly isolated bootstrap for non-default client institutions
+      if (activeTenantId !== DEFAULT_TENANT_ID) {
+        const tEntry = await findTenantEntry(activeTenantId);
+        if (!tEntry) {
+          return res.status(404).json({ ok: false, message: "প্রতিষ্ঠানটি পাওয়া যায়নি।" });
+        }
+        const tData = await loadTenantData(tEntry.id, tEntry, true);
+        const siteCtrl = await resolveSiteBillingControl();
+        if (isStudentUser) {
+          const sid = String(u.linkedStudentId || "").trim();
+          const rawStudents = Array.isArray(tData.students) ? (tData.students as Record<string, unknown>[]) : [];
+          const ownStudents = sid ? rawStudents.filter((s) => String(s.id || "") === sid) : [];
+          const rawCosts = Array.isArray(tData.studentCosts) ? (tData.studentCosts as Record<string, unknown>[]) : [];
+          const ownCosts = sid ? rawCosts.filter((c) => String(c.studentId || "") === sid) : [];
+          const rawPayHist = Array.isArray(tData.paymentHistory) ? (tData.paymentHistory as Record<string, unknown>[]) : [];
+          const ownPayHist = sid ? rawPayHist.filter((p) => String(p.studentId || "") === sid) : [];
+          const rawLoans = Array.isArray(tData.loans) ? (tData.loans as Record<string, unknown>[]) : [];
+          const ownLoans = sid ? rawLoans.filter((l) => String(l.studentId || "") === sid) : [];
+          const rawResults = (tData.results && typeof tData.results === "object" ? tData.results : {}) as Record<string, unknown>;
+          const ownResults = sid && rawResults[sid] ? { [sid]: rawResults[sid] } : {};
+          return res.json({
+            ok: true,
+            schemaReady: true,
+            tenant: sanitizePublicTenantSummary(tEntry),
+            siteBillingControl: siteCtrl,
+            data: {
+              ...tData,
+              siteBillingControl: siteCtrl,
+              settings: scrubSettingsForRestricted(tData.settings),
+              students: ownStudents,
+              studentCosts: ownCosts,
+              paymentHistory: ownPayHist,
+              loans: ownLoans,
+              results: ownResults,
+              attendance: {},
+              admissions: [],
+              studentFeePayments: [],
+              recruitmentApplications: [],
+            },
+          });
+        }
+        const sessionSecret = await resolveSessionSecret();
+        const tAuthMap = isMasterUser ? await loadTenantStudentAuthMap(tEntry.id) : {};
+        const studentPasswords = isMasterUser ? buildAdminStudentPasswordsMap(tAuthMap, sessionSecret) : {};
+        const staffAccounts = isMasterUser
+          ? (await loadTenantStaffAccounts(tEntry.id)).map((acc) =>
+              sanitizeStaffAccountForCaller(acc, u, sessionSecret)
+            )
+          : [];
+        return res.json({
+          ok: true,
+          schemaReady: true,
+          tenant: sanitizePublicTenantSummary(tEntry),
+          siteBillingControl: siteCtrl,
+          data: {
+            ...tData,
+            siteBillingControl: siteCtrl,
+            ...(isMasterUser ? { studentPasswords, staffAccounts } : {}),
+          },
+        });
+      }
+
+      await ensureServer2026StudentsSeededOnce();
       const includeOfficeSensitive = Boolean(
         !isStudentUser && (u.isMasterAdmin || u.role === "master" || u.role === "developer" || u.role === "admin")
       );
-      const isMasterUser = isMasterAdminUser(u);
       const snap = await loadFullSnapshot(includeOfficeSensitive);
       const siteCtrl = await resolveSiteBillingControl();
       if (snap.ok && snap.data) {
@@ -4297,7 +4719,8 @@ export function createApiApp(): express.Express {
         });
       }
 
-      const authMap = await resolveStudentAuthMap();
+      const credTenantId = getAuthTenantId(u);
+      const authMap = await resolveStudentAuthMapForTenant(credTenantId);
       const prev = authMap[studentUserId];
       const { salt, hash } = await hashPasswordAsync(newPassword);
       const sessionSecret = await resolveSessionSecret();
@@ -4326,7 +4749,7 @@ export function createApiApp(): express.Express {
         directActive: !admissionId ? (b.directActive !== false) : Boolean(prev?.directActive),
         createdAt: prev?.createdAt || new Date().toISOString(),
       };
-      await persistStudentAuthMap(authMap);
+      await persistStudentAuthMapForTenant(credTenantId, authMap);
 
       return res.json({
         ok: true,
@@ -4353,7 +4776,8 @@ export function createApiApp(): express.Express {
         return res.status(400).json({ ok: false, message: "সঠিক শিক্ষার্থী ইউজার আইডি দিন।" });
       }
 
-      const authMap = await resolveStudentAuthMap();
+      const patchTenantId = getAuthTenantId(u);
+      const authMap = await resolveStudentAuthMapForTenant(patchTenantId);
       const prev = authMap[studentUserId];
       if (!prev) {
         return res.status(404).json({ ok: false, message: "শিক্ষার্থী অ্যাকাউন্টটি পাওয়া যায়নি।" });
@@ -4408,9 +4832,9 @@ export function createApiApp(): express.Express {
         delete authMap[studentUserId];
       }
       authMap[rawNewUserId] = updatedEntry;
-      await persistStudentAuthMap(authMap);
+      await persistStudentAuthMapForTenant(patchTenantId, authMap);
 
-      if (rawNewUserId !== studentUserId) {
+      if (rawNewUserId !== studentUserId && patchTenantId === DEFAULT_TENANT_ID) {
         try {
           const localStore = readLocalSchoolStore();
           let localDirty = false;
@@ -4460,12 +4884,13 @@ export function createApiApp(): express.Express {
       if (!studentUserId) {
         return res.status(400).json({ ok: false, message: "শিক্ষার্থী ইউজার আইডি দিন।" });
       }
-      const authMap = await resolveStudentAuthMap();
+      const delTenantId = getAuthTenantId(u);
+      const authMap = await resolveStudentAuthMapForTenant(delTenantId);
       if (!authMap[studentUserId]) {
         return res.status(404).json({ ok: false, message: "শিক্ষার্থী অ্যাকাউন্টটি পাওয়া যায়নি।" });
       }
       delete authMap[studentUserId];
-      await persistStudentAuthMap(authMap);
+      await persistStudentAuthMapForTenant(delTenantId, authMap);
       return res.json({ ok: true, userId: studentUserId });
     }
   );
@@ -4547,6 +4972,28 @@ export function createApiApp(): express.Express {
             }
           }
         }
+      }
+
+      // Strictly isolated sync path for non-default client institutions
+      const syncTenantId = getAuthTenantId(u);
+      if (syncTenantId !== DEFAULT_TENANT_ID) {
+        const tEntry = await findTenantEntry(syncTenantId);
+        if (!tEntry) {
+          return res.status(404).json({ ok: false, message: "প্রতিষ্ঠানটি পাওয়া যায়নি।" });
+        }
+        if (tEntry.status === "suspended" && !isPlatformOwnerUser(u)) {
+          return res.status(403).json({
+            ok: false,
+            message: "এই প্রতিষ্ঠানটির অ্যাকাউন্টটি সাময়িকভাবে স্থগিত রয়েছে। ডেটা পরিবর্তন করা যাবে না।",
+          });
+        }
+        const existingData = await loadTenantData(tEntry.id, tEntry, true);
+        const merged = applyTenantSyncChanges(existingData, changes, removals, allowedEditSlices, allowedDeleteSlices);
+        const saved = await saveTenantData(tEntry.id, tEntry.name, merged);
+        if (!saved) {
+          return res.status(500).json({ ok: false, message: "প্রতিষ্ঠানের ডেটা সংরক্ষণ করা যায়নি।" });
+        }
+        return res.json({ ok: true, tenantId: tEntry.id, offlineLocal: !getSupabaseConfig().configured });
       }
 
       // Persist Founder, Principal photo, Vice-Principal profiles & website favicon when authorized settings editors save settings
@@ -5992,8 +6439,9 @@ export function createApiApp(): express.Express {
           message: "শিক্ষক ও কর্মচারী আইডি দেখার অনুমতি শুধু মাস্টার অ্যাডমিনের আছে।",
         });
       }
+      const staffTenantId = getAuthTenantId(u);
       const [list, sessionSecret] = await Promise.all([
-        resolveStaffAccounts(),
+        resolveStaffAccountsForTenant(staffTenantId),
         resolveSessionSecret(),
       ]);
       res.setHeader("Cache-Control", "no-store");
@@ -6053,7 +6501,8 @@ export function createApiApp(): express.Express {
         });
       }
 
-      const curList = await resolveStaffAccounts();
+      const staffPostTenantId = getAuthTenantId(u);
+      const curList = await resolveStaffAccountsForTenant(staffPostTenantId);
       if (curList.some((acc) => acc && acc.email.trim().toLowerCase() === email)) {
         return res.status(409).json({
           ok: false,
@@ -6097,7 +6546,7 @@ export function createApiApp(): express.Express {
       };
 
       const nextList = [entry, ...curList];
-      const saved = await persistStaffAccounts(nextList);
+      const saved = await persistStaffAccountsForTenant(staffPostTenantId, nextList);
       if (!saved) {
         return res.status(500).json({
           ok: false,
@@ -6125,7 +6574,7 @@ export function createApiApp(): express.Express {
     if (!id) {
       return res.status(400).json({ ok: false, message: "আইডি আবশ্যক।" });
     }
-    const curList = await resolveStaffAccounts();
+    const curList = await resolveStaffAccountsForTenant(getAuthTenantId(u));
     const existing = curList.find((x) => x.id === id);
     if (!existing) {
       return res.status(404).json({ ok: false, message: "শিক্ষক/কর্মচারী আইডিটি পাওয়া যায়নি।" });
@@ -6259,7 +6708,7 @@ export function createApiApp(): express.Express {
     };
 
     const nextList = curList.map((x) => (x.id === id ? updated : x));
-    const saved = await persistStaffAccounts(nextList);
+    const saved = await persistStaffAccountsForTenant(getAuthTenantId(u), nextList);
     if (!saved) {
       return res.status(500).json({
         ok: false,
@@ -6341,7 +6790,8 @@ export function createApiApp(): express.Express {
         });
       }
       const id = String(req.params.id || "").trim();
-      const curList = await resolveStaffAccounts();
+      const staffDelTenantId = getAuthTenantId(u);
+      const curList = await resolveStaffAccountsForTenant(staffDelTenantId);
       const target = curList.find((x) => x.id === id);
       if (!target) {
         return res.status(404).json({ ok: false, message: "শিক্ষক/কর্মচারী আইডিটি পাওয়া যায়নি।" });
@@ -6350,7 +6800,7 @@ export function createApiApp(): express.Express {
         await deleteStaffAccountPhotoFromSupabase(target.photoStoragePath);
       }
       const nextList = curList.filter((x) => x.id !== id);
-      await persistStaffAccounts(nextList);
+      await persistStaffAccountsForTenant(staffDelTenantId, nextList);
       if (target.email) {
         revokedStaffBefore.set(target.email.trim().toLowerCase(), Date.now());
       }
@@ -6403,7 +6853,7 @@ export function createApiApp(): express.Express {
       }
       const staffEmail = String(u.id || "").trim().toLowerCase();
       const [curList, sessionSecret] = await Promise.all([
-        resolveStaffAccounts(),
+        resolveStaffAccountsForTenant(getAuthTenantId(u)),
         resolveSessionSecret(),
       ]);
       const matched = curList.find(
@@ -6468,7 +6918,7 @@ export function createApiApp(): express.Express {
     }
 
     const staffEmail = String(u.id || "").trim().toLowerCase();
-    const curList = await resolveStaffAccounts();
+    const curList = await resolveStaffAccountsForTenant(getAuthTenantId(u));
     const matched = curList.find(
       (acc) => acc && acc.email && acc.email.trim().toLowerCase() === staffEmail
     );
@@ -6508,7 +6958,7 @@ export function createApiApp(): express.Express {
       updatedAt: nowIso,
     };
     const nextList = curList.map((x) => (x.id === matched.id ? updated : x));
-    const saved = await persistStaffAccounts(nextList);
+    const saved = await persistStaffAccountsForTenant(getAuthTenantId(u), nextList);
     if (!saved) {
       return res.status(500).json({
         ok: false,
@@ -6675,7 +7125,7 @@ export function createApiApp(): express.Express {
     requireAuth,
     async (req: AuthedRequest, res: Response) => {
       const u = req.authUser!;
-      if (!isMasterAdminUser(u)) {
+      if (!isDefaultMasterOrPlatform(u)) {
         return res.status(403).json({
           ok: false,
           message: "এই তথ্য দেখার অনুমতি শুধু মাস্টার অ্যাডমিন ও ডেভেলপারের আছে।",
@@ -6708,7 +7158,7 @@ export function createApiApp(): express.Express {
   const handleSaveMasterAccount = async (req: AuthedRequest, res: Response) => {
     const u = req.authUser!;
     if (await rejectIfSiteLocked(req, res, u)) return;
-    if (!isMasterAdminUser(u)) {
+    if (!isDefaultMasterOrPlatform(u)) {
       return res.status(403).json({
         ok: false,
         message: "এই পরিবর্তনের অনুমতি শুধু মাস্টার অ্যাডমিন ও ডেভেলপারের আছে।",
@@ -7194,7 +7644,7 @@ export function createApiApp(): express.Express {
     requireAuth,
     async (req: AuthedRequest, res: Response) => {
       const u = req.authUser!;
-      if (u.role === "student" || !isMasterAdminUser(u)) {
+      if (u.role === "student" || !isDefaultMasterOrPlatform(u)) {
         return res.status(403).json({
           ok: false,
           message: "ডেভেলপার তথ্য শুধুমাত্র ডেভেলপার বা মাস্টার অ্যাডমিন দেখতে ও পরিবর্তন করতে পারবেন।",
@@ -7212,7 +7662,7 @@ export function createApiApp(): express.Express {
     async (req: AuthedRequest, res: Response) => {
       const u = req.authUser!;
       if (await rejectIfSiteLocked(req, res, u)) return;
-      if (u.role === "student" || !isMasterAdminUser(u)) {
+      if (u.role === "student" || !isDefaultMasterOrPlatform(u)) {
         return res.status(403).json({
           ok: false,
           message: "ডেভেলপার তথ্য ও ছবি শুধুমাত্র মাস্টার অ্যাডমিন অথবা ডেভেলপার পরিবর্তন করতে পারবেন।",
@@ -7247,7 +7697,7 @@ export function createApiApp(): express.Express {
     async (req: AuthedRequest, res: Response) => {
       const u = req.authUser!;
       if (await rejectIfSiteLocked(req, res, u)) return;
-      if (u.role === "student" || !isMasterAdminUser(u)) {
+      if (u.role === "student" || !isDefaultMasterOrPlatform(u)) {
         return res.status(403).json({
           ok: false,
           message: "ডেভেলপার তথ্য ও ছবি শুধুমাত্র মাস্টার অ্যাডমিন অথবা ডেভেলপার মুছতে পারবেন।",
@@ -7324,7 +7774,7 @@ export function createApiApp(): express.Express {
         });
       }
       const forceRemote = String(req.query?.force || "") === "1";
-      const logs = await resolveAuditLogs(forceRemote);
+      const logs = await resolveAuditLogsForTenant(getAuthTenantId(u), forceRemote);
       return res.json({ ok: true, logs });
     }
   );
@@ -7373,14 +7823,15 @@ export function createApiApp(): express.Express {
       if (added.length === 0) {
         return res.json({ ok: true, added: [] });
       }
+      const auditTid = getAuthTenantId(u);
       const nextLogs = await queueAuditMutation(async () => {
-        const cur = await resolveAuditLogs();
+        const cur = await resolveAuditLogsForTenant(auditTid);
         const existingIds = new Set(cur.map((x) => x.id));
         const uniqueNew = added.filter((x) => !existingIds.has(x.id));
         if (uniqueNew.length === 0) return cur;
-        return persistAuditLogs([...uniqueNew, ...cur]);
+        return persistAuditLogsForTenant(auditTid, [...uniqueNew, ...cur]);
       });
-      broadcastSchoolUpdate("audit-logs", ["office_docs"]);
+      if (isDefaultTenant(auditTid)) broadcastSchoolUpdate("audit-logs", ["office_docs"]);
       return res.json({ ok: true, added, logs: nextLogs });
     }
   );
@@ -7532,6 +7983,20 @@ export function createApiApp(): express.Express {
           message: "এডিট হিস্টোরি লগসহ সব লগ ডিলিট করার অনুমতি শুধুমাত্র ডেভেলপারের আছে। অ্যাডমিন শুধু রিসাইকেল বিন লগ ডিলিট করতে পারবেন।",
         });
       }
+      const bulkAuditTid = getAuthTenantId(u);
+      if (bulkAuditTid !== DEFAULT_TENANT_ID) {
+        const nextTenantLogs = await queueAuditMutation(async () => {
+          if (mode === "all") return persistAuditLogsForTenant(bulkAuditTid, [], true);
+          const cur = await resolveAuditLogsForTenant(bulkAuditTid);
+          let kept: AuditLogEntry[];
+          if (mode === "recycle-all") kept = cur.filter((x) => x.kind !== "delete");
+          else if (mode === "recycle-resolved") kept = cur.filter((x) => !(x.kind === "delete" && x.status !== "pending"));
+          else if (mode === "resolved") kept = cur.filter((x) => x.status === "pending");
+          else kept = cur.filter((x) => !(ids.has(x.id) && (isDev || x.kind === "delete")));
+          return persistAuditLogsForTenant(bulkAuditTid, kept, true);
+        });
+        return res.json({ ok: true, logs: nextTenantLogs });
+      }
       const nextLogs = await queueAuditMutation(async () => {
         if (mode === "all") {
           writeStaffArchiveMap({});
@@ -7617,7 +8082,11 @@ export function createApiApp(): express.Express {
     }
   }
 
-  async function resolveLiveChatStore(bypassCache = false): Promise<LiveChatStore> {
+  async function resolveLiveChatStore(bypassCache = false, tenantId = DEFAULT_TENANT_ID): Promise<LiveChatStore> {
+    const cleanTenant = normalizeTenantId(tenantId) || DEFAULT_TENANT_ID;
+    if (cleanTenant !== DEFAULT_TENANT_ID) {
+      return loadTenantLiveChatStore(cleanTenant, bypassCache);
+    }
     if (!bypassCache && liveChatCache && Date.now() - liveChatCache.at < LIVE_CHAT_CACHE_TTL_MS) {
       return liveChatCache.data;
     }
@@ -7639,9 +8108,15 @@ export function createApiApp(): express.Express {
     return clean;
   }
 
-  async function persistLiveChatStore(store: LiveChatStore): Promise<LiveChatStore> {
+  async function persistLiveChatStore(store: LiveChatStore, tenantId = DEFAULT_TENANT_ID): Promise<LiveChatStore> {
+    const cleanTenant = normalizeTenantId(tenantId) || DEFAULT_TENANT_ID;
     const clean = sanitizeLiveChatStore(store);
     clean.updatedAt = new Date().toISOString();
+    if (cleanTenant !== DEFAULT_TENANT_ID) {
+      const tName = await resolveTenantName(cleanTenant);
+      await saveTenantLiveChatStore(cleanTenant, tName, clean);
+      return clean;
+    }
     liveChatCache = { data: clean, at: Date.now() };
     try {
       writeJsonFile(LIVE_CHAT_FILE, clean);
@@ -7680,10 +8155,11 @@ export function createApiApp(): express.Express {
     return Boolean(u && (u.isMasterAdmin || u.isSuper || u.role === "developer" || u.role === "master"));
   }
 
-  // Public config for homepage floating widget
-  app.get("/api/live-chat/config", async (_req: Request, res: Response) => {
+  // Public config for homepage floating widget (scoped by tenant)
+  app.get("/api/live-chat/config", async (req: Request, res: Response) => {
+    const tid = getRequestTenantId(req) || DEFAULT_TENANT_ID;
     try {
-      const store = await resolveLiveChatStore();
+      const store = await resolveLiveChatStore(false, tid);
       return res.json({ ok: true, config: store.config });
     } catch {
       return res.json({ ok: true, config: DEFAULT_LIVE_CHAT_CONFIG });
@@ -7709,9 +8185,10 @@ export function createApiApp(): express.Express {
         message: "অনুগ্রহ করে আপনার নাম এবং মেসেজ লিখুন।",
       });
     }
+    const tid = getRequestTenantId(req) || DEFAULT_TENANT_ID;
     try {
       const result = await queueLiveChatMutation(async () => {
-        const store = await resolveLiveChatStore(true);
+        const store = await resolveLiveChatStore(true, tid);
         if (store.config.enabled === false) {
           return { disabled: true as const };
         }
@@ -7741,7 +8218,7 @@ export function createApiApp(): express.Express {
           threads: [thread, ...store.threads].slice(0, 150),
           updatedAt: now,
         };
-        await persistLiveChatStore(nextStore);
+        await persistLiveChatStore(nextStore, tid);
         return { disabled: false as const, threadId, visitorToken, thread };
       });
       if (result.disabled) {
@@ -7766,8 +8243,9 @@ export function createApiApp(): express.Express {
       return res.status(403).json({ ok: false, message: "অননুমোদিত অনুরোধ।" });
     }
     const markSeen = req.query.seen === "1";
+    const tid = getRequestTenantId(req) || DEFAULT_TENANT_ID;
     try {
-      const store = await resolveLiveChatStore();
+      const store = await resolveLiveChatStore(false, tid);
       const idx = store.threads.findIndex((t) => t.id === threadId);
       if (idx === -1) {
         return res.status(404).json({ ok: false, message: "চ্যাটটি পাওয়া যায়নি।" });
@@ -7778,14 +8256,14 @@ export function createApiApp(): express.Express {
       }
       if (markSeen && target.unreadVisitor > 0) {
         const updated = await queueLiveChatMutation(async () => {
-          const fresh = await resolveLiveChatStore(true);
+          const fresh = await resolveLiveChatStore(true, tid);
           const fIdx = fresh.threads.findIndex((t) => t.id === threadId);
           if (fIdx === -1) return null;
           if (!verifyVisitorToken(fresh.threads[fIdx].visitorToken, token)) return null;
           const nextThread: LiveChatThread = { ...fresh.threads[fIdx], unreadVisitor: 0 };
           const nextThreads = fresh.threads.slice();
           nextThreads[fIdx] = nextThread;
-          await persistLiveChatStore({ ...fresh, threads: nextThreads });
+          await persistLiveChatStore({ ...fresh, threads: nextThreads }, tid);
           return nextThread;
         });
         if (updated) {
@@ -7813,9 +8291,10 @@ export function createApiApp(): express.Express {
     if (!text) {
       return res.status(400).json({ ok: false, message: "মেসেজ খালি হতে পারবে না।" });
     }
+    const tid = getRequestTenantId(req) || DEFAULT_TENANT_ID;
     try {
       const outcome = await queueLiveChatMutation(async () => {
-        const store = await resolveLiveChatStore(true);
+        const store = await resolveLiveChatStore(true, tid);
         const idx = store.threads.findIndex((t) => t.id === threadId);
         if (idx === -1) return { status: 404 as const };
         const existing = store.threads[idx];
@@ -7841,7 +8320,7 @@ export function createApiApp(): express.Express {
           ...store,
           threads: [updatedThread, ...others].slice(0, 150),
           updatedAt: now,
-        });
+        }, tid);
         return { status: 200 as const, thread: updatedThread };
       });
       if (outcome.status === 404) return res.status(404).json({ ok: false, message: "চ্যাটটি পাওয়া যায়নি।" });
@@ -7857,8 +8336,9 @@ export function createApiApp(): express.Express {
     if (!isLiveChatAdminUser(req.authUser)) {
       return res.status(403).json({ ok: false, message: "লাইভ চ্যাট ইনবক্স দেখার অনুমতি নেই।" });
     }
+    const tid = getAuthTenantId(req.authUser);
     try {
-      const store = await resolveLiveChatStore();
+      const store = await resolveLiveChatStore(false, tid);
       const sorted = store.threads
         .slice()
         .sort((a, b) => (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0))
@@ -7876,14 +8356,15 @@ export function createApiApp(): express.Express {
       return res.status(403).json({ ok: false, message: "অনুমতি নেই।" });
     }
     const threadId = String(req.params.id || "").trim();
+    const tid = getAuthTenantId(req.authUser);
     try {
       await queueLiveChatMutation(async () => {
-        const store = await resolveLiveChatStore(true);
+        const store = await resolveLiveChatStore(true, tid);
         const idx = store.threads.findIndex((t) => t.id === threadId);
         if (idx === -1) return;
         const nextThreads = store.threads.slice();
         nextThreads[idx] = { ...nextThreads[idx], unreadAdmin: 0 };
-        await persistLiveChatStore({ ...store, threads: nextThreads });
+        await persistLiveChatStore({ ...store, threads: nextThreads }, tid);
       });
       return res.json({ ok: true });
     } catch {
@@ -7903,9 +8384,10 @@ export function createApiApp(): express.Express {
       return res.status(400).json({ ok: false, message: "অনুগ্রহ করে একটি উত্তর লিখুন।" });
     }
     const senderName = String(req.authUser?.name || req.authUser?.designation || "স্কুল কর্তৃপক্ষ").trim().slice(0, 80);
+    const tid = getAuthTenantId(req.authUser);
     try {
       const updated = await queueLiveChatMutation(async () => {
-        const store = await resolveLiveChatStore(true);
+        const store = await resolveLiveChatStore(true, tid);
         const idx = store.threads.findIndex((t) => t.id === threadId);
         if (idx === -1) return null;
         const existing = store.threads[idx];
@@ -7929,7 +8411,7 @@ export function createApiApp(): express.Express {
           ...store,
           threads: [nextThread, ...others].slice(0, 150),
           updatedAt: now,
-        });
+        }, tid);
         return nextThread;
       });
       if (!updated) return res.status(404).json({ ok: false, message: "চ্যাটটি পাওয়া যায়নি।" });
@@ -7945,12 +8427,13 @@ export function createApiApp(): express.Express {
       return res.status(403).json({ ok: false, message: "শুধুমাত্র মাস্টার অ্যাডমিন বা ডেভেলপার চ্যাট মুছতে পারবেন।" });
     }
     const threadId = String(req.params.id || "").trim();
+    const tid = getAuthTenantId(req.authUser);
     try {
       await queueLiveChatMutation(async () => {
-        const store = await resolveLiveChatStore(true);
+        const store = await resolveLiveChatStore(true, tid);
         const nextThreads = store.threads.filter((t) => t.id !== threadId);
         if (nextThreads.length === store.threads.length) return;
-        await persistLiveChatStore({ ...store, threads: nextThreads });
+        await persistLiveChatStore({ ...store, threads: nextThreads }, tid);
       });
       return res.json({ ok: true });
     } catch {
@@ -7964,11 +8447,12 @@ export function createApiApp(): express.Express {
       return res.status(403).json({ ok: false, message: "শুধুমাত্র মাস্টার অ্যাডমিন বা ডেভেলপার সেটিংস পরিবর্তন করতে পারবেন।" });
     }
     const body = (req.body && typeof req.body === "object" ? req.body : {}) as Record<string, unknown>;
+    const tid = getAuthTenantId(req.authUser);
     try {
       const nextConfig: LiveChatConfig = await queueLiveChatMutation(async () => {
-        const store = await resolveLiveChatStore(true);
+        const store = await resolveLiveChatStore(true, tid);
         const cleanCfg = sanitizeLiveChatConfig(body, store.config);
-        await persistLiveChatStore({ ...store, config: cleanCfg });
+        await persistLiveChatStore({ ...store, config: cleanCfg }, tid);
         return cleanCfg;
       });
       return res.json({ ok: true, config: nextConfig });
@@ -7976,6 +8460,440 @@ export function createApiApp(): express.Express {
       return res.status(500).json({ ok: false, message: "সেটিংস সংরক্ষণ করা যায়নি।" });
     }
   });
+
+  /* ---------------- Multi-Institution Tenant & Platform Owner APIs ---------------- */
+
+  // Helper to collect safe backup payload for any tenant (default or custom)
+  async function collectTenantBackup(tenantId: string): Promise<{ filename: string; payload: Record<string, unknown> } | null> {
+    const cleanId = normalizeTenantId(tenantId);
+    if (!cleanId) return null;
+    if (cleanId === DEFAULT_TENANT_ID) {
+      const snap = await loadFullSnapshot(true);
+      const localStore = readLocalSchoolStore();
+      const baseData = (snap.ok && snap.data ? snap.data : localStore) as Record<string, unknown>;
+      const settingsObj = (baseData.settings && typeof baseData.settings === "object"
+        ? baseData.settings
+        : {}) as Record<string, unknown>;
+      const summary: PublicTenantSummary = {
+        id: DEFAULT_TENANT_ID,
+        name: String(settingsObj.name || "প্রধান প্রতিষ্ঠান"),
+        nameEn: String(settingsObj.nameEn || ""),
+        eiin: String(settingsObj.eiin || ""),
+        address: String(settingsObj.address || ""),
+        phone: String(settingsObj.phone || ""),
+        whatsapp: String(settingsObj.whatsapp || ""),
+        email: String(settingsObj.email || ""),
+        status: "active",
+        plan: "primary",
+        note: "মূল / ডিফল্ট প্রতিষ্ঠান",
+        createdAt: "",
+        updatedAt: new Date().toISOString(),
+        ownerEmail: await resolveActiveMasterEmail(),
+        ownerName: "মাস্টার অ্যাডমিন",
+        isDefault: true,
+      };
+      const [staff, stuAuth, liveChat] = await Promise.all([
+        resolveStaffAccounts(),
+        resolveStudentAuthMap(),
+        resolveLiveChatStore(false, DEFAULT_TENANT_ID),
+      ]);
+      const payload = buildSanitizedBackupPayload({
+        institution: summary,
+        data: baseData,
+        staffAccounts: staff,
+        studentAuthMap: stuAuth,
+        liveChat,
+      });
+      return {
+        filename: `backup-${DEFAULT_TENANT_ID}-${new Date().toISOString().slice(0, 10)}.json`,
+        payload,
+      };
+    }
+    const entry = await findTenantEntry(cleanId, true);
+    if (!entry) return null;
+    const [tData, staff, stuAuth, liveChat] = await Promise.all([
+      loadTenantData(entry.id, entry, true),
+      loadTenantStaffAccounts(entry.id, true),
+      loadTenantStudentAuthMap(entry.id, true),
+      loadTenantLiveChatStore(entry.id, true),
+    ]);
+    const payload = buildSanitizedBackupPayload({
+      institution: sanitizePublicTenantSummary(entry),
+      data: tData,
+      staffAccounts: staff,
+      studentAuthMap: stuAuth,
+      liveChat,
+    });
+    return {
+      filename: `backup-${entry.id}-${new Date().toISOString().slice(0, 10)}.json`,
+      payload,
+    };
+  }
+
+  // Authenticated: current user's own institution metadata
+  app.get("/api/tenant/info", requireAuth, async (req: AuthedRequest, res: Response) => {
+    const u = req.authUser!;
+    const tid = getAuthTenantId(u);
+    if (tid === DEFAULT_TENANT_ID) {
+      return res.json({
+        ok: true,
+        tenant: {
+          id: DEFAULT_TENANT_ID,
+          name: "প্রধান প্রতিষ্ঠান",
+          status: "active",
+          isDefault: true,
+        },
+        isPlatformOwner: isPlatformOwnerUser(u),
+      });
+    }
+    const entry = await findTenantEntry(tid);
+    if (!entry) return res.status(404).json({ ok: false, message: "প্রতিষ্ঠানটি পাওয়া যায়নি।" });
+    return res.json({
+      ok: true,
+      tenant: sanitizePublicTenantSummary(entry),
+      isPlatformOwner: isPlatformOwnerUser(u),
+    });
+  });
+
+  // Authenticated Master Admin / Institution Owner: download ONLY their own institution backup
+  app.get("/api/tenant/backup", requireAuth, async (req: AuthedRequest, res: Response) => {
+    const u = req.authUser!;
+    if (!isMasterAdminUser(u) && !isPlatformOwnerUser(u)) {
+      return res.status(403).json({
+        ok: false,
+        message: "ডেটা ব্যাকআপ ডাউনলোড করার অনুমতি শুধুমাত্র প্রতিষ্ঠানের মালিক বা প্ল্যাটফর্ম ওনারের আছে।",
+      });
+    }
+    const tid = getAuthTenantId(u);
+    const result = await collectTenantBackup(tid);
+    if (!result) return res.status(404).json({ ok: false, message: "ব্যাকআপ তৈরি করা যায়নি।" });
+    res.setHeader("Content-Type", "application/json; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="${result.filename}"`);
+    return res.send(JSON.stringify(result.payload, null, 2));
+  });
+
+  // Platform Owner: list ALL institutions with live stats summary
+  app.get(
+    "/api/platform/institutions",
+    requireAuth,
+    requirePlatformOwner,
+    async (_req: AuthedRequest, res: Response) => {
+      try {
+        const reg = await loadTenantRegistry(true);
+        const items: Array<PublicTenantSummary & { stats: ReturnType<typeof computeTenantStats> }> = [];
+
+        // 1. Always include primary/default institution first
+        const defSnap = await loadFullSnapshot(true);
+        const defData = (defSnap.ok && defSnap.data ? defSnap.data : readLocalSchoolStore()) as Record<string, unknown>;
+        const defSettings = (defData.settings && typeof defData.settings === "object"
+          ? defData.settings
+          : {}) as Record<string, unknown>;
+        items.push({
+          id: DEFAULT_TENANT_ID,
+          name: String(defSettings.name || "প্রধান প্রতিষ্ঠান (মূল ডাটাবেজ)"),
+          nameEn: String(defSettings.nameEn || "Primary Institution"),
+          eiin: String(defSettings.eiin || ""),
+          address: String(defSettings.address || ""),
+          phone: String(defSettings.phone || ""),
+          whatsapp: String(defSettings.whatsapp || ""),
+          email: String(defSettings.email || ""),
+          status: "active",
+          plan: "primary",
+          note: "পূর্বের সংরক্ষিত সকল ডেটাসহ মূল প্রতিষ্ঠান",
+          createdAt: "",
+          updatedAt: String(defData._updatedAt || ""),
+          ownerEmail: await resolveActiveMasterEmail(),
+          ownerName: "প্রধান মাস্টার অ্যাডমিন",
+          isDefault: true,
+          stats: computeTenantStats(defData),
+        });
+
+        // 2. Include all custom client institutions
+        for (const entry of reg.tenants) {
+          const tData = await loadTenantData(entry.id, entry);
+          items.push({
+            ...sanitizePublicTenantSummary(entry),
+            stats: computeTenantStats(tData),
+          });
+        }
+
+        const totals = items.reduce(
+          (acc, row) => ({
+            institutions: acc.institutions + 1,
+            active: acc.active + (row.status === "active" ? 1 : 0),
+            students: acc.students + row.stats.students,
+            teachers: acc.teachers + row.stats.teachers,
+            pendingAdmissions: acc.pendingAdmissions + row.stats.pendingAdmissions,
+            feesCollected: acc.feesCollected + row.stats.feesCollected,
+          }),
+          { institutions: 0, active: 0, students: 0, teachers: 0, pendingAdmissions: 0, feesCollected: 0 }
+        );
+
+        return res.json({ ok: true, institutions: items, totals });
+      } catch {
+        return res.status(500).json({ ok: false, message: "প্রতিষ্ঠানের তালিকা লোড করা যায়নি।" });
+      }
+    }
+  );
+
+  // Platform Owner: create a new isolated institution + owner login
+  app.post(
+    "/api/platform/institutions",
+    requireAuth,
+    requirePlatformOwner,
+    async (req: AuthedRequest, res: Response) => {
+      const b = (req.body && typeof req.body === "object" ? req.body : {}) as Record<string, unknown>;
+      const id = String(b.id || "").trim().toLowerCase();
+      const name = String(b.name || "").trim().slice(0, 140);
+      const nameEn = String(b.nameEn || "").trim().slice(0, 140);
+      const eiin = String(b.eiin || "").trim().slice(0, 30);
+      const address = String(b.address || "").trim().slice(0, 260);
+      const phone = String(b.phone || "").trim().slice(0, 40);
+      const whatsapp = String(b.whatsapp || "").replace(/\D+/g, "").slice(0, 20);
+      const email = String(b.email || "").trim().toLowerCase().slice(0, 120);
+      const plan = String(b.plan || "standard").trim().slice(0, 40);
+      const note = String(b.note || "").trim().slice(0, 400);
+      const ownerName = String(b.ownerName || name).trim().slice(0, 100);
+      const ownerEmail = String(b.ownerEmail || "").trim().toLowerCase().slice(0, 120);
+      const ownerPassword = String(b.ownerPassword || "");
+
+      if (!isValidCustomTenantId(id)) {
+        return res.status(400).json({
+          ok: false,
+          message: "সঠিক প্রতিষ্ঠান আইডি দিন (২–৪০ অক্ষর, শুধু ছোট ইংরেজি অক্ষর, সংখ্যা, - বা _)।",
+        });
+      }
+      if (!name || !ownerEmail || ownerPassword.length < 6) {
+        return res.status(400).json({
+          ok: false,
+          message: "প্রতিষ্ঠানের নাম, মালিকের ইমেইল/আইডি এবং কমপক্ষে ৬ অক্ষরের পাসওয়ার্ড আবশ্যক।",
+        });
+      }
+
+      const reg = await loadTenantRegistry(true);
+      if (reg.tenants.some((t) => t.id === id)) {
+        return res.status(409).json({
+          ok: false,
+          message: `"${id}" আইডিটি ইতিমধ্যেই অন্য প্রতিষ্ঠানের জন্য ব্যবহার করা হয়েছে।`,
+        });
+      }
+
+      const { salt, hash } = await hashPasswordAsync(ownerPassword);
+      const nowIso = new Date().toISOString();
+      const entry: TenantRegistryEntry = {
+        id,
+        name,
+        nameEn,
+        eiin,
+        address,
+        phone,
+        whatsapp,
+        email,
+        status: "active",
+        plan,
+        note,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+        owner: {
+          email: ownerEmail,
+          name: ownerName,
+          salt,
+          hash,
+          updatedAt: nowIso,
+        },
+      };
+
+      const savedReg = await saveTenantRegistry({
+        tenants: [entry, ...reg.tenants],
+        updatedAt: nowIso,
+      });
+      if (!savedReg) {
+        return res.status(500).json({ ok: false, message: "নতুন প্রতিষ্ঠান সংরক্ষণ করা যায়নি।" });
+      }
+
+      const emptyDb = createEmptyTenantData(entry);
+      await Promise.all([
+        saveTenantData(entry.id, entry.name, emptyDb),
+        saveTenantStaffAccounts(entry.id, entry.name, []),
+        saveTenantStudentAuthMap(entry.id, entry.name, {}),
+        saveTenantLiveChatStore(entry.id, entry.name, {
+          config: { ...DEFAULT_LIVE_CHAT_CONFIG, whatsappNumber: whatsapp },
+          threads: [],
+          updatedAt: nowIso,
+        }),
+      ]);
+
+      return res.status(201).json({
+        ok: true,
+        institution: {
+          ...sanitizePublicTenantSummary(entry),
+          stats: computeTenantStats(emptyDb),
+        },
+      });
+    }
+  );
+
+  // Platform Owner: update institution details, status, or reset owner credentials
+  app.patch(
+    "/api/platform/institutions/:id",
+    requireAuth,
+    requirePlatformOwner,
+    async (req: AuthedRequest, res: Response) => {
+      const id = String(req.params.id || "").trim().toLowerCase();
+      if (!isValidCustomTenantId(id)) {
+        return res.status(400).json({ ok: false, message: "ডিফল্ট প্রতিষ্ঠান এখান থেকে পরিবর্তন করা যাবে না।" });
+      }
+      const b = (req.body && typeof req.body === "object" ? req.body : {}) as Record<string, unknown>;
+      const reg = await loadTenantRegistry(true);
+      const idx = reg.tenants.findIndex((t) => t.id === id);
+      if (idx === -1) {
+        return res.status(404).json({ ok: false, message: "প্রতিষ্ঠানটি পাওয়া যায়নি।" });
+      }
+      const prev = reg.tenants[idx];
+      const nowIso = new Date().toISOString();
+      let nextOwner = prev.owner;
+      const nextOwnerEmail = typeof b.ownerEmail === "string" && b.ownerEmail.trim()
+        ? b.ownerEmail.trim().toLowerCase().slice(0, 120)
+        : prev.owner?.email || "";
+      const nextOwnerName = typeof b.ownerName === "string" && b.ownerName.trim()
+        ? b.ownerName.trim().slice(0, 100)
+        : prev.owner?.name || prev.name;
+      const newOwnerPassword = typeof b.ownerPassword === "string" ? b.ownerPassword : "";
+      if (newOwnerPassword) {
+        if (newOwnerPassword.length < 6) {
+          return res.status(400).json({ ok: false, message: "নতুন পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।" });
+        }
+        const cred = await hashPasswordAsync(newOwnerPassword);
+        nextOwner = {
+          email: nextOwnerEmail,
+          name: nextOwnerName,
+          salt: cred.salt,
+          hash: cred.hash,
+          updatedAt: nowIso,
+        };
+      } else if (prev.owner) {
+        nextOwner = { ...prev.owner, email: nextOwnerEmail, name: nextOwnerName };
+      }
+
+      const updated: TenantRegistryEntry = {
+        ...prev,
+        name: typeof b.name === "string" && b.name.trim() ? b.name.trim().slice(0, 140) : prev.name,
+        nameEn: typeof b.nameEn === "string" ? b.nameEn.trim().slice(0, 140) : prev.nameEn,
+        eiin: typeof b.eiin === "string" ? b.eiin.trim().slice(0, 30) : prev.eiin,
+        address: typeof b.address === "string" ? b.address.trim().slice(0, 260) : prev.address,
+        phone: typeof b.phone === "string" ? b.phone.trim().slice(0, 40) : prev.phone,
+        whatsapp: typeof b.whatsapp === "string" ? b.whatsapp.replace(/\D+/g, "").slice(0, 20) : prev.whatsapp,
+        email: typeof b.email === "string" ? b.email.trim().toLowerCase().slice(0, 120) : prev.email,
+        status: b.status === "suspended" ? "suspended" : b.status === "active" ? "active" : prev.status,
+        plan: typeof b.plan === "string" && b.plan.trim() ? b.plan.trim().slice(0, 40) : prev.plan,
+        note: typeof b.note === "string" ? b.note.trim().slice(0, 400) : prev.note,
+        updatedAt: nowIso,
+        owner: nextOwner,
+      };
+      const nextTenants = reg.tenants.slice();
+      nextTenants[idx] = updated;
+      await saveTenantRegistry({ tenants: nextTenants, updatedAt: nowIso });
+      return res.json({ ok: true, institution: sanitizePublicTenantSummary(updated) });
+    }
+  );
+
+  // Platform Owner: delete a custom institution (requires matching confirmId)
+  app.delete(
+    "/api/platform/institutions/:id",
+    requireAuth,
+    requirePlatformOwner,
+    async (req: AuthedRequest, res: Response) => {
+      const id = String(req.params.id || "").trim().toLowerCase();
+      if (!isValidCustomTenantId(id)) {
+        return res.status(400).json({ ok: false, message: "মূল প্রতিষ্ঠান মুছে ফেলা যাবে না।" });
+      }
+      const reg = await loadTenantRegistry(true);
+      const exists = reg.tenants.some((t) => t.id === id);
+      if (!exists) return res.status(404).json({ ok: false, message: "প্রতিষ্ঠানটি পাওয়া যায়নি।" });
+      const nextTenants = reg.tenants.filter((t) => t.id !== id);
+      await saveTenantRegistry({ tenants: nextTenants, updatedAt: new Date().toISOString() });
+      await deleteTenantStorage(id);
+      return res.json({ ok: true, deletedId: id });
+    }
+  );
+
+  // Platform Owner: switch active workspace token into ANY institution (read/edit/download)
+  app.post(
+    "/api/platform/switch-tenant",
+    requireAuth,
+    requirePlatformOwner,
+    async (req: AuthedRequest, res: Response) => {
+      const u = req.authUser!;
+      const targetId = normalizeTenantId(req.body?.tenantId);
+      if (!targetId) {
+        return res.status(400).json({ ok: false, message: "সঠিক প্রতিষ্ঠান আইডি নির্বাচন করুন।" });
+      }
+      let targetName = "প্রধান প্রতিষ্ঠান";
+      if (targetId !== DEFAULT_TENANT_ID) {
+        const entry = await findTenantEntry(targetId);
+        if (!entry) return res.status(404).json({ ok: false, message: "প্রতিষ্ঠানটি পাওয়া যায়নি।" });
+        targetName = entry.name;
+      }
+      const nextUser: AuthUser = {
+        id: u.id,
+        role: "developer",
+        year: u.year || "2026",
+        name: u.name,
+        isSuper: true,
+        isMasterAdmin: true,
+        isPlatformOwner: true,
+        tenantId: targetId,
+        tenantName: targetName,
+        allowedModules: ALL_MODULES,
+        via: "developer",
+      };
+      const secret = await resolveSessionSecret();
+      const token = signToken(nextUser, secret);
+      return res.json({ ok: true, token, user: nextUser });
+    }
+  );
+
+  // Platform Owner: download backup for ANY specific institution
+  app.get(
+    "/api/platform/institutions/:id/backup",
+    requireAuth,
+    requirePlatformOwner,
+    async (req: AuthedRequest, res: Response) => {
+      const id = normalizeTenantId(req.params.id);
+      if (!id) return res.status(400).json({ ok: false, message: "অবৈধ প্রতিষ্ঠান আইডি।" });
+      const result = await collectTenantBackup(id);
+      if (!result) return res.status(404).json({ ok: false, message: "প্রতিষ্ঠানটি পাওয়া যায়নি।" });
+      res.setHeader("Content-Type", "application/json; charset=utf-8");
+      res.setHeader("Content-Disposition", `attachment; filename="${result.filename}"`);
+      return res.send(JSON.stringify(result.payload, null, 2));
+    }
+  );
+
+  // Platform Owner: download ALL institutions together
+  app.get(
+    "/api/platform/backup-all",
+    requireAuth,
+    requirePlatformOwner,
+    async (_req: AuthedRequest, res: Response) => {
+      const reg = await loadTenantRegistry(true);
+      const ids = [DEFAULT_TENANT_ID, ...reg.tenants.map((t) => t.id)];
+      const backups: Record<string, unknown>[] = [];
+      for (const tid of ids) {
+        const resItem = await collectTenantBackup(tid);
+        if (resItem) backups.push(resItem.payload);
+      }
+      const bundle = {
+        backupFormat: "amar-school-platform-all-tenants-v1",
+        exportedAt: new Date().toISOString(),
+        totalInstitutions: backups.length,
+        institutions: backups,
+      };
+      const fname = `platform-all-institutions-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      res.setHeader("Content-Type", "application/json; charset=utf-8");
+      res.setHeader("Content-Disposition", `attachment; filename="${fname}"`);
+      return res.send(JSON.stringify(bundle, null, 2));
+    }
+  );
 
   app.get("/api/school/events", (_req: Request, res: Response) => {
     if (process.env.VERCEL) {

@@ -83,6 +83,19 @@ const ThemeCustomizerModal = lazyWithRetry(
 );
 const AuditLogRecycleBinPanel = lazyWithRetry(() => import("./AuditLogModule.jsx"), "audit");
 const LiveChatAdminModule = lazyWithRetry(() => import("./LiveChatAdminModule.jsx"), "livechat");
+const MultiClientHub = lazyWithRetry(() => import("./MultiClientHub.jsx"), "multiclient");
+
+function getUrlTenantId() {
+  if (typeof window === "undefined") return "default";
+  try {
+    const p = new URLSearchParams(window.location.search || "");
+    const raw = (p.get("school") || p.get("inst") || p.get("tenant") || "").trim().toLowerCase();
+    if (raw && raw !== "default" && /^[a-z0-9][a-z0-9_-]{1,39}$/.test(raw)) return raw;
+  } catch {
+    // ignore URL errors
+  }
+  return "default";
+}
 import { diffDataChange, applyAuditRevertOrRestore, applyAuditForwardApprove } from "./auditLogUtils.js";
 import { AuditLogContext, EditHistoryBadge, ItemEditHistoryModal } from "./AuditLogModule.jsx";
 
@@ -3835,6 +3848,10 @@ function LoginModal({ close, onLogin, activeYear, availableYears, settings = {} 
   const { lang, L } = useLang();
   const yrList = sortYearList(availableYears);
   const [role, setRole] = useState("master");
+  const [tenantId, setTenantId] = useState(() => {
+    const ut = getUrlTenantId();
+    return ut === "default" ? "" : ut;
+  });
   const [id, setId] = useState(MASTER_ADMIN_ID);
   const [pass, setPass] = useState("");
   const [confirmPass, setConfirmPass] = useState("");
@@ -4135,7 +4152,13 @@ function LoginModal({ close, onLogin, activeYear, availableYears, settings = {} 
       const res = await fetch("/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ role, id: id.trim(), password: pass, year: normalizeYearId(year) }),
+        body: JSON.stringify({
+          role,
+          id: id.trim(),
+          password: pass,
+          year: normalizeYearId(year),
+          ...(tenantId.trim() ? { tenantId: tenantId.trim().toLowerCase() } : {}),
+        }),
       });
       const payload = await res.json();
       if (!res.ok) {
@@ -4243,6 +4266,19 @@ function LoginModal({ close, onLogin, activeYear, availableYears, settings = {} 
                   <option key={y} value={y}>{L(`শিক্ষাবর্ষ ${fmtYear(y, lang)}`, `Academic Year ${fmtYear(y, lang)}`)}</option>
                 ))}
               </select>
+            </div>
+          )}
+
+          {!forgotMode && (
+            <div className="lamp-field">
+              <label>{L("প্রতিষ্ঠান আইডি (মূল স্কুলের জন্য খালি রাখুন)", "Institution ID (leave empty for primary)")}</label>
+              <input
+                type="text"
+                value={tenantId}
+                onChange={e => setTenantId(e.target.value.toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, 40))}
+                placeholder={L("যেমন: greenvalley-school (ঐচ্ছিক)", "e.g. greenvalley-school (optional)")}
+                autoComplete="organization"
+              />
             </div>
           )}
 
@@ -5432,6 +5468,7 @@ const MODULES = [
   { id: "transport", label: "পরিবহন", labelEn: "Transport", icon: "🚌", office: true },
   { id: "office-docs", label: "নথি ও অফিস নোটিশ", labelEn: "Docs & Office Notices", icon: "🗂", office: true },
   { id: "live-chat", label: "লাইভ চ্যাট", labelEn: "Live Chat", icon: "💬", office: true },
+  { id: "multi-client", label: "প্রতিষ্ঠান ও ব্যাকআপ", labelEn: "Institutions & Backup", icon: "🏢", office: true },
   { id: "audit-logs", label: "রিসাইকেল বিন ও লগ", labelEn: "Recycle Bin & Logs", icon: "♻️", office: true },
   { id: "settings", label: "সেটিংস", labelEn: "Settings", icon: "⚙", office: true },
 ];
@@ -9523,6 +9560,21 @@ function Console({
                 </button>
               </div>
             )}
+          </div>
+        )}
+        {user && (user.role === "developer" || user.isPlatformOwner) && user.tenantId && user.tenantId !== "default" && (
+          <div style={{ marginBottom: 14, padding: "10px 14px", borderRadius: 12, background: "linear-gradient(90deg, #0369a1 0%, #0284c7 100%)", color: "#fff", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap", boxShadow: "0 8px 20px rgba(2,132,199,.22)" }}>
+            <div style={{ fontSize: 13.5, fontWeight: 700 }}>
+              🏢 {L("সক্রিয় প্রতিষ্ঠান:", "Active Institution:")} <span>{user.tenantName || user.tenantId}</span>{" "}
+              <span style={{ opacity: 0.85, fontFamily: "monospace", fontSize: 12 }}>({user.tenantId})</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setMod("multi-client")}
+              style={{ border: "1px solid rgba(255,255,255,.45)", background: "rgba(255,255,255,.16)", color: "#fff", borderRadius: 8, padding: "5px 11px", fontSize: 12.5, fontWeight: 700, cursor: "pointer" }}
+            >
+              {L("← সব প্রতিষ্ঠান দেখুন", "← All Institutions")}
+            </button>
           </div>
         )}
         {mod === "dashboard" && isStudent && (() => {
@@ -13941,6 +13993,17 @@ function Console({
         {mod === "live-chat" && !isStudent && (
           <Suspense fallback={<LazyModuleFallback />}>
             <LiveChatAdminModule authToken={authToken} user={user} toast={toast} />
+          </Suspense>
+        )}
+
+        {mod === "multi-client" && isMaster && (
+          <Suspense fallback={<LazyModuleFallback />}>
+            <MultiClientHub
+              authToken={authToken}
+              user={user}
+              onSwitchSession={onUpdateSession}
+              toast={toast}
+            />
           </Suspense>
         )}
 
@@ -25327,13 +25390,17 @@ function AppInner() {
           })
           .catch(() => {});
       }
+      const urlTenant = getUrlTenantId();
+      const pubUrl = urlTenant !== "default"
+        ? `/api/school/public?tenant=${encodeURIComponent(urlTenant)}`
+        : "/api/school/public";
       const primaryRes = token
         ? await fetchJsonWithTimeout(
             "/api/school/bootstrap",
             { headers: { Authorization: "Bearer " + token } },
             22000
           ).catch(() => null)
-        : await fetchJsonWithTimeout("/api/school/public", {}, 22000).catch(() => null);
+        : await fetchJsonWithTimeout(pubUrl, {}, 22000).catch(() => null);
       if (token) {
         const boot = primaryRes;
         if (boot?.siteBillingControl || boot?.data?.siteBillingControl) {
@@ -25354,7 +25421,7 @@ function AppInner() {
         }
       }
       const pub = token
-        ? await fetchJsonWithTimeout("/api/school/public", {}, 22000).catch(() => null)
+        ? await fetchJsonWithTimeout(pubUrl, {}, 22000).catch(() => null)
         : primaryRes;
       if (pub?.siteBillingControl || pub?.data?.siteBillingControl) {
         applyServerSiteControl(pub.siteBillingControl || pub.data.siteBillingControl);
@@ -25363,7 +25430,7 @@ function AppInner() {
         return;
       }
       if (pub && pub.ok && pub.data) {
-        savePublicOfflineCache(pub.data).catch(() => {});
+        if (getUrlTenantId() === "default") savePublicOfflineCache(pub.data).catch(() => {});
         applyPublicSnapshot(pub.data);
         setSyncStatus(prev => ({
           ...prev,
@@ -25371,7 +25438,7 @@ function AppInner() {
           lastSyncedAt: nowTimeBn(),
         }));
         if (showToast) toast(L("Supabase থেকে লাইভ ডেটা আপডেট হয়েছে", "Live data refreshed from Supabase"));
-      } else if (!pub) {
+      } else if (!pub && getUrlTenantId() === "default") {
         const cachedPub = await loadPublicOfflineCache();
         if (cachedPub) {
           applyPublicSnapshot(cachedPub);
@@ -25408,7 +25475,9 @@ function AppInner() {
         }
       }
     } catch {
-      const cachedPub = await loadPublicOfflineCache().catch(() => null);
+      const cachedPub = getUrlTenantId() === "default"
+        ? await loadPublicOfflineCache().catch(() => null)
+        : null;
       if (cachedPub) {
         applyPublicSnapshot(cachedPub);
         if (showToast) toast(L("অফলাইন ক্যাশ থেকে তথ্য দেখানো হচ্ছে", "Showing cached data offline"));
@@ -25446,7 +25515,7 @@ function AppInner() {
 
   useEffect(() => {
     // Instant first paint from local cache while fresh data loads in the background
-    if (!authTokenRef.current) {
+    if (!authTokenRef.current && getUrlTenantId() === "default") {
       loadPublicOfflineCache()
         .then(cached => {
           if (cached && !isHydratedRef.current) applyPublicSnapshot(cached);
@@ -26629,11 +26698,21 @@ function AppInner() {
     }
     setAdmissionOpen(false);
     try {
-      const res = await fetch("/api/school/admissions", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...localAdm, studentPassword }),
-      });
+      const admTenant = getUrlTenantId();
+      const res = await fetch(
+        admTenant !== "default"
+          ? `/api/school/admissions?tenant=${encodeURIComponent(admTenant)}`
+          : "/api/school/admissions",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            ...localAdm,
+            studentPassword,
+            ...(admTenant !== "default" ? { tenantId: admTenant } : {}),
+          }),
+        }
+      );
       const json = await res.json().catch(() => ({}));
       if (res.ok && json.ok) {
         let finalAdm = localAdm;
@@ -27159,15 +27238,34 @@ function AppInner() {
             onBulkDeleteAuditLogs={handleBulkDeleteAuditLogs}
             onRefreshAuditLogs={loadAuditLogs}
             onUpdateSession={(nextToken, nextUser) => {
-              if (nextToken) setAuthToken(nextToken);
-              if (nextUser) setUser(nextUser);
+              const prevTid = userRef.current?.tenantId || "default";
+              const nextTid = nextUser?.tenantId || prevTid;
+              if (nextToken) {
+                authTokenRef.current = nextToken;
+                setAuthToken(nextToken);
+              }
+              if (nextUser) {
+                userRef.current = nextUser;
+                setUser(nextUser);
+              }
+              if (nextTid !== prevTid) {
+                if (syncTimerRef.current) {
+                  clearTimeout(syncTimerRef.current);
+                  syncTimerRef.current = null;
+                }
+                lastSyncedRef.current = null;
+                setStaffAccounts([]);
+                setStudentPasswords({});
+                setAuditLogs([]);
+                setTimeout(() => refreshFromDb(false, true), 40);
+              }
             }} />
         : <Landing data={data} user={user} goConsole={goConsole} openLogin={() => setLoginOpen(true)} logout={logout} openAdmission={() => setAdmissionOpen(true)} openAdmissionPdf={() => setAdmPdfModal({ admission: null, initialBlank: true })} openRecruitment={() => setRecruitmentOpen(true)} toast={toast} publicStats={publicStats}
             activeYear={activeYear}
             availableYears={availableYears}
             onChangeYear={switchYear} />}
       {!(view === "console" && user && authToken) && (
-        <LiveChatWidget settings={data.settings} />
+        <LiveChatWidget settings={data.settings} tenantId={getUrlTenantId()} />
       )}
       {loginOpen && <LoginModal close={() => setLoginOpen(false)} onLogin={onLogin} activeYear={activeYear} availableYears={availableYears} settings={data.settings} />}
       {admissionOpen && <AdmissionModal close={() => setAdmissionOpen(false)} submit={submitAdmission} showCost={data.settings.showYearlyCostAtAdmission !== false} costTypes={costTypesOf(data)} classList={classOptionsOf(data)} classes={filterVisibleAcademicClasses(data.classes)} activeYear={activeYear} availableYears={availableYears} settings={data.settings} />}

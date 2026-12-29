@@ -3,9 +3,14 @@ import { useLang, fmtNum } from "./i18n.js";
 
 const STORAGE_KEY = "amar_school_live_chat_v1";
 
-function loadSavedSession() {
+function getStorageKey(tenantId) {
+  const tid = String(tenantId || "default").trim().toLowerCase() || "default";
+  return tid === "default" ? STORAGE_KEY : `${STORAGE_KEY}_${tid}`;
+}
+
+function loadSavedSession(tenantId) {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = localStorage.getItem(getStorageKey(tenantId));
     if (!raw) return null;
     const parsed = JSON.parse(raw);
     if (parsed && typeof parsed.threadId === "string" && typeof parsed.visitorToken === "string") {
@@ -17,12 +22,13 @@ function loadSavedSession() {
   return null;
 }
 
-function saveSession(session) {
+function saveSession(session, tenantId) {
   try {
+    const key = getStorageKey(tenantId);
     if (!session) {
-      localStorage.removeItem(STORAGE_KEY);
+      localStorage.removeItem(key);
     } else {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(session));
+      localStorage.setItem(key, JSON.stringify(session));
     }
   } catch {
     // ignore storage errors
@@ -48,8 +54,10 @@ function formatChatTime(iso) {
   }
 }
 
-export default function LiveChatWidget({ settings = {} }) {
+export default function LiveChatWidget({ settings = {}, tenantId = "default" }) {
   const { lang, L } = useLang();
+  const cleanTenant = String(tenantId || "default").trim().toLowerCase() || "default";
+  const tenantQs = cleanTenant !== "default" ? `tenant=${encodeURIComponent(cleanTenant)}` : "";
   const [open, setOpen] = useState(false);
   const [config, setConfig] = useState({
     enabled: true,
@@ -57,7 +65,7 @@ export default function LiveChatWidget({ settings = {} }) {
     welcomeMsgBn: "আসসালামু আলাইকুম! আমাদের স্কুল সম্পর্কে যেকোনো প্রশ্ন এখানে লিখুন—আমরা দ্রুত উত্তর দেব।",
     welcomeMsgEn: "Hello! Ask anything about our school here — we will reply shortly.",
   });
-  const [session, setSession] = useState(() => loadSavedSession());
+  const [session, setSession] = useState(() => loadSavedSession(cleanTenant));
   const [thread, setThread] = useState(null);
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
@@ -68,8 +76,10 @@ export default function LiveChatWidget({ settings = {} }) {
   const endRef = useRef(null);
 
   useEffect(() => {
+    setSession(loadSavedSession(cleanTenant));
+    setThread(null);
     let active = true;
-    fetch("/api/live-chat/config")
+    fetch(`/api/live-chat/config${tenantQs ? "?" + tenantQs : ""}`)
       .then((r) => r.json())
       .then((d) => {
         if (active && d && d.ok && d.config) {
@@ -80,20 +90,23 @@ export default function LiveChatWidget({ settings = {} }) {
     return () => {
       active = false;
     };
-  }, []);
+  }, [cleanTenant, tenantQs]);
 
   const fetchThread = async (sess, markSeen = false) => {
     if (!sess || !sess.threadId || !sess.visitorToken) return;
     try {
+      const qsParts = [];
+      if (markSeen) qsParts.push("seen=1");
+      if (tenantQs) qsParts.push(tenantQs);
       const res = await fetch(
-        `/api/live-chat/threads/${encodeURIComponent(sess.threadId)}${markSeen ? "?seen=1" : ""}`,
+        `/api/live-chat/threads/${encodeURIComponent(sess.threadId)}${qsParts.length ? "?" + qsParts.join("&") : ""}`,
         {
           headers: { "x-visitor-token": sess.visitorToken },
           cache: "no-store",
         }
       );
       if (res.status === 404 || res.status === 403) {
-        saveSession(null);
+        saveSession(null, cleanTenant);
         setSession(null);
         setThread(null);
         setUnreadCount(0);
@@ -152,13 +165,14 @@ export default function LiveChatWidget({ settings = {} }) {
     }
     setBusy(true);
     try {
-      const res = await fetch("/api/live-chat/threads", {
+      const res = await fetch(`/api/live-chat/threads${tenantQs ? "?" + tenantQs : ""}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           name: name.trim(),
           phone: phone.trim(),
           message: draft.trim(),
+          ...(cleanTenant !== "default" ? { tenantId: cleanTenant } : {}),
         }),
       });
       const json = await res.json().catch(() => ({}));
@@ -167,7 +181,7 @@ export default function LiveChatWidget({ settings = {} }) {
         return;
       }
       const nextSess = { threadId: json.threadId, visitorToken: json.visitorToken };
-      saveSession(nextSess);
+      saveSession(nextSess, cleanTenant);
       setSession(nextSess);
       setThread(json.thread);
       setDraft("");
@@ -185,13 +199,16 @@ export default function LiveChatWidget({ settings = {} }) {
     setErr("");
     setBusy(true);
     try {
-      const res = await fetch(`/api/live-chat/threads/${encodeURIComponent(session.threadId)}/messages`, {
+      const res = await fetch(`/api/live-chat/threads/${encodeURIComponent(session.threadId)}/messages${tenantQs ? "?" + tenantQs : ""}`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
           "x-visitor-token": session.visitorToken,
         },
-        body: JSON.stringify({ text: draft.trim() }),
+        body: JSON.stringify({
+          text: draft.trim(),
+          ...(cleanTenant !== "default" ? { tenantId: cleanTenant } : {}),
+        }),
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok || !json.ok) {
@@ -208,7 +225,7 @@ export default function LiveChatWidget({ settings = {} }) {
   };
 
   const startNewChat = () => {
-    saveSession(null);
+    saveSession(null, cleanTenant);
     setSession(null);
     setThread(null);
     setDraft("");
