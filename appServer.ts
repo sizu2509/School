@@ -114,6 +114,7 @@ import {
   loadTenantAuditLogs,
   saveTenantAuditLogs,
   deleteTenantStorage,
+  renameTenantStorage,
   applyTenantSyncChanges,
   buildPublicTenantSnapshot,
   computeTenantStats,
@@ -8776,9 +8777,41 @@ export function createApiApp(): express.Express {
         nextOwner = { ...prev.owner, email: nextOwnerEmail, name: nextOwnerName };
       }
 
+      const requestedNewId = typeof b.newId === "string" && b.newId.trim()
+        ? b.newId.trim().toLowerCase()
+        : id;
+      let finalId = id;
+      if (requestedNewId !== id) {
+        if (!isValidCustomTenantId(requestedNewId)) {
+          return res.status(400).json({
+            ok: false,
+            message: "নতুন প্রতিষ্ঠান আইডি সঠিক নয় (২-৪০ অক্ষর, ছোট হাতের ইংরেজি, সংখ্যা, - বা _) এবং সংরক্ষিত নাম হওয়া যাবে না।",
+          });
+        }
+        if (reg.tenants.some((t, i) => i !== idx && t.id === requestedNewId)) {
+          return res.status(409).json({
+            ok: false,
+            message: `"${requestedNewId}" আইডিটি ইতিমধ্যেই অন্য প্রতিষ্ঠানে ব্যবহৃত হচ্ছে।`,
+          });
+        }
+        finalId = requestedNewId;
+      }
+
+      const nextName = typeof b.name === "string" && b.name.trim() ? b.name.trim().slice(0, 140) : prev.name;
+      if (finalId !== id) {
+        const renamed = await renameTenantStorage(id, finalId, nextName);
+        if (!renamed) {
+          return res.status(500).json({
+            ok: false,
+            message: "প্রতিষ্ঠান আইডি পরিবর্তন করা যায়নি। পূর্বের সকল ডেটা অক্ষুণ্ণ আছে।",
+          });
+        }
+      }
+
       const updated: TenantRegistryEntry = {
         ...prev,
-        name: typeof b.name === "string" && b.name.trim() ? b.name.trim().slice(0, 140) : prev.name,
+        id: finalId,
+        name: nextName,
         nameEn: typeof b.nameEn === "string" ? b.nameEn.trim().slice(0, 140) : prev.nameEn,
         eiin: typeof b.eiin === "string" ? b.eiin.trim().slice(0, 30) : prev.eiin,
         address: typeof b.address === "string" ? b.address.trim().slice(0, 260) : prev.address,
@@ -8794,7 +8827,11 @@ export function createApiApp(): express.Express {
       const nextTenants = reg.tenants.slice();
       nextTenants[idx] = updated;
       await saveTenantRegistry({ tenants: nextTenants, updatedAt: nowIso });
-      return res.json({ ok: true, institution: sanitizePublicTenantSummary(updated) });
+      return res.json({
+        ok: true,
+        institution: sanitizePublicTenantSummary(updated),
+        renamedFrom: finalId !== id ? id : null,
+      });
     }
   );
 

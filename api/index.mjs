@@ -5477,6 +5477,54 @@ async function deleteTenantStorage(tenantId) {
   } catch {
   }
 }
+async function renameTenantStorage(oldIdRaw, newIdRaw, newName) {
+  const oldId = String(oldIdRaw || "").trim().toLowerCase();
+  const newId = String(newIdRaw || "").trim().toLowerCase();
+  if (!isValidCustomTenantId(oldId) || !isValidCustomTenantId(newId) || oldId === newId) {
+    return false;
+  }
+  const kinds = [
+    "data",
+    "staff",
+    "student_auth",
+    "live_chat",
+    "audit"
+  ];
+  const client = getSupabaseClient();
+  const supabaseEnabled = Boolean(getSupabaseConfig().configured && client);
+  const loaded = /* @__PURE__ */ new Map();
+  for (const kind of kinds) {
+    const sentinel = Symbol("missing");
+    const val = await readTenantRow(oldId, kind, sentinel, true, client);
+    if (val !== sentinel) {
+      loaded.set(kind, { exists: true, value: val });
+    } else {
+      loaded.set(kind, { exists: false, value: null });
+    }
+  }
+  for (const kind of kinds) {
+    const entry = loaded.get(kind);
+    if (!entry || !entry.exists) continue;
+    let payload = entry.value;
+    if (kind === "data" && payload && typeof payload === "object" && !Array.isArray(payload)) {
+      const rec = { ...payload };
+      const settingsObj = rec.settings && typeof rec.settings === "object" && !Array.isArray(rec.settings) ? { ...rec.settings } : {};
+      settingsObj.institutionId = newId;
+      rec.settings = settingsObj;
+      rec._updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+      payload = rec;
+    }
+    const ok = await writeTenantRow(newId, newName, kind, payload, client);
+    if (supabaseEnabled && !ok) {
+      await deleteTenantStorage(newId);
+      return false;
+    }
+  }
+  invalidateTenantDataCache(oldId);
+  invalidateTenantDataCache(newId);
+  await deleteTenantStorage(oldId);
+  return true;
+}
 function mergeArrayById(existingRaw, incomingRaw, removeIds) {
   const remSet = new Set((Array.isArray(removeIds) ? removeIds : []).map((x) => String(x || "")));
   const map = /* @__PURE__ */ new Map();
@@ -12912,9 +12960,37 @@ function createApiApp() {
       } else if (prev.owner) {
         nextOwner = { ...prev.owner, email: nextOwnerEmail, name: nextOwnerName };
       }
+      const requestedNewId = typeof b.newId === "string" && b.newId.trim() ? b.newId.trim().toLowerCase() : id;
+      let finalId = id;
+      if (requestedNewId !== id) {
+        if (!isValidCustomTenantId(requestedNewId)) {
+          return res.status(400).json({
+            ok: false,
+            message: "\u09A8\u09A4\u09C1\u09A8 \u09AA\u09CD\u09B0\u09A4\u09BF\u09B7\u09CD\u09A0\u09BE\u09A8 \u0986\u0987\u09A1\u09BF \u09B8\u09A0\u09BF\u0995 \u09A8\u09DF (\u09E8-\u09EA\u09E6 \u0985\u0995\u09CD\u09B7\u09B0, \u099B\u09CB\u099F \u09B9\u09BE\u09A4\u09C7\u09B0 \u0987\u0982\u09B0\u09C7\u099C\u09BF, \u09B8\u0982\u0996\u09CD\u09AF\u09BE, - \u09AC\u09BE _) \u098F\u09AC\u0982 \u09B8\u0982\u09B0\u0995\u09CD\u09B7\u09BF\u09A4 \u09A8\u09BE\u09AE \u09B9\u0993\u09DF\u09BE \u09AF\u09BE\u09AC\u09C7 \u09A8\u09BE\u0964"
+          });
+        }
+        if (reg.tenants.some((t, i) => i !== idx && t.id === requestedNewId)) {
+          return res.status(409).json({
+            ok: false,
+            message: `"${requestedNewId}" \u0986\u0987\u09A1\u09BF\u099F\u09BF \u0987\u09A4\u09BF\u09AE\u09A7\u09CD\u09AF\u09C7\u0987 \u0985\u09A8\u09CD\u09AF \u09AA\u09CD\u09B0\u09A4\u09BF\u09B7\u09CD\u09A0\u09BE\u09A8\u09C7 \u09AC\u09CD\u09AF\u09AC\u09B9\u09C3\u09A4 \u09B9\u099A\u09CD\u099B\u09C7\u0964`
+          });
+        }
+        finalId = requestedNewId;
+      }
+      const nextName = typeof b.name === "string" && b.name.trim() ? b.name.trim().slice(0, 140) : prev.name;
+      if (finalId !== id) {
+        const renamed = await renameTenantStorage(id, finalId, nextName);
+        if (!renamed) {
+          return res.status(500).json({
+            ok: false,
+            message: "\u09AA\u09CD\u09B0\u09A4\u09BF\u09B7\u09CD\u09A0\u09BE\u09A8 \u0986\u0987\u09A1\u09BF \u09AA\u09B0\u09BF\u09AC\u09B0\u09CD\u09A4\u09A8 \u0995\u09B0\u09BE \u09AF\u09BE\u09DF\u09A8\u09BF\u0964 \u09AA\u09C2\u09B0\u09CD\u09AC\u09C7\u09B0 \u09B8\u0995\u09B2 \u09A1\u09C7\u099F\u09BE \u0985\u0995\u09CD\u09B7\u09C1\u09A3\u09CD\u09A3 \u0986\u099B\u09C7\u0964"
+          });
+        }
+      }
       const updated = {
         ...prev,
-        name: typeof b.name === "string" && b.name.trim() ? b.name.trim().slice(0, 140) : prev.name,
+        id: finalId,
+        name: nextName,
         nameEn: typeof b.nameEn === "string" ? b.nameEn.trim().slice(0, 140) : prev.nameEn,
         eiin: typeof b.eiin === "string" ? b.eiin.trim().slice(0, 30) : prev.eiin,
         address: typeof b.address === "string" ? b.address.trim().slice(0, 260) : prev.address,
@@ -12930,7 +13006,11 @@ function createApiApp() {
       const nextTenants = reg.tenants.slice();
       nextTenants[idx] = updated;
       await saveTenantRegistry({ tenants: nextTenants, updatedAt: nowIso });
-      return res.json({ ok: true, institution: sanitizePublicTenantSummary(updated) });
+      return res.json({
+        ok: true,
+        institution: sanitizePublicTenantSummary(updated),
+        renamedFrom: finalId !== id ? id : null
+      });
     }
   );
   app2.delete(

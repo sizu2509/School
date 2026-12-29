@@ -2704,7 +2704,23 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, open
     { n: fmtNum(landingVisibleClasses.length, lang), l: L("শ্রেণি", "Classes") },
     { n: fmtNum(data.books.reduce((a, b) => a + (+b.copies || 0), 0), lang), l: L("লাইব্রেরির বই", "Library Books") }
   ];
-  const navTo = p => { setPage(p); safeScrollWindowTop(true); };
+  const pageHistoryRef = useRef([]);
+  const navTo = p => {
+    if (p !== page) {
+      const hist = pageHistoryRef.current;
+      if (hist[hist.length - 1] !== page) {
+        hist.push(page);
+        if (hist.length > 20) hist.shift();
+      }
+    }
+    setPage(p);
+    safeScrollWindowTop(true);
+  };
+  const goBackPage = () => {
+    const prev = pageHistoryRef.current.pop();
+    setPage(prev && prev !== page ? prev : "home");
+    safeScrollWindowTop(true);
+  };
   const teacherScroll = dir => {
     const el = tRef.current;
     if (!el) return;
@@ -3379,7 +3395,10 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, open
           <div className="sec-head">
             <h2>{L("শিক্ষা ও সরকারি পোর্টাল", "Education & Govt. Portals")}</h2>
           </div>
-          <button type="button" className="btn btn-ghost btn-sm" onClick={() => navTo("home")}>{L("← হোমপেজ", "← Home")}</button>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={goBackPage}>{L("← ফিরে যান", "← Back")}</button>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => navTo("home")}>{L("হোমপেজ", "Home")}</button>
+          </div>
         </div>
         <div className="edu-filter-bar" ref={eduFilterRef} role="tablist" aria-label={L("ওয়েবসাইট ক্যাটাগরি", "Website category filter")}>
           <button
@@ -3434,8 +3453,11 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, open
       </section></div>}
 
       {page === "notices" && <div className="wrap"><section className="section">
-        <div className="sec-head">
-          <h2>{L(`নোটিশ বোর্ড (${fmtYear(curYr, lang)})`, `Notice Board (${fmtYear(curYr, lang)})`)}</h2>
+        <div className="cls-sec-head">
+          <div className="sec-head">
+            <h2>{L(`নোটিশ বোর্ড (${fmtYear(curYr, lang)})`, `Notice Board (${fmtYear(curYr, lang)})`)}</h2>
+          </div>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={goBackPage}>{L("← ফিরে যান", "← Back")}</button>
         </div>
         <NoticesBlock full={true} />
       </section></div>}
@@ -3444,7 +3466,7 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, open
         <div className="wrap">
           <CircularsPublicSection
             circulars={data.circulars || []}
-            onBackHome={() => navTo("home")}
+            onBackHome={goBackPage}
             canManage={canManageLandingMod("circulars")}
             onOpenConsoleCirculars={() => goConsole("mod:circulars")}
             onOpenRecruitmentForm={openRecruitment}
@@ -3464,7 +3486,7 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, open
             allSchoolSubjectNames={collectSchoolCoreSubjects(data)}
             normalizeClassSections={normalizeClassSections}
             normalizeSectionSubjects={normalizeSectionSubjects}
-            onBackHome={() => navTo("home")}
+            onBackHome={goBackPage}
             canManage={canManageLandingMod("homework")}
             onOpenConsoleHomework={() => goConsole("mod:homework")}
           />
@@ -3477,7 +3499,7 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, open
             achievements={data.achievements || []}
             availableYears={yrList}
             activeYear={curYr}
-            onBackHome={() => navTo("home")}
+            onBackHome={goBackPage}
             canManage={canManageLandingMod("achievements")}
             onOpenConsoleAchievements={() => goConsole("mod:achievements")}
           />
@@ -3485,7 +3507,11 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, open
       )}
 
       {page === "teachers" && <div className="wrap"><section className="section">
-        <div className="sec-head"><h2>{L("শিক্ষকবৃন্দ", "Teachers")}</h2></div><TeachersBlock />
+        <div className="cls-sec-head">
+          <div className="sec-head"><h2>{L("শিক্ষকবৃন্দ", "Teachers")}</h2></div>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={goBackPage}>{L("← ফিরে যান", "← Back")}</button>
+        </div>
+        <TeachersBlock />
         <div className="grid3" style={{ marginTop: 16 }}>
           {data.teachers.map(t => (
             <div className="card teacher-grid-card" key={t.id} onClick={() => setPublicTeacherId(t.id)} role="button" tabIndex={0} onKeyDown={e => { if (e.key === "Enter" || e.key === " ") setPublicTeacherId(t.id); }}>
@@ -3509,11 +3535,19 @@ function Landing({ data, user, goConsole, openLogin, logout, openAdmission, open
       </section></div>}
 
       {page === "principal" && <div className="wrap"><section className="section">
-        <div className="sec-head"><h2>{L("প্রধানের বার্তা", "Principal's Message")}</h2></div><PrincipalBlock />
+        <div className="cls-sec-head">
+          <div className="sec-head"><h2>{L("প্রধানের বার্তা", "Principal's Message")}</h2></div>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={goBackPage}>{L("← ফিরে যান", "← Back")}</button>
+        </div>
+        <PrincipalBlock />
       </section></div>}
 
       {page === "contact" && <div className="wrap"><section className="section">
-        <div className="sec-head"><h2>{L("যোগাযোগ", "Contact")}</h2></div><ContactBlock />
+        <div className="cls-sec-head">
+          <div className="sec-head"><h2>{L("যোগাযোগ", "Contact")}</h2></div>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={goBackPage}>{L("← ফিরে যান", "← Back")}</button>
+        </div>
+        <ContactBlock />
       </section></div>}
       </div>
 
@@ -5637,6 +5671,47 @@ function Console({
   const [search, setSearch] = useState("");
   const [studentSheetTab, setStudentSheetTab] = useState("manage");
   const [finFocusTab, setFinFocusTab] = useState("all");
+  const [devDashTab, setDevDashTab] = useState("institutions");
+  const modHistoryRef = useRef([]);
+  const prevModRef = useRef(mod);
+  const poppingModRef = useRef(false);
+  useEffect(() => {
+    const prev = prevModRef.current;
+    if (prev && prev !== mod) {
+      if (poppingModRef.current) {
+        poppingModRef.current = false;
+      } else {
+        const hist = modHistoryRef.current;
+        if (hist[hist.length - 1] !== prev) {
+          hist.push(prev);
+          if (hist.length > 25) hist.shift();
+        }
+      }
+      prevModRef.current = mod;
+    }
+  }, [mod]);
+  const homeModId = isDeveloper ? "developer" : (allowedSet.has("dashboard") ? "dashboard" : (visibleModules[0]?.id || "no-access"));
+  const getModDisplayLabel = mId => {
+    if (mId === "developer") return L("ডেভেলপার ড্যাশবোর্ড", "Developer Dashboard");
+    if (mId === "dashboard") return L("ড্যাশবোর্ড", "Dashboard");
+    const found = MODULES.find(x => x.id === mId);
+    return found ? L(found.label, found.labelEn || found.label) : mId;
+  };
+  const goBackMod = () => {
+    const hist = modHistoryRef.current;
+    while (hist.length > 0) {
+      const target = hist.pop();
+      if (target && target !== mod && (allowedSet.has(target) || (isDeveloper && target === "developer"))) {
+        poppingModRef.current = true;
+        setSearch("");
+        setMod(target);
+        return;
+      }
+    }
+    poppingModRef.current = true;
+    setSearch("");
+    setMod(homeModId);
+  };
   const modOrder = useMemo(() => visibleModules.map(m => m.id), [visibleModules]);
   const sideNavRef = useElasticIndicator(`${mod}|${openAdminGroup}`, { selector: "button.side-sub-btn.on" });
   const stuTabsRef = useElasticIndicator(`${studentSheetTab}|${mod}`);
@@ -9280,6 +9355,40 @@ function Console({
             )}
           </div>
         )}
+        {mod !== homeModId && mod !== "no-access" && (
+          <div className="devx-toolbar" style={{ marginBottom: 12, gap: 8 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+              <button
+                type="button"
+                className="devx-btn is-sm"
+                onClick={goBackMod}
+              >
+                {L("← ফিরে যান", "← Back")}
+              </button>
+              {isDeveloper && mod !== "developer" && (
+                <button
+                  type="button"
+                  className="devx-btn is-sm"
+                  onClick={() => { setSearch(""); setMod("developer"); }}
+                >
+                  {L("ডেভেলপার ড্যাশবোর্ড", "Developer Home")}
+                </button>
+              )}
+              {!isDeveloper && mod !== "dashboard" && allowedSet.has("dashboard") && (
+                <button
+                  type="button"
+                  className="devx-btn is-sm"
+                  onClick={() => { setSearch(""); setMod("dashboard"); }}
+                >
+                  {L("ড্যাশবোর্ড", "Dashboard")}
+                </button>
+              )}
+            </div>
+            <span style={{ fontSize: 12.5, color: "var(--muted, #64748b)", fontWeight: 600 }}>
+              {getModDisplayLabel(mod)}
+            </span>
+          </div>
+        )}
         <div className="main-stage" ref={mainStageRef}>
         {mod === "developer" && isDeveloper && (() => {
           const modMetaCount = id => {
@@ -9317,261 +9426,270 @@ function Console({
             : syncStatus?.configured && !syncStatus?.schemaReady
               ? L("স্কিমা বাকি", "Schema Pending")
               : L("ডাটাবেস সংযুক্ত", "Cloud Connected");
+          const billingModeLabel = siteBillingControl?.finalLock
+            ? L("রিড-অনলি লক চালু", "Read-only lock active")
+            : siteBillingControl?.billingNotice
+              ? L("বিল নোটিশ চালু", "Billing notice active")
+              : L("সম্পূর্ণ চালু", "Full access active");
+          const devTabItems = [
+            { id: "institutions", label: L("প্রতিষ্ঠানসমূহ", "Institutions") },
+            { id: "overview", label: L("একনজরে ও কন্ট্রোল", "Overview & Control") },
+            { id: "accounts", label: L("অ্যাকাউন্ট", "Accounts") },
+            { id: "modules", label: L("সব মডিউল", "All Modules") },
+          ];
 
           return (
-            <div className="dash-simple-wrap">
-              <div className="dev-hero-head">
+            <div className="devx-shell">
+              {/* Clean Executive Header */}
+              <div className="devx-header">
                 <div>
-                  <h2>⚡ DEVELOPER</h2>
-                  <p className="dev-hero-sub">
-                    {S.name} · {fmtYear(curYr, lang)} · {user?.id} · {syncLabel}
+                  <h2 className="devx-title">{L("ওয়েবসাইট মালিক ড্যাশবোর্ড", "Platform Owner Dashboard")}</h2>
+                  <p className="devx-meta">
+                    <span>{S.name}</span>
+                    <span className="devx-meta-sep" aria-hidden="true">·</span>
+                    <span>{fmtYear(curYr, lang)}</span>
+                    <span className="devx-meta-sep" aria-hidden="true">·</span>
+                    <span>{user?.id}</span>
+                    <span className="devx-meta-sep" aria-hidden="true">·</span>
+                    <span>{syncLabel}</span>
                   </p>
                 </div>
-                <div className="dash-simple-head-actions">
-                  {canEditSettings && (
-                    <label className="dash-head-btn" style={{ opacity: headerLogoBusy ? 0.68 : 1 }}>
-                      <span>{headerLogoBusy ? "⏳" : "🏫"}</span>
-                      <span>
-                        {headerLogoBusy
-                          ? L("আপলোড হচ্ছে…", "Uploading…")
-                          : headerLogoSrc
-                            ? L("হেডার লোগো পরিবর্তন", "Change Header Logo")
-                            : L("হেডার লোগো আপলোড", "Upload Header Logo")}
-                      </span>
-                      <input
-                        type="file"
-                        accept="image/png,image/jpeg,image/webp,image/gif,image/*"
-                        disabled={headerLogoBusy}
-                        onChange={handleQuickHeaderLogoUpload}
-                        style={{ display: "none" }}
-                      />
-                    </label>
-                  )}
-                  {canEditSettings && (
-                    <button type="button" className="dash-head-btn" onClick={() => setThemeStudioOpen(true)}>
-                      🎨 {L("হেডার/বডি/ফুটার রঙ", "Customize Colors")}
+                <div className="devx-header-actions">
+                  {devDashTab !== "institutions" && (
+                    <button type="button" className="devx-btn" onClick={() => setDevDashTab("institutions")}>
+                      {L("← প্রতিষ্ঠানসমূহ", "← Institutions")}
                     </button>
                   )}
                   {onForceSync && (
-                    <button type="button" className="dash-head-btn primary" onClick={() => onForceSync()}>
-                      ↻ {L("সিঙ্ক করুন", "Force Sync")}
+                    <button type="button" className="devx-btn is-primary" onClick={() => onForceSync()}>
+                      ↻ {L("সিঙ্ক করুন", "Sync")}
                     </button>
                   )}
-                  {onRefreshFromDb && (
-                    <button type="button" className="dash-head-btn" onClick={() => onRefreshFromDb(true)}>
-                      ⬇ {L("ডেটাবেস রিফ্রেশ", "Refresh DB")}
-                    </button>
-                  )}
-                  <button type="button" className="dash-head-btn primary" onClick={() => setMod("multi-client")}>
-                    🏢 {L("সব প্রতিষ্ঠান ও ব্যাকআপ", "All Institutions")}
-                  </button>
-                  <button type="button" className="dash-head-btn" onClick={downloadBackup}>
-                    💾 {L("ব্যাকআপ", "Backup")}
-                  </button>
-                  <button type="button" className="dash-head-btn" onClick={() => setMod("settings")}>
-                    ⚙ {L("সেটিংস", "Settings")}
-                  </button>
-                  <button type="button" className="dash-head-btn" onClick={goLanding}>
-                    🌐 {L("ওয়েবসাইট", "Public Site")}
+                  <button type="button" className="devx-btn" onClick={goLanding}>
+                    {L("ওয়েবসাইট দেখুন", "View Site")}
                   </button>
                 </div>
               </div>
 
-              <div className={`dev-site-control-card${siteBillingControl?.finalLock ? " is-locked" : siteBillingControl?.billingNotice ? " is-notice" : ""}`}>
-                <div className="dev-section-head" style={{ marginBottom: 4 }}>
-                  <div>
-                    <h3 style={{ margin: 0 }}>
-                      🛡 {L("ওয়েবসাইট ও বিল কন্ট্রোল", "Website & Billing Control")}
-                    </h3>
-                  </div>
-                  <span
-                    className={`pill ${
-                      siteBillingControl?.finalLock
-                        ? "pill-bad"
-                        : siteBillingControl?.billingNotice
-                          ? "pill-warn"
-                          : "pill-ok"
-                    }`}
-                  >
-                    {siteBillingControl?.finalLock
-                      ? L("🔒 রিড-অনলি লক", "🔒 Read-Only Lock")
-                      : siteBillingControl?.billingNotice
-                        ? L("💳 বিল নোটিশ চালু", "💳 Billing Notice ON")
-                        : L("🟢 সম্পূর্ণ চালু", "🟢 Active")}
-                  </span>
-                </div>
-
-                <div className="dev-site-control-grid">
+              {/* Simple 4-Tab Segmented Navigation */}
+              <div className="devx-tabs" role="tablist" aria-label={L("ডেভেলপার মেনু", "Developer sections")}>
+                {devTabItems.map(t => (
                   <button
+                    key={t.id}
                     type="button"
-                    disabled={siteControlBusy}
-                    className={`dev-site-opt-card${!siteBillingControl?.billingNotice && !siteBillingControl?.finalLock ? " on-green" : ""}`}
-                    onClick={() => onUpdateSiteBillingControl && onUpdateSiteBillingControl({ mode: "on" })}
+                    role="tab"
+                    aria-selected={devDashTab === t.id}
+                    className={`devx-tab${devDashTab === t.id ? " is-active" : ""}`}
+                    onClick={() => setDevDashTab(t.id)}
                   >
-                    <div className="dev-site-opt-top">
-                      <span>🟢 {L("সম্পূর্ণ চালু", "Full Access (ON)")}</span>
-                      <span className={`pill ${!siteBillingControl?.billingNotice && !siteBillingControl?.finalLock ? "pill-ok" : "pill-info"}`}>
-                        {!siteBillingControl?.billingNotice && !siteBillingControl?.finalLock ? L("চালু", "ON") : L("চালু করুন", "Restore")}
-                      </span>
-                    </div>
-                  </button>
-
-                  <button
-                    type="button"
-                    disabled={siteControlBusy}
-                    className={`dev-site-opt-card${siteBillingControl?.billingNotice ? " on-amber" : ""}`}
-                    onClick={() => onUpdateSiteBillingControl && onUpdateSiteBillingControl({ billingNotice: !siteBillingControl?.billingNotice })}
-                  >
-                    <div className="dev-site-opt-top">
-                      <span>💳 {L("বিল নোটিশ", "Billing Notice")}</span>
-                      <span className={`pill ${siteBillingControl?.billingNotice ? "pill-warn" : "pill-info"}`}>
-                        {siteBillingControl?.billingNotice ? L("চালু", "ON") : L("বন্ধ", "OFF")}
-                      </span>
-                    </div>
-                  </button>
-
-                  <button
-                    type="button"
-                    disabled={siteControlBusy}
-                    className={`dev-site-opt-card${siteBillingControl?.finalLock ? " on-red" : ""}`}
-                    onClick={() => onUpdateSiteBillingControl && onUpdateSiteBillingControl({ finalLock: !siteBillingControl?.finalLock })}
-                  >
-                    <div className="dev-site-opt-top">
-                      <span>🔒 {L("চূড়ান্ত লক", "Final Lock")}</span>
-                      <span className={`pill ${siteBillingControl?.finalLock ? "pill-bad" : "pill-info"}`}>
-                        {siteBillingControl?.finalLock ? L("লকড", "LOCKED") : L("বন্ধ", "OFF")}
-                      </span>
-                    </div>
-                  </button>
-                </div>
-              </div>
-
-              <div className="dash-color-grid">
-                {devTiles.map(tile => (
-                  <button
-                    key={tile.key}
-                    type="button"
-                    className={`dash-color-card ${tile.tone}`}
-                    onClick={() => setMod(tile.mod)}
-                  >
-                    <div className="dash-color-top">
-                      <span className="dash-color-ic" aria-hidden="true">{tile.icon}</span>
-                      <span className="dash-color-lbl">{tile.label}</span>
-                    </div>
-                    <b className="dash-color-val">{tile.val}</b>
+                    {t.label}
                   </button>
                 ))}
               </div>
 
-              <div className="dev-section-card" style={{ padding: 14 }}>
+              {/* Tab 1: Institutions (Default landing view) */}
+              {devDashTab === "institutions" && (
                 <Suspense fallback={<LazyModuleFallback />}>
                   <MultiClientHub
                     authToken={authToken}
                     user={user}
                     onSwitchSession={onUpdateSession}
+                    onOpenWorkspace={() => setDevDashTab("overview")}
+                    toast={toast}
+                    compactHeader
+                  />
+                </Suspense>
+              )}
+
+              {/* Tab 2: Overview, Billing Control & Quick Actions */}
+              {devDashTab === "overview" && (
+                <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+                  <div className="devx-kpi-grid">
+                    {devTiles.map(tile => (
+                      <button
+                        key={tile.key}
+                        type="button"
+                        className="devx-kpi"
+                        onClick={() => setMod(tile.mod)}
+                      >
+                        <span className="devx-kpi-label">{tile.label}</span>
+                        <b className="devx-kpi-val">{tile.val}</b>
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="devx-panel">
+                    <div className="devx-panel-head">
+                      <div>
+                        <h3 className="devx-panel-title">{L("ওয়েবসাইট ও বিল কন্ট্রোল", "Website & Billing Control")}</h3>
+                        <p className="devx-panel-sub">{L("বর্তমান অবস্থা:", "Current mode:")} <strong>{billingModeLabel}</strong></p>
+                      </div>
+                    </div>
+                    <div className="devx-mode-seg">
+                      <button
+                        type="button"
+                        disabled={siteControlBusy}
+                        className={`devx-mode-btn${!siteBillingControl?.billingNotice && !siteBillingControl?.finalLock ? " is-green" : ""}`}
+                        onClick={() => onUpdateSiteBillingControl && onUpdateSiteBillingControl({ mode: "on" })}
+                      >
+                        <strong>{L("সম্পূর্ণ চালু", "Full Access")}</strong>
+                        <span>{L("সবাই স্বাভাবিকভাবে কাজ করতে পারবে", "All users can edit normally")}</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={siteControlBusy}
+                        className={`devx-mode-btn${siteBillingControl?.billingNotice ? " is-amber" : ""}`}
+                        onClick={() => onUpdateSiteBillingControl && onUpdateSiteBillingControl({ billingNotice: !siteBillingControl?.billingNotice })}
+                      >
+                        <strong>{L("বিল নোটিশ", "Billing Notice")}</strong>
+                        <span>{siteBillingControl?.billingNotice ? L("এখন চালু আছে — বন্ধ করতে ক্লিক করুন", "Currently ON — click to turn off") : L("উপরে বিল পরিশোধের সতর্কবার্তা দেখান", "Show billing reminder banner")}</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={siteControlBusy}
+                        className={`devx-mode-btn${siteBillingControl?.finalLock ? " is-red" : ""}`}
+                        onClick={() => onUpdateSiteBillingControl && onUpdateSiteBillingControl({ finalLock: !siteBillingControl?.finalLock })}
+                      >
+                        <strong>{L("চূড়ান্ত লক", "Read-Only Lock")}</strong>
+                        <span>{siteBillingControl?.finalLock ? L("লক চালু — আনলক করতে ক্লিক করুন", "Locked — click to unlock") : L("ডেভেলপার ছাড়া অন্যদের এডিট বন্ধ করুন", "Lock edits for non-developers")}</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="devx-panel">
+                    <div className="devx-panel-head">
+                      <div>
+                        <h3 className="devx-panel-title">{L("দ্রুত কাজ ও ব্যাকআপ", "Quick Actions & Backup")}</h3>
+                        <p className="devx-panel-sub">{L("সকল প্রয়োজনীয় সিস্টেম টুল এক জায়গায়", "Common system and backup tools")}</p>
+                      </div>
+                    </div>
+                    <div className="devx-quick-grid">
+                      {canEditSettings && (
+                        <label className="devx-quick-btn" style={{ opacity: headerLogoBusy ? 0.65 : 1 }}>
+                          <span>
+                            {headerLogoBusy
+                              ? L("আপলোড হচ্ছে…", "Uploading…")
+                              : headerLogoSrc
+                                ? L("হেডার লোগো পরিবর্তন", "Change Header Logo")
+                                : L("হেডার লোগো আপলোড", "Upload Header Logo")}
+                          </span>
+                          <span aria-hidden="true">→</span>
+                          <input
+                            type="file"
+                            accept="image/png,image/jpeg,image/webp,image/gif,image/*"
+                            disabled={headerLogoBusy}
+                            onChange={handleQuickHeaderLogoUpload}
+                            style={{ display: "none" }}
+                          />
+                        </label>
+                      )}
+                      {canEditSettings && (
+                        <button type="button" className="devx-quick-btn" onClick={() => setThemeStudioOpen(true)}>
+                          <span>{L("হেডার ও বডি রঙ", "Theme Colors")}</span>
+                          <span aria-hidden="true">→</span>
+                        </button>
+                      )}
+                      {onRefreshFromDb && (
+                        <button type="button" className="devx-quick-btn" onClick={() => onRefreshFromDb(true)}>
+                          <span>{L("ডেটাবেস রিফ্রেশ", "Refresh DB")}</span>
+                          <span aria-hidden="true">→</span>
+                        </button>
+                      )}
+                      <button type="button" className="devx-quick-btn" onClick={() => setMod("staff-ids")}>
+                        <span>{L("অ্যাডমিন ও স্টাফ আইডি", "Admin & Staff IDs")}</span>
+                        <span aria-hidden="true">→</span>
+                      </button>
+                      <button type="button" className="devx-quick-btn" onClick={() => { setAuditInitialTab("recycle"); setMod("audit-logs"); }}>
+                        <span>{L("রিসাইকেল বিন ও লগ", "Recycle Bin & Logs")} ({fmtNum(pendingAuditCount, lang)})</span>
+                        <span aria-hidden="true">→</span>
+                      </button>
+                      <button type="button" className="devx-quick-btn" onClick={downloadBackup}>
+                        <span>{L("ব্যাকআপ ডাউনলোড (JSON)", "Download Backup")}</span>
+                        <span aria-hidden="true">↓</span>
+                      </button>
+                      <label className="devx-quick-btn">
+                        <span>{L("ব্যাকআপ রিস্টোর (JSON)", "Restore Backup")}</span>
+                        <span aria-hidden="true">↑</span>
+                        <input type="file" accept="application/json" style={{ display: "none" }} onChange={importBackup} />
+                      </label>
+                      <button type="button" className="devx-quick-btn" onClick={() => setMod("settings")}>
+                        <span>{L("সিস্টেম সেটিংস", "Settings")}</span>
+                        <span aria-hidden="true">→</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Tab 3: Accounts & Credentials */}
+              {devDashTab === "accounts" && (
+                <Suspense fallback={<LazyModuleFallback />}>
+                  <DeveloperAccountsHub
+                    authToken={authToken}
+                    user={user}
+                    data={data}
+                    setData={setData}
+                    onSaveSettings={onSaveSettings}
+                    staffAccounts={staffAccounts}
+                    onStaffAccountsChange={onStaffAccountsChange}
+                    onUpdateSession={onUpdateSession}
+                    onOpenModule={nextMod => { setMod(nextMod); setSearch(""); }}
+                    onEditStudentRecord={stu => {
+                      setEditStudent(stu);
+                      setShowStudentForm(true);
+                      setMod("students");
+                    }}
+                    onPhoto={onPhoto}
+                    photoErr={photoErr}
                     toast={toast}
                   />
                 </Suspense>
-              </div>
+              )}
 
-              <Suspense fallback={<LazyModuleFallback />}>
-                <DeveloperAccountsHub
-                  authToken={authToken}
-                  user={user}
-                  data={data}
-                  setData={setData}
-                  onSaveSettings={onSaveSettings}
-                  staffAccounts={staffAccounts}
-                  onStaffAccountsChange={onStaffAccountsChange}
-                  onUpdateSession={onUpdateSession}
-                  onOpenModule={nextMod => { setMod(nextMod); setSearch(""); }}
-                  onEditStudentRecord={stu => {
-                    setEditStudent(stu);
-                    setShowStudentForm(true);
-                    setMod("students");
-                  }}
-                  onPhoto={onPhoto}
-                  photoErr={photoErr}
-                  toast={toast}
-                />
-              </Suspense>
+              {/* Tab 4: Clean Module Launcher */}
+              {devDashTab === "modules" && (
+                <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+                  <div className="devx-panel">
+                    <div className="devx-panel-head">
+                      <h3 className="devx-panel-title">{L("একাডেমিক কার্যক্রম", "Academic Activities")}</h3>
+                      <span className="devx-panel-sub">{fmtNum(academicModules.length, lang)} {L("টি মডিউল", "modules")}</span>
+                    </div>
+                    <div className="devx-mod-grid">
+                      {academicModules.map(m => (
+                        <button
+                          key={m.id}
+                          type="button"
+                          className="devx-mod-item"
+                          onClick={() => { setMod(m.id); setSearch(""); }}
+                        >
+                          <span className="devx-mod-name">{L(m.label, m.labelEn || m.label)}</span>
+                          <span className="devx-mod-sub">{modMetaCount(m.id)}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
 
-              <div className="dev-section-card">
-                <div className="dev-section-head">
-                  <h3>🎓 {L("একাডেমিক", "Academic")}</h3>
-                  <span className="pill pill-info">{fmtNum(academicModules.length, lang)} {L("টি মডিউল", "modules")}</span>
+                  <div className="devx-panel">
+                    <div className="devx-panel-head">
+                      <h3 className="devx-panel-title">{L("অফিস ও সিস্টেম", "Office & System")}</h3>
+                      <span className="devx-panel-sub">{fmtNum(officeModules.length, lang)} {L("টি মডিউল", "modules")}</span>
+                    </div>
+                    <div className="devx-mod-grid">
+                      {officeModules.map(m => (
+                        <button
+                          key={m.id}
+                          type="button"
+                          className="devx-mod-item"
+                          onClick={() => { if (m.id === "financial-accounts") setFinFocusTab("all"); setMod(m.id); setSearch(""); }}
+                        >
+                          <span className="devx-mod-name">{L(m.label, m.labelEn || m.label)}</span>
+                          <span className="devx-mod-sub">{modMetaCount(m.id)}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                 </div>
-                <div className="dev-mod-grid">
-                  {academicModules.map(m => (
-                    <button
-                      key={m.id}
-                      type="button"
-                      className="dev-mod-card"
-                      onClick={() => { setMod(m.id); setSearch(""); }}
-                    >
-                      <span className="dev-mod-ic" aria-hidden="true">{m.icon}</span>
-                      <span className="dev-mod-meta">
-                        <span className="dev-mod-name">{L(m.label, m.labelEn || m.label)}</span>
-                        <span className="dev-mod-count">{modMetaCount(m.id)}</span>
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="dev-section-card">
-                <div className="dev-section-head">
-                  <h3>🏢 {L("অফিস ও সিস্টেম", "Office & System")}</h3>
-                  <span className="pill pill-ok">{fmtNum(officeModules.length, lang)} {L("টি মডিউল", "modules")}</span>
-                </div>
-                <div className="dev-mod-grid">
-                  {officeModules.map(m => (
-                    <button
-                      key={m.id}
-                      type="button"
-                      className="dev-mod-card"
-                      onClick={() => { if (m.id === "financial-accounts") setFinFocusTab("all"); setMod(m.id); setSearch(""); }}
-                    >
-                      <span className="dev-mod-ic" aria-hidden="true">{m.icon}</span>
-                      <span className="dev-mod-meta">
-                        <span className="dev-mod-name">{L(m.label, m.labelEn || m.label)}</span>
-                        <span className="dev-mod-count">{modMetaCount(m.id)}</span>
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="dev-section-card">
-                <div className="dev-section-head">
-                  <h3>🛠 {L("সিস্টেম ও ব্যাকআপ", "System & Backup")}</h3>
-                  <span className="pill pill-info">{fmtYear(curYr, lang)}</span>
-                </div>
-                <div className="dev-tools-grid">
-                  <button type="button" className="btn btn-brand" onClick={() => setMod("staff-ids")}>
-                    🪪 {L("অ্যাডমিন ও স্টাফ আইডি কন্ট্রোল", "Manage Admin & Staff IDs")}
-                  </button>
-                  <button type="button" className="btn btn-ghost" onClick={() => { setAuditInitialTab("recycle"); setMod("audit-logs"); }}>
-                    ♻️ {L("রিসাইকেল বিন ও এডিট লগ", "Recycle Bin & Logs")} ({fmtNum(pendingAuditCount, lang)})
-                  </button>
-                  <button type="button" className="btn btn-ghost" onClick={() => { setFinFocusTab("all"); setMod("financial-accounts"); }}>
-                    💹 {L("আর্থিক হিসাব ও লেজার", "Financial Accounts Ledger")}
-                  </button>
-                  <button type="button" className="btn btn-ghost" onClick={() => setMod("student-costs")}>
-                    🧮 {L("শিক্ষার্থীর বার্ষিক খরচ", "Student Annual Costs")}
-                  </button>
-                  <button type="button" className="btn btn-ghost" onClick={downloadBackup}>
-                    💾 {L("সম্পূর্ণ ব্যাকআপ ডাউনলোড (JSON)", "Download Backup (JSON)")}
-                  </button>
-                  <label className="btn btn-ghost" style={{ margin: 0, textAlign: "center", cursor: "pointer" }}>
-                    📤 {L("ব্যাকআপ রিস্টোর (JSON)", "Restore Backup (JSON)")}
-                    <input type="file" accept="application/json" style={{ display: "none" }} onChange={importBackup} />
-                  </label>
-                  <button type="button" className="btn btn-ghost" onClick={() => setMod("settings")}>
-                    ⚙ {L("ওয়েবসাইট ও সিস্টেম সেটিংস", "Website & System Settings")}
-                  </button>
-                </div>
-              </div>
+              )}
             </div>
           );
         })()}
@@ -14034,6 +14152,8 @@ function Console({
               authToken={authToken}
               user={user}
               onSwitchSession={onUpdateSession}
+              onOpenWorkspace={() => { setDevDashTab("overview"); setMod(isDeveloper ? "developer" : "dashboard"); }}
+              onBack={isDeveloper ? () => { setSearch(""); setMod("developer"); } : undefined}
               toast={toast}
             />
           </Suspense>

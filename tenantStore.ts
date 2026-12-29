@@ -625,6 +625,67 @@ export async function deleteTenantStorage(tenantId: string): Promise<void> {
   }
 }
 
+export async function renameTenantStorage(
+  oldIdRaw: string,
+  newIdRaw: string,
+  newName: string
+): Promise<boolean> {
+  const oldId = String(oldIdRaw || "").trim().toLowerCase();
+  const newId = String(newIdRaw || "").trim().toLowerCase();
+  if (!isValidCustomTenantId(oldId) || !isValidCustomTenantId(newId) || oldId === newId) {
+    return false;
+  }
+
+  const kinds: Array<"data" | "staff" | "student_auth" | "live_chat" | "audit"> = [
+    "data",
+    "staff",
+    "student_auth",
+    "live_chat",
+    "audit",
+  ];
+  const client = getSupabaseClient();
+  const supabaseEnabled = Boolean(getSupabaseConfig().configured && client);
+
+  const loaded = new Map<string, { exists: boolean; value: unknown }>();
+  for (const kind of kinds) {
+    const sentinel = Symbol("missing");
+    const val = await readTenantRow<unknown>(oldId, kind, sentinel, true, client);
+    if (val !== sentinel) {
+      loaded.set(kind, { exists: true, value: val });
+    } else {
+      loaded.set(kind, { exists: false, value: null });
+    }
+  }
+
+  // Write all existing kinds under the new ID first before removing old ID
+  for (const kind of kinds) {
+    const entry = loaded.get(kind);
+    if (!entry || !entry.exists) continue;
+    let payload = entry.value;
+    if (kind === "data" && payload && typeof payload === "object" && !Array.isArray(payload)) {
+      const rec = { ...(payload as Record<string, unknown>) };
+      const settingsObj = rec.settings && typeof rec.settings === "object" && !Array.isArray(rec.settings)
+        ? { ...(rec.settings as Record<string, unknown>) }
+        : {};
+      settingsObj.institutionId = newId;
+      rec.settings = settingsObj;
+      rec._updatedAt = new Date().toISOString();
+      payload = rec;
+    }
+    const ok = await writeTenantRow(newId, newName, kind, payload, client);
+    if (supabaseEnabled && !ok) {
+      // Abort before touching old data to avoid any data loss
+      await deleteTenantStorage(newId);
+      return false;
+    }
+  }
+
+  invalidateTenantDataCache(oldId);
+  invalidateTenantDataCache(newId);
+  await deleteTenantStorage(oldId);
+  return true;
+}
+
 /* ---------------- Merge Incremental Sync Changes Safely ---------------- */
 
 function mergeArrayById(
