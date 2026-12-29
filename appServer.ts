@@ -75,6 +75,15 @@ import {
   sanitizeAuditLogs,
   loadAuditLogsFromSupabase,
   saveAuditLogsToSupabase,
+  type LiveChatConfig,
+  type LiveChatMessage,
+  type LiveChatThread,
+  type LiveChatStore,
+  DEFAULT_LIVE_CHAT_CONFIG,
+  sanitizeLiveChatConfig,
+  sanitizeLiveChatStore,
+  loadLiveChatStoreFromSupabase,
+  saveLiveChatStoreToSupabase,
   type StudentAuthEntry,
   type StudentFeePaymentEntry,
   type RecruitmentEducationItem,
@@ -122,6 +131,7 @@ const ALL_MODULES = [
   "student-costs",
   "financial-accounts",
   "office-docs",
+  "live-chat",
   "audit-logs",
   "settings",
 ];
@@ -245,6 +255,7 @@ const CREDENTIAL_VAULT_FILE = path.join(AUTH_DATA_DIR, "credential-vault.json");
 const SITE_BILLING_CONTROL_FILE = path.join(AUTH_DATA_DIR, "site-billing-control.json");
 const AUDIT_LOGS_FILE = path.join(AUTH_DATA_DIR, "audit-logs.json");
 const STAFF_ARCHIVE_FILE = path.join(AUTH_DATA_DIR, "staff-recycle-archive.json");
+const LIVE_CHAT_FILE = path.join(AUTH_DATA_DIR, "live-chat.json");
 
 interface ClaimedMaster {
   email: string;
@@ -7560,6 +7571,411 @@ export function createApiApp(): express.Express {
       return res.json({ ok: true, logs: nextLogs });
     }
   );
+
+  /* ---------------- Free Two-Way Live Chat + WhatsApp API ---------------- */
+
+  let liveChatCache: { data: LiveChatStore; at: number } | null = null;
+  let liveChatMutationChain: Promise<unknown> = Promise.resolve();
+  const LIVE_CHAT_CACHE_TTL_MS = 8000;
+  const liveChatRateBuckets = new Map<string, { count: number; resetAt: number }>();
+
+  function isLiveChatRateLimited(key: string, maxHits: number, windowMs: number): boolean {
+    const now = Date.now();
+    if (liveChatRateBuckets.size > 1000) {
+      for (const [k, v] of liveChatRateBuckets.entries()) {
+        if (v.resetAt <= now) liveChatRateBuckets.delete(k);
+      }
+    }
+    const existing = liveChatRateBuckets.get(key);
+    if (!existing || existing.resetAt <= now) {
+      liveChatRateBuckets.set(key, { count: 1, resetAt: now + windowMs });
+      return false;
+    }
+    if (existing.count >= maxHits) return true;
+    existing.count += 1;
+    return false;
+  }
+
+  function getClientIpKey(req: Request): string {
+    const fwd = String(req.headers["x-forwarded-for"] || "").split(",")[0].trim();
+    return fwd || String(req.socket?.remoteAddress || "anon");
+  }
+
+  function stripVisitorToken(thread: LiveChatThread): Omit<LiveChatThread, "visitorToken"> {
+    const { visitorToken: _secret, ...publicThread } = thread;
+    return publicThread;
+  }
+
+  function verifyVisitorToken(expected: string, provided: string): boolean {
+    const a = Buffer.from(String(expected || ""), "utf8");
+    const b = Buffer.from(String(provided || ""), "utf8");
+    if (!a.length || a.length !== b.length) return false;
+    try {
+      return crypto.timingSafeEqual(a, b);
+    } catch {
+      return false;
+    }
+  }
+
+  async function resolveLiveChatStore(bypassCache = false): Promise<LiveChatStore> {
+    if (!bypassCache && liveChatCache && Date.now() - liveChatCache.at < LIVE_CHAT_CACHE_TTL_MS) {
+      return liveChatCache.data;
+    }
+    if (getSupabaseConfig().configured) {
+      const dbStore = await loadLiveChatStoreFromSupabase();
+      if (dbStore) {
+        liveChatCache = { data: dbStore, at: Date.now() };
+        try {
+          writeJsonFile(LIVE_CHAT_FILE, dbStore);
+        } catch {
+          // ignore read-only FS
+        }
+        return dbStore;
+      }
+    }
+    const localRaw = readJsonFile<Partial<LiveChatStore>>(LIVE_CHAT_FILE, {});
+    const clean = sanitizeLiveChatStore(localRaw);
+    liveChatCache = { data: clean, at: Date.now() };
+    return clean;
+  }
+
+  async function persistLiveChatStore(store: LiveChatStore): Promise<LiveChatStore> {
+    const clean = sanitizeLiveChatStore(store);
+    clean.updatedAt = new Date().toISOString();
+    liveChatCache = { data: clean, at: Date.now() };
+    try {
+      writeJsonFile(LIVE_CHAT_FILE, clean);
+    } catch {
+      // ignore read-only FS
+    }
+    if (getSupabaseConfig().configured) {
+      await saveLiveChatStoreToSupabase(clean);
+    }
+    return clean;
+  }
+
+  function queueLiveChatMutation<T>(fn: () => Promise<T>): Promise<T> {
+    const run = liveChatMutationChain.then(fn, fn);
+    liveChatMutationChain = run.catch(() => {});
+    return run;
+  }
+
+  function isLiveChatAdminUser(u: TokenPayload | undefined): boolean {
+    if (!u || u.role === "student") return false;
+    if (u.isMasterAdmin || u.isSuper || u.role === "developer" || u.role === "master") return true;
+    const mods = Array.isArray(u.allowedModules) ? u.allowedModules : [];
+    const mp = u.modulePermissions && typeof u.modulePermissions === "object" ? u.modulePermissions : null;
+    if (mp && (mp["live-chat"] || mp["notices"] || mp["admissions"] || mp["office-docs"])) {
+      return true;
+    }
+    return (
+      mods.includes("live-chat") ||
+      mods.includes("notices") ||
+      mods.includes("admissions") ||
+      mods.includes("office-docs")
+    );
+  }
+
+  function isLiveChatMasterOrDev(u: TokenPayload | undefined): boolean {
+    return Boolean(u && (u.isMasterAdmin || u.isSuper || u.role === "developer" || u.role === "master"));
+  }
+
+  // Public config for homepage floating widget
+  app.get("/api/live-chat/config", async (_req: Request, res: Response) => {
+    try {
+      const store = await resolveLiveChatStore();
+      return res.json({ ok: true, config: store.config });
+    } catch {
+      return res.json({ ok: true, config: DEFAULT_LIVE_CHAT_CONFIG });
+    }
+  });
+
+  // Start a new visitor thread (returns visitorToken ONCE)
+  app.post("/api/live-chat/threads", async (req: Request, res: Response) => {
+    const ip = getClientIpKey(req);
+    if (isLiveChatRateLimited(`lc-create:${ip}`, 10, 10 * 60 * 1000)) {
+      return res.status(429).json({
+        ok: false,
+        message: "অনেকগুলো মেসেজ পাঠানো হয়েছে। কিছুক্ষণ পর আবার চেষ্টা করুন।",
+      });
+    }
+    const body = (req.body && typeof req.body === "object" ? req.body : {}) as Record<string, unknown>;
+    const name = String(body.name ?? "").trim().slice(0, 80);
+    const phone = String(body.phone ?? "").trim().slice(0, 25);
+    const message = String(body.message ?? "").replace(/\r\n/g, "\n").trim().slice(0, 1000);
+    if (!name || !message) {
+      return res.status(400).json({
+        ok: false,
+        message: "অনুগ্রহ করে আপনার নাম এবং মেসেজ লিখুন।",
+      });
+    }
+    try {
+      const result = await queueLiveChatMutation(async () => {
+        const store = await resolveLiveChatStore(true);
+        if (store.config.enabled === false) {
+          return { disabled: true as const };
+        }
+        const now = new Date().toISOString();
+        const threadId = "lc_" + crypto.randomBytes(10).toString("hex");
+        const visitorToken = crypto.randomBytes(24).toString("hex");
+        const firstMsg: LiveChatMessage = {
+          id: "msg_" + crypto.randomBytes(8).toString("hex"),
+          sender: "visitor",
+          senderName: name,
+          text: message,
+          createdAt: now,
+        };
+        const thread: LiveChatThread = {
+          id: threadId,
+          name,
+          phone,
+          visitorToken,
+          unreadAdmin: 1,
+          unreadVisitor: 0,
+          createdAt: now,
+          updatedAt: now,
+          messages: [firstMsg],
+        };
+        const nextStore: LiveChatStore = {
+          ...store,
+          threads: [thread, ...store.threads].slice(0, 150),
+          updatedAt: now,
+        };
+        await persistLiveChatStore(nextStore);
+        return { disabled: false as const, threadId, visitorToken, thread };
+      });
+      if (result.disabled) {
+        return res.status(403).json({ ok: false, message: "লাইভ চ্যাট বর্তমানে বন্ধ রয়েছে।" });
+      }
+      return res.status(201).json({
+        ok: true,
+        threadId: result.threadId,
+        visitorToken: result.visitorToken,
+        thread: stripVisitorToken(result.thread),
+      });
+    } catch {
+      return res.status(500).json({ ok: false, message: "মেসেজ সংরক্ষণ করা যায়নি।" });
+    }
+  });
+
+  // Visitor polls own thread (requires x-visitor-token)
+  app.get("/api/live-chat/threads/:id", async (req: Request, res: Response) => {
+    const threadId = String(req.params.id || "").trim();
+    const token = String(req.headers["x-visitor-token"] || "").trim();
+    if (!threadId || !token) {
+      return res.status(403).json({ ok: false, message: "অননুমোদিত অনুরোধ।" });
+    }
+    const markSeen = req.query.seen === "1";
+    try {
+      const store = await resolveLiveChatStore();
+      const idx = store.threads.findIndex((t) => t.id === threadId);
+      if (idx === -1) {
+        return res.status(404).json({ ok: false, message: "চ্যাটটি পাওয়া যায়নি।" });
+      }
+      const target = store.threads[idx];
+      if (!verifyVisitorToken(target.visitorToken, token)) {
+        return res.status(403).json({ ok: false, message: "টোকেন সঠিক নয়।" });
+      }
+      if (markSeen && target.unreadVisitor > 0) {
+        const updated = await queueLiveChatMutation(async () => {
+          const fresh = await resolveLiveChatStore(true);
+          const fIdx = fresh.threads.findIndex((t) => t.id === threadId);
+          if (fIdx === -1) return null;
+          if (!verifyVisitorToken(fresh.threads[fIdx].visitorToken, token)) return null;
+          const nextThread: LiveChatThread = { ...fresh.threads[fIdx], unreadVisitor: 0 };
+          const nextThreads = fresh.threads.slice();
+          nextThreads[fIdx] = nextThread;
+          await persistLiveChatStore({ ...fresh, threads: nextThreads });
+          return nextThread;
+        });
+        if (updated) {
+          return res.json({ ok: true, thread: stripVisitorToken(updated) });
+        }
+      }
+      return res.json({ ok: true, thread: stripVisitorToken(target) });
+    } catch {
+      return res.status(500).json({ ok: false, message: "চ্যাট লোড করা যায়নি।" });
+    }
+  });
+
+  // Visitor sends follow-up message (requires x-visitor-token)
+  app.post("/api/live-chat/threads/:id/messages", async (req: Request, res: Response) => {
+    const threadId = String(req.params.id || "").trim();
+    const token = String(req.headers["x-visitor-token"] || "").trim();
+    if (!threadId || !token) {
+      return res.status(403).json({ ok: false, message: "অননুমোদিত অনুরোধ।" });
+    }
+    if (isLiveChatRateLimited(`lc-msg:${threadId}`, 25, 60 * 1000)) {
+      return res.status(429).json({ ok: false, message: "অল্প সময় অপেক্ষা করে আবার মেসেজ দিন।" });
+    }
+    const body = (req.body && typeof req.body === "object" ? req.body : {}) as Record<string, unknown>;
+    const text = String(body.text ?? "").replace(/\r\n/g, "\n").trim().slice(0, 1000);
+    if (!text) {
+      return res.status(400).json({ ok: false, message: "মেসেজ খালি হতে পারবে না।" });
+    }
+    try {
+      const outcome = await queueLiveChatMutation(async () => {
+        const store = await resolveLiveChatStore(true);
+        const idx = store.threads.findIndex((t) => t.id === threadId);
+        if (idx === -1) return { status: 404 as const };
+        const existing = store.threads[idx];
+        if (!verifyVisitorToken(existing.visitorToken, token)) {
+          return { status: 403 as const };
+        }
+        const now = new Date().toISOString();
+        const msg: LiveChatMessage = {
+          id: "msg_" + crypto.randomBytes(8).toString("hex"),
+          sender: "visitor",
+          senderName: existing.name,
+          text,
+          createdAt: now,
+        };
+        const updatedThread: LiveChatThread = {
+          ...existing,
+          unreadAdmin: Math.min(999, (existing.unreadAdmin || 0) + 1),
+          updatedAt: now,
+          messages: [...existing.messages, msg].slice(-100),
+        };
+        const others = store.threads.filter((t) => t.id !== threadId);
+        await persistLiveChatStore({
+          ...store,
+          threads: [updatedThread, ...others].slice(0, 150),
+          updatedAt: now,
+        });
+        return { status: 200 as const, thread: updatedThread };
+      });
+      if (outcome.status === 404) return res.status(404).json({ ok: false, message: "চ্যাটটি পাওয়া যায়নি।" });
+      if (outcome.status === 403) return res.status(403).json({ ok: false, message: "টোকেন সঠিক নয়।" });
+      return res.json({ ok: true, thread: stripVisitorToken(outcome.thread) });
+    } catch {
+      return res.status(500).json({ ok: false, message: "মেসেজ পাঠানো যায়নি।" });
+    }
+  });
+
+  // Admin: list all threads (visitorToken stripped)
+  app.get("/api/live-chat/admin/threads", requireAuth, async (req: AuthedRequest, res: Response) => {
+    if (!isLiveChatAdminUser(req.authUser)) {
+      return res.status(403).json({ ok: false, message: "লাইভ চ্যাট ইনবক্স দেখার অনুমতি নেই।" });
+    }
+    try {
+      const store = await resolveLiveChatStore();
+      const sorted = store.threads
+        .slice()
+        .sort((a, b) => (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0))
+        .map(stripVisitorToken);
+      const totalUnread = sorted.reduce((acc, t) => acc + Number(t.unreadAdmin || 0), 0);
+      return res.json({ ok: true, threads: sorted, totalUnread, config: store.config });
+    } catch {
+      return res.status(500).json({ ok: false, message: "চ্যাট তালিকা লোড করা যায়নি।" });
+    }
+  });
+
+  // Admin: mark thread as read
+  app.post("/api/live-chat/admin/threads/:id/read", requireAuth, async (req: AuthedRequest, res: Response) => {
+    if (!isLiveChatAdminUser(req.authUser)) {
+      return res.status(403).json({ ok: false, message: "অনুমতি নেই।" });
+    }
+    const threadId = String(req.params.id || "").trim();
+    try {
+      await queueLiveChatMutation(async () => {
+        const store = await resolveLiveChatStore(true);
+        const idx = store.threads.findIndex((t) => t.id === threadId);
+        if (idx === -1) return;
+        const nextThreads = store.threads.slice();
+        nextThreads[idx] = { ...nextThreads[idx], unreadAdmin: 0 };
+        await persistLiveChatStore({ ...store, threads: nextThreads });
+      });
+      return res.json({ ok: true });
+    } catch {
+      return res.status(500).json({ ok: false, message: "আপডেট করা যায়নি।" });
+    }
+  });
+
+  // Admin: send reply to visitor thread
+  app.post("/api/live-chat/admin/threads/:id/reply", requireAuth, async (req: AuthedRequest, res: Response) => {
+    if (!isLiveChatAdminUser(req.authUser)) {
+      return res.status(403).json({ ok: false, message: "উত্তর দেওয়ার অনুমতি নেই।" });
+    }
+    const threadId = String(req.params.id || "").trim();
+    const body = (req.body && typeof req.body === "object" ? req.body : {}) as Record<string, unknown>;
+    const text = String(body.text ?? "").replace(/\r\n/g, "\n").trim().slice(0, 1000);
+    if (!threadId || !text) {
+      return res.status(400).json({ ok: false, message: "অনুগ্রহ করে একটি উত্তর লিখুন।" });
+    }
+    const senderName = String(req.authUser?.name || req.authUser?.designation || "স্কুল কর্তৃপক্ষ").trim().slice(0, 80);
+    try {
+      const updated = await queueLiveChatMutation(async () => {
+        const store = await resolveLiveChatStore(true);
+        const idx = store.threads.findIndex((t) => t.id === threadId);
+        if (idx === -1) return null;
+        const existing = store.threads[idx];
+        const now = new Date().toISOString();
+        const replyMsg: LiveChatMessage = {
+          id: "msg_" + crypto.randomBytes(8).toString("hex"),
+          sender: "admin",
+          senderName,
+          text,
+          createdAt: now,
+        };
+        const nextThread: LiveChatThread = {
+          ...existing,
+          unreadAdmin: 0,
+          unreadVisitor: Math.min(999, (existing.unreadVisitor || 0) + 1),
+          updatedAt: now,
+          messages: [...existing.messages, replyMsg].slice(-100),
+        };
+        const others = store.threads.filter((t) => t.id !== threadId);
+        await persistLiveChatStore({
+          ...store,
+          threads: [nextThread, ...others].slice(0, 150),
+          updatedAt: now,
+        });
+        return nextThread;
+      });
+      if (!updated) return res.status(404).json({ ok: false, message: "চ্যাটটি পাওয়া যায়নি।" });
+      return res.json({ ok: true, thread: stripVisitorToken(updated) });
+    } catch {
+      return res.status(500).json({ ok: false, message: "রিপ্লাই পাঠানো যায়নি।" });
+    }
+  });
+
+  // Admin (Master/Developer only): delete thread
+  app.delete("/api/live-chat/admin/threads/:id", requireAuth, async (req: AuthedRequest, res: Response) => {
+    if (!isLiveChatMasterOrDev(req.authUser)) {
+      return res.status(403).json({ ok: false, message: "শুধুমাত্র মাস্টার অ্যাডমিন বা ডেভেলপার চ্যাট মুছতে পারবেন।" });
+    }
+    const threadId = String(req.params.id || "").trim();
+    try {
+      await queueLiveChatMutation(async () => {
+        const store = await resolveLiveChatStore(true);
+        const nextThreads = store.threads.filter((t) => t.id !== threadId);
+        if (nextThreads.length === store.threads.length) return;
+        await persistLiveChatStore({ ...store, threads: nextThreads });
+      });
+      return res.json({ ok: true });
+    } catch {
+      return res.status(500).json({ ok: false, message: "চ্যাট মুছে ফেলা যায়নি।" });
+    }
+  });
+
+  // Admin (Master/Developer only): update WhatsApp / widget settings
+  app.put("/api/live-chat/admin/config", requireAuth, async (req: AuthedRequest, res: Response) => {
+    if (!isLiveChatMasterOrDev(req.authUser)) {
+      return res.status(403).json({ ok: false, message: "শুধুমাত্র মাস্টার অ্যাডমিন বা ডেভেলপার সেটিংস পরিবর্তন করতে পারবেন।" });
+    }
+    const body = (req.body && typeof req.body === "object" ? req.body : {}) as Record<string, unknown>;
+    try {
+      const nextConfig: LiveChatConfig = await queueLiveChatMutation(async () => {
+        const store = await resolveLiveChatStore(true);
+        const cleanCfg = sanitizeLiveChatConfig(body, store.config);
+        await persistLiveChatStore({ ...store, config: cleanCfg });
+        return cleanCfg;
+      });
+      return res.json({ ok: true, config: nextConfig });
+    } catch {
+      return res.status(500).json({ ok: false, message: "সেটিংস সংরক্ষণ করা যায়নি।" });
+    }
+  });
 
   app.get("/api/school/events", (_req: Request, res: Response) => {
     if (process.env.VERCEL) {

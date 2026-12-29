@@ -5707,6 +5707,209 @@ export async function saveAuditLogsToSupabase(
   }
 }
 
+/* ---------------- Live Chat + WhatsApp Store (office_docs row) ---------------- */
+
+export interface LiveChatConfig {
+  enabled: boolean;
+  whatsappNumber: string;
+  welcomeMsgBn: string;
+  welcomeMsgEn: string;
+}
+
+export interface LiveChatMessage {
+  id: string;
+  sender: "visitor" | "admin";
+  senderName: string;
+  text: string;
+  createdAt: string;
+}
+
+export interface LiveChatThread {
+  id: string;
+  name: string;
+  phone: string;
+  visitorToken: string;
+  unreadAdmin: number;
+  unreadVisitor: number;
+  createdAt: string;
+  updatedAt: string;
+  messages: LiveChatMessage[];
+}
+
+export interface LiveChatStore {
+  config: LiveChatConfig;
+  threads: LiveChatThread[];
+  updatedAt: string;
+}
+
+export const DEFAULT_LIVE_CHAT_CONFIG: LiveChatConfig = {
+  enabled: true,
+  whatsappNumber: "",
+  welcomeMsgBn: "আসসালামু আলাইকুম! আমাদের স্কুল সম্পর্কে যেকোনো প্রশ্ন এখানে লিখুন—আমরা দ্রুত উত্তর দেব।",
+  welcomeMsgEn: "Hello! Ask anything about our school here — we will reply shortly.",
+};
+
+const LIVE_CHAT_ROW_ID = "__live_chat_v1__";
+const LIVE_CHAT_CATEGORY = "__system_live_chat__";
+const LIVE_CHAT_MAX_THREADS = 150;
+const LIVE_CHAT_MAX_MESSAGES = 100;
+
+function clipText(raw: unknown, maxLen: number): string {
+  return String(raw ?? "").replace(/\r\n/g, "\n").trim().slice(0, maxLen);
+}
+
+export function sanitizeLiveChatConfig(
+  raw: unknown,
+  fallback: LiveChatConfig = DEFAULT_LIVE_CHAT_CONFIG
+): LiveChatConfig {
+  const src = raw && typeof raw === "object" && !Array.isArray(raw)
+    ? (raw as Record<string, unknown>)
+    : {};
+  const enabled = typeof src.enabled === "boolean" ? src.enabled : fallback.enabled;
+  const rawWa = typeof src.whatsappNumber === "string"
+    ? src.whatsappNumber
+    : fallback.whatsappNumber;
+  const waDigits = rawWa.replace(/\D+/g, "").slice(0, 18);
+  const welcomeMsgBn = typeof src.welcomeMsgBn === "string"
+    ? (clipText(src.welcomeMsgBn, 300) || DEFAULT_LIVE_CHAT_CONFIG.welcomeMsgBn)
+    : fallback.welcomeMsgBn;
+  const welcomeMsgEn = typeof src.welcomeMsgEn === "string"
+    ? (clipText(src.welcomeMsgEn, 300) || DEFAULT_LIVE_CHAT_CONFIG.welcomeMsgEn)
+    : fallback.welcomeMsgEn;
+  return {
+    enabled,
+    whatsappNumber: waDigits,
+    welcomeMsgBn,
+    welcomeMsgEn,
+  };
+}
+
+function sanitizeLiveChatMessage(raw: unknown): LiveChatMessage | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const m = raw as Record<string, unknown>;
+  const id = clipText(m.id, 64);
+  const text = clipText(m.text, 1000);
+  if (!id || !text) return null;
+  const sender = m.sender === "admin" ? "admin" : "visitor";
+  const senderName = clipText(m.senderName, 80) || (sender === "admin" ? "স্কুল কর্তৃপক্ষ" : "অতিথি");
+  const createdAt = typeof m.createdAt === "string" && !Number.isNaN(Date.parse(m.createdAt))
+    ? new Date(m.createdAt).toISOString()
+    : new Date().toISOString();
+  return { id, sender, senderName, text, createdAt };
+}
+
+function sanitizeLiveChatThread(raw: unknown): LiveChatThread | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const t = raw as Record<string, unknown>;
+  const id = clipText(t.id, 64);
+  const visitorToken = clipText(t.visitorToken, 128);
+  if (!id || !visitorToken) return null;
+  const name = clipText(t.name, 80) || "অতিথি";
+  const phone = clipText(t.phone, 25);
+  const unreadAdmin = Math.max(0, Math.min(999, Math.floor(Number(t.unreadAdmin) || 0)));
+  const unreadVisitor = Math.max(0, Math.min(999, Math.floor(Number(t.unreadVisitor) || 0)));
+  const rawMsgs = Array.isArray(t.messages) ? t.messages : [];
+  const messages: LiveChatMessage[] = [];
+  for (const item of rawMsgs) {
+    const clean = sanitizeLiveChatMessage(item);
+    if (clean) messages.push(clean);
+  }
+  const trimmedMsgs = messages.slice(-LIVE_CHAT_MAX_MESSAGES);
+  const nowIso = new Date().toISOString();
+  const createdAt = typeof t.createdAt === "string" && !Number.isNaN(Date.parse(t.createdAt))
+    ? new Date(t.createdAt).toISOString()
+    : nowIso;
+  const updatedAt = typeof t.updatedAt === "string" && !Number.isNaN(Date.parse(t.updatedAt))
+    ? new Date(t.updatedAt).toISOString()
+    : (trimmedMsgs[trimmedMsgs.length - 1]?.createdAt || createdAt);
+  return {
+    id,
+    name,
+    phone,
+    visitorToken,
+    unreadAdmin,
+    unreadVisitor,
+    createdAt,
+    updatedAt,
+    messages: trimmedMsgs,
+  };
+}
+
+export function sanitizeLiveChatStore(raw: unknown): LiveChatStore {
+  const src = raw && typeof raw === "object" && !Array.isArray(raw)
+    ? (raw as Record<string, unknown>)
+    : {};
+  const config = sanitizeLiveChatConfig(src.config, DEFAULT_LIVE_CHAT_CONFIG);
+  const rawThreads = Array.isArray(src.threads) ? src.threads : [];
+  const threads: LiveChatThread[] = [];
+  const seen = new Set<string>();
+  for (const item of rawThreads) {
+    const clean = sanitizeLiveChatThread(item);
+    if (clean && !seen.has(clean.id)) {
+      seen.add(clean.id);
+      threads.push(clean);
+    }
+  }
+  threads.sort((a, b) => (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0));
+  const updatedAt = typeof src.updatedAt === "string" && !Number.isNaN(Date.parse(src.updatedAt))
+    ? new Date(src.updatedAt).toISOString()
+    : new Date().toISOString();
+  return {
+    config,
+    threads: threads.slice(0, LIVE_CHAT_MAX_THREADS),
+    updatedAt,
+  };
+}
+
+export async function loadLiveChatStoreFromSupabase(
+  clientArg?: SupabaseClient | null
+): Promise<LiveChatStore | null> {
+  const client = clientArg || getSupabaseClient();
+  if (!client) return null;
+  try {
+    const { data, error } = await client
+      .from("office_docs")
+      .select("id, category, note")
+      .eq("id", LIVE_CHAT_ROW_ID)
+      .maybeSingle();
+    if (error || !data || String(data.category || "") !== LIVE_CHAT_CATEGORY) {
+      return null;
+    }
+    const parsed = JSON.parse(String(data.note || "null"));
+    if (!parsed || typeof parsed !== "object") return null;
+    return sanitizeLiveChatStore(parsed);
+  } catch {
+    return null;
+  }
+}
+
+export async function saveLiveChatStoreToSupabase(
+  store: LiveChatStore,
+  clientArg?: SupabaseClient | null
+): Promise<boolean> {
+  const client = clientArg || getSupabaseClient();
+  if (!client) return false;
+  try {
+    const clean = sanitizeLiveChatStore(store);
+    const now = new Date().toISOString();
+    clean.updatedAt = now;
+    const { error } = await client.from("office_docs").upsert(
+      {
+        id: LIVE_CHAT_ROW_ID,
+        title: "Homepage Live Chat & WhatsApp Store",
+        category: LIVE_CHAT_CATEGORY,
+        doc_date: now.slice(0, 10),
+        note: JSON.stringify(clean),
+        updated_at: now,
+      },
+      { onConflict: "id" }
+    );
+    return !error;
+  } catch {
+    return false;
+  }
+}
+
 
 
 

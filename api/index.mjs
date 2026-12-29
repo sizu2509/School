@@ -4905,6 +4905,135 @@ async function saveAuditLogsToSupabase(logs, clientArg, alreadySanitized = false
     return false;
   }
 }
+var DEFAULT_LIVE_CHAT_CONFIG = {
+  enabled: true,
+  whatsappNumber: "",
+  welcomeMsgBn: "\u0986\u09B8\u09B8\u09BE\u09B2\u09BE\u09AE\u09C1 \u0986\u09B2\u09BE\u0987\u0995\u09C1\u09AE! \u0986\u09AE\u09BE\u09A6\u09C7\u09B0 \u09B8\u09CD\u0995\u09C1\u09B2 \u09B8\u09AE\u09CD\u09AA\u09B0\u09CD\u0995\u09C7 \u09AF\u09C7\u0995\u09CB\u09A8\u09CB \u09AA\u09CD\u09B0\u09B6\u09CD\u09A8 \u098F\u0996\u09BE\u09A8\u09C7 \u09B2\u09BF\u0996\u09C1\u09A8\u2014\u0986\u09AE\u09B0\u09BE \u09A6\u09CD\u09B0\u09C1\u09A4 \u0989\u09A4\u09CD\u09A4\u09B0 \u09A6\u09C7\u09AC\u0964",
+  welcomeMsgEn: "Hello! Ask anything about our school here \u2014 we will reply shortly."
+};
+var LIVE_CHAT_ROW_ID = "__live_chat_v1__";
+var LIVE_CHAT_CATEGORY = "__system_live_chat__";
+var LIVE_CHAT_MAX_THREADS = 150;
+var LIVE_CHAT_MAX_MESSAGES = 100;
+function clipText(raw, maxLen) {
+  return String(raw ?? "").replace(/\r\n/g, "\n").trim().slice(0, maxLen);
+}
+function sanitizeLiveChatConfig(raw, fallback = DEFAULT_LIVE_CHAT_CONFIG) {
+  const src = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
+  const enabled = typeof src.enabled === "boolean" ? src.enabled : fallback.enabled;
+  const rawWa = typeof src.whatsappNumber === "string" ? src.whatsappNumber : fallback.whatsappNumber;
+  const waDigits = rawWa.replace(/\D+/g, "").slice(0, 18);
+  const welcomeMsgBn = typeof src.welcomeMsgBn === "string" ? clipText(src.welcomeMsgBn, 300) || DEFAULT_LIVE_CHAT_CONFIG.welcomeMsgBn : fallback.welcomeMsgBn;
+  const welcomeMsgEn = typeof src.welcomeMsgEn === "string" ? clipText(src.welcomeMsgEn, 300) || DEFAULT_LIVE_CHAT_CONFIG.welcomeMsgEn : fallback.welcomeMsgEn;
+  return {
+    enabled,
+    whatsappNumber: waDigits,
+    welcomeMsgBn,
+    welcomeMsgEn
+  };
+}
+function sanitizeLiveChatMessage(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const m = raw;
+  const id = clipText(m.id, 64);
+  const text = clipText(m.text, 1e3);
+  if (!id || !text) return null;
+  const sender = m.sender === "admin" ? "admin" : "visitor";
+  const senderName = clipText(m.senderName, 80) || (sender === "admin" ? "\u09B8\u09CD\u0995\u09C1\u09B2 \u0995\u09B0\u09CD\u09A4\u09C3\u09AA\u0995\u09CD\u09B7" : "\u0985\u09A4\u09BF\u09A5\u09BF");
+  const createdAt = typeof m.createdAt === "string" && !Number.isNaN(Date.parse(m.createdAt)) ? new Date(m.createdAt).toISOString() : (/* @__PURE__ */ new Date()).toISOString();
+  return { id, sender, senderName, text, createdAt };
+}
+function sanitizeLiveChatThread(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const t = raw;
+  const id = clipText(t.id, 64);
+  const visitorToken = clipText(t.visitorToken, 128);
+  if (!id || !visitorToken) return null;
+  const name = clipText(t.name, 80) || "\u0985\u09A4\u09BF\u09A5\u09BF";
+  const phone = clipText(t.phone, 25);
+  const unreadAdmin = Math.max(0, Math.min(999, Math.floor(Number(t.unreadAdmin) || 0)));
+  const unreadVisitor = Math.max(0, Math.min(999, Math.floor(Number(t.unreadVisitor) || 0)));
+  const rawMsgs = Array.isArray(t.messages) ? t.messages : [];
+  const messages = [];
+  for (const item of rawMsgs) {
+    const clean = sanitizeLiveChatMessage(item);
+    if (clean) messages.push(clean);
+  }
+  const trimmedMsgs = messages.slice(-LIVE_CHAT_MAX_MESSAGES);
+  const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+  const createdAt = typeof t.createdAt === "string" && !Number.isNaN(Date.parse(t.createdAt)) ? new Date(t.createdAt).toISOString() : nowIso;
+  const updatedAt = typeof t.updatedAt === "string" && !Number.isNaN(Date.parse(t.updatedAt)) ? new Date(t.updatedAt).toISOString() : trimmedMsgs[trimmedMsgs.length - 1]?.createdAt || createdAt;
+  return {
+    id,
+    name,
+    phone,
+    visitorToken,
+    unreadAdmin,
+    unreadVisitor,
+    createdAt,
+    updatedAt,
+    messages: trimmedMsgs
+  };
+}
+function sanitizeLiveChatStore(raw) {
+  const src = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
+  const config = sanitizeLiveChatConfig(src.config, DEFAULT_LIVE_CHAT_CONFIG);
+  const rawThreads = Array.isArray(src.threads) ? src.threads : [];
+  const threads = [];
+  const seen = /* @__PURE__ */ new Set();
+  for (const item of rawThreads) {
+    const clean = sanitizeLiveChatThread(item);
+    if (clean && !seen.has(clean.id)) {
+      seen.add(clean.id);
+      threads.push(clean);
+    }
+  }
+  threads.sort((a, b) => (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0));
+  const updatedAt = typeof src.updatedAt === "string" && !Number.isNaN(Date.parse(src.updatedAt)) ? new Date(src.updatedAt).toISOString() : (/* @__PURE__ */ new Date()).toISOString();
+  return {
+    config,
+    threads: threads.slice(0, LIVE_CHAT_MAX_THREADS),
+    updatedAt
+  };
+}
+async function loadLiveChatStoreFromSupabase(clientArg) {
+  const client = clientArg || getSupabaseClient();
+  if (!client) return null;
+  try {
+    const { data, error } = await client.from("office_docs").select("id, category, note").eq("id", LIVE_CHAT_ROW_ID).maybeSingle();
+    if (error || !data || String(data.category || "") !== LIVE_CHAT_CATEGORY) {
+      return null;
+    }
+    const parsed = JSON.parse(String(data.note || "null"));
+    if (!parsed || typeof parsed !== "object") return null;
+    return sanitizeLiveChatStore(parsed);
+  } catch {
+    return null;
+  }
+}
+async function saveLiveChatStoreToSupabase(store, clientArg) {
+  const client = clientArg || getSupabaseClient();
+  if (!client) return false;
+  try {
+    const clean = sanitizeLiveChatStore(store);
+    const now = (/* @__PURE__ */ new Date()).toISOString();
+    clean.updatedAt = now;
+    const { error } = await client.from("office_docs").upsert(
+      {
+        id: LIVE_CHAT_ROW_ID,
+        title: "Homepage Live Chat & WhatsApp Store",
+        category: LIVE_CHAT_CATEGORY,
+        doc_date: now.slice(0, 10),
+        note: JSON.stringify(clean),
+        updated_at: now
+      },
+      { onConflict: "id" }
+    );
+    return !error;
+  } catch {
+    return false;
+  }
+}
 
 // appServer.ts
 loadDotEnvFile(path.resolve(process.cwd(), ".env"));
@@ -4939,6 +5068,7 @@ var ALL_MODULES = [
   "student-costs",
   "financial-accounts",
   "office-docs",
+  "live-chat",
   "audit-logs",
   "settings"
 ];
@@ -5041,6 +5171,7 @@ var CREDENTIAL_VAULT_FILE = path.join(AUTH_DATA_DIR, "credential-vault.json");
 var SITE_BILLING_CONTROL_FILE = path.join(AUTH_DATA_DIR, "site-billing-control.json");
 var AUDIT_LOGS_FILE = path.join(AUTH_DATA_DIR, "audit-logs.json");
 var STAFF_ARCHIVE_FILE = path.join(AUTH_DATA_DIR, "staff-recycle-archive.json");
+var LIVE_CHAT_FILE = path.join(AUTH_DATA_DIR, "live-chat.json");
 function readAuthStore() {
   try {
     if (!fs2.existsSync(AUTH_STORE_FILE)) return {};
@@ -11047,6 +11178,372 @@ function createApiApp() {
       return res.json({ ok: true, logs: nextLogs });
     }
   );
+  let liveChatCache = null;
+  let liveChatMutationChain = Promise.resolve();
+  const LIVE_CHAT_CACHE_TTL_MS = 8e3;
+  const liveChatRateBuckets = /* @__PURE__ */ new Map();
+  function isLiveChatRateLimited(key, maxHits, windowMs) {
+    const now = Date.now();
+    if (liveChatRateBuckets.size > 1e3) {
+      for (const [k, v] of liveChatRateBuckets.entries()) {
+        if (v.resetAt <= now) liveChatRateBuckets.delete(k);
+      }
+    }
+    const existing = liveChatRateBuckets.get(key);
+    if (!existing || existing.resetAt <= now) {
+      liveChatRateBuckets.set(key, { count: 1, resetAt: now + windowMs });
+      return false;
+    }
+    if (existing.count >= maxHits) return true;
+    existing.count += 1;
+    return false;
+  }
+  function getClientIpKey(req) {
+    const fwd = String(req.headers["x-forwarded-for"] || "").split(",")[0].trim();
+    return fwd || String(req.socket?.remoteAddress || "anon");
+  }
+  function stripVisitorToken(thread) {
+    const { visitorToken: _secret, ...publicThread } = thread;
+    return publicThread;
+  }
+  function verifyVisitorToken(expected, provided) {
+    const a = Buffer.from(String(expected || ""), "utf8");
+    const b = Buffer.from(String(provided || ""), "utf8");
+    if (!a.length || a.length !== b.length) return false;
+    try {
+      return crypto2.timingSafeEqual(a, b);
+    } catch {
+      return false;
+    }
+  }
+  async function resolveLiveChatStore(bypassCache = false) {
+    if (!bypassCache && liveChatCache && Date.now() - liveChatCache.at < LIVE_CHAT_CACHE_TTL_MS) {
+      return liveChatCache.data;
+    }
+    if (getSupabaseConfig().configured) {
+      const dbStore = await loadLiveChatStoreFromSupabase();
+      if (dbStore) {
+        liveChatCache = { data: dbStore, at: Date.now() };
+        try {
+          writeJsonFile(LIVE_CHAT_FILE, dbStore);
+        } catch {
+        }
+        return dbStore;
+      }
+    }
+    const localRaw = readJsonFile(LIVE_CHAT_FILE, {});
+    const clean = sanitizeLiveChatStore(localRaw);
+    liveChatCache = { data: clean, at: Date.now() };
+    return clean;
+  }
+  async function persistLiveChatStore(store) {
+    const clean = sanitizeLiveChatStore(store);
+    clean.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+    liveChatCache = { data: clean, at: Date.now() };
+    try {
+      writeJsonFile(LIVE_CHAT_FILE, clean);
+    } catch {
+    }
+    if (getSupabaseConfig().configured) {
+      await saveLiveChatStoreToSupabase(clean);
+    }
+    return clean;
+  }
+  function queueLiveChatMutation(fn) {
+    const run = liveChatMutationChain.then(fn, fn);
+    liveChatMutationChain = run.catch(() => {
+    });
+    return run;
+  }
+  function isLiveChatAdminUser(u) {
+    if (!u || u.role === "student") return false;
+    if (u.isMasterAdmin || u.isSuper || u.role === "developer" || u.role === "master") return true;
+    const mods = Array.isArray(u.allowedModules) ? u.allowedModules : [];
+    const mp = u.modulePermissions && typeof u.modulePermissions === "object" ? u.modulePermissions : null;
+    if (mp && (mp["live-chat"] || mp["notices"] || mp["admissions"] || mp["office-docs"])) {
+      return true;
+    }
+    return mods.includes("live-chat") || mods.includes("notices") || mods.includes("admissions") || mods.includes("office-docs");
+  }
+  function isLiveChatMasterOrDev(u) {
+    return Boolean(u && (u.isMasterAdmin || u.isSuper || u.role === "developer" || u.role === "master"));
+  }
+  app2.get("/api/live-chat/config", async (_req, res) => {
+    try {
+      const store = await resolveLiveChatStore();
+      return res.json({ ok: true, config: store.config });
+    } catch {
+      return res.json({ ok: true, config: DEFAULT_LIVE_CHAT_CONFIG });
+    }
+  });
+  app2.post("/api/live-chat/threads", async (req, res) => {
+    const ip = getClientIpKey(req);
+    if (isLiveChatRateLimited(`lc-create:${ip}`, 10, 10 * 60 * 1e3)) {
+      return res.status(429).json({
+        ok: false,
+        message: "\u0985\u09A8\u09C7\u0995\u0997\u09C1\u09B2\u09CB \u09AE\u09C7\u09B8\u09C7\u099C \u09AA\u09BE\u09A0\u09BE\u09A8\u09CB \u09B9\u09DF\u09C7\u099B\u09C7\u0964 \u0995\u09BF\u099B\u09C1\u0995\u09CD\u09B7\u09A3 \u09AA\u09B0 \u0986\u09AC\u09BE\u09B0 \u099A\u09C7\u09B7\u09CD\u099F\u09BE \u0995\u09B0\u09C1\u09A8\u0964"
+      });
+    }
+    const body = req.body && typeof req.body === "object" ? req.body : {};
+    const name = String(body.name ?? "").trim().slice(0, 80);
+    const phone = String(body.phone ?? "").trim().slice(0, 25);
+    const message = String(body.message ?? "").replace(/\r\n/g, "\n").trim().slice(0, 1e3);
+    if (!name || !message) {
+      return res.status(400).json({
+        ok: false,
+        message: "\u0985\u09A8\u09C1\u0997\u09CD\u09B0\u09B9 \u0995\u09B0\u09C7 \u0986\u09AA\u09A8\u09BE\u09B0 \u09A8\u09BE\u09AE \u098F\u09AC\u0982 \u09AE\u09C7\u09B8\u09C7\u099C \u09B2\u09BF\u0996\u09C1\u09A8\u0964"
+      });
+    }
+    try {
+      const result = await queueLiveChatMutation(async () => {
+        const store = await resolveLiveChatStore(true);
+        if (store.config.enabled === false) {
+          return { disabled: true };
+        }
+        const now = (/* @__PURE__ */ new Date()).toISOString();
+        const threadId = "lc_" + crypto2.randomBytes(10).toString("hex");
+        const visitorToken = crypto2.randomBytes(24).toString("hex");
+        const firstMsg = {
+          id: "msg_" + crypto2.randomBytes(8).toString("hex"),
+          sender: "visitor",
+          senderName: name,
+          text: message,
+          createdAt: now
+        };
+        const thread = {
+          id: threadId,
+          name,
+          phone,
+          visitorToken,
+          unreadAdmin: 1,
+          unreadVisitor: 0,
+          createdAt: now,
+          updatedAt: now,
+          messages: [firstMsg]
+        };
+        const nextStore = {
+          ...store,
+          threads: [thread, ...store.threads].slice(0, 150),
+          updatedAt: now
+        };
+        await persistLiveChatStore(nextStore);
+        return { disabled: false, threadId, visitorToken, thread };
+      });
+      if (result.disabled) {
+        return res.status(403).json({ ok: false, message: "\u09B2\u09BE\u0987\u09AD \u099A\u09CD\u09AF\u09BE\u099F \u09AC\u09B0\u09CD\u09A4\u09AE\u09BE\u09A8\u09C7 \u09AC\u09A8\u09CD\u09A7 \u09B0\u09DF\u09C7\u099B\u09C7\u0964" });
+      }
+      return res.status(201).json({
+        ok: true,
+        threadId: result.threadId,
+        visitorToken: result.visitorToken,
+        thread: stripVisitorToken(result.thread)
+      });
+    } catch {
+      return res.status(500).json({ ok: false, message: "\u09AE\u09C7\u09B8\u09C7\u099C \u09B8\u0982\u09B0\u0995\u09CD\u09B7\u09A3 \u0995\u09B0\u09BE \u09AF\u09BE\u09DF\u09A8\u09BF\u0964" });
+    }
+  });
+  app2.get("/api/live-chat/threads/:id", async (req, res) => {
+    const threadId = String(req.params.id || "").trim();
+    const token = String(req.headers["x-visitor-token"] || "").trim();
+    if (!threadId || !token) {
+      return res.status(403).json({ ok: false, message: "\u0985\u09A8\u09A8\u09C1\u09AE\u09CB\u09A6\u09BF\u09A4 \u0985\u09A8\u09C1\u09B0\u09CB\u09A7\u0964" });
+    }
+    const markSeen = req.query.seen === "1";
+    try {
+      const store = await resolveLiveChatStore();
+      const idx = store.threads.findIndex((t) => t.id === threadId);
+      if (idx === -1) {
+        return res.status(404).json({ ok: false, message: "\u099A\u09CD\u09AF\u09BE\u099F\u099F\u09BF \u09AA\u09BE\u0993\u09DF\u09BE \u09AF\u09BE\u09DF\u09A8\u09BF\u0964" });
+      }
+      const target = store.threads[idx];
+      if (!verifyVisitorToken(target.visitorToken, token)) {
+        return res.status(403).json({ ok: false, message: "\u099F\u09CB\u0995\u09C7\u09A8 \u09B8\u09A0\u09BF\u0995 \u09A8\u09DF\u0964" });
+      }
+      if (markSeen && target.unreadVisitor > 0) {
+        const updated = await queueLiveChatMutation(async () => {
+          const fresh = await resolveLiveChatStore(true);
+          const fIdx = fresh.threads.findIndex((t) => t.id === threadId);
+          if (fIdx === -1) return null;
+          if (!verifyVisitorToken(fresh.threads[fIdx].visitorToken, token)) return null;
+          const nextThread = { ...fresh.threads[fIdx], unreadVisitor: 0 };
+          const nextThreads = fresh.threads.slice();
+          nextThreads[fIdx] = nextThread;
+          await persistLiveChatStore({ ...fresh, threads: nextThreads });
+          return nextThread;
+        });
+        if (updated) {
+          return res.json({ ok: true, thread: stripVisitorToken(updated) });
+        }
+      }
+      return res.json({ ok: true, thread: stripVisitorToken(target) });
+    } catch {
+      return res.status(500).json({ ok: false, message: "\u099A\u09CD\u09AF\u09BE\u099F \u09B2\u09CB\u09A1 \u0995\u09B0\u09BE \u09AF\u09BE\u09DF\u09A8\u09BF\u0964" });
+    }
+  });
+  app2.post("/api/live-chat/threads/:id/messages", async (req, res) => {
+    const threadId = String(req.params.id || "").trim();
+    const token = String(req.headers["x-visitor-token"] || "").trim();
+    if (!threadId || !token) {
+      return res.status(403).json({ ok: false, message: "\u0985\u09A8\u09A8\u09C1\u09AE\u09CB\u09A6\u09BF\u09A4 \u0985\u09A8\u09C1\u09B0\u09CB\u09A7\u0964" });
+    }
+    if (isLiveChatRateLimited(`lc-msg:${threadId}`, 25, 60 * 1e3)) {
+      return res.status(429).json({ ok: false, message: "\u0985\u09B2\u09CD\u09AA \u09B8\u09AE\u09DF \u0985\u09AA\u09C7\u0995\u09CD\u09B7\u09BE \u0995\u09B0\u09C7 \u0986\u09AC\u09BE\u09B0 \u09AE\u09C7\u09B8\u09C7\u099C \u09A6\u09BF\u09A8\u0964" });
+    }
+    const body = req.body && typeof req.body === "object" ? req.body : {};
+    const text = String(body.text ?? "").replace(/\r\n/g, "\n").trim().slice(0, 1e3);
+    if (!text) {
+      return res.status(400).json({ ok: false, message: "\u09AE\u09C7\u09B8\u09C7\u099C \u0996\u09BE\u09B2\u09BF \u09B9\u09A4\u09C7 \u09AA\u09BE\u09B0\u09AC\u09C7 \u09A8\u09BE\u0964" });
+    }
+    try {
+      const outcome = await queueLiveChatMutation(async () => {
+        const store = await resolveLiveChatStore(true);
+        const idx = store.threads.findIndex((t) => t.id === threadId);
+        if (idx === -1) return { status: 404 };
+        const existing = store.threads[idx];
+        if (!verifyVisitorToken(existing.visitorToken, token)) {
+          return { status: 403 };
+        }
+        const now = (/* @__PURE__ */ new Date()).toISOString();
+        const msg = {
+          id: "msg_" + crypto2.randomBytes(8).toString("hex"),
+          sender: "visitor",
+          senderName: existing.name,
+          text,
+          createdAt: now
+        };
+        const updatedThread = {
+          ...existing,
+          unreadAdmin: Math.min(999, (existing.unreadAdmin || 0) + 1),
+          updatedAt: now,
+          messages: [...existing.messages, msg].slice(-100)
+        };
+        const others = store.threads.filter((t) => t.id !== threadId);
+        await persistLiveChatStore({
+          ...store,
+          threads: [updatedThread, ...others].slice(0, 150),
+          updatedAt: now
+        });
+        return { status: 200, thread: updatedThread };
+      });
+      if (outcome.status === 404) return res.status(404).json({ ok: false, message: "\u099A\u09CD\u09AF\u09BE\u099F\u099F\u09BF \u09AA\u09BE\u0993\u09DF\u09BE \u09AF\u09BE\u09DF\u09A8\u09BF\u0964" });
+      if (outcome.status === 403) return res.status(403).json({ ok: false, message: "\u099F\u09CB\u0995\u09C7\u09A8 \u09B8\u09A0\u09BF\u0995 \u09A8\u09DF\u0964" });
+      return res.json({ ok: true, thread: stripVisitorToken(outcome.thread) });
+    } catch {
+      return res.status(500).json({ ok: false, message: "\u09AE\u09C7\u09B8\u09C7\u099C \u09AA\u09BE\u09A0\u09BE\u09A8\u09CB \u09AF\u09BE\u09DF\u09A8\u09BF\u0964" });
+    }
+  });
+  app2.get("/api/live-chat/admin/threads", requireAuth, async (req, res) => {
+    if (!isLiveChatAdminUser(req.authUser)) {
+      return res.status(403).json({ ok: false, message: "\u09B2\u09BE\u0987\u09AD \u099A\u09CD\u09AF\u09BE\u099F \u0987\u09A8\u09AC\u0995\u09CD\u09B8 \u09A6\u09C7\u0996\u09BE\u09B0 \u0985\u09A8\u09C1\u09AE\u09A4\u09BF \u09A8\u09C7\u0987\u0964" });
+    }
+    try {
+      const store = await resolveLiveChatStore();
+      const sorted = store.threads.slice().sort((a, b) => (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0)).map(stripVisitorToken);
+      const totalUnread = sorted.reduce((acc, t) => acc + Number(t.unreadAdmin || 0), 0);
+      return res.json({ ok: true, threads: sorted, totalUnread, config: store.config });
+    } catch {
+      return res.status(500).json({ ok: false, message: "\u099A\u09CD\u09AF\u09BE\u099F \u09A4\u09BE\u09B2\u09BF\u0995\u09BE \u09B2\u09CB\u09A1 \u0995\u09B0\u09BE \u09AF\u09BE\u09DF\u09A8\u09BF\u0964" });
+    }
+  });
+  app2.post("/api/live-chat/admin/threads/:id/read", requireAuth, async (req, res) => {
+    if (!isLiveChatAdminUser(req.authUser)) {
+      return res.status(403).json({ ok: false, message: "\u0985\u09A8\u09C1\u09AE\u09A4\u09BF \u09A8\u09C7\u0987\u0964" });
+    }
+    const threadId = String(req.params.id || "").trim();
+    try {
+      await queueLiveChatMutation(async () => {
+        const store = await resolveLiveChatStore(true);
+        const idx = store.threads.findIndex((t) => t.id === threadId);
+        if (idx === -1) return;
+        const nextThreads = store.threads.slice();
+        nextThreads[idx] = { ...nextThreads[idx], unreadAdmin: 0 };
+        await persistLiveChatStore({ ...store, threads: nextThreads });
+      });
+      return res.json({ ok: true });
+    } catch {
+      return res.status(500).json({ ok: false, message: "\u0986\u09AA\u09A1\u09C7\u099F \u0995\u09B0\u09BE \u09AF\u09BE\u09DF\u09A8\u09BF\u0964" });
+    }
+  });
+  app2.post("/api/live-chat/admin/threads/:id/reply", requireAuth, async (req, res) => {
+    if (!isLiveChatAdminUser(req.authUser)) {
+      return res.status(403).json({ ok: false, message: "\u0989\u09A4\u09CD\u09A4\u09B0 \u09A6\u09C7\u0993\u09DF\u09BE\u09B0 \u0985\u09A8\u09C1\u09AE\u09A4\u09BF \u09A8\u09C7\u0987\u0964" });
+    }
+    const threadId = String(req.params.id || "").trim();
+    const body = req.body && typeof req.body === "object" ? req.body : {};
+    const text = String(body.text ?? "").replace(/\r\n/g, "\n").trim().slice(0, 1e3);
+    if (!threadId || !text) {
+      return res.status(400).json({ ok: false, message: "\u0985\u09A8\u09C1\u0997\u09CD\u09B0\u09B9 \u0995\u09B0\u09C7 \u098F\u0995\u099F\u09BF \u0989\u09A4\u09CD\u09A4\u09B0 \u09B2\u09BF\u0996\u09C1\u09A8\u0964" });
+    }
+    const senderName = String(req.authUser?.name || req.authUser?.designation || "\u09B8\u09CD\u0995\u09C1\u09B2 \u0995\u09B0\u09CD\u09A4\u09C3\u09AA\u0995\u09CD\u09B7").trim().slice(0, 80);
+    try {
+      const updated = await queueLiveChatMutation(async () => {
+        const store = await resolveLiveChatStore(true);
+        const idx = store.threads.findIndex((t) => t.id === threadId);
+        if (idx === -1) return null;
+        const existing = store.threads[idx];
+        const now = (/* @__PURE__ */ new Date()).toISOString();
+        const replyMsg = {
+          id: "msg_" + crypto2.randomBytes(8).toString("hex"),
+          sender: "admin",
+          senderName,
+          text,
+          createdAt: now
+        };
+        const nextThread = {
+          ...existing,
+          unreadAdmin: 0,
+          unreadVisitor: Math.min(999, (existing.unreadVisitor || 0) + 1),
+          updatedAt: now,
+          messages: [...existing.messages, replyMsg].slice(-100)
+        };
+        const others = store.threads.filter((t) => t.id !== threadId);
+        await persistLiveChatStore({
+          ...store,
+          threads: [nextThread, ...others].slice(0, 150),
+          updatedAt: now
+        });
+        return nextThread;
+      });
+      if (!updated) return res.status(404).json({ ok: false, message: "\u099A\u09CD\u09AF\u09BE\u099F\u099F\u09BF \u09AA\u09BE\u0993\u09DF\u09BE \u09AF\u09BE\u09DF\u09A8\u09BF\u0964" });
+      return res.json({ ok: true, thread: stripVisitorToken(updated) });
+    } catch {
+      return res.status(500).json({ ok: false, message: "\u09B0\u09BF\u09AA\u09CD\u09B2\u09BE\u0987 \u09AA\u09BE\u09A0\u09BE\u09A8\u09CB \u09AF\u09BE\u09DF\u09A8\u09BF\u0964" });
+    }
+  });
+  app2.delete("/api/live-chat/admin/threads/:id", requireAuth, async (req, res) => {
+    if (!isLiveChatMasterOrDev(req.authUser)) {
+      return res.status(403).json({ ok: false, message: "\u09B6\u09C1\u09A7\u09C1\u09AE\u09BE\u09A4\u09CD\u09B0 \u09AE\u09BE\u09B8\u09CD\u099F\u09BE\u09B0 \u0985\u09CD\u09AF\u09BE\u09A1\u09AE\u09BF\u09A8 \u09AC\u09BE \u09A1\u09C7\u09AD\u09C7\u09B2\u09AA\u09BE\u09B0 \u099A\u09CD\u09AF\u09BE\u099F \u09AE\u09C1\u099B\u09A4\u09C7 \u09AA\u09BE\u09B0\u09AC\u09C7\u09A8\u0964" });
+    }
+    const threadId = String(req.params.id || "").trim();
+    try {
+      await queueLiveChatMutation(async () => {
+        const store = await resolveLiveChatStore(true);
+        const nextThreads = store.threads.filter((t) => t.id !== threadId);
+        if (nextThreads.length === store.threads.length) return;
+        await persistLiveChatStore({ ...store, threads: nextThreads });
+      });
+      return res.json({ ok: true });
+    } catch {
+      return res.status(500).json({ ok: false, message: "\u099A\u09CD\u09AF\u09BE\u099F \u09AE\u09C1\u099B\u09C7 \u09AB\u09C7\u09B2\u09BE \u09AF\u09BE\u09DF\u09A8\u09BF\u0964" });
+    }
+  });
+  app2.put("/api/live-chat/admin/config", requireAuth, async (req, res) => {
+    if (!isLiveChatMasterOrDev(req.authUser)) {
+      return res.status(403).json({ ok: false, message: "\u09B6\u09C1\u09A7\u09C1\u09AE\u09BE\u09A4\u09CD\u09B0 \u09AE\u09BE\u09B8\u09CD\u099F\u09BE\u09B0 \u0985\u09CD\u09AF\u09BE\u09A1\u09AE\u09BF\u09A8 \u09AC\u09BE \u09A1\u09C7\u09AD\u09C7\u09B2\u09AA\u09BE\u09B0 \u09B8\u09C7\u099F\u09BF\u0982\u09B8 \u09AA\u09B0\u09BF\u09AC\u09B0\u09CD\u09A4\u09A8 \u0995\u09B0\u09A4\u09C7 \u09AA\u09BE\u09B0\u09AC\u09C7\u09A8\u0964" });
+    }
+    const body = req.body && typeof req.body === "object" ? req.body : {};
+    try {
+      const nextConfig = await queueLiveChatMutation(async () => {
+        const store = await resolveLiveChatStore(true);
+        const cleanCfg = sanitizeLiveChatConfig(body, store.config);
+        await persistLiveChatStore({ ...store, config: cleanCfg });
+        return cleanCfg;
+      });
+      return res.json({ ok: true, config: nextConfig });
+    } catch {
+      return res.status(500).json({ ok: false, message: "\u09B8\u09C7\u099F\u09BF\u0982\u09B8 \u09B8\u0982\u09B0\u0995\u09CD\u09B7\u09A3 \u0995\u09B0\u09BE \u09AF\u09BE\u09DF\u09A8\u09BF\u0964" });
+    }
+  });
   app2.get("/api/school/events", (_req, res) => {
     if (process.env.VERCEL) {
       res.setHeader("Content-Type", "text/event-stream");

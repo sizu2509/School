@@ -29,6 +29,7 @@ import {
 
 import StaffAccountsModule from "./StaffAccountsModule.jsx";
 import StaffPasswordModal from "./StaffPasswordModal.jsx";
+import LiveChatWidget from "./LiveChatWidget.jsx";
 import { PWAInstallButton, OfflineSyncIndicator } from "./OfflinePwaBar.jsx";
 import {
   enqueueOfflineSync,
@@ -81,6 +82,7 @@ const ThemeCustomizerModal = lazyWithRetry(
   "thememodal"
 );
 const AuditLogRecycleBinPanel = lazyWithRetry(() => import("./AuditLogModule.jsx"), "audit");
+const LiveChatAdminModule = lazyWithRetry(() => import("./LiveChatAdminModule.jsx"), "livechat");
 import { diffDataChange, applyAuditRevertOrRestore, applyAuditForwardApprove } from "./auditLogUtils.js";
 import { AuditLogContext, EditHistoryBadge, ItemEditHistoryModal } from "./AuditLogModule.jsx";
 
@@ -5429,6 +5431,7 @@ const MODULES = [
   { id: "tasks", label: "অফিসের কাজ", labelEn: "Office Tasks", icon: "✅", office: true },
   { id: "transport", label: "পরিবহন", labelEn: "Transport", icon: "🚌", office: true },
   { id: "office-docs", label: "নথি ও অফিস নোটিশ", labelEn: "Docs & Office Notices", icon: "🗂", office: true },
+  { id: "live-chat", label: "লাইভ চ্যাট", labelEn: "Live Chat", icon: "💬", office: true },
   { id: "audit-logs", label: "রিসাইকেল বিন ও লগ", labelEn: "Recycle Bin & Logs", icon: "♻️", office: true },
   { id: "settings", label: "সেটিংস", labelEn: "Settings", icon: "⚙", office: true },
 ];
@@ -5486,10 +5489,17 @@ function Console({
             .filter(([k, lvl]) => k !== "staff-ids" && k !== "audit-logs" && VALID_STAFF_PERMS.includes(lvl))
             .map(([k]) => k)
         );
+        if (s.has("notices") || s.has("admissions") || s.has("office-docs")) {
+          s.add("live-chat");
+        }
         return s;
       }
       if (Array.isArray(user.allowedModules)) {
-        return new Set(user.allowedModules.filter(id => id !== "staff-ids" && id !== "audit-logs"));
+        const s = new Set(user.allowedModules.filter(id => id !== "staff-ids" && id !== "audit-logs"));
+        if (s.has("notices") || s.has("admissions") || s.has("office-docs")) {
+          s.add("live-chat");
+        }
+        return s;
       }
       return new Set();
     }
@@ -5511,10 +5521,13 @@ function Console({
       if (s.has("expenses") || s.has("financial-accounts") || s.has("office-docs")) {
         s.add("blank-voucher");
       }
+      if (!isStudent && (s.has("notices") || s.has("admissions") || s.has("office-docs"))) {
+        s.add("live-chat");
+      }
       return s;
     }
     return new Set(["dashboard"]);
-  }, [isMaster, user]);
+  }, [isMaster, isStudent, user]);
   const getModPerm = modId => {
     if (isMaster) return "view_edit_delete";
     if (isStudent) return allowedSet.has(modId) ? "view" : null;
@@ -13923,6 +13936,12 @@ function Console({
             availableYears={yearList}
             toast={toast}
           />
+        )}
+
+        {mod === "live-chat" && !isStudent && (
+          <Suspense fallback={<LazyModuleFallback />}>
+            <LiveChatAdminModule authToken={authToken} user={user} toast={toast} />
+          </Suspense>
         )}
 
         {mod === "routine" && (
@@ -27147,6 +27166,9 @@ function AppInner() {
             activeYear={activeYear}
             availableYears={availableYears}
             onChangeYear={switchYear} />}
+      {!(view === "console" && user && authToken) && (
+        <LiveChatWidget settings={data.settings} />
+      )}
       {loginOpen && <LoginModal close={() => setLoginOpen(false)} onLogin={onLogin} activeYear={activeYear} availableYears={availableYears} settings={data.settings} />}
       {admissionOpen && <AdmissionModal close={() => setAdmissionOpen(false)} submit={submitAdmission} showCost={data.settings.showYearlyCostAtAdmission !== false} costTypes={costTypesOf(data)} classList={classOptionsOf(data)} classes={filterVisibleAcademicClasses(data.classes)} activeYear={activeYear} availableYears={availableYears} settings={data.settings} />}
       {recruitmentOpen && (
