@@ -8644,37 +8644,203 @@ function Console({
       : (isAnnual ? annualFinalSummaryOf(st.id, annualConfig) : halfYearlySummaryOf(st.id));
     const merit = isAnnual ? annualMeritMap.get(st.id) : (!isCt ? halfYearlyMeritMap.get(st.id) : null);
     const items = g ? g.items : [];
-    const hasAnyParts = items.some(it => it.parts && (it.parts.hasMcq || it.parts.hasPrac));
+    const passed = g ? g.gpa > 0 : false;
     const hasCtColumn = isAnnual && g && g.hasCtApplied;
-    const sheetHeading = isCt
-      ? `${toBnOrdinal(targetCtNo)} শ্রেণি পরীক্ষার ফলাফল শিট${g && g.title ? ` (${g.title})` : ""}`
+    const examTitle = isCt
+      ? `${fmtOrdinal(targetCtNo, lang)} ${L("শ্রেণি পরীক্ষা", "Class Test")}${g && g.title ? ` (${g.title})` : ""}`
       : (isAnnual
-        ? `বার্ষিক ও চূড়ান্ত ফলাফল শিট${g && g.ctWeightPct > 0 ? ` (শ্রেণি পরীক্ষা ${toBnNum(g.ctWeightPct)}% যুক্ত)` : ""}`
-        : "ষান্মাসিক পরীক্ষার ফলাফল শিট");
-    const rows = items.map(it => {
-      const partText = it.parts && (it.parts.hasMcq || it.parts.hasPrac)
-        ? `<br><small style="color:#555">লি: ${toBnNum(it.parts.written)}/${toBnNum(it.parts.writtenMax)}${it.parts.hasMcq ? ` · নৈ: ${toBnNum(it.parts.mcq)}/${toBnNum(it.parts.mcqMax)}` : ""}${it.parts.hasPrac ? ` · প্র্যা: ${toBnNum(it.parts.prac)}/${toBnNum(it.parts.pracMax)}` : ""}</small>`
-        : "";
-      const ctCols = hasCtColumn
-        ? `<td style="text-align:center">${toBnNum(it.annualMarks)}/${toBnNum(it.annualMax)}</td><td style="text-align:center">${it.ctInfo ? `+${toBnNum(it.ctAddedMarks)} (${toBnNum(Math.round(it.ctInfo.rawPct))}%)` : "—"}</td>`
-        : "";
-      return `<tr><td>${it.subject}${partText}</td>${ctCols}<td style="text-align:center">${toBnNum(it.maxMark)}</td><td style="text-align:center"><b>${toBnNum(it.marks)}</b></td><td style="text-align:center">${toBnNum(it.pct)}%</td><td style="text-align:center">${it.grade}</td><td style="text-align:center">${it.gpa.toFixed(1)}</td></tr>`;
-    }).join("");
-    const meritText = merit && merit.rank
-      ? ` · <b>মেধাক্রম: ${toBnOrdinal(merit.rank)}</b> (${merit.cls} শ্রেণিতে ${toBnNum(merit.passedInClass)} জন উত্তীর্ণের মধ্যে)`
-      : "";
-    const photoHtml = st.photo
-      ? `<img src="${st.photo}" alt="${st.name}" style="width:84px;height:96px;object-fit:cover;border-radius:10px;border:2px solid #1d6b3c" />`
-      : `<div style="width:84px;height:96px;border-radius:10px;border:2px solid #1d6b3c;background:#e8f3eb;color:#123f24;display:flex;align-items:center;justify-content:center;font-size:32px;font-weight:700">${(st.name || "শ").trim().charAt(0)}</div>`;
-    const ctHeadHtml = hasCtColumn ? `<th>বার্ষিক পরীক্ষা</th><th>শ্রেণি পরীক্ষা (+${toBnNum(g.ctWeightPct)}%)</th>` : "";
-    const html = translateHtmlFragment(`<!doctype html><html lang='${lang}'><head><meta charset='utf-8'><title>${sheetHeading} - ${st.name}</title><link href='https://fonts.maateen.me/solaiman-lipi/font.css' rel='stylesheet'><link href='https://fonts.maateen.me/kalpurush/font.css' rel='stylesheet'><style>body{font-family:'SutonnyOMJ','SolaimanLipi','Kalpurush','Noto Serif Bengali',sans-serif;padding:30px;color:#1c2a1e}h1,h2,h3,th{font-weight:700}table{border-collapse:collapse;width:100%;margin-top:14px}td,th{border:1px solid #999;padding:8px}th{background:#f2f6ef}h1{text-align:center;margin-bottom:2px}p.sub{text-align:center;margin-top:0;color:#555}.stu-box{display:flex;align-items:center;gap:16px;padding:12px 14px;border:1px solid #c9d6c5;border-radius:10px;background:#f8fbf6;margin:14px 0}</style></head><body><h1>${S.name}</h1><p class="sub">${S.motto || ""}</p><h3 style="text-align:center;margin-bottom:6px">${sheetHeading} (${fmtYear(curYr, lang)})</h3><div class="stu-box">${photoHtml}<div><div style="font-size:18px;font-weight:700;margin-bottom:4px">${st.name}</div><div>শ্রেণি: <b>${tClass(st.cls, lang)}</b> · শাখা: <b>${tSection(st.section || "ক", lang)}</b> · রোল: <b>${fmtNum(st.roll, lang)}</b>${meritText}</div><div>অভিভাবক: ${st.guardian || "—"} · মোবাইল: ${st.phone || "—"}</div></div></div><table><tr><th>বিষয়${hasAnyParts ? " (লিখিত/নৈর্ব্যক্তিক/প্রাক্টিকাল)" : ""}</th>${ctHeadHtml}<th>পূর্ণমান</th><th>চূড়ান্ত প্রাপ্ত</th><th>শতকরা</th><th>গ্রেড</th><th>জিপি</th></tr>${rows || `<tr><td colspan='${hasCtColumn ? 8 : 6}' style='text-align:center'>কোনো নম্বর যুক্ত হয়নি</td></tr>`}</table><p style='text-align:left;margin-top:14px;font-size:15px'><b>মোট প্রাপ্ত নম্বর: ${g ? `${fmtNum(g.totalMarks, lang)} / ${fmtNum(g.maxMarks, lang)} (${fmtNum(g.pct, lang)}%)` : "—"} · চূড়ান্ত গ্রেড: ${g ? g.grade : "—"} · গড় GPA: ${g ? g.gpa.toFixed(2) : "—"}</b></p></body></html>`, lang);
+        ? L("বার্ষিক পরীক্ষা", "Annual Examination")
+        : L("ষান্মাসিক পরীক্ষা", "Half-Yearly Examination"));
+    const mainExamColLabel = isCt
+      ? L("প্রাপ্ত নম্বর (শ্রেণি পরীক্ষা)", "Obtained Marks (Class Test)")
+      : (isAnnual
+        ? L("প্রাপ্ত নম্বর (বার্ষিক পরীক্ষা)", "Obtained Marks (Final Exam)")
+        : L("প্রাপ্ত নম্বর (ষান্মাসিক)", "Obtained Marks (Half-Yearly)"));
+    const esc = v => String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    const logoSrc = safeAssetUrl(S.headerLogo || S.idLogo || "");
+    const sigSrc = safeAssetUrl(S.principalSignature || "");
+    const logoHtml = logoSrc
+      ? `<img src="${esc(logoSrc)}" alt="${esc(S.name)}" class="pr-logo" />`
+      : `<div class="pr-logo-fallback">🎓</div>`;
+    const subAddrParts = [S.address || "", S.eiin ? `EIIN-${S.eiin}` : ""].filter(Boolean).join(". ");
+    const gpaVal = g ? fmtNum(g.gpa.toFixed(2), lang) : "—";
+    const rows = items.length > 0
+      ? items.map((it, idx) => {
+          const examObtained = hasCtColumn ? (it.annualContrib ?? it.annualMarks ?? it.marks) : it.marks;
+          const ctVal = hasCtColumn ? (it.ctInfo ? it.ctAddedMarks : 0) : "—";
+          const gpaCell = idx === 0
+            ? `<td rowspan="${items.length}" class="pr-gpa-cell">${gpaVal}</td>`
+            : "";
+          return `<tr>
+            <td class="pr-subj-cell">${esc(tSubject(it.subject, lang))}</td>
+            <td class="pr-num">${fmtNum(it.maxMark || (isCt ? 20 : 100), lang)}</td>
+            <td class="pr-num">${fmtNum(examObtained, lang)}</td>
+            <td class="pr-num">${typeof ctVal === "number" ? fmtNum(ctVal, lang) : ctVal}</td>
+            <td class="pr-num"><b>${fmtNum(it.marks, lang)}</b></td>
+            <td class="pr-num"><b>${esc(it.grade)}</b></td>
+            <td class="pr-num">${fmtNum(it.gpa === 3.5 ? "3.5" : String(it.gpa), lang)}</td>
+            ${gpaCell}
+          </tr>`;
+        }).join("")
+      : `<tr><td colspan="8" style="text-align:center;padding:14px">${L("কোনো বিষয়ের নম্বর যুক্ত হয়নি", "No subject marks added yet.")}</td></tr>`;
+    const totalMarksVal = g ? fmtNum(g.totalMarks, lang) : "—";
+    const statusText = g ? (passed ? L("উত্তীর্ণ", "Passed") : L("অকৃতকার্য", "Failed")) : "—";
+    const posText = merit && merit.rank ? fmtOrdinal(merit.rank, lang) : "—";
+    const pubDate = new Date().toLocaleDateString(lang === "en" ? "en-GB" : "bn-BD", {
+      day: "numeric",
+      month: "long",
+      year: "numeric",
+    });
+    const sigHtml = sigSrc
+      ? `<img src="${esc(sigSrc)}" alt="Signature" class="pr-sig-img" />`
+      : `<div style="height:36px"></div>`;
+    const studentClsLabel = `${tClass(st.cls, lang)}${st.section ? ` (${tSection(st.section, lang)})` : ""}`;
+    const studentDisplayName = lang === "en" ? String(st.name || "").toUpperCase() : String(st.name || "");
+
+    const html = `<!doctype html>
+<html lang="${lang}">
+<head>
+<meta charset="utf-8">
+<title>${esc(L("ফলাফল পত্র", "Progress Report"))} - ${esc(st.name)}</title>
+<style>
+  @page { size: A4 portrait; margin: 12mm; }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 14px; background: #fff; color: #000; font-family: 'Times New Roman', 'Noto Serif Bengali', 'SolaimanLipi', Georgia, serif; }
+  .pr-sheet { border: 2px solid #000; padding: 20px 24px 18px; max-width: 794px; margin: 0 auto; line-height: 1.3; }
+  .pr-head { position: relative; display: flex; align-items: center; justify-content: center; min-height: 82px; text-align: center; margin-bottom: 10px; }
+  .pr-logo { position: absolute; left: 32px; top: 4px; width: 76px; height: 76px; border-radius: 50%; object-fit: contain; }
+  .pr-logo-fallback { position: absolute; left: 32px; top: 4px; width: 76px; height: 76px; border-radius: 50%; border: 2px solid #333; display: flex; align-items: center; justify-content: center; font-size: 30px; }
+  .pr-head-center { padding: 0 104px; }
+  .pr-inst-name { margin: 0; font-size: 26px; font-weight: 700; line-height: 1.15; }
+  .pr-inst-sub { margin: 2px 0 0; font-size: 14.5px; font-weight: 700; }
+  .pr-title { margin: 10px 0 0; font-size: 25px; font-weight: 700; }
+  .pr-top-grid { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin: 16px 0 12px; }
+  .pr-profile-title { font-weight: 700; text-decoration: underline; margin-bottom: 5px; font-size: 14.5px; }
+  .pr-profile-table { border-collapse: collapse; }
+  .pr-profile-table td { padding: 3px 6px 3px 0; font-weight: 700; font-size: 14px; vertical-align: top; }
+  .pr-profile-table td.pr-p-colon { padding: 3px 10px 3px 4px; }
+  .pr-grade-tbl { border-collapse: collapse; width: 216px; font-size: 10.5px; }
+  .pr-grade-tbl th, .pr-grade-tbl td { border: 1px solid #000; padding: 2.5px 5px; text-align: center; }
+  .pr-grade-tbl th { font-weight: 700; }
+  .pr-marks-tbl { border-collapse: collapse; width: 100%; font-size: 13.5px; margin-top: 6px; }
+  .pr-marks-tbl th, .pr-marks-tbl td { border: 1px solid #000; padding: 5px 7px; vertical-align: middle; }
+  .pr-marks-tbl thead th { font-weight: 700; text-align: center; padding: 7px 6px; line-height: 1.25; }
+  .pr-subj-cell { text-align: left; font-weight: 700; padding-left: 8px; }
+  .pr-num { text-align: center; }
+  .pr-gpa-cell { text-align: center; vertical-align: middle; font-weight: 700; font-size: 16px; border: 2px solid #000 !important; min-width: 96px; }
+  .pr-total-row td { font-weight: 700; font-size: 14px; padding: 6px 7px; }
+  .pr-total-lbl { text-align: right; padding-right: 28px !important; }
+  .pr-status-row { display: flex; justify-content: space-between; margin-top: 18px; }
+  .pr-mini-box { border-collapse: collapse; width: 240px; font-size: 13.5px; }
+  .pr-mini-box td { border: 1px solid #000; padding: 5px 10px; text-align: center; font-weight: 700; }
+  .pr-sigs { display: flex; justify-content: space-between; align-items: flex-end; gap: 24px; margin-top: 48px; font-size: 13px; font-weight: 700; }
+  .pr-sig-col { width: 31%; }
+  .pr-sig-col.center, .pr-sig-col.right { text-align: center; }
+  .pr-sig-img { max-height: 38px; max-width: 130px; object-fit: contain; display: block; margin: 0 auto 2px; }
+  .pr-sig-line { border-top: 1px solid #000; padding-top: 4px; }
+  .pr-pub-date { margin-top: 6px; font-size: 13px; font-weight: 700; }
+  @media print { body { padding: 0; } }
+</style>
+</head>
+<body>
+  <div class="pr-sheet">
+    <div class="pr-head">
+      ${logoHtml}
+      <div class="pr-head-center">
+        <h1 class="pr-inst-name">${esc(S.name)}</h1>
+        ${subAddrParts ? `<p class="pr-inst-sub">${esc(subAddrParts)}</p>` : ""}
+        <h2 class="pr-title">${L("প্রোগ্রেস রিপোর্ট", "Progress Report")}</h2>
+      </div>
+    </div>
+
+    <div class="pr-top-grid">
+      <div>
+        <div class="pr-profile-title">${L("শিক্ষার্থীর পরিচিতি", "Student's Profile")}</div>
+        <table class="pr-profile-table">
+          <tr><td>${L("শিক্ষাবর্ষ", "Session")}</td><td class="pr-p-colon">:</td><td>${esc(fmtYear(curYr, lang))}</td></tr>
+          <tr><td>${L("রোল নং", "Roll No.")}</td><td class="pr-p-colon">:</td><td>${esc(fmtNum(String(st.roll ?? "").padStart(2, "0"), lang))}</td></tr>
+          <tr><td>${L("শ্রেণি", "Class")}</td><td class="pr-p-colon">:</td><td>${esc(studentClsLabel)}</td></tr>
+          <tr><td>${L("শিক্ষার্থীর নাম", "Name of Student")}</td><td class="pr-p-colon">:</td><td>${esc(studentDisplayName)}</td></tr>
+          <tr><td>${L("পরীক্ষার নাম", "Exam Name")}</td><td class="pr-p-colon">:</td><td>${esc(examTitle)}</td></tr>
+        </table>
+      </div>
+      <table class="pr-grade-tbl">
+        <thead>
+          <tr><th colspan="3">${L("১০০% নম্বরের গ্রেডিং পদ্ধতি", "Grading System out of 100% Marks")}</th></tr>
+          <tr><th>${L("নম্বর সীমা", "Mark Range")}</th><th>${L("গ্রেড", "Grade")}</th><th>${L("পয়েন্ট", "Grade Point")}</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>80%-100%</td><td>A+</td><td>5</td></tr>
+          <tr><td>70%-79.99%</td><td>A</td><td>4</td></tr>
+          <tr><td>60%-69.99%</td><td>A-</td><td>3.5</td></tr>
+          <tr><td>50%-59.99%</td><td>B</td><td>3</td></tr>
+          <tr><td>40%-49.99%</td><td>C</td><td>2</td></tr>
+          <tr><td>33%-39.99%</td><td>D</td><td>1</td></tr>
+          <tr><td>0-32.99%</td><td>F</td><td>0</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <table class="pr-marks-tbl">
+      <thead>
+        <tr>
+          <th style="width:26%">${L("বিষয়", "Subjects")}</th>
+          <th style="width:9%">${L("পূর্ণমান", "Full Marks")}</th>
+          <th style="width:14%">${mainExamColLabel}</th>
+          <th style="width:9%">${L("শ্রেণি পরীক্ষা", "Class Test")}</th>
+          <th style="width:9%">${L("মোট নম্বর", "Total Marks")}</th>
+          <th style="width:9%">${L("লেটার গ্রেড", "Letter Grade")}</th>
+          <th style="width:9%">${L("গ্রেড পয়েন্ট", "Grade Point")}</th>
+          <th style="width:15%">GPA</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${rows}
+        <tr class="pr-total-row">
+          <td colspan="4" class="pr-total-lbl">${L("মোট নম্বর =", "Total Marks =")}</td>
+          <td class="pr-num">${totalMarksVal}</td>
+          <td colspan="2"></td>
+          <td style="border-top:2px solid #000 !important"></td>
+        </tr>
+      </tbody>
+    </table>
+
+    <div class="pr-status-row">
+      <table class="pr-mini-box">
+        <tr><td>${L("ফলাফলের অবস্থা", "Status of the Result")}</td></tr>
+        <tr><td>${esc(statusText)}</td></tr>
+      </table>
+      <table class="pr-mini-box">
+        <tr><td>${L("শ্রেণিতে অবস্থান", "Position in the Class")}</td></tr>
+        <tr><td>${esc(posText)}</td></tr>
+      </table>
+    </div>
+
+    <div class="pr-sigs">
+      <div class="pr-sig-col">
+        <div style="height:36px"></div>
+        <div class="pr-sig-line">${L("অভিভাবকের স্বাক্ষর", "Signature of Guardian")}</div>
+      </div>
+      <div class="pr-sig-col center">
+        <div style="height:36px"></div>
+        <div class="pr-sig-line">${L("শ্রেণি শিক্ষকের স্বাক্ষর", "Signature of Form Teacher")}</div>
+      </div>
+      <div class="pr-sig-col right">
+        ${sigHtml}
+        <div class="pr-sig-line">${L("প্রধান শিক্ষকের স্বাক্ষর", "Signature of Headmaster")}</div>
+      </div>
+    </div>
+    <div class="pr-pub-date">${L("প্রকাশের তারিখ :", "Date of Published :")} ${esc(pubDate)}</div>
+  </div>
+</body>
+</html>`;
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([html], { type: "text/html;charset=utf-8" }));
     a.download = (isCt ? `classtest-${targetCtNo}-` : (isAnnual ? "annual-final-" : "halfyearly-")) + curYr + "-" + st.cls + "-" + st.roll + ".html";
     document.body.appendChild(a);
     a.click();
     a.remove();
-    toast(L("ছবিসহ ফলাফল শিট ডাউনলোড হচ্ছে", "Downloading result sheet with photo"));
+    toast(L("ফলাফল পত্র (Progress Report) ডাউনলোড হচ্ছে", "Downloading Progress Report"));
   };
 
   const markQrAttendance = (rawCode, targetDate) => {
@@ -18288,6 +18454,7 @@ function Console({
             settings={S}
             summary={modalSummary}
             mode={viewResultMode}
+            activeYear={curYr}
             ctNumber={ctNumberNormalized}
             merit={modalMerit}
             isStudent={isStudent}
@@ -22181,7 +22348,7 @@ function StudentHistoryModal({ student, settings, costs, paymentHistory, attenda
   );
 }
 
-function StudentResultModal({ student, settings, summary, mode = "halfyearly", ctNumber = "1", merit = null, isStudent, close, onEdit, onDownload, canEdit = true }) {
+function StudentResultModal({ student, settings, summary, mode = "halfyearly", activeYear = "", ctNumber = "1", merit = null, isStudent, close, onEdit, onDownload, canEdit = true }) {
   const { lang, L } = useLang();
   const printMarksheet = () => {
     document.body.classList.add("printing-history");
@@ -22195,126 +22362,180 @@ function StudentResultModal({ student, settings, summary, mode = "halfyearly", c
   const items = (summary && summary.items) || [];
   const passed = summary ? summary.gpa > 0 : false;
   const maxPerSubject = (summary && summary.maxMark) || (isCt ? 20 : 100);
-  const hasAnyParts = items.some(it => it.parts && (it.parts.hasMcq || it.parts.hasPrac));
   const hasCtCol = isAnnual && summary && summary.hasCtApplied;
-  const subTitle = isCt
-    ? L(`${fmtOrdinal(ctNumber, lang)} শ্রেণি পরীক্ষার ছবিসহ ফলাফল শিট`, `${fmtOrdinal(ctNumber, lang)} Class Test Result Sheet`) + (summary && summary.title ? ` (${summary.title})` : "")
+  const sessionLabel = activeYear || student.year || "2026";
+  const examTitle = isCt
+    ? `${fmtOrdinal(ctNumber, lang)} ${L("শ্রেণি পরীক্ষা", "Class Test")}${summary && summary.title ? ` (${summary.title})` : ""}`
     : (isAnnual
-      ? L("বার্ষিক ও চূড়ান্ত ফলাফল শিট", "Annual & Final Result Sheet") + (summary && summary.ctWeightPct > 0 ? L(` (শ্রেণি পরীক্ষা ${fmtNum(summary.ctWeightPct, lang)}% যুক্ত)`, ` (${fmtNum(summary.ctWeightPct, lang)}% CT added)`) : "")
-      : L("ষান্মাসিক পরীক্ষার ছবিসহ ফলাফল শিট", "Half-Yearly Result Sheet"));
-  const colSpanCount = 7 + (hasAnyParts ? 1 : 0) + (hasCtCol ? 2 : 0);
+      ? L("বার্ষিক পরীক্ষা", "Annual Examination")
+      : L("ষান্মাসিক পরীক্ষা", "Half-Yearly Examination"));
+  const mainExamColLabel = isCt
+    ? L("প্রাপ্ত নম্বর (শ্রেণি পরীক্ষা)", "Obtained Marks (Class Test)")
+    : (isAnnual
+      ? L("প্রাপ্ত নম্বর (বার্ষিক পরীক্ষা)", "Obtained Marks (Final Exam)")
+      : L("প্রাপ্ত নম্বর (ষান্মাসিক)", "Obtained Marks (Half-Yearly)"));
+  const logoSrc = safeAssetUrl(settings?.headerLogo || settings?.idLogo || "");
+  const sigSrc = safeAssetUrl(settings?.principalSignature || "");
+  const subAddrParts = [settings?.address || "", settings?.eiin ? `EIIN-${settings.eiin}` : ""].filter(Boolean).join(". ");
+  const studentClsLabel = `${tClass(student.cls, lang)}${student.section ? ` (${tSection(student.section, lang)})` : ""}`;
+  const studentDisplayName = lang === "en" ? String(student.name || "").toUpperCase() : String(student.name || "");
+  const statusText = summary ? (passed ? L("উত্তীর্ণ", "Passed") : L("অকৃতকার্য", "Failed")) : "—";
+  const posText = merit && merit.rank ? fmtOrdinal(merit.rank, lang) : "—";
+  const gpaVal = summary ? fmtNum(summary.gpa.toFixed(2), lang) : "—";
+  const pubDate = new Date().toLocaleDateString(lang === "en" ? "en-GB" : "bn-BD", {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  });
+
   return (
     <div className="modal-bg" onClick={e => { if (e.target === e.currentTarget) close(); }}>
-      <div className="modal xl hist-print-area">
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10, flexWrap: "wrap", marginBottom: 12 }}>
-          <div>
-            <h2 style={{ margin: 0 }}>{settings.name}</h2>
-            <p className="sub" style={{ margin: "2px 0 0" }}>
-              {settings.motto || ""} · {subTitle}
-            </p>
-          </div>
-          <div style={{ display: "flex", gap: 7, flexWrap: "wrap" }} className="no-print">
+      <div className="modal xl hist-print-area" style={{ maxWidth: 900 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 12 }} className="no-print">
+          <button type="button" className="btn btn-ghost btn-sm" onClick={close}>{L("← ফিরে যান", "← Back")}</button>
+          <div style={{ display: "flex", gap: 7, flexWrap: "wrap" }}>
             {!isStudent && canEdit && <button type="button" className="btn btn-brand btn-sm" onClick={onEdit}>✏ {L("নম্বর যোগ / এডিট", "Add / Edit Marks")}</button>}
             <button type="button" className="btn btn-ghost btn-sm" onClick={printMarksheet}>🖨 {L("প্রিন্ট", "Print")}</button>
             <button type="button" className="btn btn-ghost btn-sm" onClick={onDownload}>⬇ {L("ডাউনলোড", "Download")}</button>
-            <button type="button" className="btn btn-ghost btn-sm" onClick={close}>{L("বন্ধ করুন", "Close")}</button>
           </div>
         </div>
 
-        <div className="hist-head">
-          {student.photo
-            ? <img src={student.photo} alt={student.name} style={{ width: 84, height: 96, borderRadius: 12, objectFit: "cover", border: "2.5px solid var(--brand)", flex: "none" }} />
-            : <div className="stu-ava" style={{ width: 84, height: 96, fontSize: 34 }}>{(student.name || L("শ", "S")).trim().charAt(0)}</div>}
-          <div style={{ flex: 1, minWidth: 200 }}>
-            <h3 style={{ margin: "0 0 4px", fontSize: 20 }}>{student.name}</h3>
-            <div style={{ fontSize: 14, color: "var(--ink2)" }}>
-              {L("শ্রেণি:", "Class:")} <b>{tClass(student.cls, lang)}</b> · {L("শাখা:", "Section:")} <b>{tSection(student.section || "ক", lang)}</b> · {L("রোল:", "Roll:")} <b style={{ fontVariantNumeric: "tabular-nums" }}>{fmtNum(student.roll, lang)}</b>
-            </div>
-            <div style={{ fontSize: 13.5, color: "var(--muted)", marginTop: 3 }}>
-              {L("অভিভাবক:", "Guardian:")} {student.guardian || "—"} · {L("মোবাইল:", "Phone:")} <b>{student.phone || "—"}</b>
-            </div>
-            {merit && merit.rank && (
-              <div style={{ marginTop: 5 }}>
-                <span className={"merit-badge" + (merit.rank === 1 ? " top1" : merit.rank === 2 ? " top2" : merit.rank === 3 ? " top3" : "")}>
-                  🏆 {L(`মেধাক্রম: ${fmtOrdinal(merit.rank, lang)} (${tClass(merit.cls, lang)} শ্রেণির ${fmtNum(merit.passedInClass, lang)} জন উত্তীর্ণের মধ্যে)`, `Merit Rank: ${fmtOrdinal(merit.rank, lang)} (out of ${fmtNum(merit.passedInClass, lang)} passed in ${tClass(merit.cls, lang)})`)}
-                </span>
-              </div>
-            )}
-          </div>
-          {summary && (
-            <div style={{ textAlign: "right" }}>
-              <div className={"res-grade-badge" + (passed ? "" : " fail")} style={{ fontSize: 16, padding: "7px 14px" }}>
-                GPA: {fmtNum(summary.gpa.toFixed(2), lang)} ({summary.grade})
-              </div>
-              <div style={{ fontSize: 12.5, marginTop: 5, fontWeight: 700, color: passed ? "var(--brand)" : "var(--danger)" }}>
-                {L("ফলাফল:", "Result:")} {passed ? L("✓ উত্তীর্ণ", "✓ Passed") : L("✗ অকৃতকার্য", "✗ Failed")}{summary.pct !== undefined ? ` (${fmtNum(summary.pct, lang)}%)` : ""}
+        <div className="pr-report-wrap">
+          <div className="pr-sheet">
+            {/* Institution Header */}
+            <div className="pr-head">
+              {logoSrc
+                ? <img src={logoSrc} alt={settings?.name || ""} className="pr-logo" />
+                : <div className="pr-logo-fallback" aria-hidden="true">🎓</div>}
+              <div className="pr-head-center">
+                <h1 className="pr-inst-name">{settings?.name}</h1>
+                {subAddrParts && <p className="pr-inst-sub">{subAddrParts}</p>}
+                <h2 className="pr-title">{L("প্রোগ্রেস রিপোর্ট", "Progress Report")}</h2>
               </div>
             </div>
-          )}
-        </div>
 
-        <div className="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>{L("ক্রম", "SL")}</th>
-                <th>{L("বিষয়ের নাম", "Subject")}</th>
-                {hasAnyParts && <th style={{ textAlign: "center" }}>{L("লিখিত / নৈর্ব্যক্তিক / প্রাক্টিকাল", "Written / MCQ / Practical")}</th>}
-                {hasCtCol && <th style={{ textAlign: "center" }}>{L("বার্ষিক", "Annual")}</th>}
-                {hasCtCol && <th style={{ textAlign: "center" }}>{L("শ্রেণি পরীক্ষা", "Class Test")} (+{fmtNum(summary.ctWeightPct, lang)}%)</th>}
-                <th style={{ textAlign: "center" }}>{L("পূর্ণমান", "Full Marks")}</th>
-                <th style={{ textAlign: "center" }}>{L("প্রাপ্ত নম্বর", "Obtained")}</th>
-                <th style={{ textAlign: "center" }}>{L("শতকরা", "Percent")}</th>
-                <th style={{ textAlign: "center" }}>{L("লেটার গ্রেড", "Grade")}</th>
-                <th style={{ textAlign: "center" }}>{L("গ্রেড পয়েন্ট", "GP")}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {items.length === 0 && (
-                <tr><td colSpan={colSpanCount} style={{ textAlign: "center", color: "var(--muted)" }}>{L("এখনো কোনো বিষয়ের নম্বর যোগ করা হয়নি।", "No subject marks added yet.")}</td></tr>
-              )}
-              {items.map((it, idx) => (
-                <tr key={it.subject}>
-                  <td style={{ fontVariantNumeric: "tabular-nums" }}>{fmtNum(idx + 1, lang)}</td>
-                  <td><b>{tSubject(it.subject, lang)}</b></td>
-                  {hasAnyParts && (
-                    <td style={{ textAlign: "center", fontSize: 12.5, fontVariantNumeric: "tabular-nums" }}>
-                      {it.parts && (it.parts.hasMcq || it.parts.hasPrac)
-                        ? `${L("লি:", "W:")} ${fmtNum(it.parts.written, lang)}/${fmtNum(it.parts.writtenMax, lang)}${it.parts.hasMcq ? ` · ${L("নৈ:", "M:")} ${fmtNum(it.parts.mcq, lang)}/${fmtNum(it.parts.mcqMax, lang)}` : ""}${it.parts.hasPrac ? ` · ${L("প্র্যা:", "P:")} ${fmtNum(it.parts.prac, lang)}/${fmtNum(it.parts.pracMax, lang)}` : ""}`
-                        : L("একক", "Single")}
-                    </td>
-                  )}
-                  {hasCtCol && (
-                    <td style={{ textAlign: "center", fontVariantNumeric: "tabular-nums" }}>
-                      {fmtNum(it.annualMarks, lang)}/{fmtNum(it.annualMax, lang)}
-                    </td>
-                  )}
-                  {hasCtCol && (
-                    <td style={{ textAlign: "center", fontVariantNumeric: "tabular-nums", color: "var(--brand)", fontWeight: 600 }}>
-                      {it.ctInfo ? `+${fmtNum(it.ctAddedMarks, lang)} (${fmtNum(Math.round(it.ctInfo.rawPct), lang)}%)` : "—"}
-                    </td>
-                  )}
-                  <td style={{ textAlign: "center", fontVariantNumeric: "tabular-nums" }}>{fmtNum(it.maxMark || maxPerSubject, lang)}</td>
-                  <td style={{ textAlign: "center", fontWeight: 700, fontVariantNumeric: "tabular-nums", color: it.gpa === 0 ? "var(--danger)" : "inherit" }}>{fmtNum(it.marks, lang)}</td>
-                  <td style={{ textAlign: "center", fontVariantNumeric: "tabular-nums" }}>{fmtNum(it.pct, lang)}%</td>
-                  <td style={{ textAlign: "center", fontWeight: 700, color: it.gpa === 0 ? "var(--danger)" : "var(--brand)" }}>{it.grade}</td>
-                  <td style={{ textAlign: "center", fontVariantNumeric: "tabular-nums" }}>{fmtNum(it.gpa.toFixed(1), lang)}</td>
+            {/* Profile + Grading System */}
+            <div className="pr-top-grid">
+              <div className="pr-profile">
+                <div className="pr-profile-title">{L("শিক্ষার্থীর পরিচিতি", "Student's Profile")}</div>
+                <table className="pr-profile-table">
+                  <tbody>
+                    <tr><td>{L("শিক্ষাবর্ষ", "Session")}</td><td className="pr-p-colon">:</td><td>{fmtYear(sessionLabel, lang)}</td></tr>
+                    <tr><td>{L("রোল নং", "Roll No.")}</td><td className="pr-p-colon">:</td><td>{fmtNum(String(student.roll ?? "").padStart(2, "0"), lang)}</td></tr>
+                    <tr><td>{L("শ্রেণি", "Class")}</td><td className="pr-p-colon">:</td><td>{studentClsLabel}</td></tr>
+                    <tr><td>{L("শিক্ষার্থীর নাম", "Name of Student")}</td><td className="pr-p-colon">:</td><td>{studentDisplayName}</td></tr>
+                    <tr><td>{L("পরীক্ষার নাম", "Exam Name")}</td><td className="pr-p-colon">:</td><td>{examTitle}</td></tr>
+                  </tbody>
+                </table>
+              </div>
+
+              <table className="pr-grade-tbl">
+                <thead>
+                  <tr><th colSpan={3}>{L("১০০% নম্বরের গ্রেডিং পদ্ধতি", "Grading System out of 100% Marks")}</th></tr>
+                  <tr>
+                    <th>{L("নম্বর সীমা", "Mark Range")}</th>
+                    <th>{L("গ্রেড", "Grade")}</th>
+                    <th>{L("পয়েন্ট", "Grade Point")}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr><td>80%-100%</td><td>A+</td><td>5</td></tr>
+                  <tr><td>70%-79.99%</td><td>A</td><td>4</td></tr>
+                  <tr><td>60%-69.99%</td><td>A-</td><td>3.5</td></tr>
+                  <tr><td>50%-59.99%</td><td>B</td><td>3</td></tr>
+                  <tr><td>40%-49.99%</td><td>C</td><td>2</td></tr>
+                  <tr><td>33%-39.99%</td><td>D</td><td>1</td></tr>
+                  <tr><td>0-32.99%</td><td>F</td><td>0</td></tr>
+                </tbody>
+              </table>
+            </div>
+
+            {/* Subjects Marks Table */}
+            <table className="pr-marks-tbl">
+              <thead>
+                <tr>
+                  <th style={{ width: "26%" }}>{L("বিষয়", "Subjects")}</th>
+                  <th style={{ width: "9%" }}>{L("পূর্ণমান", "Full Marks")}</th>
+                  <th style={{ width: "14%" }}>{mainExamColLabel}</th>
+                  <th style={{ width: "9%" }}>{L("শ্রেণি পরীক্ষা", "Class Test")}</th>
+                  <th style={{ width: "9%" }}>{L("মোট নম্বর", "Total Marks")}</th>
+                  <th style={{ width: "9%" }}>{L("লেটার গ্রেড", "Letter Grade")}</th>
+                  <th style={{ width: "9%" }}>{L("গ্রেড পয়েন্ট", "Grade Point")}</th>
+                  <th style={{ width: "15%" }}>GPA</th>
                 </tr>
-              ))}
-              {summary && (
-                <tr style={{ background: "var(--surface2)", fontWeight: 700 }}>
-                  <td colSpan={2 + (hasAnyParts ? 1 : 0)}>{L(`সর্বমোট (${fmtNum(summary.subjectCount, lang)}টি বিষয়)`, `Grand Total (${fmtNum(summary.subjectCount, lang)} subjects)`)}</td>
-                  {hasCtCol && <td style={{ textAlign: "center", fontVariantNumeric: "tabular-nums" }}>{fmtNum(summary.annualTotalMarks, lang)}/{fmtNum(summary.annualMaxMarks, lang)}</td>}
-                  {hasCtCol && <td style={{ textAlign: "center", fontVariantNumeric: "tabular-nums", color: "var(--brand)" }}>+{fmtNum(summary.ctAddedTotal, lang)}</td>}
-                  <td style={{ textAlign: "center", fontVariantNumeric: "tabular-nums" }}>{fmtNum(summary.maxMarks, lang)}</td>
-                  <td style={{ textAlign: "center", fontVariantNumeric: "tabular-nums" }}>{fmtNum(summary.totalMarks, lang)}</td>
-                  <td style={{ textAlign: "center", fontVariantNumeric: "tabular-nums" }}>{fmtNum(summary.pct, lang)}%</td>
-                  <td style={{ textAlign: "center", color: passed ? "var(--brand)" : "var(--danger)" }}>{summary.grade}</td>
-                  <td style={{ textAlign: "center", fontVariantNumeric: "tabular-nums" }}>{fmtNum(summary.gpa.toFixed(2), lang)}</td>
+              </thead>
+              <tbody>
+                {items.length === 0 ? (
+                  <tr>
+                    <td colSpan={8} style={{ textAlign: "center", padding: 16 }}>
+                      {L("এখনো কোনো বিষয়ের নম্বর যোগ করা হয়নি।", "No subject marks added yet.")}
+                    </td>
+                  </tr>
+                ) : (
+                  items.map((it, idx) => {
+                    const examObtained = hasCtCol ? (it.annualContrib ?? it.annualMarks ?? it.marks) : it.marks;
+                    const ctVal = hasCtCol ? (it.ctInfo ? it.ctAddedMarks : 0) : "—";
+                    return (
+                      <tr key={it.subject}>
+                        <td className="pr-subj-cell">{tSubject(it.subject, lang)}</td>
+                        <td className="pr-num">{fmtNum(it.maxMark || maxPerSubject, lang)}</td>
+                        <td className="pr-num">{fmtNum(examObtained, lang)}</td>
+                        <td className="pr-num">{typeof ctVal === "number" ? fmtNum(ctVal, lang) : ctVal}</td>
+                        <td className="pr-num"><b>{fmtNum(it.marks, lang)}</b></td>
+                        <td className="pr-num"><b>{it.grade}</b></td>
+                        <td className="pr-num">{fmtNum(it.gpa === 3.5 ? "3.5" : String(it.gpa), lang)}</td>
+                        {idx === 0 && (
+                          <td rowSpan={items.length} className="pr-gpa-cell">{gpaVal}</td>
+                        )}
+                      </tr>
+                    );
+                  })
+                )}
+                <tr className="pr-total-row">
+                  <td colSpan={4} className="pr-total-lbl">{L("মোট নম্বর =", "Total Marks =")}</td>
+                  <td className="pr-num">{summary ? fmtNum(summary.totalMarks, lang) : "—"}</td>
+                  <td colSpan={2} />
+                  <td style={{ borderTop: "2px solid #000000" }} />
                 </tr>
-              )}
-            </tbody>
-          </table>
+              </tbody>
+            </table>
+
+            {/* Result Status & Position */}
+            <div className="pr-status-row">
+              <table className="pr-mini-box">
+                <tbody>
+                  <tr><td>{L("ফলাফলের অবস্থা", "Status of the Result")}</td></tr>
+                  <tr><td>{statusText}</td></tr>
+                </tbody>
+              </table>
+              <table className="pr-mini-box">
+                <tbody>
+                  <tr><td>{L("শ্রেণিতে অবস্থান", "Position in the Class")}</td></tr>
+                  <tr><td>{posText}</td></tr>
+                </tbody>
+              </table>
+            </div>
+
+            {/* 3-Column Signatures */}
+            <div className="pr-sigs">
+              <div className="pr-sig-col">
+                <div style={{ height: 36 }} />
+                <div className="pr-sig-line">{L("অভিভাবকের স্বাক্ষর", "Signature of Guardian")}</div>
+              </div>
+              <div className="pr-sig-col is-center">
+                <div style={{ height: 36 }} />
+                <div className="pr-sig-line">{L("শ্রেণি শিক্ষকের স্বাক্ষর", "Signature of Form Teacher")}</div>
+              </div>
+              <div className="pr-sig-col is-right">
+                {sigSrc
+                  ? <img src={sigSrc} alt={L("প্রধান শিক্ষকের স্বাক্ষর", "Headmaster signature")} className="pr-sig-img" />
+                  : <div style={{ height: 36 }} />}
+                <div className="pr-sig-line">{L("প্রধান শিক্ষকের স্বাক্ষর", "Signature of Headmaster")}</div>
+              </div>
+            </div>
+
+            <div className="pr-pub-date">{L("প্রকাশের তারিখ :", "Date of Published :")} {pubDate}</div>
+          </div>
         </div>
       </div>
     </div>

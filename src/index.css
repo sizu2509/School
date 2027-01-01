@@ -5515,4 +5515,280 @@ button.devx-kpi:hover{
   .devx-tabs{width:100%}
 }
 
+/* --- Classic Formal Progress Report / Result Card --- */
+.pr-report-wrap{
+  overflow-x:auto;
+  padding:4px 0;
+}
+.pr-sheet{
+  background:#ffffff;
+  color:#000000;
+  border:2px solid #000000;
+  padding:18px 22px 16px;
+  font-family:'Times New Roman','Noto Serif Bengali','SolaimanLipi',Georgia,serif;
+  max-width:820px;
+  margin:0 auto;
+  box-sizing:border-box;
+  line-height:1.3;
+}
+.pr-head{
+  position:relative;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  min-height:82px;
+  text-align:center;
+  margin-bottom:10px;
+}
+.pr-logo{
+  position:absolute;
+  left:40px;
+  top:6px;
+  width:76px;
+  height:76px;
+  border-radius:50%;
+  object-fit:contain;
+  border:1px solid #d1d5db;
+  background:#fff;
+  padding:2px;
+}
+.pr-logo-fallback{
+  position:absolute;
+  left:40px;
+  top:6px;
+  width:76px;
+  height:76px;
+  border-radius:50%;
+  border:2px solid #334155;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  font-size:30px;
+  color:#1e293b;
+  background:#f8fafc;
+}
+.pr-head-center{
+  padding:0 110px;
+}
+.pr-inst-name{
+  margin:0;
+  font-size:26px;
+  font-weight:700;
+  color:#000000;
+  line-height:1.15;
+}
+.pr-inst-sub{
+  margin:2px 0 0;
+  font-size:14.5px;
+  font-weight:700;
+  color:#000000;
+}
+.pr-title{
+  margin:10px 0 0;
+  font-size:25px;
+  font-weight:700;
+  color:#000000;
+}
+.pr-top-grid{
+  display:flex;
+  align-items:flex-end;
+  justify-content:space-between;
+  gap:16px;
+  margin:14px 0 12px;
+  flex-wrap:wrap;
+}
+.pr-profile{
+  flex:1;
+  min-width:260px;
+  font-size:14px;
+  color:#000000;
+}
+.pr-profile-title{
+  font-weight:700;
+  text-decoration:underline;
+  margin-bottom:5px;
+  font-size:14.5px;
+}
+.pr-profile-table{
+  border-collapse:collapse;
+  width:auto;
+}
+.pr-profile-table td{
+  border:0 !important;
+  padding:3px 6px 3px 0 !important;
+  background:transparent !important;
+  font-weight:700;
+  color:#000000;
+  font-size:14px;
+  vertical-align:top;
+}
+.pr-profile-table td.pr-p-colon{
+  padding:3px 10px 3px 4px !important;
+}
+.pr-grade-tbl{
+  border-collapse:collapse;
+  width:216px;
+  flex-shrink:0;
+  font-size:10.5px;
+  color:#000000;
+}
+.pr-grade-tbl th,
+.pr-grade-tbl td{
+  border:1px solid #000000 !important;
+  padding:2.5px 5px !important;
+  text-align:center !important;
+  color:#000000 !important;
+  background:#ffffff !important;
+  font-variant-numeric:tabular-nums;
+  line-height:1.25;
+}
+.pr-grade-tbl th{
+  font-weight:700;
+}
+.pr-marks-tbl{
+  border-collapse:collapse;
+  width:100%;
+  color:#000000;
+  font-size:13.5px;
+  margin-top:6px;
+}
+.pr-marks-tbl th,
+.pr-marks-tbl td{
+  border:1px solid #000000 !important;
+  padding:5px 7px !important;
+  color:#000000 !important;
+  background:#ffffff !important;
+  font-variant-numeric:tabular-nums;
+  vertical-align:middle;
+}
+.pr-marks-tbl thead th{
+  font-weight:700;
+  text-align:center !important;
+  line-height:1.25;
+  padding:7px 6px !important;
+}
+.pr-marks-tbl tbody td.pr-subj-cell{
+  text-align:left !important;
+  font-weight:700;
+  padding-left:8px !important;
+}
+.pr-marks-tbl tbody td.pr-num{
+  text-align:center !important;
+}
+.pr-marks-tbl tbody td.pr-gpa-cell{
+  text-align:center !important;
+  vertical-align:middle !important;
+  font-weight:700;
+  font-size:16px;
+  border:2px solid #000000 !important;
+  min-width:96px;
+}
+.pr-marks-tbl tr.pr-total-row td{
+  font-weight:700;
+  font-size:14px;
+  padding:6px 7px !important;
+}
+.pr-marks-tbl tr.pr-total-row td.pr-total-lbl{
+  text-align:right !important;
+  padding-right:28px !important;
+}
+.pr-status-row{
+  display:flex;
+  justify-content:space-between;
+  align-items:stretch;
+  gap:24px;
+  margin-top:16px;
+  flex-wrap:wrap;
+}
+.pr-mini-box{
+  border-collapse:collapse;
+  width:240px;
+  font-size:13.5px;
+  color:#000000;
+}
+.pr-mini-box td{
+  border:1px solid #000000 !important;
+  padding:5px 10px !important;
+  text-align:center !important;
+  font-weight:700;
+  background:#ffffff !important;
+  color:#000000 !important;
+}
+.pr-sigs{
+  display:grid;
+  grid-template-columns:repeat(3,minmax(0,1fr));
+  gap:28px;
+  align-items:end;
+  margin-top:46px;
+  font-size:13px;
+  font-weight:700;
+  color:#000000;
+}
+.pr-sig-col{
+  display:flex;
+  flex-direction:column;
+  align-items:flex-start;
+}
+.pr-sig-col.is-center{align-items:center}
+.pr-sig-col.is-right{align-items:center}
+.pr-sig-img{
+  max-height:38px;
+  max-width:130px;
+  object-fit:contain;
+  margin-bottom:2px;
+  display:block;
+}
+.pr-sig-line{
+  width:170px;
+  max-width:100%;
+  border-top:1px solid #000000;
+  padding-top:4px;
+  text-align:left;
+}
+.pr-sig-col.is-center .pr-sig-line,
+.pr-sig-col.is-right .pr-sig-line{
+  text-align:center;
+}
+.pr-pub-date{
+  margin-top:6px;
+  font-size:13px;
+  font-weight:700;
+  color:#000000;
+}
+
+@media (max-width:640px){
+  .pr-sheet{padding:12px 10px}
+  .pr-logo,.pr-logo-fallback{position:static;margin:0 auto 8px;width:58px;height:58px}
+  .pr-head{flex-direction:column;min-height:auto}
+  .pr-head-center{padding:0}
+  .pr-inst-name{font-size:20px}
+  .pr-title{font-size:19px}
+  .pr-mini-box{width:100%}
+  .pr-sigs{grid-template-columns:1fr;gap:24px;margin-top:30px}
+}
+
+@media print{
+  body.printing-history .pr-sheet{
+    border:2px solid #000000 !important;
+    max-width:none !important;
+    width:100% !important;
+    margin:0 !important;
+    padding:16px 20px !important;
+    box-shadow:none !important;
+  }
+  body.printing-history .modal.xl.hist-print-area{
+    border:0 !important;
+    box-shadow:none !important;
+    padding:0 !important;
+    background:#ffffff !important;
+    max-width:none !important;
+    width:100% !important;
+  }
+  body.printing-history .pr-report-wrap{
+    overflow:visible !important;
+    padding:0 !important;
+  }
+}
+
+
 
